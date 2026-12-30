@@ -258,9 +258,12 @@ export class Player {
       }
     } finally {
       this.saving = false;
+      // Back where it was, also after a frame that could not be taken (T3664).
+      if (this.shown === s) {
+        Object.assign(this, { at, track });
+        this.play(playing);
+      }
     }
-    Object.assign(this, { at, track });
-    this.play(playing);
     return true;
   }
 

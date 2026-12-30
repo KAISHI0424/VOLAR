@@ -655,6 +655,12 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "press", button: "copy-picture" });
   }
 
+  /** T3663: tells why nothing was saved or copied. */
+  private tellNoPicture(told: string): void {
+    void vscode.window.showErrorMessage(told);
+    this.lacked.fire(told);
+  }
+
   /** T3663: tells that the graphics card refused a part of what `pictures` show, with its reason `missing`, if any. */
   private tellMissing(pictures: string, missing: unknown): void {
     if (typeof missing === "string") {
@@ -835,16 +841,14 @@ export class GeometryPanel implements vscode.Disposable {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height), m.missing);
     } else if (m.type === "no-picture") {
       this.pictureTarget = undefined;
-      const told = `VOLAR: the picture wasn't ${String(m.done)}: ${String(m.error)}.`;
-      void vscode.window.showErrorMessage(told);
-      this.lacked.fire(told);
+      this.tellNoPicture(`VOLAR: the picture wasn't ${String(m.done)}: ${String(m.error)}.`);
     } else if (m.type === "save-frames") {
       void this.askFrames(Number(m.case), Number(m.mode));
     } else if (m.type === "frame") {
       this.frames?.data.push(String(m.data));
     } else if (m.type === "frames") {
       if (typeof m.error === "string") {
-        void vscode.window.showErrorMessage(`VOLAR: the frames weren't saved: ${m.error}.`);
+        this.tellNoPicture(`VOLAR: the frames weren't saved: ${m.error}.`);
       }
       void this.writeFrames(m.complete === true, m.missing);
     } else if (m.type === "animated") {
