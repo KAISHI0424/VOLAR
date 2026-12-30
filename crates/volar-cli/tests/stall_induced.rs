@@ -318,6 +318,20 @@ fn the_best_glide() {
     );
     assert!(v["points"][1]["CL"].is_null());
     assert_eq!(v["best_glide"]["at_end"], json!("least"));
+    // Noise is no lift: a flat wing's at next to no angle, as other math
+    // libraries give it at 0 itself (main's Mac wheel after #780).
+    let least = |to: &str| {
+        let alphas = format!("--alpha=-4,{to}");
+        let v = json_of(&wing(), &["stall", "wing.avl", &alphas, "--induced-drag"]);
+        let cl = v["points"][1]["CL"].as_f64().unwrap();
+        (cl, v["best_glide"].clone())
+    };
+    let (cl, best) = least("1e-14");
+    assert!(cl > 0.0 && cl < 1e-14, "{cl}");
+    assert_eq!(best, Value::Null);
+    let (cl, best) = least("1e-6");
+    assert!(cl > 1e-8 && cl < 1e-6, "{cl}");
+    assert!(best["CL/CD"].as_f64().unwrap() > 0.0, "{best}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
