@@ -2315,8 +2315,9 @@ So the nose is 11.5 degrees lower than at the stall, and the elevator moves 18.0
 degrees between the two. If the sample's lengths are metres, with its 8 m² and
 450 kg at sea level (1.225 kg/m³), the stall is at 28.2 m/s and the approach at
 36.6 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
-thrust of a level approach. The same `--at-cl` with the `CL` of another speed
-gives its angle; one above 1.134 has none, and the message says so.
+thrust of a level approach. `--at-cl 0.5,0.671,0.9` gives the
+angles of three speeds in one run; a `CL` above 1.134 has none, and the message
+says so.
 
 ## What happens far past the stall?
 

@@ -970,7 +970,22 @@
       "additionalProperties": false
     },
     "at_CL": {
-      "description": "Only with --at-cl (T3749): the state between the angles given at which the strips on their polars carry this lift, the one nearest to 0 degrees, or why there is none",
+      "description": "Only with --at-cl (T3749): what carries the lift asked for; a list, in the order given, for several (T3753)",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/at_lift"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/at_lift"
+          },
+          "minItems": 2
+        }
+      ]
+    },
+    "at_lift": {
+      "description": "The state between the angles given at which the strips on their polars carry this lift, the one nearest to 0 degrees, or why there is none",
       "oneOf": [
         {
           "type": "object",

@@ -169,6 +169,76 @@ fn a_table_over_deflections_has_one_each() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3753: each of several lifts has the entry and the line of its own run, in
+/// the order asked, also one that no angle carries; one lift alone keeps the
+/// object.
+#[test]
+fn several_lifts_have_the_entry_of_each_alone() {
+    let dir = folder("several");
+    let lifts = ["0.9", "-0.2", "0.4", "9", "0.9"];
+    for more in [
+        &["--control=elevator=0"][..],
+        &["--cm-zero=elevator", "--induced-drag"],
+        &["--control=elevator=0", "--control=flap=0,10"],
+        &["--control=elevator=0", "--cg=0.4,0.5"],
+    ] {
+        let run = |cl: &str| {
+            let cl = format!("--at-cl={cl}");
+            stall(&dir, &[&["--alpha=-12:12:9", &cl[..]], more].concat())
+        };
+        // Every `at_CL` of a JSON, taken out of it.
+        let take = |v: &mut Value| -> Vec<Value> {
+            let rows = match v.get("deflections").is_some() {
+                true => Some("deflections"),
+                false => v.get("places").map(|_| "places"),
+            };
+            let of = |v: &mut Value| v.as_object_mut().unwrap().remove("at_CL").unwrap();
+            match rows {
+                Some(key) => v[key].as_array_mut().unwrap().iter_mut().map(of).collect(),
+                None => vec![of(v)],
+            }
+        };
+        let (mut all, err) = run(&lifts.join(","));
+        let got = take(&mut all);
+        assert_eq!(
+            got.len(),
+            1 + usize::from(more.len() > 1 && !more[1].contains("drag"))
+        );
+        let lines = |err: &str| -> Vec<String> {
+            let own = err
+                .lines()
+                .filter(|l| l.contains("CL ") && l.contains(": CL"));
+            let own = own.filter(|l| l.contains("strip") || l.contains("no angle given"));
+            own.map(str::to_string).collect()
+        };
+        let mut want = vec![Vec::new(); got.len()];
+        for (k, cl) in lifts.iter().enumerate() {
+            let (mut one, own) = run(cl);
+            for (table, at) in take(&mut one).into_iter().enumerate() {
+                assert_eq!(got[table][k], at, "{more:?} {cl}");
+                // With the flap down no angle lifts as little as -0.2.
+                let none = *cl == "9" || (*cl == "-0.2" && table == 1 && more[1].contains("flap"));
+                assert_eq!(at["alpha"].is_null(), none, "{more:?} {at}");
+                want[table].push(at);
+            }
+            assert_eq!(one, all, "{more:?} {cl}: the rest unchanged");
+            for line in lines(&own) {
+                assert!(lines(&err).contains(&line), "{line}: {err}");
+            }
+        }
+        assert_eq!(got, want.into_iter().map(Value::from).collect::<Vec<_>>());
+        assert_eq!(lines(&err).len(), lifts.len() * got.len(), "{err}");
+    }
+    // In the order asked, not that of the lifts.
+    let (_, err) = stall(
+        &dir,
+        &["--alpha=-6:12:7", "--at-cl=0.9,0.4", "--control=elevator=0"],
+    );
+    assert!(err.find("CL 0.9000 at") < err.find("CL 0.4000 at"), "{err}");
+    assert!(err.contains("CL 0.9000 at"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_page_quotes_the_line() {
     let page = volar_testdata::doc_text("docs/stall.md");
@@ -188,7 +258,7 @@ fn the_page_quotes_the_line() {
 #[test]
 fn an_option_that_is_no_number_is_refused() {
     let dir = folder("refused");
-    for bad in ["nan", "inf", "x"] {
+    for bad in ["nan", "inf", "x", "0.4,", "0.4;0.6", ""] {
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
@@ -198,7 +268,7 @@ fn an_option_that_is_no_number_is_refused() {
             .unwrap();
         assert_eq!(out.status.code(), Some(2), "{bad}");
         let err = String::from_utf8(out.stderr).unwrap();
-        assert!(err.contains("--at-cl <CL>"), "{err}");
+        assert!(err.contains("--at-cl <LIST>"), "{err}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

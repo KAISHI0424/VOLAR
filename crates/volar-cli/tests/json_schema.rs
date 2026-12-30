@@ -3125,6 +3125,29 @@ fn stall_output() {
             assert!(check_against(&bad, &s).is_some(), "{key}");
         }
     }
+    // T3753: a list for several lifts, each entry as for one.
+    for more in [&[][..], &["--control=flap=0,10"], &["--cg=0.4,0.5"]] {
+        let v = trimmed(&[&["--alpha=-6:8:8", "--at-cl=0.8,9"], more].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let at = match more {
+            [] => "/at_CL",
+            [one] if one.contains("cg") => "/places/0/at_CL",
+            _ => "/deflections/0/at_CL",
+        };
+        assert_eq!(v.pointer(at).unwrap().as_array().unwrap().len(), 2, "{at}");
+        for (path, value) in [
+            ("/0/stalled", json!(-1)),
+            ("/1/message", Value::Null),
+            ("", json!(1)),
+        ] {
+            let mut bad = v.clone();
+            *bad.pointer_mut(&format!("{at}{path}")).unwrap() = value;
+            assert!(check_against(&bad, &s).is_some(), "{at}{path}");
+        }
+        let mut one = v.clone();
+        one.pointer_mut(at).unwrap().as_array_mut().unwrap().pop();
+        assert!(check_against(&one, &s).is_some(), "one lift is no list");
+    }
     // T3734, T3735: the best glide, and that between the angles.
     let glide = |more: &[&str]| trimmed(&[&["--alpha=-7:8:6", "--induced-drag"], more].concat());
     let fine = glide(&["--refine"]);

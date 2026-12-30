@@ -571,7 +571,7 @@ fn run(cli: Cli) -> ExitCode {
                 x_cg: x_cg.as_ref().map_or(&[], |x| &x.0),
                 extend_polars,
                 refine,
-                at_cl,
+                at_cl: at_cl.as_ref().map_or(&[], |cl| &cl.0),
             },
             (output.as_deref(), force),
             (json, quiet),

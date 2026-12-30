@@ -68,8 +68,8 @@ Carry every section polar that ends past stall on to 90 degrees, with Viterna an
 \fB\-\-refine\fR
 Also look for the largest CL (or the first peak, where the lift climbs again past it) in steps of 0.05 deg about where the angles have it, so that it hardly depends on their step; the rows stay those of \-\-alpha, and the number comes on stderr, in \-\-json and in the tables over deflections or \-\-cg. With the stops of \-\-cm\-zero also the largest CL that the control holds between them, with a stall upside down the least CL, and with \-\-induced\-drag the best glide
 .TP
-\fB\-\-at\-cl\fR \fI<CL>\fR
-Also look for the angle of attack at which the strips on their polars carry this lift coefficient, between the angles of \-\-alpha: the one nearest to 0, so before the stall. It comes on stderr and in \-\-json with the drag, the moment, how many strips stall and the deflection of \-\-cm\-zero\*(Aqs control there
+\fB\-\-at\-cl\fR \fI<LIST>\fR
+Also look for the angle of attack at which the strips on their polars carry this lift coefficient, between the angles of \-\-alpha: the one nearest to 0, so before the stall. It comes on stderr and in \-\-json with the drag, the moment, how many strips stall and the deflection of \-\-cm\-zero\*(Aqs control there. Several, as \-\-alpha takes them, such as 0.4,0.6,0.8 for several speeds: a line for each, and a list in \-\-json
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the table (or the JSON) into this file instead of standard output

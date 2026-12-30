@@ -1101,7 +1101,8 @@ at which the strips on their polars carry it, `CDvis`, `Cm` and with
 `--induced-drag` `CDind` there, `stalled`, how many strips are past their largest
 lift (or upside down their least), with `--cm-zero` the control's deflection,
 `trim`, and `message`, null. Where no angle carries it there are only `CL`, `alpha`,
-null, and `message`, which says why.
+null, and `message`, which says why. With several lifts (T3753) `at_CL` is a list of
+such objects, in the order given.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

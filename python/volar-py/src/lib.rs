@@ -1044,7 +1044,7 @@ impl Prepared {
             stops,
             also_held: true,
             refine,
-            at_cl,
+            at_cl: at_cl.as_slice(),
         };
         let states = match &deflections {
             None => vec![(String::new(), point)],
@@ -1921,7 +1921,7 @@ fn at_cl_item(
     table: &volar_cli::stall_table::StallTable,
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<()> {
-    let Some(at) = &table.at_cl else {
+    let Some(at) = table.at_cl.first() else {
         return Ok(());
     };
     let of = PyDict::new(py);
@@ -3980,7 +3980,7 @@ fn stall_polar<'py>(
         stops,
         also_held: true,
         refine,
-        at_cl,
+        at_cl: at_cl.as_slice(),
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(

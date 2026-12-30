@@ -2353,9 +2353,11 @@ pub enum Command {
         /// polars carry this lift coefficient, between the angles of --alpha:
         /// the one nearest to 0, so before the stall. It comes on stderr and in
         /// --json with the drag, the moment, how many strips stall and the
-        /// deflection of --cm-zero's control there
-        #[arg(long = "at-cl", value_name = "CL", value_parser = finite, allow_negative_numbers = true)]
-        at_cl: Option<f64>,
+        /// deflection of --cm-zero's control there. Several, as --alpha takes
+        /// them, such as 0.4,0.6,0.8 for several speeds: a line for each, and
+        /// a list in --json
+        #[arg(long = "at-cl", value_name = "LIST", value_parser = angles_arg, allow_hyphen_values = true)]
+        at_cl: Option<AngleList>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
