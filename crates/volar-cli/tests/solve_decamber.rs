@@ -89,16 +89,17 @@ fn pinned(deg: u32) -> String {
 /// The block's last line (T2997) with the lift and drag of `volar stall`'s
 /// row at `deg` degrees, swept a degree at a time.
 fn totals_line(dir: &Path, deg: u32) -> String {
-    let (cl, cd) = stall_row(dir, "full.polars", deg);
-    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n")
+    let [cl, cd, wake] = stall_row(dir, "full.polars", deg);
+    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n")
 }
 
-/// `CL` and `CDvis` of `volar stall`'s row at `deg` degrees.
-fn stall_row(dir: &Path, side: &str, deg: u32) -> (f64, f64) {
+/// `CL`, `CDvis` and (T3730) `CDind` of `volar stall`'s row at `deg` degrees.
+fn stall_row(dir: &Path, side: &str, deg: u32) -> [f64; 3] {
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(dir)
         .args(["stall", "b737.avl", "--mach=0.78", "--control=elevator=0"])
+        .arg("--induced-drag")
         .args([
             format!("--polars={side}"),
             format!("--alpha=0:{deg}:{}", deg + 1),
@@ -114,7 +115,7 @@ fn stall_row(dir: &Path, side: &str, deg: u32) -> (f64, f64) {
         let k = head.iter().position(|h| *h == name).unwrap();
         row[k].parse().unwrap()
     };
-    (cell("CL"), cell("CDvis"))
+    ["CL", "CDvis", "CDind"].map(cell)
 }
 
 #[test]
@@ -238,8 +239,9 @@ fn the_json_has_the_librarys_numbers() {
         .unwrap();
         let margins = volar_aero::decamber::stall_margins(&want.sections, &want.solution);
         assert_eq!(got["CL"].as_f64(), Some(want.cl));
-        // T2997: the lift and the drag of `volar stall`'s row, bit for bit.
-        let numbers = (got["CL"].as_f64().unwrap(), got["CDvis"].as_f64().unwrap());
+        // T2997, T3730: the lift and both drags of `volar stall`'s row, bit for bit.
+        let numbers = ["CL", "CDvis", "CDind"].map(|key| got[key].as_f64().unwrap());
+        assert!(numbers[2] > 0.0, "{numbers:?}");
         assert_eq!(numbers, stall_row(&dir, side, deg as u32));
         assert_eq!(got["warning"].as_str(), want.warning.as_deref());
         assert_eq!(got["warning"].is_null(), stalled == 0);
@@ -366,6 +368,7 @@ fn the_page_quotes_the_block() {
         "stalled",
         "no polar",
         "CDvis",
+        "CDind",
     ] {
         assert!(page.contains(&format!("`{column}`")), "{column}");
     }
@@ -499,12 +502,8 @@ fn whole_angles_have_a_block_of_their_own() {
         let stalled = n("margin") < 0.0;
         assert_eq!(row.ends_with("  stalled"), stalled, "{row}");
     }
-    let (cl, cd) = (whole["CL"].as_f64(), whole["CDvis"].as_f64());
-    let last = format!(
-        " VOLAR: CL {:.5}, CDvis {:.5} from the strips\n",
-        cl.unwrap(),
-        cd.unwrap()
-    );
+    let [cl, cd, wake] = ["CL", "CDvis", "CDind"].map(|key| whole[key].as_f64().unwrap());
+    let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n");
     assert!(block.ends_with(&last), "{block}");
 
     std::fs::remove_dir_all(dir).unwrap();
@@ -558,7 +557,7 @@ fn an_all_moving_tail_stalls_as_its_incidence() {
             let far = |got: &Value| {
                 assert_eq!(got["stalled"].is_array(), want["stalled"].is_array());
                 let mut far = 0.0_f64;
-                for key in ["CL", "CDvis"] {
+                for key in ["CL", "CDvis", "CDind"] {
                     far = far.max((got[key].as_f64().unwrap() - want[key].as_f64().unwrap()).abs());
                 }
                 let rows = |v: &Value| v["strips"].as_array().unwrap().clone();
@@ -715,8 +714,8 @@ fn a_trimmed_state_has_the_block() {
         }
         // The last block of the text is the JSON's second state.
         let (text, _) = volar(&whole);
-        let (cl, cd) = (a["CL"].as_f64().unwrap(), a["CDvis"].as_f64().unwrap());
-        let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n");
+        let [cl, cd, wake] = ["CL", "CDvis", "CDind"].map(|key| a[key].as_f64().unwrap());
+        let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n");
         assert!(text.ends_with(&last), "{text}");
         assert_eq!(text.matches(" VOLAR decambering").count(), 2);
     }

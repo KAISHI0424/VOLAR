@@ -418,7 +418,9 @@ Each case holds:
 - `decambered` (T2714), only with `--decamber`: the state with its strips
   decambered onto their section polars ([decambering.md](decambering.md)):
   `CL`, the airplane's lift coefficient from the strips, and `CDvis`, its
-  profile drag coefficient (T2997), as `volar stall` gives them; `stalled`,
+  profile drag coefficient (T2997), as `volar stall` gives them; `CDind`, the
+  induced drag coefficient of that lift (T3730), as `volar stall
+  --induced-drag` gives it; `stalled`,
   the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
   solution follows past stall, as stderr says it (null before stall); and
