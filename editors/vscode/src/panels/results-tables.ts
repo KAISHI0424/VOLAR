@@ -1037,6 +1037,29 @@ function shearTables(answer: unknown, num: (v: unknown, d: number) => string): T
   ];
 }
 
+/** T3781: the title of the folded table with the textbook's formula of each mode. */
+export const FORMULAS_TABLE = "Modes by the textbook's formulas";
+
+/**
+ * T3781: the rows of `volar modes --closed-forms`' table, `[mode, real, imag,
+ * off by]`: a pair once, and under the phugoid its form with the lag; none
+ * from an older `volar`.
+ */
+export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number) => string): string[][] {
+  const row = (label: string, f: Json) => {
+    const off = num(typeof f.off_by === "number" ? 100 * f.off_by : f.off_by, 1);
+    return [label, num(f.re, 5), num(f.im, 5), off === "-" ? off : `${off} %`];
+  };
+  return modes.flatMap((k) => {
+    if (typeof k.closed_form !== "object" || k.closed_form === null || Number(k.im) < 0) {
+      return [];
+    }
+    const form = obj(k.closed_form);
+    const lag = typeof form.with_lag === "object" && form.with_lag !== null ? obj(form.with_lag) : null;
+    return [row(modeLabel(k.name), form), ...(lag === null ? [] : [row(`${modeLabel(k.name)} with lag`, lag)])];
+  });
+}
+
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
 const MODE_LABELS: Readonly<Record<string, string>> = {
   short_period: "short period",
@@ -1632,6 +1655,18 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T1640: with the steady motion the modes are about (an older `volar` doesn't give it).
       ...(typeof m.motion === "object" && m.motion !== null ? { animated: true as const } : {}),
     });
+    const formulas = formulaRows(m.modes as Json[], said);
+    if (formulas.length > 0) {
+      tables.push({
+        title: FORMULAS_TABLE,
+        columns: ["mode", "real", "imag", "off by"],
+        rows: formulas,
+        caption:
+          "Off by: the distance from the mode's own eigenvalue, over that one's size. " +
+          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted.",
+        folded: true,
+      });
+    }
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {
       if (Array.isArray(k.vector)) {

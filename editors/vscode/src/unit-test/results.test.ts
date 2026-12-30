@@ -34,6 +34,7 @@ import {
   DOWNWASH_TABLE,
   POLARS_TABLE,
   WHOLE_ANGLES_TABLE,
+  FORMULAS_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
   SHEAR_TABLE,
@@ -202,7 +203,14 @@ test("a failed run: the error, no tables; no derivatives: FT tables only", () =>
 test("bd modes table, exact", () => {
   const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
   const r = resultTables(a, 1);
-  assert.strictEqual(r.tables[r.tables.length - 1].title, MODES_TABLE);
+  // T3781: the folded table of the textbook's formulas is after it.
+  assert.deepStrictEqual(
+    r.tables.slice(-2).map((t) => [t.title, t.folded]),
+    [
+      [MODES_TABLE, undefined],
+      [FORMULAS_TABLE, true],
+    ],
+  );
   assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
   const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
   assert.deepStrictEqual(only.tables, []);
@@ -342,10 +350,10 @@ test("a caption goes with the copies and the report", async () => {
   const lastRow = t.rows[t.rows.length - 1].map(csvCell).join(",");
   assert.ok(csv.includes(`${lastRow}\r\n${csvCell(note)}\r\n`), csv);
   assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
-  // The modes table is the last: the export is the plain one plus that line.
-  assert.strictEqual(r.tables[r.tables.length - 1], t);
+  // The export is the plain one plus that line.
   const bare = resultsCsv({ ...r, tables: r.tables.map((x) => (x === t ? { ...x, caption: undefined } : x)) });
-  assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
+  assert.strictEqual(csv.split(`${csvCell(note)}\r\n`).length, 2);
+  assert.strictEqual(csv.replace(`${csvCell(note)}\r\n`, ""), bare);
   assert.ok(!resultsCsv(full).includes("no mode named"));
 });
 
@@ -1241,6 +1249,39 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
   );
 });
 
+// T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
+test("T3781: the textbook's formulas of the modes, a pair once", () => {
+  type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };
+  const modesOf = (name: string) =>
+    structuredClone((load(name) as unknown as { modes: { cases: { modes: Mode[] }[] } }).modes);
+  const table = (modes: ReturnType<typeof modesOf>) =>
+    resultTables({ ...load("bd"), modes } as unknown as RunAnswer, 1).tables.find((t) => t.title === FORMULAS_TABLE);
+  // vanilla's Dutch roll formula gives two real roots: a whole size away.
+  assert.deepStrictEqual(table(modesOf("vanilla-modes"))?.rows, [
+    ["roll", "-1.95171", "0.00000", "11.5 %"],
+    ["short period", "-1.25304", "0.73801", "3.9 %"],
+    ["spiral", "-0.05274", "0.00000", "1.7 %"],
+    ["phugoid", "-0.05135", "0.23388", "11.3 %"],
+    ["phugoid with lag", "-0.02467", "0.24273", "1.9 %"],
+    ["Dutch roll", "0.29531", "0.00000", "101.8 %"],
+  ]);
+  // Every number is a distance that the mode's own row gives again.
+  for (const name of ["bd-modes", "vanilla-modes"]) {
+    for (const m of modesOf(name).cases[0].modes) {
+      const f = m.closed_form as { re: number; im: number; off_by: number };
+      const off = Math.hypot(f.re - m.re, f.im - m.im) / Math.hypot(m.re, m.im);
+      assert.ok(Math.abs(off - f.off_by) < 1e-12, name);
+    }
+  }
+  // An older program's answer has none; a mode without a number says "-".
+  const old = modesOf("bd-modes");
+  old.cases[0].modes.forEach((m) => delete m.closed_form);
+  assert.strictEqual(table(old), undefined);
+  const lost = modesOf("bd-modes");
+  lost.cases[0].modes[0].closed_form = { re: "NaN", im: "NaN", off_by: "NaN" };
+  assert.deepStrictEqual(table(lost)?.rows[0], ["roll", "-", "-", "-"]);
+});
+
 // T1634: bd case 1's mode shapes (crates/volar-lsp/tests/run/bd-mode-shapes.json,
 // checked against `volar modes --json` in crates/volar-cli/tests/lsp_run.rs),
 // folded under the modes table, each normalised to its largest angle state.
@@ -1260,7 +1301,8 @@ test("bd short-period and Dutch-roll shapes, exact", () => {
   } as unknown as RunAnswer;
   const r = resultTables(withVectors, 1);
   const k = r.tables.findIndex((t) => t.title === MODES_TABLE);
-  const shapeTables = r.tables.slice(k + 1, k + 9);
+  assert.strictEqual(r.tables[k + 1].title, FORMULAS_TABLE);
+  const shapeTables = r.tables.slice(k + 2, k + 10);
   assert.deepStrictEqual(
     shapeTables.map((t) => t.title),
     modes.map((m, i) => modeShapeTitle(i, m.name)),
