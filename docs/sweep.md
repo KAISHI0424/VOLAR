@@ -176,7 +176,7 @@ the system's own message, which differs between systems.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
 6. A named polars file must read (T2992): ``line 5: polars file gone.polars: ...``.
-7. A stall column (`stall_margin`, `stalled_strips`) needs `polars` in `[sweep]` (T3667): ``line 11: column `stall_margin` needs section polars ([sweep] `polars`)``.
+7. A stall column (`stall_margin`, `stalled_strips`, `made_up_strips`) needs `polars` in `[sweep]` (T3667): ``line 11: column `stall_margin` needs section polars ([sweep] `polars`)``.
 8. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`, `roll_spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 9. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
@@ -249,7 +249,7 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
   `wave_drag` (a positive number) need it, and so does `extend_polars`
   (T3674, `true` or `false`), whose `true` also needs one of the columns
-  `stall_margin` and `stalled_strips`. It can't go with
+  `stall_margin`, `stalled_strips` and `made_up_strips`. It can't go with
   `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
@@ -576,10 +576,12 @@ solution isn't found, the two cells hold `NaN` and the rest of the row stays:
 `volar solve --decamber` at that state says why. Polars that end soon after their
 section's stall, as measured ones mostly do, leave such cells past the wing's.
 `extend_polars = true` beside `polars` (T3674) carries them on to 90 degrees for
-these two columns, as `volar trim --decamber --extend-polars` does, and the
+these columns, as `volar trim --decamber --extend-polars` does, and the
 sweep's note says above which angle they are made up (`extended_polars` of `volar
 check --json`, `volar sweep --dry-run --json` and Python's `volar.check_sweep` and
-`volar.sweep_points`, T3679); the drag and the moments of the other
+`volar.sweep_points`, T3679). The column `made_up_strips` (T3694) counts the strips
+at each point that see such an angle: a sweep where it stays 0 never left the
+polars' own ends, and its other stall columns owe nothing to the formulas. The drag and the moments of the other
 columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
 and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.

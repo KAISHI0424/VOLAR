@@ -1986,13 +1986,15 @@ impl GeometryPolars {
     }
 }
 
-/// The strips' least stall margin (degrees) with its strip, and how many
-/// stall ([`crate::strip_stall::least_margin`]); or why there is none.
-type StallState = Result<(Option<(usize, f64)>, usize), String>;
+/// The strips' least stall margin (degrees) with its strip, how many stall
+/// ([`crate::strip_stall::least_margin`]) and (T3694) how many see an angle past
+/// their own polar's ends, 0 where that isn't asked for; or why there is none.
+type StallState = Result<(Option<(usize, f64)>, usize, usize), String>;
 
 impl GeometryPolars {
     /// T3667: how far the strips are from stall at `point`, with the design
-    /// changes `deldes`, as `volar solve --decamber` solves it.
+    /// changes `deldes`, as `volar solve --decamber` solves it; with `count` also
+    /// the strips on the part of a polar that `base` carried on.
     fn stall(
         &self,
         prepared: &crate::Prepared,
@@ -2001,18 +2003,27 @@ impl GeometryPolars {
             &volar_geom::mesh::Mesh,
             &crate::decamber::StripCamber,
         ),
-        flaps: &[crate::side_flaps::SideFlap],
+        (base, count): (&PolarBase, bool),
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> StallState {
+        use crate::extend_polars::{made_up, own_ends};
         use crate::strip_stall::{least_margin, polars_of_strips, raised_to};
         let at = (point.mach, &point.delcon[..]);
         let span = self.carried.as_ref().unwrap_or(&self.span);
-        let sections = polars_of_strips((file, mesh), (span, flaps), &self.reynolds, at)?;
+        let sections =
+            polars_of_strips((file, mesh), (span, base.stall_flaps()), &self.reynolds, at)?;
         let twisted = (deldes.iter().any(|d| *d != 0.0)).then(|| prepared.clone().twisted(deldes));
         let prepared = twisted.as_ref().unwrap_or(prepared);
         let (state, _) = raised_to(prepared, (mesh, camber), &sections.sections, point)?;
-        Ok(least_margin(&sections.sections, &state))
+        let (least, stalled) = least_margin(&sections.sections, &state);
+        let made_up = if count && self.carried.is_some() {
+            let own = own_ends((file, mesh), (&self.span, &base.flaps), &self.reynolds, at)?;
+            made_up(&sections.sections, &own, &state).len()
+        } else {
+            0
+        };
+        Ok((least, stalled, made_up))
     }
 }
 
@@ -2510,7 +2521,7 @@ pub(crate) fn run_file_value(
 /// [`crate::polar::CLAMPED_COLUMN`]: the strips at the point's state on their
 /// own section polars ([`crate::strip_stall::raised_to`]), as
 /// `volar solve --decamber` has them after a trim. Where that doesn't solve,
-/// as with polars that end before the angles the strips see, the two cells
+/// as with polars that end before the angles the strips see, these cells
 /// hold `NaN`, as a mode column's do for a mode the point doesn't have, and
 /// the rest of the row stays.
 ///
@@ -2927,8 +2938,7 @@ fn trimmed_csv(
         deldes: Vec<f64>,
         totals: crate::totals::Totals,
     }
-    // T3667: the flap tables of the stall columns.
-    let flaps = polars.map_or(&[][..], PolarBase::stall_flaps);
+    let count_made_up = stall.iter().any(|&k| STALL_COLUMNS[k] == "made_up_strips");
     type Camber = Option<Result<crate::decamber::StripCamber, SolveError>>;
     let solve_row = |shared: &Shared<'_>,
                      setup: Option<&Setup>,
@@ -2940,7 +2950,7 @@ fn trimmed_csv(
             edited,
             mesh,
             thickness,
-            polars,
+            polars: on_mesh,
             ..
         } = shared;
         let refs = crate::exec::references(&edited.header);
@@ -2959,11 +2969,11 @@ fn trimmed_csv(
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let polars = match polars.as_ref().map(Result::as_ref).transpose() {
+        let on_mesh = match on_mesh.as_ref().map(Result::as_ref).transpose() {
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let r = match polars {
+        let r = match on_mesh {
             // T2992: as `volar trim --polars`.
             Some(p) => (p.trim(
                 prepared,
@@ -3004,14 +3014,15 @@ fn trimmed_csv(
                     cells.extend(read.wave_share.map(|s| s.to_string()));
                     cells.push(read.clamps.len().to_string());
                 }
-                if let (Some(p), Some(Ok(camber))) = (polars, camber) {
+                if let (Some(base), Some(p), Some(Ok(camber))) = (polars, on_mesh, camber) {
                     let model = (edited, mesh, camber);
-                    let state = p.stall(prepared, model, flaps, &t.point, &deldes);
+                    let state = p.stall(prepared, model, (base, count_made_up), &t.point, &deldes);
                     cells.extend(stall.iter().map(|&k| match (&state, STALL_COLUMNS[k]) {
-                        (Ok((least, _)), "stall_margin") => {
+                        (Ok((least, ..)), "stall_margin") => {
                             least.map_or(f64::NAN, |(_, m)| m).to_string()
                         }
-                        (Ok((_, stalled)), _) => stalled.to_string(),
+                        (Ok((_, stalled, _)), "stalled_strips") => stalled.to_string(),
+                        (Ok((_, _, made_up)), _) => made_up.to_string(),
                         (Err(_), _) => f64::NAN.to_string(),
                     }));
                 } else {

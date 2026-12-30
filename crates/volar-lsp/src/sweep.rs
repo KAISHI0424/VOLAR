@@ -879,7 +879,7 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
             "add Lock's wave drag with this technology factor: 0.87, or 0.95 for supercritical sections (with polars)"
         }
         ("[sweep]", "extend_polars") => {
-            "true or false: polars that end past stall go on to 90 deg for stall_margin and stalled_strips (volar trim --extend-polars)"
+            "true or false: polars that end past stall go on to 90 deg for stall_margin, stalled_strips and made_up_strips (volar trim --extend-polars)"
         }
         (_, "values") => "an explicit list of values",
         (_, "start") => "the first value of a range",
@@ -3788,7 +3788,7 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 51;
+const OTHER_COLUMNS: usize = 52;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
@@ -3798,7 +3798,7 @@ const OTHER_COLUMNS: usize = 51;
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; 25] = [
+    const OUTPUTS: [&str; 26] = [
         "CL",
         "CD",
         "CY",
@@ -3824,6 +3824,7 @@ pub fn column_names() -> Vec<String> {
         volar_io::sweep::MESH_ERRORS[1],
         STALL_COLUMNS[0],
         STALL_COLUMNS[1],
+        STALL_COLUMNS[2],
     ];
     const MODES: [&str; 6] = [
         "short_period",
@@ -3944,6 +3945,10 @@ pub fn column_meaning(column: &str) -> String {
         }
         "stalled_strips" => {
             "how many strips are past their section's largest lift (needs `polars` in [sweep])"
+        }
+        // T3694.
+        "made_up_strips" => {
+            "how many strips see an angle past their own polar's ends, where `extend_polars` made it up (needs `polars` in [sweep])"
         }
         // T3312.
         "neutral_point" => "the x of the neutral point (AVL's Xnp), Lunit",

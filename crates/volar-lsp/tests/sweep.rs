@@ -387,7 +387,11 @@ fn the_polars_keys() {
         let want = volar_io::sweep::EXTEND_NEEDS_STALL.to_string();
         assert_eq!(of(&format!("{on}{columns}\n")), [(3, want)], "{columns}");
     }
-    for columns in ["[\"stall_margin\"]", "[\"CL\", \"stalled_strips\"]"] {
+    for columns in [
+        "[\"stall_margin\"]",
+        "[\"CL\", \"stalled_strips\"]",
+        "[\"made_up_strips\"]",
+    ] {
         assert_eq!(of(&format!("{on}{columns}\n")), [], "{columns}");
     }
     let off = on.replace("true", "false") + "[\"CL\"]\n";
@@ -646,7 +650,7 @@ fn stall_columns_without_polars_get_their_line() {
             "[sweep]\nmodel = \"plane.avl\"\n{keys}\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n[output]\n"
         )
     };
-    for column in ["stall_margin", "stalled_strips"] {
+    for column in volar_io::sweep::STALL_COLUMNS {
         let columns = format!("columns = [\"CL\",\n  \"{column}\"]\n");
         let d = sweep_diagnostics(&(head("") + &columns));
         assert_eq!(d.len(), 1, "{d:?}");

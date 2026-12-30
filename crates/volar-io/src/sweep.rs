@@ -142,8 +142,10 @@ pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
 /// T3667: the `[output]` columns of a sweep with section polars that say how
 /// far the wing is from stall: the least stall margin of its strips (degrees,
 /// negative past a section's largest lift) and how many strips are stalled, as
-/// `volar solve --polars FILE --decamber` gives them for the point's state.
-pub const STALL_COLUMNS: [&str; 2] = ["stall_margin", "stalled_strips"];
+/// `volar solve --polars FILE --decamber` gives them for the point's state; and
+/// (T3694) how many see an angle past their own polar's ends, where only
+/// `extend_polars` has made it up.
+pub const STALL_COLUMNS: [&str; 3] = ["stall_margin", "stalled_strips", "made_up_strips"];
 
 /// T3667: why a sweep with the column `column` of [`STALL_COLUMNS`] and without
 /// section polars is refused.
@@ -154,8 +156,7 @@ pub fn stall_needs_polars(column: &str) -> String {
 
 /// T3674: why a sweep with `extend_polars = true` and without one of the
 /// [`STALL_COLUMNS`] is refused: its other columns read the tables as they are.
-pub const EXTEND_NEEDS_STALL: &str =
-    "`extend_polars` needs one of the [output] columns `stall_margin` and `stalled_strips`";
+pub const EXTEND_NEEDS_STALL: &str = "`extend_polars` needs one of the [output] columns `stall_margin`, `stalled_strips` and `made_up_strips`";
 
 impl SweepFile {
     /// Whether one of the [`STALL_COLUMNS`] is asked for.

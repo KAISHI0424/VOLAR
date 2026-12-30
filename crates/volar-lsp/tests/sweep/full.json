@@ -26,6 +26,7 @@
     "CDind_mesh_error",
     "stall_margin",
     "stalled_strips",
+    "made_up_strips",
     "CLb",
     "CLp",
     "CLq",
