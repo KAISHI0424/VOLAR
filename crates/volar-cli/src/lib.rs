@@ -55,6 +55,7 @@ pub mod shear_json;
 pub mod solve_json;
 pub mod stall_deflections;
 pub mod stall_table;
+pub mod stall_yaw;
 pub mod strip_polars;
 pub mod survey;
 pub mod sweep_best;

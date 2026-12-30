@@ -16,11 +16,11 @@ use volar_aero::camber::{camber_moment, control_moment};
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
-    StateVariable, StripCamber, StripSection, flapped_derivative, other_deflections, stall_margins,
-    stall_margins_down, stall_onset, stall_onset_down, stall_sweep, stall_sweep_held,
-    state_derivative,
+    StateDerivative, StateVariable, StripCamber, StripSection, flapped_derivative,
+    other_deflections, stall_margins, stall_margins_down, stall_onset, stall_onset_down,
+    stall_sweep, stall_sweep_held, state_derivative,
 };
-use volar_aero::polar::{SpanPolars, strip_weights};
+use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::StripSections;
 use volar_aero::{OperatingPoint, Prepared};
@@ -32,6 +32,7 @@ use crate::decambered::{
     strip_induced_drag, strip_moment, strips,
 };
 use crate::modes_json::number;
+use crate::stall_yaw::YawState;
 use crate::strip_polars::strip_runs;
 
 /// The onset angle is found to this many degrees.
@@ -109,6 +110,16 @@ pub const DAMPING: &str = "Clp";
 #[must_use]
 pub fn control_column(name: &str) -> String {
     format!("Cl_d({name})")
+}
+
+/// The yawing moment's column with `--damping` (T3703), after the rolling
+/// moment's; one [`yaw_column`] per control follows it.
+pub const YAW: &str = "Cnp";
+
+/// The column of the yawing moment per degree of the control `name`.
+#[must_use]
+pub fn yaw_column(name: &str) -> String {
+    format!("Cn_d({name})")
 }
 
 /// The columns with `--autorotation` (T3382), before the message: for the
@@ -195,17 +206,21 @@ pub struct WithinStops {
     pub states: (usize, usize),
 }
 
-/// The rolling moment's derivatives at a decambered state (T3010), in AVL's
-/// stability axes, as `volar derivs` prints them.
+/// The rolling and the yawing moment's derivatives at a decambered state
+/// (T3010, T3703), in AVL's stability axes, as `volar derivs` prints them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RollDerivatives {
     /// `Clp`: per unit `p'b/2V`, the roll rate about the stability axis.
     pub clp: f64,
     /// `Cl_d`: per degree of each control of [`RollTable::controls`].
     pub controls: Vec<f64>,
+    /// `Cnp`: the yawing moment per unit `p'b/2V` ([`crate::stall_yaw`]).
+    pub cnp: f64,
+    /// `Cn_d`: the yawing moment per degree of each control.
+    pub yaw: Vec<f64>,
 }
 
-/// The rolling moment's derivatives over a sweep.
+/// The rolling and the yawing moment's derivatives over a sweep.
 #[derive(Debug, Clone)]
 pub struct RollTable {
     /// The controls (from 0), each with a column.
@@ -325,7 +340,29 @@ pub fn sections_around(
     (below, above, down + up)
 }
 
-/// The rolling moment's derivatives at the decambered state `solution` of
+/// The strips' derivatives with `variable` at the decambered state `at` of
+/// `point` (its sections and solution), a control's with the sections `around`
+/// it where its deflection changes the strips' polars (T3019); `None` where
+/// the strips' equations have no slope.
+#[must_use]
+pub fn derivative_of(
+    (prep, mesh, camber): (&Prepared, &Mesh, &StripCamber),
+    point: &OperatingPoint,
+    (sections, solution): (&[Option<StripSection>], &Decambered),
+    variable: StateVariable,
+    around: Option<&SectionsAround>,
+) -> Option<StateDerivative> {
+    let d = match (around, variable) {
+        (Some((below, above, apart)), StateVariable::Control(k)) => {
+            let around = (&below[..], &above[..], *apart);
+            flapped_derivative(prep, mesh, camber, point, sections, solution, k, around)
+        }
+        _ => state_derivative(prep, mesh, camber, point, sections, solution, variable),
+    };
+    d.ok()
+}
+
+/// The moments' derivatives at the decambered state `solution` of
 /// `point`, with a value for each control (from 0) of `controls`; `None`
 /// where the strips' equations have no slope. `around` gives the sections of
 /// a control whose deflection changes the strips' polars (T3019).
@@ -335,31 +372,41 @@ pub fn roll_derivatives(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
     camber: &StripCamber,
+    weights: &[StripWeight],
     point: &OperatingPoint,
     sections: &[Option<StripSection>],
     solution: &Decambered,
     controls: &[usize],
     around: &dyn Fn(usize) -> Option<SectionsAround>,
 ) -> Option<RollDerivatives> {
-    let along = |k: usize| {
-        let d = match around(k) {
-            Some((below, above, apart)) => {
-                let around = (&below[..], &above[..], apart);
-                flapped_derivative(prep, mesh, camber, point, sections, solution, k, around)
-            }
-            None => {
-                let control = StateVariable::Control(k);
-                state_derivative(prep, mesh, camber, point, sections, solution, control)
-            }
-        };
-        let r = point.xyz_ref;
-        Some(stability_roll((file, mesh), &d.ok()?.cl, point.alpha, r))
-    };
     let model = (file, mesh);
+    let state = YawState {
+        model,
+        prep,
+        camber,
+        weights,
+        point,
+        sections,
+        solution,
+    };
+    let along = |k: usize| {
+        let around = around(k);
+        let (of, control) = ((prep, mesh, camber), StateVariable::Control(k));
+        let d = derivative_of(of, point, (sections, solution), control, around.as_ref())?;
+        let roll = stability_roll(model, &d.cl, point.alpha, point.xyz_ref);
+        Some((roll, state.control(&d, around.as_ref())))
+    };
     let clp = roll_damping(prep, model, camber, point, sections, solution).ok()?;
+    let of_controls = controls
+        .iter()
+        .map(|&k| along(k))
+        .collect::<Option<Vec<_>>>()?;
+    let (controls, yaw) = of_controls.into_iter().unzip();
     Some(RollDerivatives {
         clp,
-        controls: controls.iter().map(|&k| along(k)).collect::<Option<_>>()?,
+        controls,
+        cnp: state.roll_rate()?,
+        yaw,
     })
 }
 
@@ -584,7 +631,10 @@ pub fn stall_table(
             let model = (file, mesh);
             let own = sections_at(k);
             let around = |k| around(k, at, own);
-            roll_derivatives(prep, model, &camber, at, own, solution, &controls, &around)
+            let (camber, weights) = (&camber, &weights[..]);
+            roll_derivatives(
+                prep, model, camber, weights, at, own, solution, &controls, &around,
+            )
         });
         RollTable {
             states: states.collect(),
@@ -955,7 +1005,9 @@ impl StallTable {
         use volar_io::text::csv_number;
         let names = self.roll.iter().flat_map(|r| {
             let controls = r.names.iter().map(|n| csv_cell(&control_column(n)));
-            std::iter::once(DAMPING.to_string()).chain(controls)
+            let yaw = r.names.iter().map(|n| csv_cell(&yaw_column(n)));
+            let roll = std::iter::once(DAMPING.to_string()).chain(controls);
+            roll.chain(std::iter::once(YAW.to_string())).chain(yaw)
         });
         let names = names.chain(self.spins.iter().map(|_| AUTOROTATION.to_string()));
         let trim = self.trimmed.iter();
@@ -982,9 +1034,11 @@ impl StallTable {
                     .fold(String::new(), |_, r| match &r.states[k] {
                         Some(d) => std::iter::once(&d.clp)
                             .chain(&d.controls)
+                            .chain(std::iter::once(&d.cnp))
+                            .chain(&d.yaw)
                             .map(|&x| csv_number(x) + ",")
                             .collect(),
-                        None => ",".repeat(1 + r.controls.len()),
+                        None => ",".repeat(2 * (1 + r.controls.len())),
                     });
             if let Some(spins) = &self.spins {
                 for side in 0..2 {
@@ -1625,12 +1679,15 @@ impl StallTable {
                 if let Some(r) = &self.roll {
                     let d = r.states[k].as_ref();
                     point["Clp"] = json!(d.map(|d| number(d.clp)));
-                    let of = |i: usize| json!(d.map(|d| number(d.controls[i])));
-                    let controls = r.names.iter().enumerate();
-                    point["Cl_d"] = controls
-                        .map(|(i, name)| (name.clone(), of(i)))
-                        .collect::<serde_json::Map<_, _>>()
-                        .into();
+                    point["Cnp"] = json!(d.map(|d| number(d.cnp)));
+                    let by_control = |of: &dyn Fn(&RollDerivatives) -> &Vec<f64>| {
+                        let of = |i: usize| json!(d.map(|d| number(of(d)[i])));
+                        let controls = r.names.iter().enumerate();
+                        let controls = controls.map(|(i, name)| (name.clone(), of(i)));
+                        Value::from(controls.collect::<serde_json::Map<_, _>>())
+                    };
+                    point["Cl_d"] = by_control(&|d| &d.controls);
+                    point["Cn_d"] = by_control(&|d| &d.yaw);
                 }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();

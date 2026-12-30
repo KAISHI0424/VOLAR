@@ -539,6 +539,31 @@
             ]
           }
         },
+        "Cnp": {
+          "description": "Only with --damping (T3703): the yawing moment coefficient about the stability axis per p'b/2V, nose right positive, from the decambered strips' lift, profile drag and induced drag; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cn_d": {
+          "description": "Only with --damping (T3703): each control's yawing moment coefficient per degree by its name; null without a solution",
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "autorotation": {
           "description": "Only with --autorotation (T3382): the steady roll about the stability axis that a dropped wing settles at, quasi-steady, with the right wing dropped and with the left; null without a solution",
           "oneOf": [

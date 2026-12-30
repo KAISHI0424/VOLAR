@@ -242,12 +242,13 @@ fn the_other_columns_stay() {
     let args = ["wing.avl", "--alpha", "0,20", "--damping"];
     let (_, plain, _) = stall(&wing(), &args);
     let (_, csv, _) = stall(&wing(), &[&args[..], &["--autorotation"]].concat());
-    let start = "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(aileron),";
+    let start =
+        "alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(aileron),Cnp,Cn_d(aileron),";
     let header = format!("{start}{},message", COLUMNS.join(","));
     assert_eq!(csv.lines().next(), Some(&*header));
     for (with, without) in csv.lines().zip(plain.lines()) {
         let with: Vec<&str> = with.split(',').collect();
-        assert_eq!([&with[..9], &with[13..]].concat().join(","), without);
+        assert_eq!([&with[..11], &with[15..]].concat().join(","), without);
     }
     let v = json_of(&wing(), &[&args[..], &["--autorotation"]].concat());
     let mut bare = v.clone();

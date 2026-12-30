@@ -2285,8 +2285,9 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
-        /// volar derivs: past stall both fall as strips stall. For a whole
-        /// airplane (iYsym 0)
+        /// volar derivs: past stall both fall as strips stall. Then the
+        /// yawing moments of the same roll and controls, Cnp and Cn_d(NAME),
+        /// with the strips' drag. For a whole airplane (iYsym 0)
         #[arg(long)]
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at

@@ -7461,7 +7461,8 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
     args = ["--alpha=0,10,16,60", "--polars=stall.polars"]
     case = "--control=elevator=0"
     rows, _, _ = stall_csv("test.avl", *args, case, "--damping", code=1)
-    names = ["Clp", "Cl_d(flap)", "Cl_d(aileron)", "Cl_d(elevator)", "Cl_d(rudder)"]
+    controls = ["flap", "aileron", "elevator", "rudder"]
+    names = ["Clp", *(f"Cl_d({c})" for c in controls), "Cnp", *(f"Cn_d({c})" for c in controls)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         side = {"polars": "stall.polars"}
@@ -7470,7 +7471,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         setup = volar.load("test.avl").prepare(1)
         whole = setup.stall([math.radians(a) for a in degrees], damping=True, **side)
         without = setup.stall([math.radians(a) for a in degrees], **side)
-    assert list(got) == list(rows[0]) and list(got)[7:12] == names
+    assert list(got) == list(rows[0]) and list(got)[7:17] == names
     assert [n for n in got if n not in names] == list(plain)
     assert [n for n in whole if n not in names] == list(without)
     for name in names:
@@ -7478,7 +7479,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         assert np.array_equal(got[name], want, equal_nan=True), name
         assert np.array_equal(whole[name], want, equal_nan=True), name
         assert np.isnan(want).tolist() == [False, False, False, True]
-    assert got["Clp"][0] < -0.4 and got["Clp"][2] > 0
+    assert got["Clp"][0] < -0.4 and got["Clp"][2] > 0 and got["Cnp"][0] < 0
 
     monkeypatch.chdir(ROOT / "tests/data/flap-tables")
     _, notes, _ = stall_csv("wing.avl", "--alpha=0", "--damping")
@@ -7993,7 +7994,7 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
         without = setup.stall(radians, polars="wing.polars")
         calm = setup.stall(radians[:1], polars="wing.polars", autorotation=True)
     assert list(got) == list(rows[0]) and list(got)[7:11] == names
-    assert list(both)[7:13] == ["Clp", "Cl_d(aileron)", *names]
+    assert list(both)[7:15] == ["Clp", "Cl_d(aileron)", "Cnp", "Cn_d(aileron)", *names]
     assert [n for n in got if n not in names] == list(plain)
     # T3417: the least angle from which on every angle has a rate.
     ends = ["autorotation_from", "autorotation_down_from"]
