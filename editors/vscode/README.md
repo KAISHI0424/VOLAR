@@ -591,6 +591,9 @@ about: the foremost loading gives the least lift.
 at each of the deflections typed beside it, `0,10,20` or `0:20:3`, as `volar
 stall --control` works them out. The number at the end of a line is its angle,
 and the words above the plot give each one's largest lift and where stall starts.
+They also say when the side file has no flap table for that control: its strips
+then stall as the section as drawn does, and the largest lift is not the flapped
+wing's.
 
 **carry the polars on** goes past the last angle of polars that end past stall,
 to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
