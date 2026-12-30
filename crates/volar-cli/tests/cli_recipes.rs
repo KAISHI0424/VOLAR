@@ -193,7 +193,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 173);
+    assert_eq!(list.len(), 176);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -276,6 +276,13 @@ fn every_recipe_runs() {
     for f in ["wing.avl", "wing.run", "wing.polars", "polar.csv"] {
         std::fs::copy(from.join(f), dir.join("dropped-wing").join(f)).unwrap();
     }
+    // T3673: the wing with a polar for each flap setting.
+    let from = workspace_root().join("tests/data/flap-tables");
+    std::fs::create_dir(dir.join("flap-wing")).unwrap();
+    for f in std::fs::read_dir(from).unwrap() {
+        let f = f.unwrap();
+        std::fs::copy(f.path(), dir.join("flap-wing").join(f.file_name())).unwrap();
+    }
     // T2591: the trimmed polar's sweep file, the one the page shows.
     let sweep =
         std::fs::read_to_string(workspace_root().join("tests/data/recipes/trimmed-polar.toml"))
@@ -314,6 +321,8 @@ fn every_recipe_runs() {
         // T3394: a design variable, and its angles.
         ("tip-twist.toml", "toml"),
         ("tip-angles.toml", "toml"),
+        // T3673: the stall margin with the flap.
+        ("flap-stall.toml", "toml"),
     ] {
         let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
             .unwrap()
@@ -426,6 +435,7 @@ fn every_recipe_runs() {
     drag_dimensions(&page, &dir);
     strongest_dimension(&page, &dir);
     least_sweep_angle(&page, &dir);
+    stall_margin_of_flaps(&page, &dir);
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
     dropped_wing(&page, &dir, &ran);
@@ -1517,6 +1527,60 @@ fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
     ));
     assert_eq!(most(&held), 6);
     assert!(held[..17].iter().all(|r| r[4] > -25.0) && held[20][4] < -25.0);
+}
+
+/// T3673: the page's table is the sweep's, `--first` finds the first row past
+/// the stall at each setting, and `volar stall` has the stall between that row
+/// and the one before it.
+fn stall_margin_of_flaps(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("flap-stall.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(
+        (t.rows.len(), &t.parameters[..]),
+        (57, &["flap".to_string(), "alpha".into()][..])
+    );
+    let at = |name: &str| t.outputs.iter().position(|o| o == name).unwrap();
+    let (cl, margin) = (at("CL"), at("stall_margin"));
+    let row = |flap: usize, alpha: usize| t.rows[19 * flap + alpha].result.as_ref().unwrap();
+    let mut table = String::new();
+    for alpha in [0, 8, 13, 14, 15, 16, 17] {
+        table += &format!("| {alpha} |");
+        for flap in 0..3 {
+            let r = row(flap, alpha);
+            table += &format!(" {:.3} | {:.1} |", r[cl], r[margin]);
+        }
+        table += "\n";
+    }
+    assert!(page.contains(&format!("{table}\n")), "{table}");
+    let out = run(
+        dir,
+        "volar sweep --summary flap-stall.csv --first stall_margin=0 --per flap",
+    );
+    let first: Vec<String> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(first, ["0 17", "10 16", "20 15"]);
+    for (flap, past) in [(0, 17), (10, 16), (20, 15)] {
+        let line = format!(
+            "volar stall flap-wing/wing.avl --alpha 0:18:19 --control flap={flap} -o flap-stall-{flap}-again.csv"
+        );
+        let said = String::from_utf8(run(dir, &line).stderr).unwrap();
+        let (_, after) = said.split_once("stall starts at alpha ").expect("an onset");
+        let onset: f64 = after.split_once(" deg").unwrap().0.parse().unwrap();
+        assert!(
+            onset > f64::from(past - 1) && onset <= f64::from(past),
+            "{flap}: {onset}"
+        );
+        let k = usize::try_from(past).unwrap();
+        let j = usize::try_from(flap / 10).unwrap();
+        assert!(row(j, k)[margin] < 0.0 && row(j, k - 1)[margin] > 0.0);
+        if flap == 20 {
+            assert!(page.contains(&format!("the first stalled strip at {onset:.2} degrees")));
+        }
+    }
 }
 
 /// T2688: the least sweep angle the page names is the first row of the sweep

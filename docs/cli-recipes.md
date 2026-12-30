@@ -2224,6 +2224,67 @@ the elevator has to go to -29.3, and held there the lift never comes back to tha
 the stall. With a stop at -25 the nose falls before that, and the airplane
 leaves the deep stall by itself.
 
+## How much stall margin do the flaps leave?
+
+A flap adds lift and brings the stall to a smaller angle. A sweep file shows both
+at once: with section polars its column `stall_margin` holds the degrees left to
+the first stalled strip, negative past the stall, and `stalled_strips` counts
+those past it (see [sweep.md](sweep.md#where-the-stall-starts)). The wing here has
+a flap on its outer half and a polar for each flap setting, with the line `flap flap,
+0 = up.csv; 10 = ten.csv; 20 = twenty.csv` in `wing.polars`:
+
+```toml
+# How far from stall the wing is at each angle, with the flap at three settings.
+[sweep]
+model = "flap-wing/wing.avl"
+polars = "flap-wing/wing.polars"
+
+[[parameter]]
+path = "flap"
+values = [0, 10, 20]
+
+[[parameter]]
+path = "alpha"
+start = 0
+stop = 18
+step = 1
+
+[output]
+columns = ["CL", "stall_margin", "stalled_strips"]
+```
+
+```console
+$ volar sweep flap-stall.toml -o flap-stall.csv
+$ volar sweep --summary flap-stall.csv --first stall_margin=0 --per flap
+```
+
+The second command prints the first row past the stall at each setting: 17
+degrees with the flap up, 16 at 10 degrees and 15 at 20. Some of the 57 rows:
+
+| Alpha | CL, flap 0 | Margin | CL, flap 10 | Margin | CL, flap 20 | Margin |
+|-------|------------|--------|-------------|--------|-------------|--------|
+| 0 | 0.000 | 14.0 | 0.200 | 12.7 | 0.400 | 11.4 |
+| 8 | 0.636 | 7.2 | 0.832 | 6.3 | 1.026 | 5.0 |
+| 13 | 1.022 | 3.0 | 1.211 | 2.3 | 1.398 | 1.0 |
+| 14 | 1.097 | 2.2 | 1.285 | 1.5 | 1.470 | 0.2 |
+| 15 | 1.172 | 1.3 | 1.358 | 0.7 | 1.541 | -3.4 |
+| 16 | 1.246 | 0.5 | 1.430 | -0.9 | 1.612 | -3.7 |
+| 17 | 1.319 | -1.1 | 1.502 | -2.8 | 1.681 | -3.7 |
+
+Compare the settings at one lift, not at one angle. At a `CL` of about 1.02 the wing
+is at 13 degrees with the flap up and has 3.0 degrees left. With the flap at 20 it
+is at 8 degrees and has 5.0 left.
+
+The `CL` of these rows is the lattice's, which goes on rising past the stall. For
+the largest lift and the angle of the first stall to a hundredth of a degree run `volar stall` at
+one setting:
+
+```console
+$ volar stall flap-wing/wing.avl --alpha 0:18:19 --control flap=20 -o flap-stall-20.csv
+```
+
+It finds the first stalled strip at 14.24 degrees.
+
 ## Complete commands with Tab
 
 `volar completions` writes a script that lets your shell complete the commands,
