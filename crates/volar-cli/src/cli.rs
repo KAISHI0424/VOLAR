@@ -2283,6 +2283,13 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Add the induced drag of the strips' lift at every angle, CDind,
+        /// from their wake in the Trefftz plane: past stall the lift along
+        /// the span is another one and this drag may be several times the
+        /// lattice's at the same CL. With CDvis it is the drag of the lifting
+        /// surfaces
+        #[arg(long)]
+        induced_drag: bool,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the

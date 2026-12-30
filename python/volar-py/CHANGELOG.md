@@ -35,6 +35,8 @@ New functions:
 New options:
 
 - `volar.solve(convergence=True)` goes with `polars=`.
+- `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
+  drag of the strips' lift, `CDind`.
 - `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
   moment of a roll, `Cnp`, and of each control, `Cn_d(NAME)`, and the moments of
   a yaw rate, `Clr` and `Cnr`, past stall. `Prepared.stall` then says in

@@ -48,6 +48,8 @@ pub struct State<'a> {
     pub karman_tsien: bool,
     /// `--kappa`: the technology factor of the critical Mach check then.
     pub kappa: Option<f64>,
+    /// `--induced-drag` (T3726): the induced drag of the strips' lift.
+    pub induced: bool,
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
@@ -176,11 +178,13 @@ fn table(
         varied = Some((i, wanted, &list.0));
     }
     // What a table with a row per deflection or per place has no column for.
-    let more_columns = match (state.damping, state.autorotation) {
-        (true, _) => Some("--damping"),
-        (_, true) => Some("--autorotation"),
-        _ => None,
-    };
+    let more_columns = [
+        (state.damping, "--damping"),
+        (state.autorotation, "--autorotation"),
+        (state.induced, "--induced-drag"),
+    ];
+    let more_columns = more_columns.into_iter().find(|(on, _)| *on);
+    let more_columns = more_columns.map(|(_, option)| option);
     if let Some((i, name, list)) = varied {
         if deflections.iter().any(|(j, _)| *j == i) {
             return Err(Some(format!(
@@ -331,6 +335,7 @@ fn table(
             point,
             &radians,
             StallWanted {
+                induced: state.induced,
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,

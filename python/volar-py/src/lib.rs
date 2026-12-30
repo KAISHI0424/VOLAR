@@ -920,6 +920,8 @@ impl Prepared {
     /// 1) past their Korn critical Mach number, `critical_mach_strips`, and
     /// near it, `near_critical_strips`, with a UserWarning naming each kind
     /// (`kappa=` sets the technology factor, 0.87 when left out).
+    /// `induced_drag=True` adds `CDind`, the airplane's induced drag coefficient
+    /// from the strips' lift and their wake.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -973,7 +975,7 @@ impl Prepared {
     /// smaller angles may have more lift; None where there is no angle on both
     /// sides. `refined_least` is the same for `CLmin`, from the larger angle to
     /// the smaller, or None without one.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -985,6 +987,7 @@ impl Prepared {
         polars: std::path::PathBuf,
         karman_tsien: bool,
         kappa: Option<f64>,
+        induced_drag: bool,
         damping: bool,
         autorotation: Rolls,
         cm_zero: Option<Held>,
@@ -1013,6 +1016,7 @@ impl Prepared {
         let name = m.case.avl_path.display().to_string();
         let (cm_zero, stops) = held_control(&m.case.avl, &name, cm_zero)?;
         let wanted = StallWanted {
+            induced: induced_drag,
             damping,
             autorotation: autorotation != Rolls::None,
             faster_rolls: autorotation == Rolls::All,
@@ -1836,7 +1840,7 @@ fn peak_dict<'py>(
     Ok(d)
 }
 
-/// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp`, `Cl_d(NAME)` per control,
+/// With `cm_zero` the array `trim(NAME)` in `d`, with `induced_drag` `CDind`, with `damping` `Clp`, `Cl_d(NAME)` per control,
 /// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`] and the moments of [`SPIN_YAW`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`, and
@@ -1848,13 +1852,17 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, RollDerivatives, SPIN_YAW, YAW, YAW_RATE, control_column,
+        AUTOROTATION, DAMPING, INDUCED, RollDerivatives, SPIN_YAW, YAW, YAW_RATE, control_column,
         trim_column, yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
         let name = trim_column(&trimmed.control);
         d.set_item(name, PyArray1::from_vec(py, cells.collect()))?;
+    }
+    if let Some(induced) = &table.cdind {
+        let cells = induced.iter().map(|x| x.unwrap_or(f64::NAN));
+        d.set_item(INDUCED, PyArray1::from_vec(py, cells.collect()))?;
     }
     if let Some(roll) = &table.roll {
         let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
@@ -3549,7 +3557,8 @@ fn strip_polars<'py>(
 /// `volar stall --trim-with-polars` does. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
 /// gives each strip's numbers and where stall starts; the strips past or near
 /// their critical Mach number are named in a UserWarning only, as those read
-/// past a table's edge are. `damping=True` adds `volar stall --damping`'s
+/// past a table's edge are. `induced_drag=True` adds `CDind`, the induced drag of
+/// the strips' lift (`volar stall --induced-drag`). `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
 /// degree, `Cl_d(NAME)`, the yawing moments `Cnp` and `Cn_d(NAME)` of the
 /// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
@@ -3600,7 +3609,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3614,6 +3623,7 @@ fn stall_polar<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     trim_with_polars: bool,
+    induced_drag: bool,
     damping: bool,
     autorotation: Rolls,
     cm_zero: Option<Held>,
@@ -3640,8 +3650,16 @@ fn stall_polar<'py>(
             "{other}: only one control may have several deflections, and {first} has them"
         )));
     }
-    if let (Some((name, list)), true) = (varied, damping || autorotation != Rolls::None) {
-        let what = if damping { "damping" } else { "autorotation" };
+    let one_only = [
+        (damping, "damping"),
+        (autorotation != Rolls::None, "autorotation"),
+        (induced_drag, "induced_drag"),
+    ];
+    let one_only = one_only
+        .into_iter()
+        .find(|(on, _)| *on)
+        .map(|(_, what)| what);
+    if let (Some((name, list)), Some(what)) = (varied, one_only) {
         return Err(PyValueError::new_err(format!(
             "{what} needs one deflection of {name}: the table over {} has no column for it",
             list.len()
@@ -3657,8 +3675,7 @@ fn stall_polar<'py>(
                 list.len()
             )));
         }
-        if damping || autorotation != Rolls::None {
-            let what = if damping { "damping" } else { "autorotation" };
+        if let Some(what) = one_only {
             return Err(PyValueError::new_err(format!(
                 "{what} needs one cg: the table over {} places has no column for it",
                 places.len()
@@ -3797,6 +3814,7 @@ fn stall_polar<'py>(
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let wanted = StallWanted {
+        induced: induced_drag,
         damping,
         autorotation: autorotation != Rolls::None,
         faster_rolls: autorotation == Rolls::All,

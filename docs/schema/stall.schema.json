@@ -541,6 +541,17 @@
             }
           ]
         },
+        "CDind": {
+          "description": "Only with --induced-drag (T3726): the airplane's induced drag coefficient, on the file's Sref, from the decambered strips' lift and their wake in the Trefftz plane; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "Cm": {
           "description": "The airplane's pitching moment coefficient about the run case's reference point (nose up, on the file's Sref and Cref), from the strips' lift, profile and induced drag at their quarter chords and their polars' own cm (T3060); null without a solution",
           "oneOf": [

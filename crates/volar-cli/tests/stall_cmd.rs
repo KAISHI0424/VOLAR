@@ -1655,6 +1655,7 @@ fn the_force_options_do_not_apply() {
         let (of, polars) = ((&file, &mesh), (&read.span, &read.flaps[..]));
         let alphas = [0.0, 0.1, 0.3];
         let all = StallWanted {
+            induced: true,
             damping: true,
             autorotation: true,
             faster_rolls: true,

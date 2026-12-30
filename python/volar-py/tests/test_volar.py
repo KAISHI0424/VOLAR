@@ -8082,6 +8082,35 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert str(e.value) == want
 
 
+def test_induced_drag_past_stall(monkeypatch):
+    """T3726: `induced_drag=True` of `volar.stall_polar` and `Prepared.stall`:
+    `volar stall --induced-drag`'s column, NaN without a solution, no key
+    without it, and its refusals."""
+    import numpy as np
+
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    degrees = [0.0, 10.0, 20.0, 88.0]
+    rows, _, _ = stall_csv("wing.avl", "--alpha=0,10,20,88", "--induced-drag", code=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.stall_polar("wing.avl", degrees, induced_drag=True)
+        plain = volar.stall_polar("wing.avl", degrees)
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        whole = setup.stall(radians, polars="wing.polars", induced_drag=True)
+        without = setup.stall(radians, polars="wing.polars")
+    assert list(got) == list(rows[0])
+    assert [n for n in got if n != "CDind"] == list(plain)
+    assert [n for n in whole if n != "CDind"] == list(without)
+    want = np.array([float(r["CDind"] or "nan") for r in rows])
+    assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
+    assert np.array_equal(got["CDind"], want, equal_nan=True)
+    assert np.array_equal(whole["CDind"], want, equal_nan=True)
+    for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
+        with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
+            volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+
+
 def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     """T3513: `autorotation="all"` adds `faster_right` and `faster_left`, the
     rates and their `from` of `volar stall --autorotation --json` to the last

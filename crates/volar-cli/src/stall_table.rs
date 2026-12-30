@@ -126,6 +126,9 @@ pub fn yaw_column(name: &str) -> String {
     format!("Cn_d({name})")
 }
 
+/// The column with `--induced-drag` (T3726), after that of [`trim_column`].
+pub const INDUCED: &str = "CDind";
+
 /// The columns with `--autorotation` (T3382), before the message: for the
 /// right wing dropped and then the left, the steady `p'b/2V` and the one from
 /// which the roll drives itself.
@@ -146,6 +149,8 @@ pub fn trim_column(name: &str) -> String {
 /// What a table has at every angle besides the lift curve.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StallWanted {
+    /// The induced drag of the strips' lift (T3726).
+    pub induced: bool,
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
@@ -323,6 +328,10 @@ pub struct StallTable {
     pub onset_down: Result<Option<StallOnset>, String>,
     /// The roll damping and the controls' rolling moments, when asked for.
     pub roll: Option<RollTable>,
+    /// The airplane's induced drag coefficient at each state from its strips'
+    /// lift ([`strip_induced_drag`]), when asked for (T3726); `None` for a
+    /// state that did not solve.
+    pub cdind: Option<Vec<Option<f64>>>,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -681,6 +690,16 @@ pub fn stall_table(
             controls,
         }
     });
+    let cdind = wanted.induced.then(|| {
+        let states = sweep.points.par_iter().zip(&states);
+        let of = states.map(|(p, at)| {
+            let cl = &p.solution.as_ref().ok()?.cl;
+            let cd = strip_induced_drag((file, mesh), cl, at.mach);
+            let cd: Vec<Option<f64>> = cd.into_iter().map(Some).collect();
+            Some(airplane_drag((file, mesh), &cd))
+        });
+        of.collect()
+    });
     // Each search starts from its own state, so they run side by side.
     let spins = wanted.autorotation.then(|| {
         let states = sweep.points.par_iter().zip(&states).enumerate();
@@ -743,6 +762,7 @@ pub fn stall_table(
         onset,
         onset_down,
         roll,
+        cdind,
         spins,
         faster_rolls,
         spin_yaw,
@@ -1058,7 +1078,7 @@ impl StallTable {
     /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
-    /// [`Self::trimmed`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
+    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -1077,6 +1097,7 @@ impl StallTable {
                 .chain(SPIN_YAW)
                 .map(str::to_string)
         }));
+        let names = self.cdind.iter().map(|_| INDUCED.to_string()).chain(names);
         let trim = self.trimmed.iter();
         let names = trim
             .map(|t| csv_cell(&trim_column(&t.control)))
@@ -1094,7 +1115,9 @@ impl StallTable {
             let cell = |x: Option<f64>| x.map_or(String::new(), csv_number);
             let (alpha, lattice) = (csv_number(*alpha), csv_number(self.lattice[k]));
             let trim = self.trimmed.iter();
-            let trim: String = trim.map(|t| cell(t.deflections[k]) + ",").collect();
+            let trim = trim.map(|t| t.deflections[k]);
+            let trim = trim.chain(self.cdind.iter().map(|cd| cd[k]));
+            let trim: String = trim.map(|x| cell(x) + ",").collect();
             let mut more: String =
                 self.roll
                     .iter()
@@ -1858,6 +1881,9 @@ impl StallTable {
                     for (i, name) in YAW_RATE.into_iter().enumerate() {
                         point[name] = json!(d.map(|d| number(d.yaw_rate[i])));
                     }
+                }
+                if let Some(cd) = &self.cdind {
+                    point[INDUCED] = json!(cd[k].map(number));
                 }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();

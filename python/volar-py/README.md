@@ -98,6 +98,7 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
+`induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
 same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;
@@ -370,7 +371,7 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`damping=True` adds `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
+`induced_drag=True` adds the column `CDind` and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
 `autorotation=True` those of `--autorotation` (`"all"` the faster rates too), and `cm_zero="elevator"` the
 column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
 with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
