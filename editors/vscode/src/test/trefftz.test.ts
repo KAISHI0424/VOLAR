@@ -6,7 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { layout } from "./layout";
+import { assertRoomy, layout } from "./layout";
 import { assertCopied, assertPictureOf, unlike } from "./png";
 import type { ResultsReport } from "../panels/results";
 import type { PlotNote } from "../panels/plot";
@@ -92,7 +92,7 @@ suite("Trefftz plane panel", () => {
     const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
     await layout(0.75, 0.25);
     const { place } = await thin;
-    assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "tables"]);
+    assertRoomy(place, ["limits", "options", "tables"]);
     assert.ok(place.content <= place.width, `${place.content} wide in ${place.width}`);
     assert.ok(place.top < 250, `the plot starts ${place.top} pixels down`);
     const wide = drawn("the wide panel", (d) => d.place.width > 480);

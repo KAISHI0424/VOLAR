@@ -469,8 +469,8 @@ The short curves in the middle are the tail's.
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
-a PNG picture (the root locus plot too). In a narrow panel the plot comes first
-and its limits, buttons and numbers follow it.
+a PNG picture (the root locus plot too). In a narrow panel the plot comes first,
+half of the panel high, and its limits, buttons and numbers follow it.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives

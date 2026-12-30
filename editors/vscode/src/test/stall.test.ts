@@ -13,6 +13,7 @@ import type { VolarApi } from "../extension";
 import type { StallDrawn } from "../panels/stall";
 import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
+import { assertRoomy, layout } from "./layout";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -113,6 +114,14 @@ suite("Stall curve panel", () => {
     const both = await back;
     assert.deepStrictEqual(both.states, volar("0:12:4,8:0:3"));
     assert.strictEqual(both.states.length, 7);
+
+    // T3670: a narrow panel's plot has its room: the limits go under it, and half of the height is its own.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.75, 0.25);
+    assertRoomy((await thin).place, ["limits", "options"]);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.3, 0.7);
+    assert.deepStrictEqual((await wide).place.under, []);
 
     const hovered = next(panel.onDidHover, "the hover box");
     panel.hover(0);

@@ -13,6 +13,7 @@ import type { VolarApi } from "../extension";
 import type { ResponseDrawn } from "../panels/response";
 import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
+import { assertRoomy, layout } from "./layout";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -110,6 +111,14 @@ suite("Time response panel", () => {
     assert.strictEqual(plot.points.q.length, 201);
     const step = ["--control=elevator", "--step=1", "--time=10", "--dt=0.05"];
     assert.deepStrictEqual(plot.points, volar(1, step, plot.states));
+
+    // T3670: a narrow panel's plot has its room: the damper's settings go under it, and half of the height is its own.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.75, 0.25);
+    assertRoomy((await thin).place, ["damper", "options"]);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.3, 0.7);
+    assert.deepStrictEqual((await wide).place.under, []);
 
     // The rudder, twice as large, turned back after half a second, over four seconds.
     const typed = (box: "input" | "step" | "doublet" | "time", text: string) => {

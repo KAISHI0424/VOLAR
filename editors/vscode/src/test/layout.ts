@@ -1,6 +1,15 @@
 // T2899: how wide the tests' editors are.
 
+import * as assert from "assert";
 import * as vscode from "vscode";
+import type { PlotPlace } from "../panels/plot";
+
+/** T3670: in a narrow panel the plot has half of the height, or all that is left under what chooses it, and `under` follow it. */
+export function assertRoomy(place: PlotPlace, under: readonly string[]): void {
+  assert.deepStrictEqual([...place.under].sort(), [...under]);
+  const least = Math.max(180, Math.min(place.height / 2, place.height - place.top - 9));
+  assert.ok(place.tall >= least, `${place.tall} of ${place.height} pixels, from ${place.top}`);
+}
 
 /**
  * Gives the first editor and the one beside it these shares of the window's
