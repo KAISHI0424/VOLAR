@@ -323,7 +323,8 @@ fn a_log_of_programs_side_by_side() {
 }
 
 /// T3427: the Linux job keeps cargo's exit code through `tee`, and lists the
-/// slowest tests also after a failure; the other systems run the same tests.
+/// slowest tests also after a failure; the other systems run the same tests, a
+/// program per processor at a time (T3728).
 #[test]
 fn the_linux_job_lists_them() {
     let ci = doc_text(".github/workflows/ci.yml");
@@ -331,13 +332,19 @@ fn the_linux_job_lists_them() {
     let job = job.split("\n  musl:\n").next().unwrap();
     let steps: Vec<&str> = job.split("\n      - ").collect();
     let tests = "cargo test --workspace --no-fail-fast";
-    let run: Vec<&&str> = steps.iter().filter(|s| s.contains(tests)).collect();
-    assert_eq!(run.len(), 2, "{job}");
-    assert!(run[0].starts_with("if: runner.os != 'Linux'\n"));
-    assert!(run[0].lines().any(|l| l.trim() == format!("run: {tests}")));
+    let apart = "run: python3 tools/run_tests_apart.py --threads 2 --cargo --workspace";
+    let one = |what: &str| {
+        let found: Vec<&&str> = steps.iter().filter(|s| s.contains(what)).collect();
+        assert_eq!(found.len(), 1, "{what}: {job}");
+        *found[0]
+    };
     // GitHub's `shell: bash` is `bash --noprofile --norc -eo pipefail`.
-    assert!(run[1].starts_with("if: runner.os == 'Linux'\n        shell: bash\n"));
-    assert!(run[1].contains(&format!("{tests} 2>&1 | tee \"$RUNNER_TEMP/tests.log\"")));
+    let others = one(apart);
+    assert!(others.starts_with("if: runner.os != 'Linux'\n        shell: bash\n"));
+    assert!(others.lines().any(|l| l.trim() == apart));
+    let linux = one(tests);
+    assert!(linux.starts_with("if: runner.os == 'Linux'\n        shell: bash\n"));
+    assert!(linux.contains(&format!("{tests} 2>&1 | tee \"$RUNNER_TEMP/tests.log\"")));
     let last = steps.last().unwrap();
     assert!(last.contains("if: ${{ !cancelled() && runner.os == 'Linux' }}"));
     assert!(last.contains(

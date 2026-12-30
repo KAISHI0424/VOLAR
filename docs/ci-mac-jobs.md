@@ -190,11 +190,11 @@ For volar-cli's tests on four processors, optimised:
 | The 29 of `stall_*` and `sweep_*`, which take the longest | 235 seconds | 244 seconds |
 | The other 225 | 508 seconds | 366 seconds |
 
-So it would save a part of the time only, as those 29 files keep every processor
-busy by themselves. The jobs don't do it: a change of the checks is Kaishi's to
-decide (T3728). If the Mac and the Windows job did, Linux should go on as cargo
-does it, with the tests of one program beside each other and a solver thread per
-processor, so that a fault that only shows so is still found.
+So it saves a part of the time only, as those 29 files keep every processor
+busy by themselves. Kaishi decided on December 30 that the Mac and the Windows
+job do it (T3728). Linux goes on as cargo does it, with the tests of one program
+beside each other and a solver thread per processor, so that a fault that only
+shows so is still found.
 
 A program's time in such a log is with one processor, so `slow_tests.py compare`
 fits two logs that were both written so best.
