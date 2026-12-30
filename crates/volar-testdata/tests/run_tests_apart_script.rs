@@ -162,7 +162,7 @@ fn it_builds_the_programs_itself() {
         dir.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    let ask = |docs: i32, build: i32| {
+    let ask = |args: &[&str], docs: i32, build: i32| {
         write_program(
             &cargo,
             &format!(
@@ -173,7 +173,8 @@ fn it_builds_the_programs_itself() {
         );
         let out = Command::new("python3")
             .arg(workspace_root().join("tools/run_tests_apart.py"))
-            .args(["--cargo", "--release", "-p", "good"])
+            .arg("--cargo")
+            .args(args)
             .env("PATH", &path)
             .env_remove("PYTHONUNBUFFERED")
             .output()
@@ -188,13 +189,14 @@ fn it_builds_the_programs_itself() {
             asked,
         )
     };
+    let args = ["--release", "-p", "good"];
     let build = "test --release -p good --no-run --message-format=json-render-diagnostics\n";
     let bad = "bad/tests/a.rs (exit code 3)\n";
     for (docs, want) in [
         (0, bad.to_string()),
         (101, format!("{bad}the documentation's tests\n")),
     ] {
-        let (code, out, err, asked) = ask(docs, 0);
+        let (code, out, err, asked) = ask(&args, docs, 0);
         assert_eq!((code, err), (1, want));
         assert!(out.contains("fine\n"), "{out}");
         assert!(
@@ -204,9 +206,33 @@ fn it_builds_the_programs_itself() {
         assert_eq!(asked, format!("{build}test --release -p good --doc\n"));
     }
     assert_eq!(
-        ask(0, 101),
+        ask(&args, 0, 101),
         (101, String::new(), String::new(), build.to_string())
     );
+    // T3729: with programs picked cargo leaves the documentation out.
+    for picked in [
+        "--lib",
+        "--bins",
+        "--bin a",
+        "--examples",
+        "--example a",
+        "--tests",
+        "--test a",
+        "--test=a",
+        "--benches",
+        "--bench a",
+        "--all-targets",
+    ] {
+        let args: Vec<&str> = picked.split(' ').chain(["-p", "good"]).collect();
+        let (code, out, err, asked) = ask(&args, 101, 0);
+        assert_eq!((code, err.as_str()), (1, bad), "{picked}");
+        assert!(out.ends_with("2 test programs, 1 failed\n"), "{out}");
+        assert_eq!(asked, build.replace("--release", picked));
+    }
+    // A package or a feature that is named so picks nothing.
+    for args in [["-p", "test"], ["--features", "lib"]] {
+        assert!(ask(&args, 0, 0).3.ends_with(" --doc\n"));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

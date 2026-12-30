@@ -7,6 +7,8 @@
 
 The second form (T3666) builds them itself, and after them runs the
 documentation's tests, as `cargo test --no-fail-fast CARGO-TEST-ARGS` does.
+With an argument that picks programs, `--test` or `--lib` say, cargo leaves the
+documentation out, and so does this (T3729).
 `--threads N` gives the solver N threads in place of one, so that what it
 splits over threads is split there too (T3725).
 
@@ -84,6 +86,15 @@ def run(program, folder, env):
     return done.returncode, done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n"), time.monotonic() - start
 
 
+# Cargo's arguments that pick programs, some with a name: `--test NAME`.
+PICKS = ("--lib", "--bins", "--bin", "--examples", "--example", "--tests", "--test", "--benches", "--bench", "--all-targets")
+
+
+def picks(args):
+    """Whether cargo's arguments pick some of the programs."""
+    return any(word.partition("=")[0] in PICKS for word in args)
+
+
 def count(word):
     return word.isdecimal() and int(word) > 0
 
@@ -126,7 +137,7 @@ def main(args):
             if code:
                 failed.append(f"{waiting[done]} (exit code {code})")
     print(f"{len(tests)} test programs, {len(failed)} failed", flush=True)
-    if cargo and subprocess.run([*cargo, "--doc"]).returncode:
+    if cargo and not picks(cargo) and subprocess.run([*cargo, "--doc"]).returncode:
         failed.append("the documentation's tests")
     if failed:
         sys.exit("\n".join(sorted(failed)))
