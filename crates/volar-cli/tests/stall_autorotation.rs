@@ -184,6 +184,14 @@ fn cells<'a>(csv: &'a str, columns: &[&str]) -> Vec<Vec<&'a str>> {
         .collect()
 }
 
+/// What the summary says of the yawing moment `into` the fastest roll (T3721).
+fn nose(into: f64) -> String {
+    let way = if into > 0.0 { "towards" } else { "away from" };
+    let size = into.abs();
+    assert!(size > 1e-3);
+    format!(" (its yawing moment, {size:.4}, turns the nose {way} that wing)")
+}
+
 /// Takes the yawing moments out of a side's search in the JSON: its own roll's
 /// and the faster ones'.
 fn without_yaw(side: &mut Value) -> Vec<f64> {
@@ -215,7 +223,7 @@ fn the_rates_are_the_functions() {
         let (v, lines) = json_and_lines(&wing(), &args);
         assert_eq!(lines, err);
         let want = library(&wing(), &alphas, aileron.parse().unwrap());
-        let mut fastest = (0.0, 0.0);
+        let mut fastest = (0.0, 0.0, 0.0);
         for (k, row) in cells(&csv, &COLUMNS).iter().enumerate() {
             let sides = want[k].as_ref().unwrap();
             let got = &v["points"][k]["autorotation"];
@@ -260,7 +268,7 @@ fn the_rates_are_the_functions() {
                     jumps += usize::from(a.damping.is_none());
                     assert_eq!(a.rate > 0.0, i == 0, "{what}");
                     if a.rate.abs() > fastest.0 {
-                        fastest = (a.rate.abs(), alphas[k]);
+                        fastest = (a.rate.abs(), alphas[k], yaw[0] * a.rate.signum());
                     }
                 } else {
                     none += 1;
@@ -291,8 +299,10 @@ fn the_rates_are_the_functions() {
         });
         let line = format!(
             "volar stall: a dropped wing keeps rolling at a p'b/2V of up to {:.4}, at alpha \
-             {:.4} deg{on}\n",
-            fastest.0, fastest.1
+             {:.4} deg{}{on}\n",
+            fastest.0,
+            fastest.1,
+            nose(fastest.2),
         );
         assert!(err.ends_with(&line), "{line}{err}");
     }
@@ -576,6 +586,9 @@ fn a_wing_that_stalls_upside_down() {
             assert_eq!(rate(down, side).is_null(), rate(up, other).is_null());
             if !rate(down, side).is_null() {
                 near(&rate(down, side), &rate(up, other));
+                // T3705: the mirror image yaws the same way.
+                let yaw = |v: &Value| v["autorotation"][side]["Cn"].clone();
+                near(&yaw(down), &yaw(up));
                 rolls += 1;
             }
         }
@@ -610,8 +623,13 @@ fn a_wing_that_stalls_upside_down() {
         strip["y"].as_f64().unwrap()
     );
     assert!(said.contains(&line), "{line}{said}");
-    let line = ", at alpha -28.0000 deg, and at every angle given from alpha -18.0000 deg down\n";
-    assert!(said.ends_with(line), "{said}");
+    // T3721: away from the wing that falls, as upright.
+    let nose = nose(-0.0508);
+    assert!(said_up.contains(&nose), "{said_up}");
+    let line = format!(
+        ", at alpha -28.0000 deg{nose}, and at every angle given from alpha -18.0000 deg down\n"
+    );
+    assert!(said.ends_with(&line), "{said}");
     let traces = |v: &Value, said: &str| {
         [
             v.get("CLmin").is_some(),
@@ -744,7 +762,20 @@ fn the_yaw_in_a_steady_roll() {
     let list: Vec<String> = alphas.iter().map(f64::to_string).collect();
     let dir = plate_wing("yaw");
     let args = ["wing.avl", "--alpha", &list.join(","), "--autorotation"];
-    let (drag, plain) = (json_of(&dir, &args), json_of(&wing(), &args));
+    let (drag, lines) = json_and_lines(&dir, &args);
+    let (plain, plain_lines) = json_and_lines(&wing(), &args);
+    // T3721: the summary's fastest roll, at 28 deg.
+    let on = ", and at every angle given from alpha 18.0000 deg on\n";
+    for (v, lines, into) in [(&drag, &lines, 1.0), (&plain, &plain_lines, -1.0)] {
+        let yaw = v["points"][6]["autorotation"]["right"]["Cn"]
+            .as_f64()
+            .unwrap();
+        assert!(yaw * into > 0.0);
+        assert!(
+            lines.ends_with(&format!("28.0000 deg{}{on}", nose(yaw))),
+            "{lines}"
+        );
+    }
     let want = library(&dir, &alphas, 0.0);
     let mut seen = 0;
     for (k, want) in want.iter().enumerate() {

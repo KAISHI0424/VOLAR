@@ -409,7 +409,7 @@
           ]
         },
         "Cn": {
-          "description": "The yawing moment coefficient at the rate (T3705), positive for the nose to the right, from the strips' lift and drag: of the rate's sign, it turns the rolling wing into a spin; null without a rate",
+          "description": "The yawing moment coefficient at the rate (T3705), positive for the nose to the right, from the strips' lift and drag: of the rate's sign, it turns an upright wing that rolls into a spin; null without a rate",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

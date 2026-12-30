@@ -749,8 +749,8 @@ function spinLines(p, name) {
     return ["every roll dies out"];
   }
   const [rate, yaw] = [p.roll[name] ?? null, p.yaw[name]];
-  // T3720: nose right and right wing down are both positive.
-  const turns = rate === null || yaw === null || yaw === 0 ? [] : [yaw > 0 === rate > 0 ? "towards" : "away from"];
+  // T3720: nose right and right wing down are both positive; T3721: upside down the wing that rises in the airplane's own axes is the one that falls.
+  const turns = rate === null || yaw === null || yaw === 0 ? [] : [yaw * rate * p.CL > 0 ? "towards" : "away from"];
   return [
     ...(rate === null ? ["no steady roll found"] : []),
     ...turns.map((way) => `Cn ${short(yaw)} there: turns the nose ${way} the dropped wing`),

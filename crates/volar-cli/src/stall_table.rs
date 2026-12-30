@@ -1319,27 +1319,34 @@ impl StallTable {
         self.roll_reversals().into_iter().map(line).collect()
     }
 
-    /// The fastest steady roll of [`Self::spins`] and its angle,
+    /// The fastest steady roll of [`Self::spins`] and its angle, which way its
+    /// yawing moment turns the nose (T3721; nothing where it is 0 to the four
+    /// digits said),
     /// [`Self::rolls_from`] and [`Self::rolls_down_from`], a line for stderr, `None` when not asked for or
     /// no state solved.
     #[must_use]
     pub fn spin_summary(&self) -> Option<String> {
         let spins = self.spins.as_ref()?;
         self.clmax?;
-        let mut fastest: Option<(f64, f64)> = None;
+        let mut fastest: Option<(f64, f64, Option<f64>)> = None;
         let mut driven = false;
-        for (s, p) in spins.iter().zip(&self.sweep.points) {
-            for side in s.iter().flatten() {
+        for (k, (s, p)) in spins.iter().zip(&self.sweep.points).enumerate() {
+            for (i, side) in s.iter().flatten().enumerate() {
                 driven |= side.driven_from.is_some();
                 let Some(a) = &side.found else { continue };
                 let rate = a.rate.abs();
-                if fastest.is_none_or(|(most, _)| rate > most) {
-                    fastest = Some((rate, p.alpha));
+                if fastest.is_none_or(|(most, ..)| rate > most) {
+                    // Positive where it turns the nose towards the wing that
+                    // falls: with the lift down, that is the one that rises
+                    // in the airplane's own axes.
+                    let falls = a.rate.signum() * self.cl[k].map_or(1.0, f64::signum);
+                    let into = self.spin_yaw(k, i).map(|yaw| yaw * falls);
+                    fastest = Some((rate, p.alpha, into));
                 }
             }
         }
         Some(match fastest {
-            Some((rate, alpha)) => {
+            Some((rate, alpha, into)) => {
                 let at = |k: usize| self.sweep.points[k].alpha.to_degrees();
                 let on = self.rolls_from();
                 let on = on.map(|k| format!("from alpha {:.4} deg on", at(k)));
@@ -1350,9 +1357,15 @@ impl StallTable {
                     [] => String::new(),
                     _ => format!(", and at every angle given {}", ways.join(" and ")),
                 };
+                let into = into.filter(|yaw| yaw.abs() >= 5e-5);
+                let nose = into.map_or(String::new(), |yaw| {
+                    let way = if yaw > 0.0 { "towards" } else { "away from" };
+                    let size = yaw.abs();
+                    format!(" (its yawing moment, {size:.4}, turns the nose {way} that wing)")
+                });
                 format!(
                     "a dropped wing keeps rolling at a p'b/2V of up to {rate:.4}, at alpha \
-                     {:.4} deg{from}",
+                     {:.4} deg{nose}{from}",
                     alpha.to_degrees()
                 )
             }

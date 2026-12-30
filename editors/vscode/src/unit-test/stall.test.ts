@@ -948,6 +948,18 @@ test("T3401: a dropped wing's roll is at `--autorotation`'s rates, with gaps whe
   assert.deepStrictEqual(nose(7, left), ["Cn 0.050848 there: turns the nose away from the dropped wing"]);
   assert.deepStrictEqual(nose(7, right, 0.02), ["Cn 0.02 there: turns the nose towards the dropped wing"]);
   assert.deepStrictEqual(nose(7, left, -0.02), ["Cn -0.02 there: turns the nose towards the dropped wing"]);
+  // T3721: upside down, the mirror image, the moment stays and the other wing drops.
+  const belly = read();
+  const flipped = belly.points[7];
+  flipped.CL = -(flipped.CL ?? 0);
+  const { autorotation: sides } = flipped;
+  assert.ok(sides !== null);
+  [sides.right.Cn, sides.left.Cn] = [sides.left.Cn, sides.right.Cn];
+  assert.ok(
+    (s.stallLines(s.stallCurve(belly).points[7], right) as string[]).includes(
+      "Cn 0.050848 there: turns the nose away from the dropped wing",
+    ),
+  );
   assert.deepStrictEqual([nose(0, right), nose(7, right, 0)], [[], []]);
   // A program from before has no such number.
   const old = JSON.parse(JSON.stringify(read(), (key, v) => (key === "Cn" ? undefined : v)));
