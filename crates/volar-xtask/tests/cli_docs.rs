@@ -225,6 +225,66 @@ fn quiet_paragraph_names_the_quiet_commands() {
     assert!(para.contains("the same byte for byte"));
 }
 
+/// T3038: the page's "Run cases" says for every command with `--case` whether
+/// it takes several, as its option's parser has it, and what it does without
+/// the option.
+#[test]
+fn the_run_cases_words_are_the_parsers() {
+    use clap::CommandFactory;
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let page = page();
+    let (_, words) = page.split_once("\n## Run cases\n\n").unwrap();
+    let (words, _) = words.split_once("\n## ").unwrap();
+    let part = |from: &str, to: &str| {
+        let (_, rest) = words.split_once(from).unwrap_or_else(|| panic!("{from}"));
+        let (part, _) = rest.split_once(to).unwrap_or_else(|| panic!("{to}"));
+        let names = part.split('`').skip(1).step_by(2);
+        let names = names.filter_map(|n| n.strip_prefix("volar "));
+        names.map(str::to_string).collect::<Vec<_>>()
+    };
+    let of_first = part("from 1. ", " take `all`");
+    let of_all = part("without the option; ", " do every case");
+    let of_one = part("One case at a time is for ", ": each works");
+    let of_pairs = part("leaves the others alone too. ", " compares every");
+    let command = volar_cli::cli::Cli::command();
+    let mut seen = [0; 4];
+    for s in command.get_subcommands() {
+        let name = s.get_name();
+        let Some(arg) = s.get_arguments().find(|a| a.get_id() == "case") else {
+            for list in [&of_first, &of_all, &of_one, &of_pairs] {
+                assert!(!list.iter().any(|n| n == name), "{name}");
+            }
+            continue;
+        };
+        // Whether `--case`'s own parser refuses `value`, whatever else the
+        // command misses.
+        let refuses = |value: &str| {
+            let args = ["volar", name, "--case", value];
+            let e = command.clone().try_get_matches_from(args).unwrap_err();
+            let of = e.get(ContextKind::InvalidArg);
+            let ours = |v: &ContextValue| v.to_string().starts_with("--case");
+            e.kind() == ErrorKind::ValueValidation && of.is_some_and(ours)
+        };
+        assert!(!refuses("3") && refuses("0") && refuses("x"), "{name}");
+        let several = ["all", "1,3", "2-4", "5,1-2"].map(|v| !refuses(v));
+        assert!(several == [several[0]; 4], "{name}: {several:?}");
+        let default = arg.get_default_values().first().and_then(|d| d.to_str());
+        let k = match (several[0], default) {
+            (true, Some("1")) => 0,
+            (true, Some("all")) => 1,
+            (false, Some("1")) => 2,
+            (false, None) => 3,
+            other => panic!("{name}: {other:?}"),
+        };
+        seen[k] += 1;
+        for (i, list) in [&of_first, &of_all, &of_one, &of_pairs].iter().enumerate() {
+            assert_eq!(list.iter().any(|n| n == name), i == k, "{name}");
+        }
+    }
+    let lens = [&of_first, &of_all, &of_one, &of_pairs].map(Vec::len);
+    assert_eq!((seen, lens), ([9, 2, 5, 1], [9, 2, 5, 1]));
+}
+
 #[test]
 fn every_solving_subcommand_is_quiet() {
     let quiet = QUIET;
