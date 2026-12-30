@@ -32,6 +32,7 @@ import {
   CONVERGENCE_TABLE,
   BY_SURFACE_TABLE,
   DOWNWASH_TABLE,
+  POLARS_TABLE,
   WHOLE_ANGLES_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
@@ -2892,6 +2893,21 @@ test("the stall margins' tables", () => {
     const answer = { schema: 1, ok: true, result, error: null, stale: false, ...more } as RunAnswer;
     return resultTables(answer, 1).tables.filter((t) => t.title.startsWith("Stall margins: "));
   };
+  // T3736: an older program's answer, without the induced drag, has no table of the airplane.
+  const titles = resultTables(
+    {
+      ...{
+        schema: 1,
+        ok: true,
+        error: null,
+        stale: false,
+        decambered: { CL: 1, CDvis: 0.05, stalled: [], strips: [] },
+      },
+      result: { cases: [{ totals: { CL: 1.9 }, surfaces: [] }] },
+    } as RunAnswer,
+    1,
+  ).tables.map((t) => t.title);
+  assert.ok(!titles.includes(POLARS_TABLE), titles.join());
   const airplane =
     "The strips on their section polars give the airplane CL 1.2816, where the other tables, the lattice's, have 1.9000 (volar solve --decamber; angles in degrees)";
   const [wing, tail, ...rest] = tables([1, 3, 4], [-1.11939, 0.5, -2, -3, 4.25, 2.0004, null]);
@@ -2967,4 +2983,56 @@ test("the stall margins' tables", () => {
     [[], [4], [1, 2], [1, 3, 4, 5, 9, 11, 12]].map((xs) => numberRuns(xs)),
     ["", "4", "1-2", "1, 3-5, 9, 11-12"],
   );
+});
+
+test("a run with section polars shows the airplane's lift and drag on them (T3736)", () => {
+  const table = (totals: object, decambered: unknown) =>
+    resultTables(
+      {
+        ...{ schema: 1, ok: true, error: null, stale: false, decambered },
+        result: { cases: [{ totals, surfaces: [] }] },
+      } as RunAnswer,
+      1,
+    ).tables.filter((t) => t.title === POLARS_TABLE);
+  // `volar solve --decamber --json` of test.avl with a polar that stalls at 14 degrees: at 4 and 14 degrees.
+  const strips = Array.from({ length: 41 }, (_, k) => ({ strip: k + 1 }));
+  const before = table(
+    { CL: 1.1974580988571106, CDvis: 0.059473252027734166, CDind: 0.0325682749798169, CDff: 0.0361133080598829 },
+    { CL: 1.0070163953122757, CDvis: 0.02874414018882288, CDind: 0.026309520934362656, stalled: [], strips },
+  );
+  const past = table(
+    { CL: 2.1220878222395507, CDvis: 0.06372473777317283, CDind: 0.11143672426384763, CDff: 0.1159938205318322 },
+    {
+      ...{ CL: 1.2113708623879669, CDvis: 0.07032622467809103, CDind: 0.045731637868782954, strips },
+      stalled: Array.from({ length: 16 }, (_, k) => k + 1),
+    },
+  );
+  const cells = (tables: typeof past) => tables.map((t) => t.rows.map((r) => r.map((c) => c.trim())));
+  assert.deepStrictEqual(past[0].columns, ["", "lattice", "on the polars"]);
+  assert.deepStrictEqual(cells(before), [
+    [
+      ["CL", "1.19746", "1.00702"],
+      ["CDvis", "0.05947", "0.02874"],
+      ["CDind (wake)", "0.03611", "0.02631"],
+      ["CL/CD", "12.53", "18.29"],
+    ],
+  ]);
+  assert.deepStrictEqual(cells(past), [
+    [
+      ["CL", "2.12209", "1.21137"],
+      ["CDvis", "0.06372", "0.07033"],
+      ["CDind (wake)", "0.11599", "0.04573"],
+      ["CL/CD", "11.81", "10.44"],
+    ],
+  ]);
+  assert.match(
+    before[0].caption ?? "",
+    /^No strip is past its section's largest lift, which the lattice doesn't know\./,
+  );
+  assert.match(past[0].caption ?? "", /^16 of 41 strips are past their section's largest lift/);
+  // Without any drag there is no glide; without a solution, or without the polars, no table.
+  const still = { CL: 0, CDvis: 0, CDind: 0, stalled: [], strips };
+  assert.deepStrictEqual(cells(table({ CL: 0.5, CDvis: 0, CDff: 0 }, still))[0][3], ["CL/CD", "-", "-"]);
+  assert.deepStrictEqual(table({ CL: 1 }, { ...still, CL: null, CDvis: null, CDind: null }), []);
+  assert.deepStrictEqual(table({ CL: 1 }, null), []);
 });

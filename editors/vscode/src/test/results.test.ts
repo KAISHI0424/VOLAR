@@ -22,6 +22,7 @@ import {
   ALL_CASES_TABLE,
   allCasesTables,
   leastMarginStrip,
+  POLARS_TABLE,
   resultTables,
   resultsCsv,
   resultsMarkdown,
@@ -1686,6 +1687,15 @@ suite("results panel", () => {
         tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
         const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
         const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
+        // T3736: the airplane's lift and drag from them, beside the lattice's.
+        const both = resultTables(far.answer as RunAnswer, 1).tables.find((t) => t.title === POLARS_TABLE);
+        const sums = far.answer?.decambered as { CL: number; CDvis: number; CDind: number };
+        assert.deepStrictEqual(
+          both?.rows.map((r) => r[2].trim()),
+          [sums.CL, sums.CDvis, sums.CDind]
+            .map((x) => x.toFixed(5))
+            .concat((sums.CL / (sums.CDvis + sums.CDind)).toFixed(2)),
+        );
         const polared = on.strips.filter((s) => s.margin !== null);
         assert.deepStrictEqual(
           margins.flatMap((t) => t.rows.map((r) => [r[0], r[6].trim(), r[7].trim(), r[8]])),
