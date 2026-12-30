@@ -1069,6 +1069,8 @@ The line under each field while it has no note (T1981):
   and highest of each number over the solved cases; a hover on one names the
   cases they come from, and a click marks their rows (▼ at the lowest
   numbers, ▲ at the highest).
+- With section polars on, the last two columns are how many strips stall and
+  the least margin in degrees, so the case nearest to stall stands out.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.

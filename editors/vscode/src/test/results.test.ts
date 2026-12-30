@@ -1648,6 +1648,9 @@ suite("results panel", () => {
         const old = tables.map((f) => fs.readFileSync(f, "utf8"));
         tables.forEach((f) => fs.writeFileSync(f, wide));
         const far = await run("test.avl");
+        // T3661: Run All Cases counts them, with the least margin.
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        const allCases = results.current?.tables[0];
         tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
         const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
         const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
@@ -1662,6 +1665,11 @@ suite("results panel", () => {
           ]),
         );
         assert.strictEqual(polared.length, 36);
+        assert.deepStrictEqual(allCases?.columns.slice(-2), ["stalled", "least margin"]);
+        assert.deepStrictEqual(
+          allCases?.rows.map((r) => r.slice(-2).map((x) => x.trim())),
+          [[String(on.stalled.length), Math.min(...polared.map((s) => Number(s.margin))).toFixed(3)]],
+        );
         // T3654: and the 3D view colours by them; the fin has none.
         const coloured = new Promise<ColouredReport>((resolve) => {
           const d = geometry.onDidColour((r) => {

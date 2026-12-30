@@ -2680,6 +2680,42 @@ test("the All cases table counts the strips past their critical Mach number", ()
   }
 });
 
+// T3661: which case is nearest to stall, with section polars.
+test("the All cases table's stalled strips and least margins", () => {
+  const at = (margins: (number | null)[] | null): RunAnswer => {
+    const strips = margins?.map((margin, k) => ({ strip: k + 1, margin }));
+    return { ...load("bd"), decambered: strips === undefined ? null : { strips } } as RunAnswer;
+  };
+  const table = (answers: (RunAnswer | null)[], format: "avl" | "significant" = "avl") =>
+    allCasesTables(
+      answers.map((answer, i) => ({ n: i + 1, answer })),
+      format,
+      undefined,
+      [9],
+      ["CL"],
+    ).tables[0];
+  const answers = [at([3.25, null, 1.5]), at([-0.25, -4.12345, 2]), at(null), null, at([0, 7])];
+  const t = table(answers);
+  assert.deepStrictEqual(t.columns, ["case", "title", "CL", "stalled", "least margin"]);
+  const last = (r: readonly string[]) => r.slice(3).map((x) => x.trim());
+  assert.deepStrictEqual(t.rows.map(last), [
+    ["0", "1.500"],
+    ["2", "-4.123"],
+    ["-", "-"],
+    ["", ""],
+    ["0", "0.000"],
+    ["", ""],
+  ]);
+  assert.deepStrictEqual(
+    last(t.footer ?? []),
+    ["0 to 2", "-4.123 to 1.500"].map((x) => x.trim()),
+  );
+  assert.strictEqual(t.footerRows?.[4]?.note, "low: case 2, high: case 1");
+  assert.strictEqual(table(answers, "significant").rows[1][4], "-4.12345");
+  // Without them the table as it was: no polars, or none at any strip.
+  assert.deepStrictEqual(table([load("bd"), at(null), at([null])]).columns, ["case", "title", "CL"]);
+});
+
 // T2901: vanilla against a version of it with a finer wing, an image with
 // other loads and one more surface: surfaces match by name, what only one of
 // the two has gets no difference, whichever is shown. T2958: strips match by

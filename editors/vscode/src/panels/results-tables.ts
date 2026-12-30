@@ -1001,6 +1001,20 @@ const STATIC_MARGIN = "Static margin % of Cref (negative: unstable in pitch)";
 /** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
 const PAST_MCR = "past Mcr";
 
+/** T3661: a case's stalled strips and its strips' least margin (degrees), the last columns with section polars. */
+const STALLED = "stalled";
+const LEAST_MARGIN = "least margin";
+
+/** T3661: these two of the answer's `decambered`, or null without one. */
+function stallOf(answer: RunAnswer | null): { [STALLED]: number; [LEAST_MARGIN]: number } | null {
+  const on = obj(answer?.decambered);
+  const strips = Array.isArray(on.strips) ? (on.strips as Json[]) : [];
+  const margins = strips.flatMap((s) => (typeof s.margin === "number" ? [s.margin] : []));
+  return margins.length === 0
+    ? null
+    : { [STALLED]: margins.filter((m) => m < 0).length, [LEAST_MARGIN]: Math.min(...margins) };
+}
+
 /** T3311: the static margin of the derivatives `d` in percent of Cref; null where there is none. */
 function marginPercent(d: Json): number | null {
   return typeof d.static_margin === "number" ? 100 * d.static_margin : null;
@@ -1084,21 +1098,30 @@ export function rangeCases(
  * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
  * T2835: `apart` is what tells a case from others of its title ("beta 5"),
- * shown after the title.
+ * shown after the title. T3661: runs with section polars add how many strips
+ * stall and the least margin, dashes where a case has none.
  */
 export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
   format: NumberFormat = "avl",
   uri?: string,
   waiting: readonly number[] = [],
-  quantities: readonly string[] = ALL_CASES_QUANTITIES,
+  picked: readonly string[] = ALL_CASES_QUANTITIES,
   note = "",
   apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
+  const stalls = runs.map(({ answer }) => stallOf(answer));
+  const quantities = [...picked, ...(stalls.some((s) => s !== null) ? [STALLED, LEAST_MARGIN] : [])];
   // Counts have no decimals.
   const texts = quantities.map(
     (q) => (v: unknown) =>
-      v === undefined || v === null ? "" : q === PAST_MCR ? avlNumber(v, 0) : formatNumber(v, 5, format),
+      v === undefined || v === null
+        ? q === STALLED || q === LEAST_MARGIN
+          ? "-"
+          : ""
+        : q === PAST_MCR || q === STALLED
+          ? avlNumber(v, 0)
+          : formatNumber(v, q === LEAST_MARGIN ? 3 : 5, format),
   );
   const blank = quantities.map(() => "");
   let config = "";
@@ -1120,7 +1143,9 @@ export function allCasesTables(
     notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    const values = quantities.map((q) => quantityOf(c, d, q));
+    const values = quantities.map((q) =>
+      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : quantityOf(c, d, q),
+    );
     solved.push({ n, row, values });
     return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
   });
