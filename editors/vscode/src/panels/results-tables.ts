@@ -51,6 +51,10 @@ export interface Table {
   readonly strips?: true;
   /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
   readonly animated?: true;
+  /** T3662: the first `text` of the caption picks row `row` (from 0), as a click on it does. */
+  readonly captionPick?: { readonly text: string; readonly row: number };
+  /** T3662: a click on a cell of column `column` tells it with its row; its tooltip is `note`. A cell "-" has nothing to tell. */
+  readonly cellPick?: { readonly column: number; readonly note: string };
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
   /**
@@ -333,6 +337,26 @@ const STALL_COLUMNS = [
 ] as const;
 
 /**
+ * T3662: the strip (surface and strip, from 0) nearest to its section's stall,
+ * or furthest past it, by the answer's `decambered`; null without polars.
+ */
+export function leastMarginStrip(answer: RunAnswer | null | undefined): { surface: number; strip: number } | null {
+  const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
+  const strips = obj(answer?.decambered).strips;
+  const margins = new Map((Array.isArray(strips) ? (strips as Json[]) : []).map((s) => [s.strip, s.margin]));
+  let least: { surface: number; strip: number; margin: number } | null = null;
+  for (const [surface, f] of (Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : []).entries()) {
+    for (const [strip, t] of (Array.isArray(f.strips) ? (f.strips as Json[]) : []).entries()) {
+      const margin = margins.get(t.number);
+      if (typeof margin === "number" && (least === null || margin < least.margin)) {
+        least = { surface, strip, margin };
+      }
+    }
+  }
+  return least === null ? null : { surface: least.surface, strip: least.strip };
+}
+
+/**
  * T3651: for each surface with section polars, its strips decambered onto
  * them (`d`, the answer's `decambered`), beside the lattice's cl; none
  * without polars. The caption says how many are past their largest lift.
@@ -382,11 +406,12 @@ function stallTables(
         strips: true,
         caption: [
           past.length > 0
-            ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}`
+            ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}; the least margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`
             : `No strip stalls; the smallest margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`,
           `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber${up === null ? "" : " --extend-polars"}; angles in degrees)`,
           ...(madeUp === undefined ? [] : [`Polars that end too early for this state are carried on: ${madeUp}`]),
         ].join("\n"),
+        captionPick: { text: `strip ${least.strip}`, row: strips.findIndex((t) => t.number === least.strip) },
       },
     ];
   });
@@ -1179,6 +1204,14 @@ export function allCasesTables(
         rows,
         sortable: true,
         columnsButton: true,
+        ...(quantities.includes(LEAST_MARGIN)
+          ? {
+              cellPick: {
+                column: 2 + quantities.indexOf(LEAST_MARGIN),
+                note: "Run this case and show the strip that has it",
+              },
+            }
+          : {}),
         ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
         ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),

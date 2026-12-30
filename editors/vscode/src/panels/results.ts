@@ -40,8 +40,10 @@ import {
   MODES_TABLE,
   solveJsonFileName,
   solveJsonText,
+  leastMarginStrip,
   pickedTableTitle,
   shearTableTitle,
+  stallTableTitle,
   stripOfRow,
   trimmedAs,
   withTargets,
@@ -343,7 +345,11 @@ export class ResultsPanel implements vscode.Disposable {
    * vortex); null when it leaves.
    */
   readonly onDidHoverVortex = this.hoveredVortex.event;
-  private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly pickedCase = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    readonly leastMargin?: true;
+  }>();
   private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when a mode's Animate button is pressed. */
   readonly onDidAskAnimation = this.askedAnimation.event;
@@ -356,7 +362,7 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly askedOverSpeed = new vscode.EventEmitter<{ uri: string; case: number }>();
   /** T3288: fires when the modes table's Over speed button is pressed, with the run case shown. */
   readonly onDidAskOverSpeed = this.askedOverSpeed.event;
-  /** T1723: fires when a click on a row of the All cases table picks its run case. */
+  /** T1723: fires when a click on a row of the All cases table picks its run case, T3662: or its least margin. */
   readonly onDidPickCase = this.pickedCase.event;
   /**
    * T1733: draw the All cases table again (its columns from the setting
@@ -682,7 +688,7 @@ export class ResultsPanel implements vscode.Disposable {
             this.pickedStrip.fire({ uri: this.last.uri, case: this.last.case, ...strip });
           }
           if (picked !== undefined) {
-            this.pickedCase.fire(picked);
+            this.pickedCase.fire({ ...picked, ...(typeof m.column === "number" ? { leastMargin: true } : {}) });
           }
         } else if (m.type === "dot") {
           const at = m.at ?? null;
@@ -924,6 +930,22 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /**
+   * T3662: scroll to the strip with the least margin of the run shown, in its
+   * stall margins table, and pick it as a click on that row does; false when
+   * the panel shows another run or that run has no section polars.
+   */
+  pickLeastMargin(uri: string, n: number): boolean {
+    const at = leastMarginStrip(this.last?.answer);
+    const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
+    if (this.panel === undefined || this.last?.uri !== uri || this.last.case !== n || at === null) {
+      return false;
+    }
+    this.scroll(stallTableTitle(String(c?.surfaces?.[at.surface]?.name)), at.strip);
+    this.pickedStrip.fire({ uri, case: n, ...at });
+    return true;
+  }
+
   /** The title of the table that lists the strips of the surface named `name`. */
   private stripTable(name: string, quantity?: string): string {
     return pickedTableTitle(name, quantity, this.shown?.tables.map((t) => t.title) ?? []);
@@ -990,9 +1012,19 @@ export class ResultsPanel implements vscode.Disposable {
     }
   }
 
-  /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
-  clickRow(title: string, row: number): void {
-    void this.panel?.webview.postMessage({ type: "click-row", title, row });
+  /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does, T3662: on its cell `column`. */
+  clickRow(title: string, row: number, column?: number): void {
+    void this.panel?.webview.postMessage({
+      type: "click-row",
+      title,
+      row,
+      ...(column === undefined ? {} : { column }),
+    });
+  }
+
+  /** T3662, for tests: click the strip that the caption of the table titled `title` names. */
+  clickCaption(title: string): void {
+    void this.panel?.webview.postMessage({ type: "click-caption", title });
   }
 
   /** T2745, for tests: click cell `column` (from 0) of the range row of the table titled `title`. */
@@ -1633,7 +1665,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
   table.fold :is(th, td) { padding: 2px 7px; }
-  tr.range td.cases { cursor: pointer; }
+  tr.range td.cases, td.goes { cursor: pointer; }
   /* T2745: which of the marked rows hold the lowest and the highest number. */
   td.lowest::before { content: "\\25BC"; }
   td.highest::before { content: "\\25B2"; }

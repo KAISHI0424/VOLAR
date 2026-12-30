@@ -17,6 +17,7 @@ import {
   allCasesTables,
   errorsText,
   failedCases,
+  leastMarginStrip,
   mergedRuns,
   canGoBack,
   caseOfRow,
@@ -2712,8 +2713,20 @@ test("the All cases table's stalled strips and least margins", () => {
   );
   assert.strictEqual(t.footerRows?.[4]?.note, "low: case 2, high: case 1");
   assert.strictEqual(table(answers, "significant").rows[1][4], "-4.12345");
+  // T3662: where a click on it leads: the strip of that margin, the second surface's too.
+  assert.deepStrictEqual(t.cellPick, { column: 4, note: "Run this case and show the strip that has it" });
+  const names = [6, 3].map((count, i) => ({
+    name: `S${i}`,
+    strips: Array.from({ length: count }, (_, k) => ({ number: 6 * i + k + 1 })),
+  }));
+  const of = (margins: (number | null)[] | null) =>
+    leastMarginStrip({ ...(at(margins) as RunAnswer), result: { cases: [{ surfaces: names }] } } as RunAnswer);
+  assert.deepStrictEqual(of([3, null, 2, 4, 5, 6, 7, 1.5, 1.5]), { surface: 1, strip: 1 });
+  assert.deepStrictEqual(of([3, null, -2, 4, 5, 6, 7, 1.5, 1.5]), { surface: 0, strip: 2 });
+  assert.deepStrictEqual([of([null, null]), of([]), of(null), leastMarginStrip(null)], [null, null, null, null]);
   // Without them the table as it was: no polars, or none at any strip.
   assert.deepStrictEqual(table([load("bd"), at(null), at([null])]).columns, ["case", "title", "CL"]);
+  assert.strictEqual(table([at(null)]).cellPick, undefined);
 });
 
 // T2901: vanilla against a version of it with a finer wing, an image with
@@ -2855,8 +2868,19 @@ test("the stall margins' tables", () => {
     ["3", ...same, "21.000", "19.000", "-2.000", "yes"],
     ["4", ...same, "22.000", "19.000", "-3.000", "yes"],
   ]);
-  assert.strictEqual(wing.caption, `3 of 4 strips past their section's largest lift: 1, 3-4\n${airplane}`);
+  assert.strictEqual(
+    wing.caption,
+    `3 of 4 strips past their section's largest lift: 1, 3-4; the least margin is -3.000 deg, on strip 4\n${airplane}`,
+  );
   assert.strictEqual(tail.caption, `No strip stalls; the smallest margin is 2.000 deg, on strip 6\n${airplane}`);
+  // T3662: the strip it names, which a click on it picks.
+  assert.deepStrictEqual(
+    [wing.captionPick, tail.captionPick],
+    [
+      { text: "strip 4", row: 3 },
+      { text: "strip 6", row: 1 },
+    ],
+  );
   assert.deepStrictEqual([wing.folded, wing.strips, tail.rows.length], [true, true, 2]);
   // T3658: polars carried on: a column for the strips on the made-up part, and from where it is.
   const note = "above 20 deg the polars are made up, by a formula";

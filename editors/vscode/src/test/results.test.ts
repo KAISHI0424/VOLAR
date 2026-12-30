@@ -19,7 +19,9 @@ import type { RunAnswer, RunEvent } from "../commands/report";
 import type { ColouredReport } from "../panels/geometry";
 import type { ResultsReport } from "../panels/results";
 import {
+  ALL_CASES_TABLE,
   allCasesTables,
+  leastMarginStrip,
   resultTables,
   resultsCsv,
   resultsMarkdown,
@@ -1651,6 +1653,32 @@ suite("results panel", () => {
         // T3661: Run All Cases counts them, with the least margin.
         await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
         const allCases = results.current?.tables[0];
+        // T3662: a click on the least margin runs the case and picks its strip; on another cell, the case alone.
+        const after = async (column: number, wanted: (r: ResultsReport) => boolean) => {
+          const seen: ResultsReport[] = [];
+          const strips: { surface: number; strip: number }[] = [];
+          const subs = [
+            results.onDidPickStrip(({ surface, strip }) => strips.push({ surface, strip })),
+            results.onDidReport((r) => seen.push(r)),
+          ];
+          results.clickRow(ALL_CASES_TABLE, 0, column);
+          const end = Date.now() + 30_000;
+          while (!seen.some(wanted) && Date.now() < end) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          subs.forEach((s) => s.dispose());
+          assert.ok(seen.some(wanted), JSON.stringify(seen));
+          return strips;
+        };
+        const nearest = leastMarginStrip(far.answer);
+        assert.ok(nearest !== null);
+        const margin = allCases?.columns.indexOf("least margin") ?? -1;
+        const stripPicked = await after(margin, (r) => r.type === "scrolled" && r.row === nearest.strip && r.found);
+        assert.deepStrictEqual(stripPicked, [nearest]);
+        assert.strictEqual(results.pickLeastMargin("file:///other.avl", 1), false);
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        const casePicked = await after(margin - 1, (r) => r.type === "drawn" && r.heading === far.heading);
+        assert.deepStrictEqual(casePicked, []);
         tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
         const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
         const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
@@ -1685,6 +1713,25 @@ suite("results panel", () => {
         const least = Math.min(...polared.map((s) => Number(s.margin)));
         assert.strictEqual(stall.max, Math.max(2, -least));
         assert.ok(stall.notes.includes("Grey: no section polar"), String(stall.notes));
+        // T3662: the strip that a table's caption names is outlined there, on the image surface too.
+        assert.strictEqual(margins.length, 4);
+        for (const t of margins) {
+          const { row, text } = t.captionPick as { row: number; text: string };
+          const at = Math.min(...t.rows.map((r) => Number(r[7])));
+          assert.strictEqual(Number(t.rows[row][7]), at);
+          assert.strictEqual(text, `strip ${t.rows[row][0]}`);
+          const shown = new Promise<{ surface: number; strip: number; found: boolean }>((resolve) => {
+            const d = geometry.onDidShowStrip((r) => {
+              d.dispose();
+              resolve(r);
+            });
+          });
+          results.clickCaption(t.title);
+          const { surface, strip, found } = await shown;
+          const name = (far.answer?.result as { cases: { surfaces: { name: string }[] }[] }).cases[0].surfaces[surface]
+            .name;
+          assert.deepStrictEqual([`Stall margins: ${name}`, strip, found], [t.title, row, true]);
+        }
         geometry.setQuantity("cl");
         await plot("test.avl, every run case, with test.polars");
         await reruns(got.totals.CDvis);

@@ -317,6 +317,11 @@ function draw(r) {
       row.forEach((cell, j) => {
         const td = el("td", cell);
         td.classList.toggle("text", text[j]);
+        // T3662: a case's least margin leads to its strip.
+        if (t.cellPick?.column === j && !["", "-"].includes(cell)) {
+          td.title = `${t.cellPick.note} (click)`;
+          td.classList.add("goes");
+        }
         // T1621: the change since the previous run of the case.
         const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
         if (typeof d === "string" && d !== "") {
@@ -340,7 +345,8 @@ function draw(r) {
       // T1657: a click on a row marks it and tells the extension (a strip row outlines its strip in 3D).
       tr.addEventListener("click", (e) => {
         if (e.target.closest("a, button") === null) {
-          pickRow(tr, t.title, i);
+          const td = e.target.closest("td.goes");
+          pickRow(tr, t.title, i, td === null ? undefined : t.cellPick.column);
           // T1699: a Delta Cp row charts its strip under the table, T2671: a shear row its curve.
           if (Array.isArray(t.points?.[i])) {
             showChart(table, t, i);
@@ -375,6 +381,20 @@ function draw(r) {
     if (typeof t.caption === "string" && t.caption !== "") {
       const p = el("p", t.caption);
       p.className = "caption";
+      // T3662: the strip it names, picked as by a click on its row.
+      const at = t.captionPick === undefined ? -1 : t.caption.indexOf(t.captionPick.text);
+      if (at >= 0) {
+        const { text: named, row } = t.captionPick;
+        const a = el("a", named);
+        a.href = "#";
+        a.title = "Show this row";
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          scrollTo(t.title, row);
+          vscode.postMessage({ type: "row", title: t.title, row });
+        });
+        p.replaceChildren(t.caption.slice(0, at), a, t.caption.slice(at + named.length));
+      }
       root.append(p);
     }
     // T1996: the rows' notes (the modes' requirements), folded under the caption.
@@ -1115,11 +1135,11 @@ function unpick() {
   }
 }
 
-/** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
-function pickRow(tr, title, row) {
+/** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click, T3662: on its cell `column`. */
+function pickRow(tr, title, row, column) {
   unpick();
   tr.classList.add("picked");
-  vscode.postMessage({ type: "row", title, row });
+  vscode.postMessage({ type: "row", title, row, ...(column === undefined ? {} : { column }) });
 }
 
 /**
@@ -1384,9 +1404,15 @@ window.addEventListener("message", (e) => {
     const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${Number(e.data.row)}"]`) ?? undefined;
     if (tr === undefined) {
       vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
+    } else if (typeof e.data.column === "number") {
+      tr.cells[e.data.column].click();
     } else {
       tr.click();
     }
+  } else if (e.data?.type === "click-caption") {
+    // T3662: the extension's tests click the strip that a table's caption names.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    h?.nextElementSibling?.nextElementSibling?.querySelector("a")?.click();
   } else if (e.data?.type === "click-range") {
     // T2745: the extension's tests click a cell of the range row.
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);

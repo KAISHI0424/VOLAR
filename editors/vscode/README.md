@@ -382,7 +382,8 @@ strip's own line in the file) or `none`.
 - **Stall margins:** a folded table for each surface puts its strips on their
   polars (`volar solve --decamber`): each one's lift there beside the
   lattice's, how far its angle is from its section's stall, and which strips
-  are past it. Its caption counts them.
+  are past it. Its caption counts them; a click on the strip it names, the one
+  of the least margin, picks that row.
 - A polar that ends past stall but before a strip's angle is carried on to 90
   degrees (`--extend-polars`); the caption says from which angle, and a column
   `made up` and a line under the 3D view's scale which strips rest on that.
@@ -1073,7 +1074,8 @@ The line under each field while it has no note (T1981):
   cases they come from, and a click marks their rows (▼ at the lowest
   numbers, ▲ at the highest).
 - With section polars on, the last two columns are how many strips stall and
-  the least margin in degrees, so the case nearest to stall stands out.
+  the least margin in degrees, so the case nearest to stall stands out;
+  a click on a least margin shows that case and picks the strip that has it.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.
