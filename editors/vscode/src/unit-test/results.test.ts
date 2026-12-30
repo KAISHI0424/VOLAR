@@ -127,7 +127,10 @@ test("why CLtot is off CLff stands on a hover where it is more than one percent"
     "leaves along the airplane's axis and not along the wind (-CDff sin(alpha)), and -0.0064 from the vortices' " +
     "own flow where a surface bends or is swept. docs/stall.md has the numbers of the samples.";
   assert.deepStrictEqual(
-    rows.flatMap(([name], i) => (notes?.[i] == null ? [] : [[name, notes[i]]])),
+    rows.flatMap(([name], i) => {
+      const note = notes?.[i] ?? null;
+      return note === null ? [] : [[name, note]];
+    }),
     [
       ["CLtot", said],
       ["CLff", said],

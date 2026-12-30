@@ -30,7 +30,7 @@
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
 //                       T1696: the quantity coloured by)
-//                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
+//                       {type: "coloured", quantity, min, max, map, panels, range, rangeError, hatched}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
 //                       {type: "under", at}   (T2880: the mouse came on this strip {surface, strip}, or null: left it)
 //                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
@@ -59,6 +59,7 @@ import {
   frame,
   hiddenParts,
   highlighted,
+  madeUpHatches,
   easedTargets,
   inView,
   isSelected,
@@ -226,6 +227,8 @@ let changeRange = { mode: "auto" };
 // T2847: the Show menu's items and the loading arrows' scale, kept in the state.
 let show = { ...SHOW_NOTHING };
 let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
+let hatched = null; // T3701: the run whose strips on made-up polars are hatched
+let hatches = null; // and the lines
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let survey = null; // T2855: the flow at the points of `show.survey` for the run, or null
 let surveyError = null;
@@ -744,6 +747,8 @@ function colourSurfaces(report) {
         o.mesh.material.needsUpdate = true;
       });
   }
+  hatched = values !== null && quantity === "stall" && !changed ? run.result : null;
+  hatchMadeUp();
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
   quantityBox.hidden = !pickable;
@@ -777,9 +782,26 @@ function colourSurfaces(report) {
       range: rangeText(picked),
       rangeError,
       notes,
+      hatched: hatches === null ? 0 : hatches.userData.strips,
       change: changed,
       comparable: changes !== null,
     });
+  }
+}
+
+/** T3701: hatches the strips on made-up polars of the surfaces drawn, while the colours are the angles past stall. */
+function hatchMadeUp() {
+  if (hatches !== null) {
+    hatches.removeFromParent();
+    hatches.geometry.dispose();
+    hatches.material.dispose();
+    hatches = null;
+  }
+  const { strips, lines } = madeUpHatches(geometryAnswer, hatched, (n) => hidden.has(partKey("surface", n)));
+  if (strips > 0) {
+    hatches = new THREE.LineSegments(geometryOf(lines), new THREE.LineBasicMaterial({ color: 0x202020 }));
+    hatches.userData = { strips };
+    airplane.add(hatches);
   }
 }
 
@@ -977,6 +999,7 @@ function hideParts() {
       });
   }
   outlineSteady();
+  hatchMadeUp();
   const rows = parts(geometryAnswer).map(({ key, label }) => {
     const row = document.createElement("label");
     const box = document.createElement("input");

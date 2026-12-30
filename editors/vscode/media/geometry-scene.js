@@ -343,7 +343,7 @@ export function stallNotes(quantity, data, result) {
   const madeUp = strips.filter((s) => s.made_up === true).length;
   return [
     ...(data.values.flat().some(Number.isNaN) ? ["Grey: no section polar"] : []),
-    ...(madeUp > 0 ? [`${madeUp} ${madeUp === 1 ? "strip" : "strips"} on made-up polars`] : []),
+    ...(madeUp > 0 ? [`Hatched: ${madeUp} ${madeUp === 1 ? "strip" : "strips"} on made-up polars`] : []),
   ];
 }
 
@@ -849,6 +849,30 @@ export function sectionLines(geometry, selection) {
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
   return Array.isArray(q) ? quadEdges([q]) : [];
+}
+
+/** How many lines hatch a strip whose polar is made up. */
+const HATCHES = 8;
+
+/**
+ * T3701: the strips of run `result` whose section polar is made up at their
+ * angle (`made_up`), hatched, as line segments on `geometry`, without those of
+ * the surfaces that `leftOut(index)` names: slanted lines from one side edge to
+ * the other. `strips` counts them.
+ */
+export function madeUpHatches(geometry, result, leftOut = () => false) {
+  const run = result?.cases?.[0]?.surfaces ?? [];
+  const quads = (geometry?.surfaces ?? []).flatMap((s, i) =>
+    leftOut(i) ? [] : (s.strips ?? []).filter((q, k) => run[i]?.strips?.[k]?.made_up === true && q.every(finite)),
+  );
+  const along = (a, b, t) => [0, 1, 2].map((k) => a[k] + t * (b[k] - a[k]));
+  const lines = quads.flatMap(([le1, le2, te2, te1]) =>
+    Array.from({ length: HATCHES }, (_, k) => [
+      ...along(le1, te1, k / HATCHES),
+      ...along(le2, te2, (k + 1) / HATCHES),
+    ]).flat(),
+  );
+  return { strips: quads.length, lines };
 }
 
 /** T1710: the outline of the panel of vortex `vortex` (from 0, front to back) of a strip, or [] when there is none. */

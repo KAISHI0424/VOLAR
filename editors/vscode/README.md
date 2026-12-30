@@ -387,7 +387,7 @@ strip's own line in the file) or `none`.
   of the least margin, picks that row.
 - A polar that ends past stall but before a strip's angle is carried on to 90
   degrees (`--extend-polars`); the caption says from which angle, and a column
-  `made up` and a line under the 3D view's scale which strips rest on that.
+  `made up` and the hatching in the 3D view which strips rest on that.
 - Without them, a line under the Strips table says why: a polar that ends before
   its section stalls, or the force option `trailing-legs` or `body-velocity`.
 

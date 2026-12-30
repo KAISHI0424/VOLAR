@@ -1717,6 +1717,8 @@ suite("results panel", () => {
         const least = Math.min(...polared.map((s) => Number(s.margin)));
         assert.strictEqual(stall.max, Math.max(2, -least));
         assert.ok(stall.notes.includes("Grey: no section polar"), String(stall.notes));
+        // T3701: no polar is made up here.
+        assert.strictEqual(stall.hatched, 0);
         // T3662: the strip that a table's caption names is outlined there, on the image surface too.
         assert.strictEqual(margins.length, 4);
         for (const t of margins) {
