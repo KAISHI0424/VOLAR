@@ -491,7 +491,7 @@ at when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
-the frequency in cycles at the right and the cases' parameters above it. A
+the frequency in cycles at the right (not in a narrow panel, where the hover has it) and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results. Where
 roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 **Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
