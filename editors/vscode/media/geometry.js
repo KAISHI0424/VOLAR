@@ -19,12 +19,14 @@
 //                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, without vortex the strip, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "save-frames"}   (T2866: send the animation's frames)
+//                       {type: "lose-context", on}   (T3657, for tests: the graphics card drops the drawing, or is back)
 //                       {type: "break-shader", on}   (T3656, for tests: the surfaces' shader no longer compiles)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "refused", error}   (T3656: the graphics card refuses a shader of the drawing, whose
 //                       part is missing; null once the drawing needs it no more)
+//                       {type: "context", lost}   (T3657: the graphics card dropped the whole drawing; false: drawn again)
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
 //                       T1696: the quantity coloured by)
@@ -170,6 +172,24 @@ if (renderer !== null) {
 let refusal = null;
 let drawnText = "";
 let brokenShader = false; // for tests
+/** T3657: whether the graphics card has dropped the drawing: after a reset of its driver, or a laptop's sleep. */
+let contextLost = false;
+if (renderer !== null) {
+  // three.js, which listens first, asks for the context back and starts anew on it.
+  const lost = (on) => () => {
+    contextLost = on;
+    refusedPrograms.clear();
+    showStatus();
+    if (!on) {
+      render(true);
+    }
+    vscode.postMessage({ type: "context", lost: on });
+  };
+  renderer.domElement.addEventListener("webglcontextlost", lost(true));
+  renderer.domElement.addEventListener("webglcontextrestored", lost(false));
+}
+/** For tests: what loses the context and brings it back. A lost one no longer gives it. */
+const contextSwitch = renderer?.getContext().getExtension("WEBGL_lose_context") ?? null;
 /** The drawing's size, as "width height". */
 let drawnSize = "";
 
@@ -580,9 +600,14 @@ function twoSided(shader) {
     );
 }
 
+/** The line above the drawing: what is drawn, and what is missing of it. */
 function showStatus() {
-  status.textContent =
-    drawnText + (refusal === null ? "" : ` Part of the drawing is missing: the graphics card refused it (${refusal}).`);
+  const missing = contextLost
+    ? " The graphics card dropped the drawing, which returns once the card does."
+    : refusal === null
+      ? ""
+      : ` Part of the drawing is missing: the graphics card refused it (${refusal}).`;
+  status.textContent = drawnText + missing;
 }
 
 /** T3656: says so while the drawing needs a shader that the graphics card refused. */
@@ -1255,6 +1280,8 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
     showSelection();
+  } else if (msg.type === "lose-context") {
+    contextSwitch?.[msg.on === true ? "loseContext" : "restoreContext"]();
   } else if (msg.type === "break-shader") {
     brokenShader = msg.on === true;
     current?.objects.filter((o) => o.mesh).forEach((o) => (o.mesh.material.needsUpdate = true));

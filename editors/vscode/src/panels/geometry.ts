@@ -234,6 +234,9 @@ export class GeometryPanel implements vscode.Disposable {
    * part is then missing, with its reason; and with null once none is needed.
    */
   readonly onDidRefuse = this.refused.event;
+  private readonly context = new vscode.EventEmitter<boolean>();
+  /** T3657: fires when the graphics card drops the whole drawing (true), and when it is drawn again (false). */
+  readonly onDidLoseContext = this.context.event;
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
@@ -750,6 +753,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "break-shader", on });
   }
 
+  /** T3657, for tests: the graphics card drops the drawing, or gives its context back. */
+  loseContext(on: boolean): void {
+    this.post({ type: "lose-context", on });
+  }
+
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
   click(surface: number, panel: number): void {
     this.post({ type: "click", surface, panel });
@@ -865,6 +873,8 @@ export class GeometryPanel implements vscode.Disposable {
       });
     } else if (m.type === "refused") {
       this.refused.fire(typeof m.error === "string" ? m.error : null);
+    } else if (m.type === "context") {
+      this.context.fire(m.lost === true);
     } else if (m.type === "turned") {
       this.turned.fire({
         view: String(m.view),

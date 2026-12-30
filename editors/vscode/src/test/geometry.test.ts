@@ -592,6 +592,76 @@ suite("3D geometry panel", () => {
     assert.strictEqual(difference(iso, await picture()), null);
   });
 
+  // T3657: after a reset of the graphics card the view is as before, its colours too.
+  test("T3657: a drawing that the graphics card drops comes back", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const run = path.join(path.resolve(__dirname, "../../../.."), "crates/volar-lsp/tests/run");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(run, name), "utf8"));
+    const [result, pressures] = [read("vanilla-strips.json"), read("vanilla-pressures.json")];
+    result.cases[0].surfaces.forEach((f: { strips: object[] }, i: number) =>
+      f.strips.forEach((t, k) => Object.assign(t, pressures.cases[0].surfaces[i].strips[k])),
+    );
+    const answer = { schema: 1 as const, ok: true, result, error: null, stale: false };
+    geometry.colour({ uri: uri.toString(), case: 1, answer });
+    const coloured = next<ColouredReport>(geometry.onDidColour, "cp", (r) => r.quantity === "cp");
+    geometry.setQuantity("cp");
+    await coloured;
+    let count = 0;
+    const picture = async () => {
+      const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-lost-${process.pid}-${count++}.png`));
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+      await vscode.workspace.fs.delete(target);
+      return png(file);
+    };
+    const status = async () => {
+      const page = next<{ status: string }>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return (await page).status;
+    };
+    const unlike = (a: Picture, b: Picture) => {
+      assert.deepStrictEqual([a.width, a.height], [b.width, b.height]);
+      let n = 0;
+      for (let k = 0; k < a.width * a.height; k++) {
+        n += a.pixels.readUInt32BE(4 * k) === b.pixels.readUInt32BE(4 * k) ? 0 : 1;
+      }
+      return n;
+    };
+    const iso = next<unknown>(geometry.onDidTurn, "the view");
+    geometry.key("4");
+    await iso;
+    const [before, said] = [await picture(), await status()];
+    for (let round = 0; round < 2; round++) {
+      const gone: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the loss");
+      geometry.loseContext(true);
+      assert.strictEqual(await gone, true);
+      const dropped = " The graphics card dropped the drawing, which returns once the card does.";
+      assert.strictEqual(await status(), said + dropped);
+      // The page itself goes on.
+      const turned = next<unknown>(geometry.onDidTurn, "the turn");
+      geometry.key("4");
+      await turned;
+      // The longer line can leave the drawing less room.
+      const empty = await picture();
+      assert.ok(empty.height !== before.height || unlike(before, empty) > 1000);
+      const back: Promise<boolean> = next<boolean>(geometry.onDidLoseContext, "the return");
+      geometry.loseContext(false);
+      assert.strictEqual(await back, false);
+      assert.strictEqual(await status(), said);
+      assert.strictEqual(unlike(before, await picture()), 0);
+    }
+    geometry.setQuantity("cl");
+  });
+
   // T3649: from above the picture is that of the upper side's pressures, from below that of the lower side's.
   test("T3649: the pressure on the side seen, in the picture", async () => {
     const uri = sample("vanilla.avl");

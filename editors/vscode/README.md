@@ -669,7 +669,8 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does, and a
 view button keeps it framed until you zoom or move). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
-Should the graphics card refuse a part of the drawing, the line above it says so and why.
+Should the graphics card refuse a part of the drawing, the line above it says so and why;
+after a reset of the card (or a laptop's sleep) the view draws itself again.
 
 **Colours of a comparison:** while the results panel compares the run with
 another, the 3D view's **Change** button colours by the difference instead,
