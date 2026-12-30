@@ -99,6 +99,7 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
+`best_glide`, the largest `CL / (CDvis + CDind)` with its angle, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
 same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;

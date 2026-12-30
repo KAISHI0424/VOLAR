@@ -1078,6 +1078,10 @@ roll the other way than below stall. Each is an object of `alpha`, the least suc
 angle, and `except`, at how many larger ones it does not hold. For a wing that
 stalls upside down `roll_reversals_down` (T3712) has the same going down: `alpha`
 is the largest such angle and `except` counts the lower ones.
+`--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
+otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
+angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the
+angles given, so that the glide may be better beyond, else null.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

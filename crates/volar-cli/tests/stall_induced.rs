@@ -196,6 +196,7 @@ fn the_other_columns_stay() {
     }
     assert_eq!(cells.iter().filter(|c| c.is_empty()).count(), 1);
     let mut bare = v.clone();
+    bare.as_object_mut().unwrap().remove("best_glide").unwrap();
     for p in bare["points"].as_array_mut().unwrap() {
         p.as_object_mut().unwrap().remove("CDind").unwrap();
     }
@@ -229,6 +230,94 @@ fn half_a_wing() {
     for (half, whole) in half.iter().zip(&whole) {
         assert!((half - whole).abs() <= 1e-10, "{half} {whole}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3734: the best glide is the largest `CL / (CDvis + CDind)` of the angles,
+/// in the JSON and as a line, which says so where a better one may lie beyond
+/// the angles; nothing without the option.
+#[test]
+fn the_best_glide() {
+    let dir = line_model("glide");
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    std::fs::copy(polar, dir.join("stall.csv")).unwrap();
+    let run = |alphas: &str, more: &[&str]| {
+        let alphas = format!("--alpha={alphas}");
+        let args = [&["stall", "test.avl", &alphas][..], more].concat();
+        let (_, _, err) = volar(&dir, &args);
+        let lines = err.lines().filter(|l| l.contains("glide"));
+        let lines: Vec<String> = lines.map(str::to_string).collect();
+        (json_of(&dir, &args), lines)
+    };
+    let level = &["--control", "elevator=0", "--induced-drag"][..];
+    for (alphas, end, words) in [
+        ("-6:20:27", Value::Null, ""),
+        ("20:-6:27", Value::Null, ""),
+        (
+            "0:20:11",
+            json!("least"),
+            ", at the least angle given: it may be better below it",
+        ),
+        (
+            "-6:-3:4",
+            json!("largest"),
+            ", at the largest angle given: it may be better past it",
+        ),
+        (
+            "4",
+            json!("only"),
+            ", at the only angle given: it may be better at another",
+        ),
+    ] {
+        let (v, lines) = run(alphas, level);
+        let ratio = |p: &Value| {
+            let [cl, cdvis, cdind] = ["CL", "CDvis", "CDind"].map(|n| p[n].as_f64().unwrap());
+            cl / (cdvis + cdind)
+        };
+        let points = v["points"].as_array().unwrap();
+        let most = points.iter().map(ratio).fold(f64::NEG_INFINITY, f64::max);
+        let at = points.iter().find(|p| ratio(p) == most).unwrap();
+        let want = json!({"CL/CD": most, "alpha": at["alpha"], "at_end": end});
+        assert_eq!(v["best_glide"], want, "{alphas}");
+        let alpha = at["alpha"].as_f64().unwrap();
+        let line =
+            format!("volar stall: best glide CL/CD {most:.2} at alpha {alpha:.4} deg{words}");
+        assert_eq!(lines, [line], "{alphas}");
+    }
+
+    // docs/stall.md has the first one.
+    let page = volar_testdata::doc_text("docs/stall.md");
+    let command = "volar stall test.avl --alpha=-6:20:27 --control elevator=0 --induced-drag";
+    let (_, lines) = run("-6:20:27", level);
+    let line = lines[0].strip_prefix("volar stall: ").unwrap();
+    assert!(
+        page.contains(&format!("`{command}` says `{line}`")),
+        "{line}"
+    );
+
+    // With the moment held, that curve's glide and the control's deflection there.
+    let (v, lines) = run("-6:12:10", &["--cm-zero=elevator", "--induced-drag"]);
+    let best = &v["best_glide"];
+    let points = v["points"].as_array().unwrap();
+    let at = points.iter().find(|p| p["alpha"] == best["alpha"]).unwrap();
+    let deg = at["trim"].as_f64().unwrap();
+    assert!(
+        lines[0].contains(&format!(" deg, held by elevator {deg:.4} deg")),
+        "{lines:?}"
+    );
+
+    // No angle lifts, a state without a solution, and no option.
+    let (v, lines) = run("-20:-14:3", level);
+    assert!(v["points"][0]["CL"].as_f64().unwrap() < 0.0);
+    assert_eq!((&v["best_glide"], lines), (&Value::Null, vec![]));
+    let (v, lines) = run("-6:20:27", &["--control", "elevator=0"]);
+    assert_eq!((v.get("best_glide"), lines), (None, vec![]));
+    let v = json_of(
+        &wing(),
+        &["stall", "wing.avl", "--alpha", "10,88", "--induced-drag"],
+    );
+    assert!(v["points"][1]["CL"].is_null());
+    assert_eq!(v["best_glide"]["at_end"], json!("least"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

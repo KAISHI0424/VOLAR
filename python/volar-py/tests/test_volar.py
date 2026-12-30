@@ -8101,11 +8101,24 @@ def test_induced_drag_past_stall(monkeypatch):
         without = setup.stall(radians, polars="wing.polars")
     assert list(got) == list(rows[0])
     assert [n for n in got if n != "CDind"] == list(plain)
-    assert [n for n in whole if n != "CDind"] == list(without)
+    assert [n for n in whole if n not in ("CDind", "best_glide")] == list(without)
     want = np.array([float(r["CDind"] or "nan") for r in rows])
     assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
     assert np.array_equal(got["CDind"], want, equal_nan=True)
     assert np.array_equal(whole["CDind"], want, equal_nan=True)
+    # `best_glide` is the command's, its angle in radians.
+    for some, end in [(degrees[:3], None), (degrees[:2], "largest"), ([10.0, 20.0], "least"), ([10.0], "only")]:
+        args = ["stall", "wing.avl", "--alpha=" + ",".join(map(str, some)), "--induced-drag", "--json", "-q"]
+        printed = json.loads(subprocess.check_output([VOLAR, *args], text=True))["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            mine = setup.stall([math.radians(a) for a in some], polars="wing.polars", induced_drag=True)["best_glide"]
+        assert list(mine) == ["CL/CD", "alpha", "at_end"] and mine["at_end"] == printed["at_end"] == end
+        assert mine["CL/CD"] == printed["CL/CD"] and mine["alpha"] == math.radians(10)
+        assert printed["alpha"] == pytest.approx(10, abs=1e-12)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert setup.stall([-0.1, 0.0], polars="wing.polars", induced_drag=True)["best_glide"] is None
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)

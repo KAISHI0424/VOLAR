@@ -2288,7 +2288,8 @@ pub enum Command {
         /// from their wake in the Trefftz plane: past stall the lift along
         /// the span is another one and this drag may be several times the
         /// lattice's at the same CL. With CDvis it is the drag of the lifting
-        /// surfaces
+        /// surfaces, and a line on standard error gives their best glide,
+        /// the largest CL/CD of the angles
         #[arg(long)]
         induced_drag: bool,
         /// Add the roll damping Clp and each control's rolling moment per

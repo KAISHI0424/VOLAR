@@ -1183,7 +1183,16 @@ class _Refined(TypedDict, total=False):
     refined: Optional[_RefinedLift]
     refined_least: Optional[_RefinedLift]
 
-class _Stall(_KarmanKeys, _MadeUpStrips, _Refined):
+# With induced_drag=True: the largest CL / (CDvis + CDind) of the angles.
+_BestGlide = TypedDict(
+    "_BestGlide",
+    {"CL/CD": float, "alpha": float, "at_end": Optional[Literal["least", "largest", "only"]]},
+)
+
+class _Glide(TypedDict, total=False):
+    best_glide: Optional[_BestGlide]
+
+class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats

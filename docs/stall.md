@@ -78,6 +78,7 @@ In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s colu
 Below stall the two agree to about 5 percent. Past it some strips have lost their lift and others have not, and the lift along the span has steps that leave strong vortices, so the formula is far too low.
 
 - `--json` has it as `CDind` at each point, null without a solution.
+- A line on standard error, and `best_glide` in the JSON, give the largest `CL / (CDvis + CDind)` of the angles (T3734): `volar stall test.avl --alpha=-6:20:27 --control elevator=0 --induced-drag` says `best glide CL/CD 22.88 at alpha -2.0000 deg`. At the least or the largest angle the line says that it may be better past it. The drag of bodies and the run case's `CDo` are not in it, so a whole airplane glides less far.
 - Bodies are left out, and so is what the drag does to `Cm`, which `Cm` counts already.
 - A table over several deflections or places of the center of gravity has no column for it.
 

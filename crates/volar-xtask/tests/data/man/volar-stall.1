@@ -48,7 +48,7 @@ Set a control\*(Aqs deflection (degrees) instead of the run case\*(Aqs; may be g
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-induced\-drag\fR
-Add the induced drag of the strips\*(Aq lift at every angle, CDind, from their wake in the Trefftz plane: past stall the lift along the span is another one and this drag may be several times the lattice\*(Aqs at the same CL. With CDvis it is the drag of the lifting surfaces
+Add the induced drag of the strips\*(Aq lift at every angle, CDind, from their wake in the Trefftz plane: past stall the lift along the span is another one and this drag may be several times the lattice\*(Aqs at the same CL. With CDvis it is the drag of the lifting surfaces, and a line on standard error gives their best glide, the largest CL/CD of the angles
 .TP
 \fB\-\-damping\fR
 Add the roll damping Clp and each control\*(Aqs rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. Then the yawing moments of the same roll and controls, Cnp and Cn_d(NAME), with the strips\*(Aq drag, and both moments of a yaw rate, Clr and Cnr. For a whole airplane (iYsym 0)

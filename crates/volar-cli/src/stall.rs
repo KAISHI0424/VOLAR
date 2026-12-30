@@ -471,6 +471,7 @@ fn table(
         volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
     let summary = table.summary(mesh).into_iter();
+    let summary = summary.chain(table.glide_line());
     let summary = summary.chain(table.reversal_lines());
     for line in summary.chain(table.spin_summary()) {
         volar_cli::tell_line!("volar stall: {line}");

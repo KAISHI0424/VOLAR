@@ -126,6 +126,16 @@ pub fn yaw_column(name: &str) -> String {
     format!("Cn_d({name})")
 }
 
+/// Where a number at `end` ([`StallTable::end_of`]) of the angles given may be
+/// better.
+fn beyond(end: &str) -> &'static str {
+    match end {
+        "least" => "below it",
+        "largest" => "past it",
+        _ => "at another",
+    }
+}
+
 /// The column with `--induced-drag` (T3726), after that of [`trim_column`].
 pub const INDUCED: &str = "CDind";
 
@@ -1653,13 +1663,46 @@ impl StallTable {
         (cl < 0.0 && at < top && past).then_some(k)
     }
 
-    /// Which of the angles given the largest lift is at when it is the
-    /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
-    /// lift may be larger beyond (T3485). `None` with a peak at the stall
-    /// before it: the lift is a flat plate's there.
+    /// The best glide with `--induced-drag` (T3734): the state of the largest
+    /// `CL / (CDvis + CDind)` above zero, the first of equal ones, that number,
+    /// and which end of the angles given it is at, as [`Self::clmax_at_end`]
+    /// says it. `None` without the drag or a state that lifts.
     #[must_use]
-    pub fn clmax_at_end(&self) -> Option<&'static str> {
-        let (_, at) = self.clmax.filter(|_| self.first_peak.is_none())?;
+    pub fn best_glide(&self) -> Option<(usize, f64, Option<&'static str>)> {
+        let cdind = self.cdind.as_ref()?;
+        let glides = (0..self.cl.len()).filter_map(|k| {
+            let drag = self.cdvis[k]? + cdind[k]?;
+            let glide = self.cl[k]? / drag;
+            (drag > 0.0 && glide > 0.0).then_some((k, glide))
+        });
+        let (k, glide) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
+    }
+
+    /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
+    /// stderr.
+    #[must_use]
+    pub fn glide_line(&self) -> Option<String> {
+        let (k, glide, end) = self.best_glide()?;
+        let held = self.trimmed.as_ref().and_then(|t| {
+            let deg = t.deflections[k]?;
+            Some(format!(", held by {} {deg:.4} deg", t.control))
+        });
+        let end = end.map(|end| {
+            let beyond = beyond(end);
+            format!(", at the {end} angle given: it may be better {beyond}")
+        });
+        Some(format!(
+            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}",
+            self.sweep.points[k].alpha.to_degrees(),
+            held.unwrap_or_default(),
+            end.unwrap_or_default()
+        ))
+    }
+
+    /// Which end of the angles given `at` is, the `"least"`, the `"largest"`
+    /// or the `"only"` one; `None` between them.
+    fn end_of(&self, at: f64) -> Option<&'static str> {
         let angles = || self.sweep.points.iter().map(|p| p.alpha);
         match (angles().all(|a| a >= at), angles().all(|a| a <= at)) {
             (true, true) => Some("only"),
@@ -1667,6 +1710,16 @@ impl StallTable {
             (false, true) => Some("largest"),
             (false, false) => None,
         }
+    }
+
+    /// Which of the angles given the largest lift is at when it is the
+    /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
+    /// lift may be larger beyond (T3485). `None` with a peak at the stall
+    /// before it: the lift is a flat plate's there.
+    #[must_use]
+    pub fn clmax_at_end(&self) -> Option<&'static str> {
+        let (_, at) = self.clmax.filter(|_| self.first_peak.is_none())?;
+        self.end_of(at)
     }
 
     /// The largest lift and where stall starts, a line each, for stderr.
@@ -1710,11 +1763,7 @@ impl StallTable {
         };
         out.extend(self.refined.map(fine));
         out.extend(self.clmax_at_end().map(|end| {
-            let beyond = match end {
-                "least" => "below it",
-                "largest" => "past it",
-                _ => "at another",
-            };
+            let beyond = beyond(end);
             format!("the largest CL is at the {end} angle given and may be larger {beyond}")
         }));
         let clmin = self.clmin();
@@ -1943,6 +1992,11 @@ impl StallTable {
         }
         if let Some(end) = self.clmax_at_end() {
             v["CLmax_at_end"] = end.into();
+        }
+        if self.cdind.is_some() {
+            v["best_glide"] = json!(self.best_glide().map(|(k, glide, end)| {
+                json!({"CL/CD": number(glide), "alpha": number(alphas[k]), "at_end": end})
+            }));
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});

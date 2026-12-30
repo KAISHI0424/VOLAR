@@ -921,7 +921,10 @@ impl Prepared {
     /// near it, `near_critical_strips`, with a UserWarning naming each kind
     /// (`kappa=` sets the technology factor, 0.87 when left out).
     /// `induced_drag=True` adds `CDind`, the airplane's induced drag coefficient
-    /// from the strips' lift and their wake.
+    /// from the strips' lift and their wake, and `best_glide`, the largest
+    /// `CL / (CDvis + CDind)` as a dict of `CL/CD`, `alpha` and `at_end`
+    /// ("least", "largest" or "only" where that is an end of the angles
+    /// given, else None), or None where no angle lifts.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -2059,6 +2062,16 @@ fn stall_dict<'py>(
         d.set_item(key, onset.transpose()?)?;
     }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
+    if table.cdind.is_some() {
+        let best = table.best_glide().map(|(k, glide, end)| {
+            let d = PyDict::new(py);
+            d.set_item("CL/CD", glide)?;
+            d.set_item("alpha", points[k].alpha)?;
+            d.set_item("at_end", end)?;
+            PyResult::Ok(d)
+        });
+        d.set_item("best_glide", best.transpose()?)?;
+    }
     Ok(d)
 }
 
