@@ -72,7 +72,8 @@ New options:
   steady roll rate that a dropped wing settles at past stall, with the yawing
   moment there (`Cn_right`, `Cn_left`), and the second the angle from which on there is one (`autorotation_from`);
   `autorotation="all"` also the faster rates after a harder push
-  (`faster_right`, `faster_left`).
+  (`faster_right`, `faster_left`) and their yawing moments
+  (`faster_Cn_right`, `faster_Cn_left`).
 - `volar.stall_polar` and `Prepared.stall`: `cm_zero="elevator"` holds the
   pitching moment at zero at every angle and gives the control's deflections
   (and a UserWarning where it can't: the angles between which it does),

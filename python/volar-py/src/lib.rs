@@ -946,7 +946,8 @@ impl Prepared {
     /// `autorotation="all"` also gives the faster rates that a harder push
     /// takes the wing to, `faster_right` and `faster_left`: per angle a list
     /// of pairs, the rate that the push has to pass and the one the wing then
-    /// settles at.
+    /// settles at; `faster_Cn_right` and `faster_Cn_left` list the yawing
+    /// moments in those rolls.
     /// `cm_zero="elevator"` has that control hold the pitching moment at zero
     /// at every angle, from its deflection in `delcon` on, and adds its
     /// deflection (degrees) as `trim(elevator)`, NaN without a solution; a
@@ -1838,7 +1839,8 @@ fn peak_dict<'py>(
 /// With `cm_zero` the array `trim(NAME)` in `d`, with `damping` `Clp`, `Cl_d(NAME)` per control,
 /// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`] and the moments of [`SPIN_YAW`]: NaN for a state without
-/// them. With all of them (T3513) also the lists `faster_right` and `faster_left`.
+/// them. With all of them (T3513) also the lists `faster_right` and `faster_left`, and
+/// (T3723) `faster_Cn_right` and `faster_Cn_left`.
 fn roll_items(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
@@ -1895,6 +1897,17 @@ fn roll_items(
                 all.map(|a| (a.from + 0.0, a.rate + 0.0)).collect()
             });
             d.set_item(name, pairs.collect::<Vec<_>>())?;
+        }
+        // The first of each side is the roll of `SPIN_YAW`.
+        for (side, name) in ["faster_Cn_right", "faster_Cn_left"]
+            .into_iter()
+            .enumerate()
+        {
+            let yaw = table.spin_yaw.iter().flatten().map(|sides| -> Vec<f64> {
+                let all = sides.iter().flat_map(|sides| sides[side].iter().skip(1));
+                all.map(|cn| cn + 0.0).collect()
+            });
+            d.set_item(name, yaw.collect::<Vec<_>>())?;
         }
     }
     Ok(())
@@ -3547,7 +3560,8 @@ fn strip_polars<'py>(
 /// faster rates that a harder push takes the wing to, as `volar stall
 /// --autorotation --json` does, `faster_right` and `faster_left`: per angle a
 /// list of pairs, the rate that the push has to pass and the one the wing then
-/// settles at. `cm_zero="elevator"` is `volar stall
+/// settles at, and the yawing moments in those rolls, `faster_Cn_right` and
+/// `faster_Cn_left`. `cm_zero="elevator"` is `volar stall
 /// --cm-zero elevator`: that control holds `Cm` at zero at every angle, and
 /// `trim(elevator)` is its deflection, NaN without a solution (a UserWarning
 /// then says between which angles it does and why not further, and another names

@@ -115,7 +115,8 @@ wing that stalls upside down, `CLmin` is the least lift and
 polar's least lift, on a tail with a download too.
 `autorotation="all"` also lists the faster rates that a harder push takes the
 wing to, `faster_right` and `faster_left`, per angle as pairs of the rate to
-push past and the one it then settles at.
+push past and the one it then settles at, and the yawing moments in those rolls,
+`faster_Cn_right` and `faster_Cn_left`.
 `cm_zero="elevator"` has the elevator hold the pitching moment at zero at every
 angle, so that `CLmax` is a lift the airplane can hold; its deflections
 (degrees) are `trim(elevator)`, and where it can't at some angle, a UserWarning

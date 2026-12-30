@@ -8100,7 +8100,8 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
         first = volar.stall_polar("wing.avl", degrees, autorotation=True)
         setup = volar.load("wing.avl").prepare(1)
         whole = setup.stall(radians, polars="wing.polars", autorotation="all")
-    assert [n for n in got if n not in lists] == list(first)
+    yaws = ["faster_Cn_right", "faster_Cn_left"]
+    assert [n for n in got if n not in lists + yaws] == list(first)
     for name, column in first.items():
         assert np.array_equal(got[name], column, equal_nan=name != "message"), name
     for name in lists:
@@ -8110,6 +8111,10 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
         assert [len(w) for w in want][:2] == [0, 0] and sum(map(len, want)) >= 4
         sign = 1 if name == "faster_right" else -1
         assert all(0 < sign * a < sign * b for w in want for a, b in w)
+        # T3723: the yawing moment in each of them.
+        cn = name.replace("faster_", "faster_Cn_")
+        assert got[cn] == whole[cn] == [[a["Cn"] for a in side] for side in sides], cn
+        assert [len(w) for w in got[cn]] == [len(w) for w in want]
 
     # A state without a solution has none.
     for name in ["wing.avl", "wing.run", "wing.polars"]:
@@ -8120,7 +8125,7 @@ def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = volar.stall_polar("wing.avl", [20, 60], autorotation="all")
-    assert np.isnan(got["CL"][1]) and [got[n][1] for n in lists] == [[], []]
+    assert np.isnan(got["CL"][1]) and [got[n][1] for n in lists + yaws] == [[]] * 4
 
     for wrong in ["both", None, 2]:
         with pytest.raises(TypeError) as e:
