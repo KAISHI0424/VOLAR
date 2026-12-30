@@ -1079,7 +1079,7 @@ fn the_damping_past_stall_is_the_differences() {
 }
 
 /// T3010: an unsolved state's cells are empty (null in the JSON), a control
-/// with a flap table has no column and a line says so, half an airplane is
+/// with a flap table has its column too (T3019), half an airplane is
 /// refused, and the page's numbers are the command's.
 #[test]
 fn the_dampings_edges() {
@@ -1101,23 +1101,21 @@ fn the_dampings_edges() {
     assert_eq!(v["points"][1]["Cl_d"], none);
     assert!(v["points"][2]["Clp"].as_f64().unwrap() < -0.5);
 
-    // The flap table's own model: the control has no column.
+    // The flap table's own model: a flap that moves both sides rolls nothing.
     let flaps = workspace_root().join("tests/data/flap-tables");
     let args = ["wing.avl", "--alpha", "0,5", "--damping"];
     let (code, csv, err) = run(&flaps, &args);
     assert_eq!(code, Some(0), "{err}");
     assert_eq!(
         csv.lines().next(),
-        Some("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,message")
+        Some("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,Clp,Cl_d(flap),message")
     );
-    let note = "volar stall: warning: no Cl_d(flap) column: the side file has flap tables for flap, \
-                and the strips' polars change with the deflection\n";
-    assert_eq!(err.matches(note).count(), 1, "{err}");
+    assert!(!err.contains("Cl_d"), "{err}");
     let (_, text, _) = run(&flaps, &[&args[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(v["points"][1]["Cl_d"], json!({}));
+    let rolls = v["points"][1]["Cl_d"]["flap"].as_f64().unwrap();
+    assert!(rolls.abs() < 1e-12, "{rolls}");
     assert!(v["points"][1]["Clp"].as_f64().unwrap() < 0.0);
-    assert!(!run(&flaps, &args[..3]).2.contains("Cl_d"));
 
     let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
     let text = text.replace("\r\n", "\n");

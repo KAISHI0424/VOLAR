@@ -1055,8 +1055,7 @@ several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
 null without a solution (`CL_lattice` is then at the control's own deflection). With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
-object of each control's rolling moment per degree (without the controls that
-have a flap table); null and an object of nulls without a solution. With
+object of each control's rolling moment per degree; null and an object of nulls without a solution. With
 `--autorotation` (T3382) also `autorotation`, the steady rolls a dropped wing
 settles at, null without a solution and otherwise an object of `right` and
 `left`, the side that drops. Each holds `rate`, the steady p'b/2V, positive for

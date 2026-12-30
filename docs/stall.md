@@ -198,7 +198,7 @@ Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl`
 - Without stall, with polars of the lattice's own lift, they are `volar derivs`' within 0.3% at 0 deg. At higher angles that command's fall behind, 1 to 2% at 6 deg and 3 to 4% at 12 deg on `test.avl`: AVL's wake follows the x axis, so in its forces the downwash takes a part of the lift that grows with the angle.
 - The strips' drag is left out.
 - A state without a solution, or at the very peak where the equations have no slope, has empty cells (null with `--json`).
-- A control with a `flap` table gets no column, since its strips' polars change with the deflection, and a line on stderr says so.
+- A control with a `flap` table also changes its strips' polars, by the table's two rows around the deflection, and its column counts that (T3019). At a deflection of the table, where the polars bend, it is the mean of the two sides'.
 - A model with `iYsym` is refused: it has no roll.
 
 From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every strip's lift, decambering and effective angle as numpy arrays (`python/volar-py/README.md`).

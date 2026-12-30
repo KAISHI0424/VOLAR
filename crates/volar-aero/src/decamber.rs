@@ -2142,6 +2142,58 @@ pub fn state_derivative(
     solution: &Decambered,
     variable: StateVariable,
 ) -> Result<StateDerivative, DecamberError> {
+    let still = vec![0.0; mesh.strips.len()];
+    let state = (point, sections, solution);
+    derivative(prepared, mesh, camber, state, variable, &still)
+}
+
+/// [`state_derivative`] with respect to control `control` (from 0) where its
+/// deflection also changes the strips' polars (T3019, a side file's flap
+/// tables): `around` holds the strips' sections at a control value a little
+/// below the state's and a little above it, and how far apart the two are
+/// (degrees). The lift that each strip's polar gives at the state's own angle
+/// goes with their difference. A flap table is a straight line between two of
+/// its deflections; at one of them the two sides count half each.
+///
+/// # Errors
+/// As [`state_derivative`], and [`residuals`]' error for a strip's angle
+/// outside a polar of `around`.
+///
+/// # Panics
+/// As [`state_derivative`], and if `around` does not hold one entry per strip.
+#[allow(clippy::too_many_arguments)]
+pub fn flapped_derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+    control: usize,
+    (below, above, apart): (&[Option<StripSection>], &[Option<StripSection>], f64),
+) -> Result<StateDerivative, DecamberError> {
+    let left = |sections| residuals(&solution.cl, &solution.delta, sections);
+    let lift = left(below)?.into_iter().zip(left(above)?);
+    let lift: Vec<f64> = lift.map(|(b, a)| (b - a) / apart).collect();
+    let state = (point, sections, solution);
+    let variable = StateVariable::Control(control);
+    derivative(prepared, mesh, camber, state, variable, &lift)
+}
+
+/// [`state_derivative`], with `lift`, how each strip's polar's own lift at its
+/// angle changes with the variable.
+fn derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    (point, sections, solution): (
+        &crate::exec::OperatingPoint,
+        &[Option<StripSection>],
+        &Decambered,
+    ),
+    variable: StateVariable,
+    lift: &[f64],
+) -> Result<StateDerivative, DecamberError> {
     let n = mesh.strips.len();
     let vinf = crate::vinfab(point.alpha, point.beta).v;
     let s = camber.matrix(mesh, vinf, point.wrot);
@@ -2181,7 +2233,7 @@ pub fn state_derivative(
             let eye = if i == j { 1.0 } else { 0.0 };
             jac[a * m + b] = s[i][j] - dp * (s[i][j] / sec.curve.slope - eye);
         }
-        rhs[a] = -dcl_fixed[i] * (1.0 - dp / sec.curve.slope);
+        rhs[a] = lift[i] - dcl_fixed[i] * (1.0 - dp / sec.curve.slope);
     }
     let dd = Lu::from_rows(m, &jac)
         .ok()

@@ -922,8 +922,8 @@ impl Prepared {
     /// (`kappa=` sets the technology factor, 0.87 when left out).
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
-    /// `Cl_d(NAME)`, NaN without a solution; a control with a flap table has
-    /// none, and a UserWarning says so.
+    /// `Cl_d(NAME)`, NaN without a solution; with a flap table for the
+    /// control the change of its strips' polars counts.
     /// `autorotation=True` adds the steady roll rate p'b/2V that a dropped
     /// wing settles at, quasi-steady, with the right wing dropped,
     /// `p'b/2V_right`, and the left, `p'b/2V_left`, and the rates from which
@@ -1482,7 +1482,6 @@ fn stall_table(
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
     let notes = [
         table.clamp_note(),
-        table.roll_note(),
         table.spin_note(&degrees),
         table.held_line(),
         table.other_line(),

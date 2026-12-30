@@ -7452,7 +7452,7 @@ def test_several_deflections_that_are_refused(tmp_path, monkeypatch):
 def test_roll_damping_past_stall(tmp_path, monkeypatch):
     """T3010: `damping=True` of `volar.stall_polar` and `Prepared.stall`: every
     cell of `volar stall --damping`'s columns, NaN for the angle without a
-    solution, no key without it, and the flap table's warning."""
+    solution, no key without it, and a control with a flap table too (T3019)."""
     import numpy as np
 
     stall_folder(tmp_path)
@@ -7487,7 +7487,7 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
         got = volar.stall_polar("wing.avl", 0, damping=True)
     said = [str(w.message) for w in caught]
     assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
-    assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
+    assert not any("Cl_d" in s for s in said) and abs(got["Cl_d(flap)"]) < 1e-12 and got["Clp"] < 0
 
 
 def test_stall_with_the_center_of_gravity_moved(tmp_path, monkeypatch):

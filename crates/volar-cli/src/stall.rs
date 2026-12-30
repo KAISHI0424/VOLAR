@@ -459,9 +459,6 @@ fn table(
     if let Some(note) = table.clamp_note() {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
-    if let Some(note) = table.roll_note() {
-        volar_cli::tell_line!("volar stall: warning: {note}");
-    }
     if let Some(note) = table.spin_note(state.alphas) {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
