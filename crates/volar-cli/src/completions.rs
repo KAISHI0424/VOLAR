@@ -1,9 +1,9 @@
 //! `volar completions`: clap_complete's script for a shell. For PowerShell
 //! (T2623) and Elvish (T3418), whose scripts from clap_complete offer no
 //! values, a block that offers those of an option with a list of them. For
-//! every shell (T3432, T3629, T3634) lines that offer the
-//! controls and design variables of the model on the command line, which
-//! `volar __names` lists.
+//! every shell (T3432, T3629, T3634, T3639) lines that offer the controls,
+//! design variables, surfaces and bodies of the model on the command line and
+//! the run cases of its `.run` file, which `volar __names` lists.
 
 use std::fmt::Write as _;
 
@@ -46,8 +46,10 @@ pub const NAMES_COMMAND: &str = "__names";
 
 /// What `volar __names` prints for the words after it: a line per name of the
 /// `.avl` file, its `control`s or its `design` variables, each with the `=`
-/// that `control=` asks for. `None` for other words, or a file that can't be
-/// read: a shell then offers nothing.
+/// that `control=` asks for, or its `surface`s and bodies (T3639); or the
+/// number of each `case` of a `.run` file, or of the one beside an `.avl`
+/// file, and for `cases` the word `all` too. `None` for other words, or a file
+/// that can't be read: a shell then offers nothing.
 #[must_use]
 pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     let [kind, file] = words else { return None };
@@ -57,19 +59,50 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
         None => (kind, ""),
     };
     let path = std::path::Path::new(file);
+    if let ("case" | "cases", "") = (kind, end) {
+        return case_numbers(path, kind == "cases");
+    }
     let bytes = std::fs::read(path).ok()?;
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let model = volar_geom::input::load_avl_bytes(&bytes, dir).ok()?;
     let names = match kind {
         "control" => model.control_names(),
         "design" => model.design_names(),
+        "surface" if end.is_empty() => {
+            let surfaces = model.surfaces.iter().map(|s| &s.name);
+            let named = surfaces.chain(model.bodies.iter().map(|b| &b.name));
+            let mut names: Vec<&str> = Vec::new();
+            for name in named.map(|n| n.trim()).filter(|n| !n.is_empty()) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            names
+        }
         _ => return None,
     };
     Some(names.iter().map(|n| format!("{n}{end}\n")).collect())
 }
 
-/// Each option of a subcommand that takes the name of a control or of a design
-/// variable: the subcommand, the option without its dashes, and what
+/// The run cases that `file` has, or for another file than a `.run` file the
+/// one beside it, a line each; `all` after them where that may be asked for.
+fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
+    let run = match file.extension() {
+        Some(e) if e == "run" => file.to_path_buf(),
+        _ => volar_io::case::companion_path(file, "run"),
+    };
+    let headers = volar_io::run::read::case_headers(&std::fs::read(run).ok()?, false);
+    let cases: std::collections::BTreeSet<usize> = headers.iter().map(|&(n, _)| n).collect();
+    let mut out: String = cases.iter().map(|n| format!("{n}\n")).collect();
+    if all && !out.is_empty() {
+        out.push_str("all\n");
+    }
+    Some(out)
+}
+
+/// Each option of a subcommand that takes the name of a control, a design
+/// variable, a surface or a run case (T3639; but `compare`'s, whose files are
+/// no models): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
     let mut all = Vec::new();
@@ -82,6 +115,10 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("control", true) => "control=",
                 ("control", false) | ("cm-zero" | "roll-zero" | "yaw-zero", _) => "control",
                 ("design", _) => "design=",
+                ("skip", _) if sub.get_name() == "stl" => "surface",
+                ("case", _) if sub.get_name() == "compare" => continue,
+                ("case", _) if value.contains("all") => "cases",
+                ("case", _) => "case",
                 _ => continue,
             };
             all.push((sub.get_name().to_string(), long.to_string(), kind));
@@ -111,7 +148,7 @@ fn bash_names(cmd: &Command) -> String {
     format!(
         r#"
 _volar_names() {{
-    local cur="$2" kind="" file="" word name at=$((COMP_CWORD - 1))
+    local cur="$2" kind="" file="" run="" word name at=$((COMP_CWORD - 1))
     if [[ "${{COMP_WORDS[COMP_CWORD]}}" == "=" ]]; then
         cur=""
     elif [[ "${{COMP_WORDS[at]}}" == "=" ]]; then
@@ -126,14 +163,21 @@ _volar_names() {{
         esac
         [[ "$word" == "~/"* ]] && word="$HOME/${{word:2}}"
         [[ "$word" == *.avl ]] && file="$word"
+        [[ "$word" == *.run ]] && run="$word"
     done
+    [[ "$kind" == case* && -n "$run" ]] && file="$run"
     if [[ -z "$kind" || -z "$file" ]]; then
         _volar "$@"
         return
     fi
     COMPREPLY=()
+    cur="${{cur//\\/}}"
+    cur="${{cur#[\"\']}}"
     while IFS= read -r name; do
-        [[ "$name" == "$cur"* ]] && COMPREPLY+=("$(printf '%q' "$name")")
+        [[ "$name" == "$cur"* ]] || continue
+        # Inside a quote that was opened the name goes in as it is.
+        [[ "${{COMP_WORDS[COMP_CWORD]}}" == [\"\']* ]] || name="$(printf '%q' "$name")"
+        COMPREPLY+=("$name")
     done < <("$1" {NAMES_COMMAND} "$kind" "$file" 2>/dev/null)
     [[ "$kind" == *= ]] && compopt -o nospace 2>/dev/null
     return 0
@@ -154,7 +198,9 @@ fn fish_names(cmd: &Command) -> String {
     let mut out = format!(
         "
 function __fish_volar_names
-    set -l file (string match -- '*.avl' (commandline -opc))
+    set -l words (string replace -r -- '^--run=' '' (commandline -opc))
+    set -l file (string match -- '*.avl' $words)
+    string match -q -- 'case*' $argv; and set -p file (string match -- '*.run' $words)
     set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] 2>/dev/null
 end
 "
@@ -206,13 +252,15 @@ fn zsh_names(cmd: &Command, script: &str) -> String {
         r#"
 (( $+functions[_volar_names] )) ||
 _volar_names() {{
-    local kind="${{@[-1]}}" file="" word
+    local kind="${{@[-1]}}" file="" run="" word
     local -a names
     for word in "${{(@)words[2,-1]}}"; do
-        word="${{(Q)word}}"
+        word="${{${{(Q)word}}#--run=}}"
         [[ "$word" == "~/"* ]] && word="$HOME/${{word#??}}"
         [[ "$word" == *.avl ]] && file="$word"
+        [[ "$word" == *.run ]] && run="$word"
     done
+    [[ "$kind" == case* && -n "$run" ]] && file="$run"
     if [[ -z "$file" ]]; then
         _default "${{@[1,-2]}}"
         return
@@ -285,12 +333,18 @@ var volar-values = [
 set edit:completion:arg-completer[volar] = {|@words|
     var option = ''
     var file = ''
+    var run = ''
     if (> (count $words) 2) {
         set option = $words[1]' '$words[-2]
         for word $words[2..] {
             if (str:has-suffix $word .avl) {
                 set file = $word
+            } elif (str:has-suffix $word .run) {
+                set run = (str:trim-prefix $word '--run=')
             }
+        }
+        if (and (not-eq $run '') (has-key $volar-kinds $option) (str:has-prefix $volar-kinds[$option] case)) {
+            set file = $run
         }
     }
     if (has-key $volar-values $option) {
@@ -348,13 +402,19 @@ fn power_shell_names(cmd: &Command) -> String {
     let _ = write!(
         out,
         "    }}
-    $file = $commandElements | ForEach-Object {{ if ($_.Value) {{ $_.Value }} else {{ $_.Extent.Text }} }} |
-        Where-Object {{ $_ -like '*.avl' }} | Select-Object -Last 1
+    $texts = @($commandElements | ForEach-Object {{ if ($_.Value) {{ $_.Value }} else {{ $_.Extent.Text }} }})
+    $file = $texts | Where-Object {{ $_ -like '*.avl' }} | Select-Object -Last 1
+    if ($kind -like 'case*') {{
+        $run = $texts -replace '^--run=', '' | Where-Object {{ $_ -like '*.run' }} | Select-Object -Last 1
+        if ($run) {{ $file = $run }}
+    }}
     if ($kind -and $file) {{
         $file = $file -replace '^~(?=[/\\\\])', $HOME
+        $typed = $wordToComplete.Trim([char[]]@(39, 34))
         return & volar {NAMES_COMMAND} $kind $file 2>$null |
-            Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{
-                [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
+            Where-Object {{ $_ -like \"$typed*\" }} | ForEach-Object {{
+                $text = if ($_ -match '^[\\w=.-]+$') {{ $_ }} else {{ \"'\" + ($_ -replace \"'\", \"''\") + \"'\" }}
+                [CompletionResult]::new($text, $_, [CompletionResultType]::ParameterValue, $_)
             }}
     }}
     if ($wordToComplete -like '-*' -and $words.Count -gt 2 -and $words[1] -ne 'help') {{

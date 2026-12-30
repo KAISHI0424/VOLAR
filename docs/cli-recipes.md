@@ -2229,7 +2229,9 @@ leaves the deep stall by itself.
 `volar completions` writes a script that lets your shell complete the commands,
 the options and their values. After an option that takes a control or a
 design variable, such as `--cm-zero` or `--design`, it offers the names in the
-`.avl` file on the line. Run the lines for your shell once, then start a new
+`.avl` file on the line. After `volar stl --skip` it offers that file's
+surfaces and bodies, and after `--case` the numbers of the run cases in the
+`.run` file on the line, or in the one beside the `.avl` file. Run the lines for your shell once, then start a new
 one. The script is read at every start, so it follows an update of `volar`.
 
 bash:
