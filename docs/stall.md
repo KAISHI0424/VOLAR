@@ -41,6 +41,21 @@ volar stall: stall starts at alpha 9.8145 deg, on strip 6 (Wing, y 2.1737)
 - `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found ([the method](decambering.md#the-method)).
 - `message` says why a state has no solution. Its row stays, and the exit code is 1.
 
+Below stall `CL_lattice` is close to the `CLtot` of `volar solve` but not equal to it, with or without a fuselage (T3000). The first run case of each sample at a few angles of attack:
+
+| Sample | Alpha | `CLff` | `CLtot` | Difference | Bodies | Wake along the airplane | The rest |
+|--------|------:|-------:|--------:|-----------:|-------:|------------------------:|---------:|
+| bd | 0 | 0.4354 | 0.4368 | 0.0014 | 0.0000 | 0.0000 | 0.0014 |
+| bd | 4 | 0.8115 | 0.8153 | 0.0038 | 0.0001 | -0.0011 | 0.0048 |
+| bd | 8 | 1.1815 | 1.1872 | 0.0058 | 0.0001 | -0.0045 | 0.0101 |
+| supra | 8 | 1.1239 | 1.1242 | 0.0003 | 0.0000 | -0.0032 | 0.0034 |
+| b737 | 4 | 0.7973 | 0.7937 | -0.0036 | 0.0000 | -0.0015 | -0.0021 |
+| b737 | 8 | 1.2761 | 1.2617 | -0.0143 | 0.0000 | -0.0079 | -0.0064 |
+
+- The bodies of bd and supra carry at most 0.0001 of lift: a slender body that closes at its tail makes a moment and hardly any force. So the stall table loses nothing by leaving them out of `CL`.
+- AVL's wake leaves along the airplane's axis, not along the wind, which takes `CDff sin(alpha)` off `CLtot`.
+- The rest is what the vortices' own flow does to the bound legs where a surface bends or is swept ([near-field force](theory/induced-force.md)).
+
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
 In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s columns as a second plot under it.
