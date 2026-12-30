@@ -1,0 +1,104 @@
+{
+  "modes": {
+    "cases": [
+      {
+        "case": 1,
+        "modes": [
+          {
+            "damping_ratio": 1.0,
+            "im": 0.0,
+            "name": "roll",
+            "natural_frequency": 2.205355036631524,
+            "period": null,
+            "re": -2.205355036631524,
+            "time_to_double": null,
+            "time_to_half": 0.31430185573143066
+          },
+          {
+            "damping_ratio": 0.841104513631558,
+            "im": 0.7869390141220093,
+            "name": "short_period",
+            "natural_frequency": 1.454943320925464,
+            "period": 7.984335754645179,
+            "re": -1.2237593943084963,
+            "time_to_double": null,
+            "time_to_half": 0.5664080568318076
+          },
+          {
+            "damping_ratio": 0.841104513631558,
+            "im": -0.7869390141220093,
+            "name": "short_period",
+            "natural_frequency": 1.454943320925464,
+            "period": 7.984335754645179,
+            "re": -1.2237593943084963,
+            "time_to_double": null,
+            "time_to_half": 0.5664080568318076
+          },
+          {
+            "damping_ratio": 1.0,
+            "im": 0.0,
+            "name": "spiral",
+            "natural_frequency": 0.05367418984021832,
+            "period": null,
+            "re": -0.05367418984021832,
+            "time_to_double": null,
+            "time_to_half": 12.913975648693757
+          },
+          {
+            "damping_ratio": 0.10262876720566573,
+            "im": 0.2380688608892792,
+            "name": "phugoid",
+            "natural_frequency": 0.23933260226370612,
+            "period": 26.39230214194944,
+            "re": -0.024562409922448084,
+            "time_to_double": null,
+            "time_to_half": 28.219836031905977
+          },
+          {
+            "damping_ratio": 0.10262876720566573,
+            "im": -0.2380688608892792,
+            "name": "phugoid",
+            "natural_frequency": 0.23933260226370612,
+            "period": 26.39230214194944,
+            "re": -0.024562409922448084,
+            "time_to_double": null,
+            "time_to_half": 28.219836031905977
+          },
+          {
+            "damping_ratio": -0.06741977051874178,
+            "im": 1.091817865351811,
+            "name": "dutch_roll",
+            "natural_frequency": 1.0943077451061294,
+            "period": 5.754792540562604,
+            "re": 0.07377797705193702,
+            "time_to_double": 9.39504183032824,
+            "time_to_half": null
+          },
+          {
+            "damping_ratio": -0.06741977051874178,
+            "im": -1.091817865351811,
+            "name": "dutch_roll",
+            "natural_frequency": 1.0943077451061294,
+            "period": 5.754792540562604,
+            "re": 0.07377797705193702,
+            "time_to_double": 9.39504183032824,
+            "time_to_half": null
+          }
+        ]
+      }
+    ],
+    "moved_by_cores": {
+      "case": 1,
+      "neutral_point": 0.6783861345251314,
+      "pairs": [
+        {
+          "downstream": "H-stab",
+          "upstream": "Wing"
+        }
+      ],
+      "shift": -0.08501675954997068,
+      "without_cores": 0.754901218120105
+    }
+  },
+  "note": "H-stab inside the vortex cores of Wing's wake: they move the neutral point 8.5 % of Cref forward (Xnp 0.678386, without them 0.754901), and the short period with it; see volar derivs --wake-cores"
+}

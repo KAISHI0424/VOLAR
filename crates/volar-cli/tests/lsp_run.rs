@@ -438,6 +438,53 @@ fn vanilla_strip_fixture() {
     }
 }
 
+/// T3758: vanilla's modes with `moved_by_cores`, and the note that `volar
+/// modes` prints, are the results panel's fixture
+/// crates/volar-lsp/tests/run/vanilla-modes.json, checked as bd's below.
+#[test]
+fn modes_with_the_cores_note_are_the_panel_fixture() {
+    let (mut s, uri) = server_with("vanilla");
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(3),
+            volar_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}, "case": 1, "modes": true}),
+        ))
+        .response_result
+        .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(runs_dir())
+        .args(["modes", "vanilla.avl"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    let start = "volar modes: run case 1 of vanilla.run: ";
+    let note = said.lines().find_map(|l| l.strip_prefix(start)).unwrap();
+    let modes = got["modes"]["cases"][0]["modes"].as_array().unwrap();
+    let modes = modes.iter().map(|m| {
+        let mut m = m.clone();
+        m.as_object_mut().unwrap().remove("vector");
+        m
+    });
+    let got = json!({
+        "modes": {
+            "cases": [{"case": 1, "modes": modes.collect::<Vec<_>>()}],
+            "moved_by_cores": got["modes"]["moved_by_cores"],
+        },
+        "note": note,
+    });
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/vanilla-modes.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla modes"),
+    }
+}
+
 /// T1629: `volar/run` with `"modes": true` adds `volar modes FILE --case N
 /// --cg-margin --json --quiet` (T2821) under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the

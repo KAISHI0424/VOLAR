@@ -21,7 +21,7 @@ use volar_io::case::RunFile;
 
 use crate::derivs_json::{Derivs, stability_parts};
 use crate::last_setup::LastSetup;
-use crate::wake_cores::Neutral;
+use crate::wake_cores::{Neutral, Shift};
 
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 pub const MODE_ITERATIONS: usize = 10;
@@ -203,15 +203,14 @@ fn neutral(l: &Loaded, trimmed: &volar_aero::Trimmed) -> Neutral {
     Neutral::of(&d.summary, point.xyz_ref[0], references(header).cref)
 }
 
-/// What `volar modes` and `locus` say on stderr where the vortex cores of a
-/// surface's wake reach another one and move the neutral point (T3755,
-/// [`crate::wake_cores::note`]): for the first case of `outcomes` with a
-/// system, which `again` solves for the model without cores.
-pub fn cores_note(
+/// Where the vortex cores of a surface's wake reach another one and move the
+/// neutral point (T3755), for `volar modes` and `locus`: of the first case of
+/// `outcomes` with a system, which `again` solves for the model without cores.
+pub fn moved_by_cores(
     l: &Loaded,
     outcomes: &[(usize, Outcome)],
     again: impl Fn(&Loaded, usize) -> Result<Vec<(usize, Outcome)>, String>,
-) -> Option<String> {
+) -> Option<Shift> {
     let system = |o: &[(usize, Outcome)]| {
         o.iter().find_map(|(k, o)| match o {
             Outcome::System(cs) => Some((*k, cs.neutral)),
@@ -228,8 +227,7 @@ pub fn cores_note(
         ..l.clone()
     };
     let (_, bare) = system(&again(&bare, k).ok()?)?;
-    let note = crate::wake_cores::note(&cores, listed, bare)?;
-    Some(format!("run case {k} of {}: {note}", l.run_name))
+    Shift::of(k, cores, listed, bare)
 }
 
 /// SYSMAT's inputs for a case trimmed to `trimmed` from its parameters

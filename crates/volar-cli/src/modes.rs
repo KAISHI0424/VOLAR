@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
 use volar_cli::dynamics::{
-    LagModel, Loaded, NO_APPARENT_MASS, Outcome, cores_note, fresh_systems_model,
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, moved_by_cores,
     session_systems_model,
 };
 use volar_dyn::eigen::{Mode, eigenmodes};
@@ -356,8 +356,12 @@ pub fn run(
         Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
         None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
     };
-    if !quiet && let Some(note) = cores_note(&loaded, &outcomes, again) {
-        volar_cli::tell_line!("volar modes: {note}");
+    let told = !quiet || json;
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, again));
+    let moved = moved.flatten();
+    if let (Some(m), false) = (&moved, quiet) {
+        let (k, note) = (m.case, m.note());
+        volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
     }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
@@ -703,6 +707,10 @@ pub fn run(
         }
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
+        }
+        // T3758: where wake cores move the neutral point.
+        if let Some(m) = &moved {
+            v["moved_by_cores"] = m.json();
         }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some(l) = levels {

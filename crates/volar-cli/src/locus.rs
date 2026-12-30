@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{
-    LagModel, Loaded, NO_APPARENT_MASS, Outcome, X_CG, cores_note, fresh_systems_model,
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, X_CG, fresh_systems_model, moved_by_cores,
     session_systems_model,
 };
 use volar_cli::locus_rows::{
@@ -195,7 +195,7 @@ pub fn run(
         Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
         None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
     };
-    let cores = (!quiet).then(|| cores_note(&loaded, &outcomes, again));
+    let cores = (!quiet).then(|| moved_by_cores(&loaded, &outcomes, again));
     let (cs, critical) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
@@ -235,8 +235,12 @@ pub fn run(
             loaded.run_name
         );
     }
-    if let Some(note) = cores.flatten() {
-        volar_cli::tell_line!("volar locus: {note}");
+    if let Some(m) = cores.flatten() {
+        volar_cli::tell_line!(
+            "volar locus: run case {case} of {}: {}",
+            loaded.run_name,
+            m.note()
+        );
     }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)

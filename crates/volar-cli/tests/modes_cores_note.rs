@@ -4,6 +4,7 @@
 //! - vanilla: the numbers of `volar derivs --wake-cores` for the same case,
 //!   also when it is trimmed for a lift, turned to another file's `CORE` line
 //!   or solved with section polars;
+//! - `volar modes --json` has the same as `moved_by_cores` (T3758);
 //! - once, for the first case with a system; stdout stays byte for byte, and
 //!   with `-q` nothing is said;
 //! - nothing for plane, supra and bd, moved by less than 2 % of Cref, nor for
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
-use serde_json::Value;
+use serde_json::{Value, json};
 use volar_testdata::{runs_dir, test_id, workspace_root};
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
@@ -65,6 +66,26 @@ fn wanted(dir: &Path, command: &str, args: &[&str]) -> String {
     )
 }
 
+/// The key `moved_by_cores` of `volar modes --json -q`.
+fn in_json(dir: &Path, args: &[&str]) -> Value {
+    let args = [&["modes", "vanilla.avl", "--json", "-q"], args].concat();
+    let v: Value = serde_json::from_slice(&volar(dir, &args).stdout).unwrap();
+    v["moved_by_cores"].clone()
+}
+
+/// The same out of `volar derivs --wake-cores --json`.
+fn in_derivs(dir: &Path, args: &[&str]) -> Value {
+    let args = [&["derivs", "vanilla.avl", "--wake-cores", "--json"], args].concat();
+    let v: Value = serde_json::from_slice(&volar(dir, &args).stdout).unwrap();
+    let (case, bare) = (&v["cases"][0], &v["cases"][0]["wake_cores"]);
+    let [with, without] = [case, bare].map(|v| v["neutral_point"].as_f64().unwrap());
+    // vanilla.avl's Cref.
+    json!({
+        "case": 1, "pairs": [{"upstream": "Wing", "downstream": "H-stab"}],
+        "neutral_point": with, "without_cores": without, "shift": (with - without) / 0.9,
+    })
+}
+
 const SPEEDS: &str = "--speed=20:40:3";
 
 #[test]
@@ -76,6 +97,13 @@ fn the_numbers_are_those_of_derivs() {
         let want = wanted(&dir, "modes", args);
         let out = volar(&dir, &[&["modes", "vanilla.avl"], args].concat());
         assert_eq!(notes(&out), std::slice::from_ref(&want), "{args:?}");
+        let (mut got, mut want_json) = (in_json(&dir, args), in_derivs(&dir, args));
+        // The two commands trim on ways of their own.
+        for key in ["neutral_point", "without_cores", "shift"] {
+            let [a, b] = [&mut got, &mut want_json].map(|v| v[key].take().as_f64().unwrap());
+            assert!((a - b).abs() <= 1e-12 * b.abs(), "{args:?} {key}: {a} {b}");
+        }
+        assert_eq!(got, want_json, "{args:?}");
         let out = volar(&dir, &[&["locus", "vanilla.avl", SPEEDS], args].concat());
         let want = want.replace("volar modes", "volar locus");
         assert_eq!(notes(&out), std::slice::from_ref(&want), "{args:?}");
@@ -139,6 +167,13 @@ fn once_and_only_on_stderr() {
         assert_eq!(notes(&said).len(), 1, "{args:?}");
         assert!(notes(&quiet).is_empty(), "{args:?}");
         assert!(!String::from_utf8_lossy(&said.stdout).contains("vortex cores"));
+        // Only the JSON of `volar modes` has the numbers.
+        let key = String::from_utf8_lossy(&quiet.stdout).contains("\"moved_by_cores\"");
+        assert_eq!(
+            key,
+            args[0] == "modes" && args.contains(&"--json"),
+            "{args:?}"
+        );
         assert_eq!(said.stdout, quiet.stdout, "{args:?}");
     }
     std::fs::remove_dir_all(&dir).unwrap();

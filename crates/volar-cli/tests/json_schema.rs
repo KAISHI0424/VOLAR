@@ -363,6 +363,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "uses",
             "apparent",
             "no_apparent_mass",
+            "moved_by_cores",
             "force_options",
             "mesh_decides",
         ];
@@ -1774,6 +1775,22 @@ fn modes_outputs() {
         let cores = said.lines().filter(|l| l.contains("the vortex cores of"));
         assert_eq!(cores.count(), usize::from(name == "supergee"), "{said}");
         assert_eq!(said.lines().count(), usize::from(name == "supergee"));
+        assert_eq!(v.get("moved_by_cores").is_some(), name == "supergee");
+        if name == "supergee" {
+            // T3758: its keys, each needed and of its kind.
+            for (key, wrong) in [
+                ("case", json!(0)),
+                ("pairs", json!([])),
+                ("neutral_point", json!(null)),
+                ("without_cores", json!("1")),
+                ("shift", json!(null)),
+                ("other", json!(1)),
+            ] {
+                let mut bad = v.clone();
+                bad["moved_by_cores"][key] = wrong;
+                assert!(check_against(&bad, &s).is_some(), "{key}");
+            }
+        }
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }

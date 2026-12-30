@@ -39,31 +39,79 @@ impl Neutral {
     }
 }
 
-/// The least shift of the neutral point (over `Cref`) that [`note`] tells.
+/// The least shift of the neutral point (over `Cref`) that is told.
 pub const NOTED: f64 = 0.02;
 
-/// The note of `volar modes` and `locus` (T3755): `cores` move the neutral
-/// point from `bare` to `listed`; `None` for less than [`NOTED`].
-#[must_use]
-pub fn note(cores: &[WakeCore], listed: Neutral, bare: Neutral) -> Option<String> {
-    let (with, without) = (listed.xnp?, bare.xnp?);
-    let shift = (with - without) / listed.cref;
-    if cores.is_empty() || shift.is_nan() || shift.abs() < NOTED {
-        return None;
+/// A run case whose neutral point the cores move by [`NOTED`] or more
+/// (T3755), for `volar modes` and `locus`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shift {
+    /// The run case, from 1.
+    pub case: usize,
+    /// The surfaces that the cores reach.
+    pub cores: Vec<WakeCore>,
+    /// The neutral point as `volar derivs` lists it.
+    pub with: f64,
+    /// That of the case solved without cores.
+    pub without: f64,
+    /// The reference chord.
+    pub cref: f64,
+}
+
+impl Shift {
+    /// Where `cores` move the neutral point of `case` from `bare` to
+    /// `listed`; `None` for less than [`NOTED`].
+    #[must_use]
+    pub fn of(case: usize, cores: Vec<WakeCore>, listed: Neutral, bare: Neutral) -> Option<Self> {
+        let shift = Self {
+            case,
+            cores,
+            with: listed.xnp?,
+            without: bare.xnp?,
+            cref: listed.cref,
+        };
+        let told = !shift.cores.is_empty() && shift.over_cref().abs() >= NOTED;
+        told.then_some(shift)
     }
-    let pairs = cores.iter().map(|c| {
+
+    /// How far the cores move it over `Cref`, positive aft.
+    #[must_use]
+    pub fn over_cref(&self) -> f64 {
+        (self.with - self.without) / self.cref
+    }
+
+    /// The note on stderr. The extension's `coresNote` holds the same words.
+    #[must_use]
+    pub fn note(&self) -> String {
+        let pairs = self.cores.iter().map(|c| {
+            let (up, down) = (&c.upstream, &c.downstream);
+            format!("{down} inside the vortex cores of {up}'s wake")
+        });
+        let shift = self.over_cref();
         format!(
-            "{} inside the vortex cores of {}'s wake",
-            c.downstream, c.upstream
+            "{}: they move the neutral point {:.1} % of Cref {} (Xnp {:.6}, without them {:.6}), \
+             and the short period with it; see volar derivs --wake-cores",
+            pairs.collect::<Vec<_>>().join(", "),
+            100.0 * shift.abs(),
+            if shift < 0.0 { "forward" } else { "aft" },
+            self.with,
+            self.without,
         )
-    });
-    Some(format!(
-        "{}: they move the neutral point {:.1} % of Cref {} (Xnp {with:.6}, without them \
-         {without:.6}), and the short period with it; see volar derivs --wake-cores",
-        pairs.collect::<Vec<_>>().join(", "),
-        100.0 * shift.abs(),
-        if shift < 0.0 { "forward" } else { "aft" },
-    ))
+    }
+
+    /// The key `moved_by_cores` of `volar modes --json` (T3758).
+    #[must_use]
+    pub fn json(&self) -> Value {
+        let pairs = self.cores.iter();
+        let pairs = pairs.map(|c| json!({"upstream": c.upstream, "downstream": c.downstream}));
+        json!({
+            "case": self.case,
+            "pairs": pairs.collect::<Vec<_>>(),
+            "neutral_point": number(self.with),
+            "without_cores": number(self.without),
+            "shift": number(self.over_cref()),
+        })
+    }
 }
 
 /// `file` with no cores about its vortices: a `CORE` line of 0 0 and its own
@@ -199,7 +247,10 @@ mod tests {
     #[test]
     fn the_note_starts_at_two_percent() {
         // Cref 2: the shift is half the difference.
-        let near = |with: f64| note(&[wake()], at(Some(with)), at(Some(1.0)));
+        let note = |cores: &[WakeCore], with: Option<f64>, without: Option<f64>| {
+            Some(Shift::of(3, cores.to_vec(), at(with), at(without))?.note())
+        };
+        let near = |with: f64| note(&[wake()], Some(with), Some(1.0));
         assert_eq!(near(1.03), None);
         assert_eq!(near(0.97), None);
         assert_eq!(near(f64::NAN), None);
@@ -214,13 +265,24 @@ mod tests {
                 "{got}"
             );
         }
-        let two = note(&[wake(), wake()], at(Some(1.5)), at(Some(1.0))).unwrap();
+        let two = note(&[wake(), wake()], Some(1.5), Some(1.0)).unwrap();
         assert!(two.starts_with(&format!(
             "Tail inside the vortex cores of Wing's wake, {words}"
         )));
-        assert_eq!(note(&[], at(Some(1.5)), at(Some(1.0))), None);
-        assert_eq!(note(&[wake()], at(None), at(Some(1.0))), None);
-        assert_eq!(note(&[wake()], at(Some(1.0)), at(None)), None);
+        assert_eq!(note(&[], Some(1.5), Some(1.0)), None);
+        assert_eq!(note(&[wake()], None, Some(1.0)), None);
+        assert_eq!(note(&[wake()], Some(1.0), None), None);
+    }
+
+    #[test]
+    fn the_shift_in_the_json() {
+        let shift = Shift::of(3, vec![wake()], at(Some(0.75)), at(Some(1.0))).unwrap();
+        let pairs = json!([{"upstream": "Wing", "downstream": "Tail"}]);
+        let want = json!({
+            "case": 3, "pairs": pairs, "neutral_point": 0.75, "without_cores": 1.0,
+            "shift": -0.125,
+        });
+        assert_eq!(shift.json(), want);
     }
 
     #[test]

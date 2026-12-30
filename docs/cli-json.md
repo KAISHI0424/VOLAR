@@ -683,6 +683,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `apparent_about_cg` | `true` | Only with `--apparent-about-cg` (T2822): the air's apparent inertia is about each case's CG, not the `.avl` file's origin as in AVL |
 | `fresh` | `true` | Only with `--fresh` (T3099): each case is trimmed from a session of its own, so that the bodies' part of its rate derivatives is about its own reference point, not the first case's as in AVL's session |
 | `no_apparent_mass` | `true` | Only when no mass file was read, and not with `--approximate` (T3131): the systems leave out the apparent mass of the air, as AVL's do; `volar modes` says so on stderr too |
+| `moved_by_cores` | object | Only where the vortex cores of a wake reach another surface and move the neutral point by 2 % of `Cref` or more (T3758), which `volar modes` says on stderr too: `case`, the first one with a system, `pairs` (`upstream`, `downstream`), `neutral_point` as listed, `without_cores`, that of the case solved without them (`volar derivs --wake-cores`), and `shift` over `Cref`, negative forward |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
 | `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
