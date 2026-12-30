@@ -141,7 +141,7 @@ fn it_builds_the_programs_itself() {
         dir.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    let mut ask = |docs: i32, build: i32| {
+    let ask = |docs: i32, build: i32| {
         write_program(
             &cargo,
             &format!(
