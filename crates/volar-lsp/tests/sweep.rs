@@ -5135,6 +5135,8 @@ fn part_columns_follow_the_models_surfaces() {
     for name in ["elevator", "rudder"] {
         every.extend(volar_io::sweep::CONTROL_DERIVATIVES.map(|d| format!("{d}({name})")));
     }
+    // T3155: and the margins of the modes' system.
+    every.extend(volar_io::sweep::MARGIN_DERIVATIVES.map(|d| format!("margin({d})")));
     let good = text("\"downwash(Horizontal tail)\", \"CL\"");
     let errors = |t: &str, at: Option<&std::path::Path>| -> Vec<(u32, String)> {
         (sweep_diagnostics_at(t, at).into_iter())
@@ -5193,6 +5195,11 @@ fn part_columns_follow_the_models_surfaces() {
             "Cnd(rudder)",
             "dCn/drudder, per degree of its deflection at a gain of 1",
         ),
+        (
+            "margin(Cm_q)",
+            "how many times its value Cm_q has left where a mode turns unstable as it shrinks \
+             (volar modes --margins 1,0); NaN where none does",
+        ),
     ] {
         assert_eq!(volar_lsp::sweep::column_meaning(column), meaning);
     }
@@ -5201,6 +5208,32 @@ fn part_columns_follow_the_models_surfaces() {
         panic!("no hover");
     };
     assert_eq!(m.value, format!("**{}**: {meaning}.", of_bd[1]));
+
+    // T3155: a margin needs a mass file, as a mode column does, and its derivative.
+    let margin = text("\"margin(Cm_q)\",\n  \"margin(Cm_Q)\"");
+    let wrong_name = [(
+        9,
+        "column `margin(Cm_Q)`: no derivative is named `Cm_Q` (there are CX, CY, CZ, Cl, Cm and \
+         Cn by u, v, w, p, q and r: CX_u to Cn_r); did you mean `Cm_q`?"
+            .to_string(),
+    )];
+    assert_eq!(errors(&margin, Some(&beside)), wrong_name);
+    assert_eq!(errors(&margin, None), []);
+    let bare = std::env::temp_dir().join(format!("volar-margins-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&bare).unwrap();
+    for file in ["bd.avl", "bd.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(file), bare.join(file)).unwrap();
+    }
+    let massless = errors(
+        &text("\"CL\", \"margin(Cm_q)\""),
+        Some(&bare.join("wash.sweep.toml")),
+    );
+    std::fs::remove_dir_all(&bare).unwrap();
+    let needs = "mode column `margin(Cm_q)` needs a mass file (the system's mass and inertia)";
+    assert_eq!(massless, [(8, needs.to_string())]);
+    let etkin = text("\"margin(Cm_q)\"") + "approximate = true\n";
+    let refused = "`approximate = true` can't go with the column `margin(Cm_q)`";
+    assert_eq!(errors(&etkin, Some(&beside)), [(9, refused.to_string())]);
 
     // A part of a derivative: the bodies are named too.
     let part = text("\"Cma(Fuse pd)\"");

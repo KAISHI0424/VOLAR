@@ -534,16 +534,7 @@ pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
     )
 }
 
-/// The scales of `volar modes --margins FROM,TO` (T3126): 41, evenly apart,
-/// in that order, both ends exact.
-#[must_use]
-pub fn margin_scales((from, to): (f64, f64)) -> Vec<f64> {
-    let at = |k: i32| {
-        let t = f64::from(k) / 40.0;
-        from * (1.0 - t) + to * t
-    };
-    (0..=40).map(at).collect()
-}
+pub use volar_dyn::listing::margin_scales;
 
 /// `volar modes --margins` below `--table`'s table:
 /// [`volar_dyn::listing::margin_table`] over [`margin_scales`].

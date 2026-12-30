@@ -187,10 +187,25 @@ pub fn exact_only(column: &str) -> bool {
         || part_column(column).is_some()
 }
 
-/// T3259, T3277, T3300: how the messages write the `[output]` columns that are
-/// about one surface, body or control ([`part_column`]).
-pub const PART_COLUMNS: &str =
-    "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL)";
+/// T3259, T3277, T3300, T3155: how the messages write the `[output]` columns that are
+/// about one surface, body, control or derivative of the modes' system ([`part_column`]).
+pub const PART_COLUMNS: &str = "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), margin(CX_u) to margin(Cn_r)";
+
+/// T3155: the derivatives that `margin(DERIVATIVE)` takes, under the names of
+/// `volar modes --margins`: each force and moment by the three velocities and
+/// the three rates in body axes.
+pub const MARGIN_DERIVATIVES: [&str; 36] = [
+    "CX_u", "CX_v", "CX_w", "CX_p", "CX_q", "CX_r", "CY_u", "CY_v", "CY_w", "CY_p", "CY_q", "CY_r",
+    "CZ_u", "CZ_v", "CZ_w", "CZ_p", "CZ_q", "CZ_r", "Cl_u", "Cl_v", "Cl_w", "Cl_p", "Cl_q", "Cl_r",
+    "Cm_u", "Cm_v", "Cm_w", "Cm_p", "Cm_q", "Cm_r", "Cn_u", "Cn_v", "Cn_w", "Cn_p", "Cn_q", "Cn_r",
+];
+
+/// T3155: whether the `[output]` column `column` is a `margin(NAME)`, which
+/// needs a mass file as a mode column does.
+#[must_use]
+pub fn is_margin(column: &str) -> bool {
+    matches!(part_column(column), Some((PartValue::Margin, _)))
+}
 
 /// T3300: the derivatives by a control's deflection that `DERIVATIVE(CONTROL)`
 /// asks for, as AVL's listing names them (`Cnd01`) but without the number.
@@ -247,10 +262,13 @@ pub enum PartValue {
     NeutralPoint,
     /// How far the center of gravity is ahead of it, over `Cref` (T3312).
     StaticMargin,
+    /// How many times its value one of [`MARGIN_DERIVATIVES`] has left where a
+    /// mode turns unstable as it shrinks (T3155).
+    Margin,
 }
 
-/// T3259, T3277, T3300: what the `[output]` column `column` holds and of which
-/// surface, body or control, when it is one of [`PART_COLUMNS`]'s kind: the downwash
+/// T3259, T3277, T3300, T3155: what the `[output]` column `column` holds and of which
+/// surface, body, control or derivative, when it is one of [`PART_COLUMNS`]'s kind: the downwash
 /// and `Stab` for `downwash(Stab)`.
 #[must_use]
 pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
@@ -258,6 +276,7 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
     let at = |names: &[&str]| names.iter().position(|d| *d == what);
     let value = match what {
         "downwash" => PartValue::Downwash,
+        "margin" => PartValue::Margin,
         _ => (at(&PART_DERIVATIVES).map(PartValue::Derivative))
             .or_else(|| at(&CONTROL_DERIVATIVES).map(PartValue::Control))?,
     };
@@ -266,7 +285,7 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
 
 /// T3259, T3277: the [`PART_COLUMNS`] of the model `file`: each surface's
 /// downwash, then each surface's and body's part of every derivative, then
-/// (T3300) the derivatives by each control.
+/// (T3300) the derivatives by each control and (T3155) the margins.
 #[must_use]
 pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let surfaces = file.surfaces.iter().map(|s| s.name.trim());
@@ -280,6 +299,7 @@ pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     downwash
         .chain(derivatives)
         .chain(by_control)
+        .chain(MARGIN_DERIVATIVES.iter().map(|d| format!("margin({d})")))
         .filter(|c| part_column_error(file, c).is_none())
         .collect()
 }
@@ -299,6 +319,15 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
             "surfaces or bodies",
         ),
         PartValue::Control(_) => (file.control_names(), "control", "controls"),
+        PartValue::Margin => {
+            let hint =
+                (!MARGIN_DERIVATIVES.contains(&name)).then(|| name_hint(name, &MARGIN_DERIVATIVES));
+            return hint.map(|hint| {
+                format!(
+                    "column `{column}`: no derivative is named `{name}` (there are CX, CY, CZ, Cl, Cm and Cn by u, v, w, p, q and r: CX_u to Cn_r){hint}"
+                )
+            });
+        }
         // `part_column` gives neither.
         PartValue::NeutralPoint | PartValue::StaticMargin => return None,
     };
@@ -1555,7 +1584,7 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
             return cx.err(ok.span().start, "`output` must be a table");
         };
         let (mut category, mut class) = (None, None);
-        let (mut lag_at, mut pairs_at) = (None, None);
+        let (mut lag_at, mut pairs_at, mut system_at) = (None, None, None);
         let mut control_at: Option<(String, usize)> = None;
         let mut steps_at = None;
         for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
@@ -1593,6 +1622,9 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                 if *b && file.polars.is_some() {
                     let m = format!("`{key} = true` can't go with [sweep] `polars`");
                     return cx.err(k.span().start, m);
+                }
+                if *b {
+                    system_at.get_or_insert((key, k.span().start));
                 }
                 if key == "approximate" {
                     file.mode_system.approximate = Some(*b);
@@ -1727,6 +1759,12 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
             if lag_at.is_some() {
                 return cx.err(at, "give `lag` or `lag_pairs`, not both");
             }
+        }
+        // T3155: as `volar modes --margins` refuses them.
+        if let Some((key, at)) = system_at
+            && let Some(c) = file.columns.iter().find(|c| is_margin(c))
+        {
+            return cx.err(at, format!("`{key} = true` can't go with the column `{c}`"));
         }
         // T1559: a step for every path.
         let n = file.sensitivities.len();

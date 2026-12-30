@@ -1615,7 +1615,8 @@ fn part_cells<'a>(
             let by = at.zip(controls.as_ref()).and_then(|(k, by)| by.get(k));
             by.map_or(f64::NAN, |v| [v.cl, v.cy, v.cd, v.roll, v.pitch, v.yaw][d])
         }
-        PartValue::NeutralPoint | PartValue::StaticMargin => f64::NAN,
+        // `mode_cells` has the margins.
+        PartValue::NeutralPoint | PartValue::StaticMargin | PartValue::Margin => f64::NAN,
     };
     let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
         (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
@@ -1628,7 +1629,7 @@ fn part_cells<'a>(
                 _ => xnp,
             })
         }
-        (PartValue::Downwash | PartValue::Control(_), None) => f64::NAN,
+        (PartValue::Downwash | PartValue::Control(_) | PartValue::Margin, None) => f64::NAN,
         (value, Some(name)) => part(value, name),
     };
     Ok(wanted.map(|w| value(w).to_string()).collect())
@@ -2214,6 +2215,8 @@ pub struct ModeBase {
 #[derive(Clone, Copy)]
 struct Wanted<'a> {
     columns: &'a [usize],
+    /// The derivatives of the `margin(NAME)` columns (T3155).
+    margins: &'a [volar_dyn::eigen::Derivative],
     hq: Option<(volar_dyn::hq::Category, volar_dyn::hq::AircraftClass)>,
     system: &'a volar_io::sweep::ModeSystem,
 }
@@ -2235,6 +2238,7 @@ fn mode_cells(
     t: &crate::exec::Trimmed,
     Wanted {
         columns: wanted,
+        margins,
         hq,
         system: options,
     }: Wanted<'_>,
@@ -2321,7 +2325,16 @@ fn mode_cells(
             .map_or(f64::NAN, level)
             .to_string()
     };
-    Ok(wanted
+    // T3155: as `volar modes --margins 1,0` finds them.
+    let scales = volar_dyn::listing::margin_scales((1.0, 0.0));
+    let left = |&d: &volar_dyn::eigen::Derivative| {
+        let (found, _) = volar_dyn::eigen::stability_margin_until_drop(&inp, d, &scales)
+            .map_err(|e| format!("modes: {e}"))?;
+        let scale = found.filter(|m| m.destabilizing).map(|m| m.scale);
+        Ok(scale.unwrap_or(f64::NAN).to_string())
+    };
+    let left: Result<Vec<String>, String> = margins.iter().map(left).collect();
+    let cells = wanted
         .iter()
         .map(|&c| {
             if c == HQ_FIRST {
@@ -2392,7 +2405,8 @@ fn mode_cells(
                     },
                 )
         })
-        .collect())
+        .chain(left?);
+    Ok(cells.collect())
 }
 
 /// The constraint (from 1) that sets variable `v` (from 0) to its own
@@ -2538,6 +2552,7 @@ pub(crate) fn run_file_value(
 /// (T3277, [`Solution::shares`]), and the derivatives by a control's deflection
 /// (T3300, [`crate::dermats::variable_derivatives`]); with them stand the
 /// [`MORE_DERIVATIVES`] and the [`BALANCE_COLUMNS`] (T3312) of the airplane.
+/// The `margin(NAME)` columns (T3155) stand after the mode columns.
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2619,6 +2634,15 @@ fn trimmed_csv(
     rest.columns.clear();
     rest.column_lines.clear();
     let mut wanted_modes = Vec::new();
+    let mut margins = Vec::new();
+    let needs_mass = |column: &str, line: usize| {
+        SweepFileError::Bind(BindError {
+            line,
+            message: format!(
+                "mode column `{column}` needs a mass file (the system's mass and inertia)"
+            ),
+        })
+    };
     // T2680: the critical Mach count, from the same solved state.
     let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
     let kappa = (sweep.kappa)
@@ -2644,6 +2668,15 @@ fn trimmed_csv(
             continue;
         }
         if let Some((value, name)) = part_column(c) {
+            // T3155: from the modes' system, with the mode columns.
+            if value == PartValue::Margin {
+                if modes.is_none() {
+                    return Err(needs_mass(c, line));
+                }
+                let all = volar_dyn::eigen::Derivative::all();
+                margins.extend(all.into_iter().filter(|d| d.name() == name));
+                continue;
+            }
             parts.push((c, (value, Some(name))));
             continue;
         }
@@ -2655,12 +2688,7 @@ fn trimmed_csv(
         match MODE_COLUMNS.iter().position(|m| m == c) {
             Some(k) => {
                 if modes.is_none() {
-                    return Err(SweepFileError::Bind(BindError {
-                        line,
-                        message: format!(
-                            "mode column `{c}` needs a mass file (the system's mass and inertia)"
-                        ),
-                    }));
+                    return Err(needs_mass(c, line));
                 }
                 // T1905: a level column needs the category and class.
                 if LEVEL_COLUMNS.contains(&MODE_COLUMNS[k]) && hq.is_none() {
@@ -2762,6 +2790,7 @@ fn trimmed_csv(
     }
     extra.extend(parts.iter().map(|(c, _)| (*c).clone()));
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
+    extra.extend(margins.iter().map(|d| format!("margin({})", d.name())));
     // T2602: the trimmed variables' own sensitivities, path by path.
     for (path, _) in &sens_paths {
         extra.extend(
@@ -3066,7 +3095,8 @@ fn trimmed_csv(
                         Err(e) => return (t.point, Err(e.to_string()), refs, empty.clone()),
                     }
                 }
-                if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
+                if let Some(m) = modes.filter(|_| !(wanted_modes.is_empty() && margins.is_empty()))
+                {
                     use volar_io::run::tables::Parameter as P;
                     let mut parval = m.parval;
                     parval[P::Mach as usize] = c.mach;
@@ -3103,6 +3133,7 @@ fn trimmed_csv(
                             &t2,
                             Wanted {
                                 columns: &wanted_modes,
+                                margins: &margins,
                                 hq,
                                 system: &sweep.mode_system,
                             },
@@ -5480,7 +5511,7 @@ fn run_parsed(
     let with_modes = sweep
         .columns
         .iter()
-        .any(|c| MODE_COLUMNS.contains(&c.as_str()));
+        .any(|c| MODE_COLUMNS.contains(&c.as_str()) || volar_io::sweep::is_margin(c));
     // T2992: with the base case's own velocity and density.
     let polars = sweep_polars(&sweep, path, &case, ir)?;
     if let (Some(b), Some(p)) = (&polars, &sweep.polars) {

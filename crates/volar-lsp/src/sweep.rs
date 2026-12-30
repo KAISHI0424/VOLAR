@@ -3889,6 +3889,12 @@ pub fn column_meaning(column: &str) -> String {
             PartValue::Derivative(k) => k,
             // Of the whole airplane only.
             PartValue::NeutralPoint | PartValue::StaticMargin => return String::new(),
+            // T3155.
+            PartValue::Margin => {
+                return format!(
+                    "how many times its value {name} has left where a mode turns unstable as it shrinks (volar modes --margins 1,0); NaN where none does"
+                );
+            }
             PartValue::Downwash => {
                 return format!(
                     "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
@@ -4576,7 +4582,8 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // as `volar sweep` refuses it; T1943: every one, each on its line.
             let modes = &column_names()[OTHER_COLUMNS..];
             let no_mass = path.is_some() && !mass;
-            for k in (0..s.columns.len()).filter(|&k| no_mass && modes.contains(&s.columns[k])) {
+            let of_modes = |c: &String| modes.contains(c) || volar_io::sweep::is_margin(c);
+            for k in (0..s.columns.len()).filter(|&k| no_mass && of_modes(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     s.column_lines[k],
