@@ -2265,7 +2265,7 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   // Every column the server knows: the 40 mode columns, its last, and no other.
   assert.strictEqual(full.columns.length, 91);
   for (const [k, name] of full.columns.entries()) {
-    assert.deepStrictEqual(fields(["CL", name], null), k < 49 ? [] : none, name);
+    assert.deepStrictEqual(fields(["CL", name], null), k < 51 ? [] : none, name);
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
