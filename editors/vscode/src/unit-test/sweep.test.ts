@@ -2434,6 +2434,17 @@ test("T2994: the section polars' file with its options, written together", async
     assert.deepStrictEqual(fields(at(null, [column])), [none]);
   }
   assert.deepStrictEqual(fields(at(on))[3], field("true"));
+  // T3682: past which angles they are made up, as the server has it, or why none is.
+  const under = (more: object) => {
+    const told = f.fieldsOf({ ...at(on), ...more }).fields.find((x) => x.id === "sweep.extend_polars");
+    return [told?.info, told?.note];
+  };
+  const message = "above 20 deg and below -20 deg the polars are made up";
+  assert.deepStrictEqual(under({ extended_polars: { above: 20, below: -20, left: 0, message } }), [message, undefined]);
+  assert.deepStrictEqual(under({ files: { extend_polars: "no polar ends" } }), [undefined, "no polar ends"]);
+  for (const nothing of [{}, { extended_polars: null }, { extended_polars: {} }]) {
+    assert.deepStrictEqual(under(nothing), [undefined, undefined]);
+  }
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.extend_polars", "true"), set("w.polars", true, 0.95, true));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.extend_polars", "false"), set("w.polars", null, null));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.wave_drag", "0.87"), set("w.polars", null, 0.87, true));

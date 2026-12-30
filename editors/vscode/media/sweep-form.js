@@ -779,7 +779,9 @@ export function fieldsOf(answer) {
     // T3674: only the stall columns read them; without one the parser's word on the key asks to turn it off.
     if (polars.extend_polars || s.columns.some((c) => STALL_COLUMNS.includes(c.name))) {
       add("sweep.extend_polars", "Carry polars on past stall", "bool", polars.extend_polars ? "true" : "", 0, {
-        hint: FIELD_HINTS.extend_polars,
+        ...note("extend_polars", null),
+        // T3682: past which angles they are made up.
+        ...(typeof answer.extended_polars?.message === "string" ? { info: answer.extended_polars.message } : {}),
       });
     }
   }

@@ -101,6 +101,7 @@
   "dropped_trims": [],
   "error": null,
   "exact_points": null,
+  "extended_polars": null,
   "files": {
     "mass": null,
     "model": null,

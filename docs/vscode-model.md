@@ -164,7 +164,12 @@ which the form shows under "Run case" and the Sweeps view in its tooltip;
 `null` otherwise), `"exact_points"` (T3397: that `fast` is for the
 sensitivities alone, because the base run case trims, the sweep has section
 polars or (T3421) an output column has every point go through AVL's trim loop,
-such as a mode's, which the form shows under "Fast path"; `null` otherwise),
+such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"extended_polars"`
+(T3682: `{"above", "below", "left", "message"}` with `extend_polars`: the angles
+past which the section polars are made up, `null` where none goes on that way, how
+many stay as they are, and the words of `volar sweep`, which the form shows under
+"Carry polars on past stall"; `null` otherwise, and `files` has the refusal as
+`extend_polars` when none of them can be carried on),
 and `S` is:
 
 | Key | Type | Meaning |

@@ -5,6 +5,7 @@
 
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
+use volar_io::polar_extend::{Extended, NONE_PAST_STALL};
 use volar_io::sweep::{
     LEVEL_COLUMNS, STALL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep,
     stall_needs_polars, wrong_parameter,
@@ -1434,6 +1435,8 @@ fn file_name_fixes(
                 Some(p) => (Some(&p.file), p.line, "polars"),
                 None => continue,
             },
+            // T3682: another file is no cure for polars that end too early.
+            "extend_polars" => continue,
             _ => (s.run.as_ref(), s.run_line, "run"),
         };
         let Some(name) = name else { continue };
@@ -2766,6 +2769,28 @@ fn wrong_parameter_fix(
 /// it is absolute.
 fn beside(path: &std::path::Path, name: &str) -> std::path::PathBuf {
     path.parent().unwrap_or(std::path::Path::new("")).join(name)
+}
+
+/// T3682: which angles of the section polars are made up by `extend_polars`
+/// in the sweep file at `path`, as `volar sweep --dry-run --json` has it;
+/// `None` without the key, or when the model or a polar does not read. The
+/// error is `volar sweep`'s, for polars of which none can be carried on.
+fn extended_polars(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+) -> Option<Result<Extended, String>> {
+    let p = s.polars.as_ref().filter(|p| p.extend)?;
+    let (model, side) = (beside(path?, &s.model), beside(path?, &p.file));
+    let folder = |p: &std::path::Path| p.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let avl = std::fs::read(&model).ok()?;
+    let avl = volar_geom::input::load_avl_bytes(&avl, &folder(&model)).ok()?;
+    let text = std::fs::read_to_string(&side).ok()?;
+    let found = Extended::of_side_file(&text, &avl, &folder(&side)).ok()?;
+    Some(if found.above.is_none() && found.below.is_none() {
+        Err(format!("`extend_polars`: {NONE_PAST_STALL}"))
+    } else {
+        Ok(found)
+    })
 }
 
 /// T3329: [`volar_geom::input::sweep_left_out`] of the sweep file at `path`
@@ -4613,12 +4638,15 @@ fn companion_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize,
 /// T1739, T1740: the model, mass, run and (T2992) polars keys of `s` (the sweep file at
 /// `path`) as `(key, line, error)`: the message `volar sweep` gives when
 /// the file the key names (beside the sweep file) does not read, else
-/// `None`; `None` for every key without a path or without the key.
+/// `None`; `None` for every key without a path or without the key. T3682: last
+/// `extend_polars`, only where the polars have nothing to carry on.
 fn file_errors(
     s: &SweepFile,
     path: Option<&std::path::Path>,
 ) -> Vec<(&'static str, usize, Option<String>)> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")));
+    let extend = extended_polars(s, path).and_then(Result::err);
+    let extend_line = s.polars.as_ref().map_or(0, |p| p.extend_line);
     [
         ("model", Some(&s.model), s.model_line),
         ("mass", s.mass.as_ref(), s.mass_line),
@@ -4640,6 +4668,7 @@ fn file_errors(
         });
         (what, line, message)
     })
+    .chain(extend.map(|e| ("extend_polars", extend_line, Some(e))))
     .collect()
 }
 
@@ -4680,7 +4709,10 @@ pub fn sweep_form(text: &str) -> Value {
 /// name can't stand in the list, else `null`; `left_out` (T3329) is `{line,
 /// message}` when the base run case has no line for a value that the model
 /// gives and the sweep doesn't set, else `null`; `exact_points` (T3397) says
-/// that `fast` is for the sensitivities alone, else `null`.
+/// that `fast` is for the sensitivities alone, else `null`; `extended_polars`
+/// (T3682) is `{above, below, left, message}`: past which angles the section
+/// polars are made up with `extend_polars`, else `null` (then `files` has the
+/// key `extend_polars` when no polar can be carried on).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4737,6 +4769,9 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "left_out": left_out(&s, path)
                     .map(|(line, message)| json!({"line": line, "message": message})),
                 "exact_points": exact_points(&s, path),
+                "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
+                    json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})
+                }),
             })
         }
         Err(e) => json!({
