@@ -1379,7 +1379,8 @@ impl Server {
                 .get("sectionPolars")
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T3643: `decamber`, optional, adds `volar solve --decamber`'s
-            // strips on those polars.
+            // strips on those polars, carried on where they end too early
+            // (T3658).
             let decamber = r
                 .params
                 .get("decamber")

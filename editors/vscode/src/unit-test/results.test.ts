@@ -2775,7 +2775,7 @@ test("the stall margins' tables", () => {
     alpha_stall: margin === null ? null : 19,
     margin,
   });
-  const tables = (stalled: number[], margins: (number | null)[]) => {
+  const tables = (stalled: number[], margins: (number | null)[], madeUp?: number[], madeUpPolars?: string) => {
     const surfaces = [
       { name: "Wing", strips: [1, 2, 3, 4].map((n) => strip(n, 1.5)) },
       { name: "Tail", strips: [strip(5, 0.25), strip(6, 0.5)] },
@@ -2787,9 +2787,11 @@ test("the stall margins' tables", () => {
       stalled,
       warning: null,
       strips: margins.map((m, k) => on(k + 1, m)),
+      made_up: madeUp,
     };
     const result = { cases: [{ totals: { CL: 1.9 }, surfaces }] };
-    const answer = { schema: 1, ok: true, result, error: null, stale: false, decambered } as RunAnswer;
+    const more = { decambered, madeUpPolars };
+    const answer = { schema: 1, ok: true, result, error: null, stale: false, ...more } as RunAnswer;
     return resultTables(answer, 1).tables.filter((t) => t.title.startsWith("Stall margins: "));
   };
   const airplane =
@@ -2820,6 +2822,22 @@ test("the stall margins' tables", () => {
   assert.strictEqual(wing.caption, `3 of 4 strips past their section's largest lift: 1, 3-4\n${airplane}`);
   assert.strictEqual(tail.caption, `No strip stalls; the smallest margin is 2.000 deg, on strip 6\n${airplane}`);
   assert.deepStrictEqual([wing.folded, wing.strips, tail.rows.length], [true, true, 2]);
+  // T3658: polars carried on: a column for the strips on the made-up part, and from where it is.
+  const note = "above 20 deg the polars are made up, by a formula";
+  const [on1, on2] = tables([1, 3, 4], [-1.11939, 0.5, -2, -3, 4.25, 2.0004, null], [1, 4], note);
+  assert.deepStrictEqual(on1.columns, [...wing.columns, "made up"]);
+  assert.deepStrictEqual(
+    cells(on1),
+    cells(wing).map((r, k) => [...r, ["yes", "", "", "yes"][k]]),
+  );
+  assert.deepStrictEqual(
+    cells(on2),
+    cells(tail).map((r) => [...r, ""]),
+  );
+  assert.strictEqual(
+    on1.caption,
+    `${wing.caption?.replace("--decamber;", "--decamber --extend-polars;")}\nPolars that end too early for this state are carried on: ${note}`,
+  );
   // A strip without a polar on a surface with some has dashes.
   const [mixed] = tables([], [1, null, 2, 3, null, null, null]);
   assert.deepStrictEqual(cells(mixed)[1], ["2", "1.5000", "1.1967", "-", "-", "-", "-", "-", ""]);

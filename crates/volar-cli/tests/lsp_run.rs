@@ -3090,6 +3090,28 @@ fn decamber_gives_the_strips_that_stall() {
     assert!(err.contains(&format!("--decamber: {why}\n")), "{err}");
     assert_eq!(got["error"], ask(&mut s, json!({}))["error"]);
     std::fs::write(dir.join("stall.csv"), table).unwrap();
+    // T3658: one that ends past stall, but before a strip's angle, is carried
+    // on, which the answer says; and as it is where no strip needs more.
+    let plain = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/polars");
+    std::fs::copy(data.join("deep.csv"), dir.join("deep.csv")).unwrap();
+    std::fs::copy(data.join("deep.polars"), dir.join("test.polars")).unwrap();
+    let got = ask(&mut s, json!({"decamber": true}));
+    let (none, _) = cli(&["solve", "--run=steep.txt"]);
+    let (want, err) = cli(&["solve", "--run=steep.txt", "--extend-polars"]);
+    assert_eq!((&none, &got["decambered"]), (&Value::Null, &want));
+    assert!(!want["made_up"].as_array().unwrap().is_empty());
+    let (note, rest) = err.trim_end().split_once('\n').unwrap();
+    let up = got["madeUpPolars"].as_str().unwrap();
+    assert_eq!(note, format!("volar solve: {up}"));
+    assert!(up.starts_with("above 20 deg and below -20 deg the polars are made up"));
+    assert_eq!(got["error"], json!(rest));
+    assert_eq!(got.get("notDecambered"), None);
+    let got = ask(&mut s, json!({"decamber": true, "trimCl": 0.5}));
+    let (want, _) = cli(&["trim", "--run=steep.txt", "--cl=0.5"]);
+    assert_eq!(got["decambered"], want);
+    assert_eq!((want.get("made_up"), got.get("madeUpPolars")), (None, None));
+    std::fs::write(dir.join("test.polars"), plain).unwrap();
     // The force options that the program refuses beside it.
     for option in ["trailing-legs", "body-velocity"] {
         let got = ask(&mut s, json!({"decamber": true, "forceOptions": [option]}));

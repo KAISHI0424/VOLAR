@@ -383,9 +383,11 @@ strip's own line in the file) or `none`.
   polars (`volar solve --decamber`): each one's lift there beside the
   lattice's, how far its angle is from its section's stall, and which strips
   are past it. Its caption counts them.
-- Without them, a line under the Strips table says why: most often a polar that
-  ends before a strip's angle, or the force option `trailing-legs` or
-  `body-velocity`.
+- A polar that ends past stall but before a strip's angle is carried on to 90
+  degrees (`--extend-polars`); the caption says from which angle, and a column
+  `made up` and a line under the 3D view's scale which strips rest on that.
+- Without them, a line under the Strips table says why: a polar that ends before
+  its section stalls, or the force option `trailing-legs` or `body-velocity`.
 
 **Force options:** the `volar.forceOptions` setting switches the force options
 of AVL's `OPER` menu (its `O` menu) for every run: `trailing-legs` counts the

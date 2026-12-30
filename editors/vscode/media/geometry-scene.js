@@ -335,9 +335,16 @@ export function pressureNotes(quantity, data) {
 }
 
 /** T3654: the line under the colour scale when some strips have no section polar; in a list, empty for none. */
-export function stallNotes(quantity, data) {
-  const some = quantity === "stall" && data.values.flat().some(Number.isNaN);
-  return some ? ["Grey: no section polar"] : [];
+export function stallNotes(quantity, data, result) {
+  if (quantity !== "stall") {
+    return [];
+  }
+  const strips = (result?.cases?.[0]?.surfaces ?? []).flatMap((f) => (Array.isArray(f.strips) ? f.strips : []));
+  const madeUp = strips.filter((s) => s.made_up === true).length;
+  return [
+    ...(data.values.flat().some(Number.isNaN) ? ["Grey: no section polar"] : []),
+    ...(madeUp > 0 ? [`${madeUp} ${madeUp === 1 ? "strip" : "strips"} on made-up polars`] : []),
+  ];
 }
 
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */

@@ -734,7 +734,7 @@ function colourSurfaces(report) {
           ...run.notes,
           ...factorNotes(quantity, run.result, changed ? other.result : undefined),
           ...pressureNotes(quantity, own),
-          ...stallNotes(quantity, own),
+          ...stallNotes(quantity, own, run.result),
           ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
         ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);

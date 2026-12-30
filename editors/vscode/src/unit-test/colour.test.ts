@@ -38,7 +38,7 @@ interface Scene {
   legendTitle(q: string): string;
   factorNotes(q: string, result: unknown, before?: unknown): string[];
   pressureNotes(q: string, data: unknown): string[];
-  stallNotes(q: string, data: unknown): string[];
+  stallNotes(q: string, data: unknown, result?: unknown): string[];
   seesLower(normal: number[], direction: number[]): boolean;
   quadTriangles(quads: unknown[]): number[];
   aboutZero(q: string): boolean;
@@ -353,6 +353,13 @@ test("the strips' angles past stall", async () => {
   assert.deepStrictEqual(s.stallNotes("stall", v), ["Grey: no section polar"]);
   assert.deepStrictEqual(s.stallNotes("cl", v), []);
   assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }), []);
+  // T3658: strips whose polar is made up at their angle.
+  const madeUp = (strips: number[]) => answer({ ...on([-3, 1.5, null]), made_up: strips });
+  assert.deepStrictEqual(s.stallNotes("stall", v, madeUp([])), ["Grey: no section polar"]);
+  assert.deepStrictEqual(s.stallNotes("stall", { values: [[1]] }, madeUp([2])), ["1 strip on made-up polars"]);
+  const both = ["Grey: no section polar", "2 strips on made-up polars"];
+  assert.deepStrictEqual(s.stallNotes("stall", v, madeUp([1, 2])), both);
+  assert.deepStrictEqual(s.stallNotes("cl", v, madeUp([1, 2])), []);
   // The change from another run; and the run's own numbers stay.
   const change = s.panelChanges(g, answer(on([-3, 1.5, null])), answer(on([1, 2, null])), "stall");
   assert.deepStrictEqual(change?.values[0], [4, 4, 0.5, 0.5]);

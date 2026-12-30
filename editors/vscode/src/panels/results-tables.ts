@@ -336,14 +336,18 @@ const STALL_COLUMNS = [
  * T3651: for each surface with section polars, its strips decambered onto
  * them (`d`, the answer's `decambered`), beside the lattice's cl; none
  * without polars. The caption says how many are past their largest lift.
+ * T3658: `madeUp`, the answer's `madeUpPolars`, says from which angles polars
+ * that ended too early are made up; a column marks the strips that see such an
+ * angle.
  */
 function stallTables(
-  d: unknown,
+  { decambered: d, madeUpPolars: madeUp }: Pick<RunAnswer, "decambered" | "madeUpPolars">,
   surfaces: readonly Json[],
   CL: unknown,
   num: (v: unknown, d: number) => string,
 ): Table[] {
   const on = obj(d);
+  const up = Array.isArray(on.made_up) ? new Set<unknown>(on.made_up) : null;
   const rows = new Map((Array.isArray(on.strips) ? (on.strips as Json[]) : []).map((s) => [s.strip, s]));
   const stalled = new Set<unknown>(Array.isArray(on.stalled) ? on.stalled : []);
   return surfaces.flatMap((f): Table[] => {
@@ -360,12 +364,19 @@ function stallTables(
     return [
       {
         title: stallTableTitle(String(f.name)),
-        columns: ["j", "cl (lattice)", ...STALL_COLUMNS.map(([l]) => l), "stalled"],
+        columns: [
+          "j",
+          "cl (lattice)",
+          ...STALL_COLUMNS.map(([l]) => l),
+          "stalled",
+          ...(up === null ? [] : ["made up"]),
+        ],
         rows: strips.map((t, k) => [
           String(t.number ?? k + 1),
           num(t.cl, 4),
           ...STALL_COLUMNS.map(([, key, digits]) => (typeof of[k][key] === "number" ? num(of[k][key], digits) : "-")),
           stalled.has(t.number) ? "yes" : "",
+          ...(up === null ? [] : [up.has(t.number) ? "yes" : ""]),
         ]),
         folded: true,
         strips: true,
@@ -373,7 +384,8 @@ function stallTables(
           past.length > 0
             ? `${past.length} of ${strips.length} strips past their section's largest lift: ${numberRuns(past)}`
             : `No strip stalls; the smallest margin is ${num(least.margin, 3).trim()} deg, on strip ${least.strip}`,
-          `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber; angles in degrees)`,
+          `The strips on their section polars give the airplane CL ${num(on.CL, 4).trim()}, where the other tables, the lattice's, have ${num(CL, 4).trim()} (volar solve --decamber${up === null ? "" : " --extend-polars"}; angles in degrees)`,
+          ...(madeUp === undefined ? [] : [`Polars that end too early for this state are carried on: ${madeUp}`]),
         ].join("\n"),
       },
     ];
@@ -1540,7 +1552,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...(strips.some((t) => sidesOf(t) !== null) ? { sides: strips.map(sidesOf) } : {}),
     });
   }
-  tables.push(...stallTables(a.decambered, surfaces, obj(c.totals).CL, num));
+  tables.push(...stallTables(a, surfaces, obj(c.totals).CL, num));
   const kappa = obj(a.result).kappa;
   const factor = critical !== null && typeof kappa === "number" ? { technologyFactor: kappa } : {};
   return { heading, tables, error: a.error, stale: a.stale, ...factor };
