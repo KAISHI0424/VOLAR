@@ -2342,6 +2342,13 @@ pub enum Command {
         /// glide
         #[arg(long)]
         refine: bool,
+        /// Also look for the angle of attack at which the strips on their
+        /// polars carry this lift coefficient, between the angles of --alpha:
+        /// the one nearest to 0, so before the stall. It comes on stderr and in
+        /// --json with the drag, the moment, how many strips stall and the
+        /// deflection of --cm-zero's control there
+        #[arg(long = "at-cl", value_name = "CL", value_parser = finite, allow_negative_numbers = true)]
+        at_cl: Option<f64>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]

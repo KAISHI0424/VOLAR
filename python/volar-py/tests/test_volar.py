@@ -6071,6 +6071,50 @@ def test_whole_angles_with_polars_equal_the_cli(tmp_path):
         assert [str(w.message) for w in caught if str(w.message).endswith(turned)] == [want]
 
 
+@pytest.mark.parametrize("held", [False, True])
+def test_at_cl_equals_the_cli(tmp_path, held):
+    """T3750: `at_cl=` gives the state of `volar stall --at-cl` as `at_CL`."""
+    stall_folder(tmp_path)
+    path, polars = tmp_path / "test.avl", tmp_path / "stall.polars"
+    flags = ["--cm-zero=elevator"] if held else ["--control=elevator=0"]
+    given = {"cm_zero": "elevator"} if held else {}
+    degrees = [-6.0, -1.0, 4.0, 9.0]
+    setup = volar.load(path).prepare()
+    for cl, induced in [(0.8, False), (0.8, True), (1.1, True), (3.0, False), (0.05, False)]:
+        args = ["stall", path, f"--polars={polars}", "--alpha=" + ",".join(map(str, degrees)), f"--at-cl={cl}", *flags]
+        args += ["--induced-drag"] * induced
+        run = subprocess.run([VOLAR, *args, "--json"], capture_output=True, text=True, check=True)
+        want = json.loads(run.stdout)["at_CL"]
+        asked = {"polars": polars, "at_cl": cl, "induced_drag": induced, **given}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            mine = setup.stall([math.radians(a) for a in degrees], **asked)["at_CL"]
+            controls = {} if held else {"controls": {"elevator": 0.0}}
+            table = volar.stall_polar(path, degrees, **asked, **controls)["at_CL"]
+        assert table.keys() == mine.keys() == want.keys()
+        assert (want["alpha"] is None) == (cl in (3.0, 0.05))
+        assert ("CDind" in want, "trim" in want) == ((induced, held) if want["alpha"] is not None else (False, False))
+        for got, unit in [(table, 1.0), (mine, 180 / math.pi)]:
+            for key, value in want.items():
+                own = got[key] * unit if key == "alpha" and value is not None else got[key]
+                if isinstance(value, float):
+                    assert own == pytest.approx(value, rel=1e-13, abs=1e-13), key
+                else:
+                    assert own == value, key
+    asked = {"polars": polars, "at_cl": 0.8}
+    flap = {"flap": [0.0, 10.0]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        both = setup.stall([-0.1, 0.0, 0.1], deflections=flap, **asked)
+        assert both[1]["at_CL"]["alpha"] < both[0]["at_CL"]["alpha"]
+        assert "at_CL" not in setup.stall([0.0], polars=polars)
+    with pytest.raises(ValueError, match="at_cl needs one deflection of flap"):
+        volar.stall_polar(path, degrees, controls=flap, **asked)
+    for call in (setup.stall, lambda *a, **k: volar.stall_polar(path, *a, **k)):
+        with pytest.raises(ValueError, match="^at_cl must be finite$"):
+            call([0.0], polars=polars, at_cl=math.nan)
+
+
 def test_solve_decamber_equals_the_cli(tmp_path):
     """T3640: `decamber=True` gives `volar solve --decamber --json`'s case, bit
     for bit, with its warnings: before stall and past it, with a flap table,

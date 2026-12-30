@@ -406,6 +406,10 @@ export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
   "margin %": "static margin, % of Cref",
   spiral: "spiral stability, Clb Cnr / Clr Cnb",
   "past Mcr": "strips past their critical Mach number (blank at Mach 0)",
+  "CL polars": "lift coefficient of the strips on their section polars, stall included (volar.sectionPolars)",
+  "CD polars": "drag coefficient of the strips on their section polars, profile and induced",
+  "Cm polars": "pitching moment coefficient of the strips on their section polars",
+  "CL/CD polars": "the glide ratio of those two",
 };
 
 /**

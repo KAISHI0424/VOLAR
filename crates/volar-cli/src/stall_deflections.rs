@@ -242,6 +242,7 @@ impl StallDeflections {
             match table {
                 Ok(t) => {
                     out.push(format!("{at}: {}", t.summary(mesh).join("; ")));
+                    out.extend(t.at_cl_line().map(|line| format!("{at}: {line}")));
                     out.extend(unsolved(t, alphas).map(|e| format!("{at}: {e}")));
                 }
                 Err(e) => out.push(format!("{at}: {e}")),

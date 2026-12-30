@@ -5,6 +5,7 @@
 | You want | Option |
 |---|---|
 | the largest lift and where stall starts | [`--alpha`](#reading-the-table), and [`--refine`](#the-largest-lift-by-the-step-of-the-angles) to be free of the step of the angles |
+| the angle that carries a given lift, with its drag and moment | [`--at-cl`](#the-angle-for-a-given-lift) |
 | the lift with the elevator holding the moment | [`--cm-zero`](#the-lift-that-the-airplane-can-hold), `--cg` |
 | angles past the end of the polars | [`--extend-polars`](#past-the-end-of-the-polars) |
 | flaps up and down | [`--control flap=0,10,20`](#flaps) |
@@ -202,6 +203,16 @@ The number is a line on stderr, `refined` in `--json` (with its angle and the sw
 With a control's stops as well (`--cm-zero elevator=-10:15`, T3491) a second number is the largest lift that the control holds between them, as `stops.refined` in `--json` and a line on stderr.
 
 Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl` with the center of gravity at 0.2 holds 1.1282 at 8.94 deg, whatever the step of your angles, where steps of 2 degrees alone gave 1.1158 at 8. Narrow stops that the control passes between two of your angles are looked for between these two (T3497). A table over deflections or places has it in the columns `refined_stops` and `alpha_refined_stops` (T3494).
+
+## The angle for a given lift
+
+`--at-cl CL` (T3749) looks for the angle at which the strips on their polars carry a given lift coefficient, such as that of level flight at a speed. `volar stall test.avl --polars stall.polars --alpha=-6:20:14 --cm-zero elevator --induced-drag --at-cl 0.8` adds the line
+
+```text
+CL 0.8000 at alpha -0.5056 deg, held by elevator 12.7066 deg: CDvis 0.01821, CDind 0.01746, Cm 0.00000, no strip stalled
+```
+
+It is solved between the two of your angles that have the lift between them, to 1e-9 in `CL`, so their step doesn't matter. The search goes up from the angle nearest to 0, or down where that one lifts more already: a lift that the wing has once before the stall and once past it is found before. A lift above `CLmax` is told as such, with the largest of your angles' states, and so is one that the lift jumps past at a sharp stall. With `--json` it is `at_CL` ([cli-json.md](cli-json.md)); a table over deflections or places has a line and an `at_CL` for each.
 
 ## Roll damping past stall
 

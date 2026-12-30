@@ -89,12 +89,12 @@ fn pinned(deg: u32) -> String {
 /// The block's last line (T2997) with the lift and drag of `volar stall`'s
 /// row at `deg` degrees, swept a degree at a time.
 fn totals_line(dir: &Path, deg: u32) -> String {
-    let [cl, cd, wake] = stall_row(dir, "full.polars", deg);
-    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n")
+    let [cl, cd, wake, cm] = stall_row(dir, "full.polars", deg);
+    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5}, Cm {cm:.5} from the strips\n")
 }
 
-/// `CL`, `CDvis` and (T3730) `CDind` of `volar stall`'s row at `deg` degrees.
-fn stall_row(dir: &Path, side: &str, deg: u32) -> [f64; 3] {
+/// `CL`, `CDvis`, (T3730) `CDind` and (T3746) `Cm` of `volar stall`'s row at `deg` degrees.
+fn stall_row(dir: &Path, side: &str, deg: u32) -> [f64; 4] {
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(dir)
@@ -115,7 +115,7 @@ fn stall_row(dir: &Path, side: &str, deg: u32) -> [f64; 3] {
         let k = head.iter().position(|h| *h == name).unwrap();
         row[k].parse().unwrap()
     };
-    ["CL", "CDvis", "CDind"].map(cell)
+    ["CL", "CDvis", "CDind", "Cm"].map(cell)
 }
 
 #[test]
@@ -239,8 +239,8 @@ fn the_json_has_the_librarys_numbers() {
         .unwrap();
         let margins = volar_aero::decamber::stall_margins(&want.sections, &want.solution);
         assert_eq!(got["CL"].as_f64(), Some(want.cl));
-        // T2997, T3730: the lift and both drags of `volar stall`'s row, bit for bit.
-        let numbers = ["CL", "CDvis", "CDind"].map(|key| got[key].as_f64().unwrap());
+        // T2997, T3730, T3746: the lift, both drags and the moment of `volar stall`'s row, bit for bit.
+        let numbers = ["CL", "CDvis", "CDind", "Cm"].map(|key| got[key].as_f64().unwrap());
         assert!(numbers[2] > 0.0, "{numbers:?}");
         assert_eq!(numbers, stall_row(&dir, side, deg as u32));
         assert_eq!(got["warning"].as_str(), want.warning.as_deref());
@@ -369,6 +369,7 @@ fn the_page_quotes_the_block() {
         "no polar",
         "CDvis",
         "CDind",
+        "Cm",
     ] {
         assert!(page.contains(&format!("`{column}`")), "{column}");
     }
@@ -449,6 +450,68 @@ fn both(dir: &Path, model: &str, args: &[&str]) -> Value {
 /// with 6 stalled strips; with one the plain block stays as it is without
 /// `--whole-angles`, and the text has the JSON's second state below that
 /// option's totals.
+/// T3746: deflected controls, one read from a flap table and one the lattice
+/// has the moment of, and those turned by their whole angles.
+#[test]
+fn the_moment_of_deflected_controls_is_that_of_the_stall_table() {
+    let dir = std::env::temp_dir().join(format!("volar-decamber-cm-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data");
+    for folder in [data.join("flap-tables"), data.join("polars")] {
+        for e in std::fs::read_dir(folder).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let mut seen = Vec::new();
+    for (model, side, controls) in [
+        ("wing.avl", "wing.polars", vec!["--control=flap=10"]),
+        (
+            "test.avl",
+            "stall.polars",
+            vec!["--control=flap=10", "--control=elevator=-3"],
+        ),
+    ] {
+        for alpha in [4, 14] {
+            let polars = format!("--polars={side}");
+            let args = [&[&polars[..]], &controls[..]].concat();
+            let at = format!("--alpha={alpha}");
+            let got = both(&dir, model, &[&args[..], &[&at]].concat());
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(["stall", model, "--json", "--induced-drag"])
+                .args(&args)
+                .arg(format!("--alpha=0:{alpha}:{}", alpha + 1))
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let table: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let row = table["points"].as_array().unwrap().last().unwrap();
+            for key in ["CL", "CDvis", "CDind", "Cm"] {
+                assert_eq!(got["decambered"][key], row[key], "{model} {alpha} {key}");
+            }
+            let whole = got["whole_angles_decambered"]["Cm"].as_f64().unwrap();
+            let line = row["Cm"].as_f64().unwrap();
+            seen.push((line, whole));
+        }
+    }
+    // The wing turns about its quarter chord: the flap table's cm alone.
+    for (line, whole) in &seen[..2] {
+        assert!((line + 0.05).abs() < 1e-12, "{line}");
+        assert!((whole + 0.05).abs() < 1e-12, "{whole}");
+    }
+    // The flap's own moment is in the airplane's, a little more of it by the
+    // whole angles; past stall the airplane turns nose down in both.
+    let (line, whole) = seen[2];
+    assert!((1e-3..0.02).contains(&(line - whole)), "{line} {whole}");
+    assert!(seen[3].0 < -0.1 && seen[3].1 < -0.1, "{seen:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn whole_angles_have_a_block_of_their_own() {
     let dir = scratch("whole");
@@ -502,8 +565,9 @@ fn whole_angles_have_a_block_of_their_own() {
         let stalled = n("margin") < 0.0;
         assert_eq!(row.ends_with("  stalled"), stalled, "{row}");
     }
-    let [cl, cd, wake] = ["CL", "CDvis", "CDind"].map(|key| whole[key].as_f64().unwrap());
-    let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n");
+    let [cl, cd, wake, cm] = ["CL", "CDvis", "CDind", "Cm"].map(|key| whole[key].as_f64().unwrap());
+    let last =
+        format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5}, Cm {cm:.5} from the strips\n");
     assert!(block.ends_with(&last), "{block}");
 
     std::fs::remove_dir_all(dir).unwrap();
@@ -557,7 +621,7 @@ fn an_all_moving_tail_stalls_as_its_incidence() {
             let far = |got: &Value| {
                 assert_eq!(got["stalled"].is_array(), want["stalled"].is_array());
                 let mut far = 0.0_f64;
-                for key in ["CL", "CDvis", "CDind"] {
+                for key in ["CL", "CDvis", "CDind", "Cm"] {
                     far = far.max((got[key].as_f64().unwrap() - want[key].as_f64().unwrap()).abs());
                 }
                 let rows = |v: &Value| v["strips"].as_array().unwrap().clone();
@@ -714,8 +778,10 @@ fn a_trimmed_state_has_the_block() {
         }
         // The last block of the text is the JSON's second state.
         let (text, _) = volar(&whole);
-        let [cl, cd, wake] = ["CL", "CDvis", "CDind"].map(|key| a[key].as_f64().unwrap());
-        let last = format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n");
+        let [cl, cd, wake, cm] = ["CL", "CDvis", "CDind", "Cm"].map(|key| a[key].as_f64().unwrap());
+        let last = format!(
+            " VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5}, Cm {cm:.5} from the strips\n"
+        );
         assert!(text.ends_with(&last), "{text}");
         assert_eq!(text.matches(" VOLAR decambering").count(), 2);
     }
@@ -777,8 +843,7 @@ fn several_cases_end_with_a_line_each() {
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (out.status.code(), text(out.stdout), text(out.stderr))
     };
-    let head =
-        " VOLAR decambering: 2 run cases\n   case     alpha  stalled    margin  least margin at\n";
+    let head = " VOLAR decambering: 2 run cases\n   case     alpha        CL        CD        Cm  stalled    margin  least margin at\n";
     let model = volar_io::case::load(&dir.join("test.avl")).unwrap();
     let mesh = volar_geom::mesh::Mesh::from_avl(&model.avl, &dir, false).unwrap();
     let line = |k: usize, c: &Value| {
@@ -790,8 +855,11 @@ fn several_cases_end_with_a_line_each() {
         let s = &mesh.strips[strip - 1];
         let surface = mesh.surfaces[s.surface].name.trim();
         format!(
-            " {k:6} {:9.4} {:8} {margin:9.4}  strip {strip} ({surface}, y {:.4})\n",
+            " {k:6} {:9.4} {:9.5} {:9.5} {:9.5} {:8} {margin:9.4}  strip {strip} ({surface}, y {:.4})\n",
             c["state"]["alpha"].as_f64().unwrap(),
+            d["CL"].as_f64().unwrap(),
+            d["CDvis"].as_f64().unwrap() + d["CDind"].as_f64().unwrap(),
+            d["Cm"].as_f64().unwrap(),
             d["stalled"].as_array().unwrap().len(),
             s.le.y
         )

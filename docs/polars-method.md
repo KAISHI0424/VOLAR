@@ -156,7 +156,8 @@ per section, `none` for a section without a polar.
   not know. So a polar table whose `cm` is 0 says that the section has no
   moment; before this change such a table left the camber's in. `volar
   stall`'s `Cm` counts the same way (T3184): the polar's `cm`, and a
-  deflected control's `control_moment`.
+  deflected control's `control_moment` (`turned_moment` for controls turned by
+  their whole angles, T3746).
 - `solve_with_span_polars` does both in one call at given Reynolds
   numbers (`PolarSolveError` when the count is wrong);
   `solve_case_with_polars` solves a run case whose variables are set

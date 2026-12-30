@@ -23,7 +23,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
     14   32.6231   1.15471      14.3503      14.0000   -0.3503  stalled
     15   35.7433   1.15508      14.0279      14.0000   -0.0279  stalled
  VOLAR: 6 of 137 strips stalled
- VOLAR: CL 1.21204, CDvis 0.03532, CDind 0.05460 from the strips
+ VOLAR: CL 1.21204, CDvis 0.03532, CDind 0.05460, Cm 0.20595 from the strips
 ```
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
@@ -31,7 +31,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 - `alpha_stall` is the angle of the polar's largest lift. In a polar that goes on far past stall it is the largest before the lift first falls by a twentieth: a flat plate's lift near 45 degrees can be above the section's own peak.
 - `margin` is `alpha_stall` less `alpha_eff`. Below zero the strip has `stalled`.
 - A strip without a section polar shows `no polar` and keeps the lattice's lift.
-- The last line has the airplane's lift, profile drag `CDvis` and induced drag `CDind` from the strips (T3730). They are explained with [the table's columns](stall.md#reading-the-table), and `--json` has each strip's `cd`.
+- The last line has the airplane's lift, profile drag `CDvis`, induced drag `CDind` (T3730) and pitching moment `Cm` (T3746) from the strips, without the bodies. They are explained with [the table's columns](stall.md#reading-the-table), and `--json` has each strip's `cd`.
 
 ## The method
 
@@ -52,11 +52,11 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 - A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
-- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis` and `CDind` of the block and of `volar stall` hold past it.
+- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis`, `CDind` and `Cm` of the block and of `volar stall` hold past it.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows, or, where a note under the error says that it helps, let `--extend-polars` carry each one that ends past stall on to 90 degrees ([stall.md](stall.md#past-the-end-of-the-polars)). The block then ends with how many strips see such a made-up angle, the state is that of `volar stall --extend-polars` in steps of a degree, and the listings above still read the tables as they are.
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 43 deg, b737 with it to 25 deg.
-- Several run cases (`--case all`) end with a block of one line each: the angle of attack, how many strips stall, and the least margin with the strip that has it.
-- With `--json` each case has the same numbers, unrounded, and the airplane's lift and both drags in `decambered` ([cli-json.md](cli-json.md)).
+- Several run cases (`--case all`) end with a block of one line each: the angle of attack, the airplane's `CL`, `CD` (`CDvis` and `CDind`) and `Cm` from the strips (T3747), how many strips stall, and the least margin with the strip that has it.
+- With `--json` each case has the same numbers, unrounded, and the airplane's lift, both drags and moment in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 - AVL's force options (`--trailing-legs`, `--no-profile-drag`, `--body-velocity` of `volar solve`) don't apply, and `volar stall` has none. They change which forces on the vortices are summed. The strips' lift here is their circulation's in the Trefftz plane, whatever those are, and the drag is the polars'.
 

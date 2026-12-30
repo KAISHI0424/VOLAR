@@ -22,6 +22,7 @@ import {
   ALL_CASES_TABLE,
   allCasesTables,
   leastMarginStrip,
+  POLARS_TABLE,
   resultTables,
   resultsCsv,
   resultsMarkdown,
@@ -1653,6 +1654,20 @@ suite("results panel", () => {
         // T3661: Run All Cases counts them, with the least margin.
         await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
         const allCases = results.current?.tables[0];
+        // T3748: the airplane's numbers on the polars, once picked.
+        const names = ["CL polars", "CD polars", "Cm polars", "CL/CD polars"];
+        await config().update("allCasesColumns", names, vscode.ConfigurationTarget.Global);
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        const onPolars = results.current?.tables[0];
+        await config().update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+        await vscode.commands.executeCommand(COMMANDS.runAllCases, vscode.Uri.file(path.join(dir, "test.avl")));
+        assert.deepStrictEqual(onPolars?.columns.slice(2, 6), names);
+        const own = far.answer?.decambered as { CL: number; CDvis: number; CDind: number; Cm: number };
+        const drag = own.CDvis + own.CDind;
+        assert.deepStrictEqual(
+          onPolars.rows.map((r) => r.slice(2, 6).map((x) => x.trim())),
+          [[own.CL, drag, own.Cm, own.CL / drag].map((x) => x.toFixed(5))],
+        );
         // T3662: a click on the least margin runs the case and picks its strip; on another cell, the case alone.
         const after = async (press: () => void, wanted: (r: ResultsReport) => boolean) => {
           const seen: ResultsReport[] = [];
@@ -1686,6 +1701,15 @@ suite("results panel", () => {
         tables.forEach((f, k) => fs.writeFileSync(f, old[k]));
         const on = far.answer?.decambered as { stalled: number[]; strips: Record<string, number | null>[] };
         const margins = resultTables(far.answer as RunAnswer, 1).tables.filter((t) => /^Stall margins: /.test(t.title));
+        // T3736: the airplane's lift and drag from them, beside the lattice's.
+        const both = resultTables(far.answer as RunAnswer, 1).tables.find((t) => t.title === POLARS_TABLE);
+        const sums = far.answer?.decambered as { CL: number; CDvis: number; CDind: number; Cm: number };
+        assert.deepStrictEqual(
+          both?.rows.map((r) => r[2].trim()),
+          [sums.CL, sums.CDvis, sums.CDind, sums.Cm]
+            .map((x) => x.toFixed(5))
+            .concat((sums.CL / (sums.CDvis + sums.CDind)).toFixed(2)),
+        );
         const polared = on.strips.filter((s) => s.margin !== null);
         assert.deepStrictEqual(
           margins.flatMap((t) => t.rows.map((r) => [r[0], r[6].trim(), r[7].trim(), r[8]])),

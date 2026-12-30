@@ -100,7 +100,8 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `best_glide`, the largest `CL / (CDvis + CDind)` with its angle (and between the
-angles given, `refined`, with `refine=True`), and
+angles given, `refined`, with `refine=True`), `at_cl=0.8` adds `at_CL`, the
+angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
 same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;
@@ -385,6 +386,7 @@ strips past their own polar's end. `refine=True` finds the largest lift between
 the angles, as `--refine` does (`refined`), so that it no longer depends on their
 step, and with stops the largest one between them (`refined` in `stops`);
 `refined_least` is the least lift of a wing that stalls upside down, or None.
+`at_cl=0.8` finds the angle that carries this lift (`at_CL`), as `--at-cl` does.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar
@@ -436,7 +438,7 @@ case again that way and adds the `state`, `controls` and `totals` it finds, as
 `volar trim --whole-angles` does. With `polars=` both take them.
 `volar.solve("b737.avl", alpha=8, polars="b737.polars", decamber=True)` adds
 `decambered`: the strips past their polar's largest lift, the `margin` in
-degrees of the others, and the lift and drag of the stalled wing, as
+degrees of the others, and the lift, drag and moment of the stalled wing, as
 `volar solve --decamber` does. A polar that ends before a strip's angle is an
 error there; `extend_polars=True` carries it on to 90 degrees, and `made_up`
 names the strips that see such an angle.

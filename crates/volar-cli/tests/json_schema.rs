@@ -3063,6 +3063,38 @@ fn stall_output() {
         v.pointer_mut(at).unwrap()["refined"]["of"] = json!("onset");
         assert!(check_against(&v, &s).is_some(), "{at}");
     }
+    // T3749: the angle of a lift, one that no angle has, and one per deflection.
+    for (cl, more, has) in [
+        ("0.8", &["--induced-drag"][..], true),
+        ("9", &[], false),
+        ("0.8", &["--control=flap=0,10"], true),
+    ] {
+        let asked = format!("--at-cl={cl}");
+        let v = trimmed(&[&["--alpha=-6:8:8", &asked[..]], more].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let list = v.get("deflections").is_some();
+        let of = |v: &mut Value| match list {
+            true => v["deflections"][0]["at_CL"].take(),
+            false => v["at_CL"].take(),
+        };
+        let at = of(&mut v.clone());
+        assert_eq!(at["alpha"].is_number(), has, "{v}");
+        for (key, value) in [
+            ("message", if has { json!("x") } else { Value::Null }),
+            ("stalled", json!(-1)),
+            ("other", json!(1)),
+            ("CL", Value::Null),
+        ] {
+            let mut bad = v.clone();
+            let side = if list {
+                &mut bad["deflections"][0]
+            } else {
+                &mut bad
+            };
+            side["at_CL"][key] = value;
+            assert!(check_against(&bad, &s).is_some(), "{key}");
+        }
+    }
     // T3734, T3735: the best glide, and that between the angles.
     let glide = |more: &[&str]| trimmed(&[&["--alpha=-7:8:6", "--induced-drag"], more].concat());
     let fine = glide(&["--refine"]);

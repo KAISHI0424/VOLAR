@@ -837,6 +837,47 @@ function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => s
   };
 }
 
+/** T3736: the title of the table of the airplane's lift and drag from its strips on their polars. */
+export const POLARS_TABLE = "Lift and drag on the section polars";
+
+/**
+ * T3736: the airplane's lift, drag, moment and glide of the strips decambered onto
+ * their polars (`d`, the answer's `decambered`) beside those of the lattice
+ * (`totals`), which knows no stall: the block's last line of `volar solve
+ * --decamber`. Both induced drags are the wake's; undefined without polars or
+ * from a program older than T3730, whose answer has no `CDind`.
+ */
+function onPolarsTable(d: unknown, totals: Json, num: (v: unknown, d: number) => string): Table | undefined {
+  const on = obj(d);
+  const [CL, CDvis, CDind] = [on.CL, on.CDvis, on.CDind];
+  if (typeof CL !== "number" || typeof CDvis !== "number" || typeof CDind !== "number") {
+    return undefined;
+  }
+  const stalled = Array.isArray(on.stalled) ? on.stalled.length : 0;
+  const strips = Array.isArray(on.strips) ? on.strips.length : 0;
+  const glide = (lift: unknown, profile: unknown, induced: unknown) => {
+    const drag = Number(profile) + Number(induced);
+    return typeof lift === "number" && drag > 0 ? num(lift / drag, 2) : "-";
+  };
+  return {
+    title: POLARS_TABLE,
+    columns: ["", "lattice", "on the polars"],
+    rows: [
+      ["CL", num(totals.CL, 5), num(CL, 5)],
+      ["CDvis", num(totals.CDvis, 5), num(CDvis, 5)],
+      ["CDind (wake)", num(totals.CDff, 5), num(CDind, 5)],
+      // T3746: an older program's answer has no moment.
+      ...(typeof on.Cm === "number" ? [["Cm", num(totals.Cm, 5), num(on.Cm, 5)]] : []),
+      ["CL/CD", glide(totals.CL, totals.CDvis, totals.CDff), glide(CL, CDvis, CDind)],
+    ],
+    caption:
+      (stalled > 0
+        ? `${stalled} of ${strips} strips are past their section's largest lift`
+        : "No strip is past its section's largest lift") +
+      ", which the lattice doesn't know. The polars' column has the strips' drag alone; the lattice's also the bodies' and the run case's CDo (volar solve --decamber)",
+  };
+}
+
 /** T3250: the title of the table of the flow at the surfaces behind another one, by its source. */
 export const DOWNWASH_TABLE = "Downwash by source";
 
@@ -1096,6 +1137,27 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
 }
 
 /**
+ * T3748: quantity `name` ("CL polars", "CL/CD polars", ...) of a run's strips
+ * decambered onto their section polars, the numbers of [`onPolarsTable`];
+ * undefined for another quantity, null for a run without them.
+ */
+function onPolarsOf(answer: RunAnswer | null, name: string): number | null | undefined {
+  if (!name.endsWith(" polars")) {
+    return undefined;
+  }
+  const on = obj(answer?.decambered);
+  const number = (v: unknown) => (typeof v === "number" ? v : NaN);
+  const drag = number(on.CDvis) + number(on.CDind);
+  const v = {
+    "CL polars": number(on.CL),
+    "CD polars": drag,
+    "Cm polars": number(on.Cm),
+    "CL/CD polars": drag > 0 ? number(on.CL) / drag : NaN,
+  }[name];
+  return v === undefined || Number.isNaN(v) ? null : v;
+}
+
+/**
  * T1734: the spread of a column's `values` over the solved cases: "low to
  * high" as `text` writes them, or the one number when both read the same;
  * "" with fewer than two numbers.
@@ -1168,7 +1230,7 @@ export function allCasesTables(
   const texts = quantities.map(
     (q) => (v: unknown) =>
       v === undefined || v === null
-        ? q === STALLED || q === LEAST_MARGIN
+        ? q === STALLED || q === LEAST_MARGIN || q.endsWith(" polars")
           ? "-"
           : ""
         : q === PAST_MCR || q === STALLED
@@ -1196,7 +1258,7 @@ export function allCasesTables(
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) =>
-      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : quantityOf(c, d, q),
+      q === STALLED || q === LEAST_MARGIN ? stalls[row]?.[q] : (onPolarsOf(answer, q) ?? quantityOf(c, d, q)),
     );
     solved.push({ n, row, values });
     return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
@@ -1418,6 +1480,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const whole = wholeAnglesTable(a.wholeAngles, c, num);
     if (whole !== undefined) {
       tables.push(whole);
+    }
+    const onPolars = onPolarsTable(a.decambered, obj(c.totals), num);
+    if (onPolars !== undefined) {
+      tables.push(onPolars);
     }
     const downwash = downwashTable(c.downwash, num);
     if (downwash !== undefined) {
