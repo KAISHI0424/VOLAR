@@ -2833,6 +2833,35 @@ def test_sweeps_say_when_fast_changes_nothing(tmp_path):
         assert got["status"] == "ok" and "idle_fast" not in got and "idle_fast" not in points
 
 
+def test_sweeps_say_which_polars_are_made_up(tmp_path):
+    """T3679: `extended_polars` of `sweep_points` and `check_sweep` is the CLI's
+    for `extend_polars = true`, and `sweep` warns in the CLI's words; nothing
+    without the key."""
+    polars = ROOT / "tests" / "data" / "polars"
+    for f in [RUNS / "test.avl", RUNS / "sd7037.dat", *(polars / n for n in ["test.run", "deep.polars", "deep.csv"])]:
+        shutil.copy(f, tmp_path / f.name)
+    path = tmp_path / "s.toml"
+    text = (
+        '[sweep]\nmodel = "test.avl"\npolars = "deep.polars"\nextend_polars = true\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 26]\n[output]\ncolumns = ["CL", "stall_margin"]\n'
+    )
+    path.write_text(text)
+    got, points = volar.check_sweep(path), volar.sweep_points(path)
+    out = subprocess.run([VOLAR, "check", "--json", str(path)], check=True, capture_output=True, text=True)
+    assert got == json.loads(out.stdout)
+    assert got["extended_polars"] == points["extended_polars"] == {"above": 20.0, "below": -20.0, "left": 0}
+    note = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
+    for run in [volar.sweep, volar.sweep_csv]:
+        with warnings.catch_warnings(record=True) as told:
+            warnings.simplefilter("always")
+            run(path)
+        assert [f"volar check: note: {w.message}\n" for w in told] == [note]
+        assert told[0].category is UserWarning
+    path.write_text(text.replace("extend_polars = true\n", ""))
+    assert "extended_polars" not in volar.check_sweep(path) and "extended_polars" not in volar.sweep_points(path)
+    volar.sweep(path)  # a warning would be an error here
+
+
 def test_sweeps_say_what_the_base_case_leaves_out(tmp_path):
     """T3324: without the run file's `X_cg` line `sweep_points` and
     `check_sweep` have the CLI's `left_out`, unless `X_cg` is swept."""
@@ -2927,7 +2956,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -2955,7 +2984,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -4688,12 +4717,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [

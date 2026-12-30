@@ -117,6 +117,9 @@ New options:
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
+- `volar.check_sweep` and `volar.sweep_points` have `extended_polars` when the
+  sweep file has `extend_polars = true`: the angles past which its section polars
+  are made up. `volar.sweep` and `volar.sweep_csv` say it in a UserWarning.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the

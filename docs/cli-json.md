@@ -221,6 +221,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
+| `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -1249,8 +1250,10 @@ notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
 --json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
-(T3324), for a base run case without what the `.avl` file gives, and
-`idle_fast` (T3406), the text's note where `fast = true` changes nothing. A
+(T3324), for a base run case without what the `.avl` file gives,
+`idle_fast` (T3406), the text's note where `fast = true` changes nothing, and
+`extended_polars` (T3679), the angles past which `extend_polars = true` makes
+the section polars up. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

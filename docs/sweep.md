@@ -574,7 +574,9 @@ solution isn't found, the two cells hold `NaN` and the rest of the row stays:
 section's stall, as measured ones mostly do, leave such cells past the wing's.
 `extend_polars = true` beside `polars` (T3674) carries them on to 90 degrees for
 these two columns, as `volar trim --decamber --extend-polars` does, and the
-sweep's note says above which angle they are made up; the drag and the moments of the other
+sweep's note says above which angle they are made up (`extended_polars` of `volar
+check --json`, `volar sweep --dry-run --json` and Python's `volar.check_sweep` and
+`volar.sweep_points`, T3679); the drag and the moments of the other
 columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
 and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.

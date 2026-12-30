@@ -258,6 +258,45 @@
       ],
       "additionalProperties": false
     },
+    "extended_polars": {
+      "type": "object",
+      "description": "T3679: only when a sweep that passes has extend_polars = true: which parts of the section polars are made up, in degrees.",
+      "properties": {
+        "above": {
+          "description": "The lowest angle above which a polar is made up; null when none is.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "below": {
+          "description": "The highest angle below which a polar is made up; null when none is.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many polars end before their section stalls and stay as they are."
+        }
+      },
+      "required": [
+        "above",
+        "below",
+        "left"
+      ],
+      "additionalProperties": false
+    },
     "idle_fast": {
       "type": "string",
       "minLength": 1,
