@@ -1355,6 +1355,7 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     let all = |name| -> Vec<f64> { column(name).into_iter().map(Option::unwrap).collect() };
     let (alpha, cl) = (all("alpha"), all("CL"));
     let (rate, from) = (column("p'b/2V_right"), column("from_right"));
+    let yaw = column("Cn_right");
     let says = |text: String| assert!(page.contains(&text), "{text}");
 
     // No row before 17.5 degrees has a rate, every one after it has.
@@ -1367,8 +1368,9 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
         let (p, from) = (rate[k].unwrap(), from[k].unwrap());
         let turn = (p * 2.0 * 15.0 / 8.0).to_degrees();
         table += &format!(
-            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} |\n",
-            cl[k]
+            "| {want} | {:.2} | {p:.2} | {from:.2} | {turn:.0} | {:.4} |\n",
+            cl[k],
+            yaw[k].unwrap()
         );
     }
     says(format!("-|\n{table}\n"));
@@ -1379,8 +1381,24 @@ fn dropped_wing(page: &str, dir: &Path, ran: &Ran) {
     // T3417: and the message on stderr.
     says("They also name 17.5 degrees as".to_string());
     let said = String::from_utf8(ran[SLOW[1]].stderr.clone()).unwrap();
-    let words = " deg, and at every angle given from alpha 17.5000 deg on\n";
+    let words = ", and at every angle given from alpha 17.5000 deg on\n";
     assert!(said.contains(words), "{said}");
+    // T3722: which way the nose turns, in every row; stall_autorotation.rs has
+    // the flat plate's drag.
+    assert!(yaw.iter().flatten().all(|cn| *cn < 0.0));
+    assert!(
+        said.contains(" turns the nose away from that wing)"),
+        "{said}"
+    );
+    let polar = std::fs::read_to_string(dir.join("dropped-wing/polar.csv")).unwrap();
+    assert!(
+        polar
+            .lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(4) == Some("0.01"))
+    );
+    says("at every angle above it is negative and turns the nose away".to_string());
+    says("a drag of 0.01 at every angle".to_string());
     says(format!("the first strip stalls at {start:.2} degrees"));
     let peak = (0..cl.len())
         .max_by(|a, b| cl[*a].total_cmp(&cl[*b]))

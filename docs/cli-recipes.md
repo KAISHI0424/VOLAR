@@ -2124,18 +2124,19 @@ $ volar stall dropped-wing/wing.avl --alpha 0:28:57 --autorotation -o dropped-wi
 Its messages say that the first strip stalls at 15.78 degrees and that the largest
 `CL`, 1.138, comes at 16.5. They also name 17.5 degrees as the angle from which on
 every row has a rate: there a dropped wing keeps rolling. Below, every roll dies out. Some of the
-rows after it, with the last column for this wing's span of 8 m at 15 m/s
-(p = p'b/2V · 2V/b):
+rows after it, with the rate in degrees a second for this wing's span of 8 m at
+15 m/s (p = p'b/2V · 2V/b), and the yawing moment in the roll, nose right
+positive:
 
-| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second |
-|-------|----|---------------|-------------|------------------|
-| 17.5 | 1.12 | 0.02 | 0.00 | 5 |
-| 18 | 1.11 | 0.04 | 0.01 | 8 |
-| 20 | 1.02 | 0.11 | 0.01 | 24 |
-| 22 | 0.97 | 0.10 | 0.04 | 22 |
-| 24 | 0.95 | 0.28 | 0.01 | 61 |
-| 26 | 0.87 | 0.38 | 0.00 | 81 |
-| 28 | 0.88 | 0.43 | 0.04 | 92 |
+| Alpha | CL | Steady p'b/2V | Driven from | Degrees a second | `Cn_right` |
+|-------|----|---------------|-------------|------------------|------------|
+| 17.5 | 1.12 | 0.02 | 0.00 | 5 | -0.0029 |
+| 18 | 1.11 | 0.04 | 0.01 | 8 | -0.0053 |
+| 20 | 1.02 | 0.11 | 0.01 | 24 | -0.0142 |
+| 22 | 0.97 | 0.10 | 0.04 | 22 | -0.0133 |
+| 24 | 0.95 | 0.28 | 0.01 | 61 | -0.0342 |
+| 26 | 0.87 | 0.38 | 0.00 | 81 | -0.0445 |
+| 28 | 0.88 | 0.43 | 0.04 | 92 | -0.0508 |
 
 "Driven from" is how fast the wing must already roll before it goes on by itself.
 At 0.00 it needs no push at all.
@@ -2151,8 +2152,17 @@ jump between 0.01 and 0.31 from row to row; from 26 on they stay between 0.38 an
 0.43. They also depend on the angles before them, since each state starts from
 the last, so another step can move the first angle by half a degree. And the roll is
 quasi-steady: it is steady at a constant angle, without the lag of a real
-section's stall, without yaw and so without a spin
+section's stall and without a yaw rate
 ([stall.md](stall.md#the-rate-a-dropped-wing-settles-at)).
+
+Whether a spin follows depends on the yawing moment. The right wing is the one that
+drops here, so a positive `Cn_right` turns the nose towards it and starts a spin;
+at every angle above it is negative and turns the nose away. The last message says so for the
+fastest roll. But this polar was made up with a drag of 0.01 at every angle, and
+it is the drag of the dropped wing that pulls the nose to its side: with a flat plate's
+drag past the stall every roll faster than a p'b/2V of 0.15 has a positive
+`Cn_right`, and only some of the slow ones a small negative one. For your own
+wing, use polars that go past the stall with their real drag.
 
 ## Which way do the ailerons turn a stalled wing?
 

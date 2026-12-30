@@ -797,8 +797,26 @@ fn the_yaw_in_a_steady_roll() {
             seen += 1;
         }
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(seen >= 9, "{seen}");
+
+    // T3722: docs/cli-recipes.md's angles, where some slow rolls turn it away.
+    let (_, csv, _) = stall(&dir, &["wing.avl", "--alpha", "0:28:57", "--autorotation"]);
+    let rolls = cells(&csv, &["p'b/2V_right", "Cn_right"]);
+    let rolls = rolls.iter().filter(|r| !r[0].is_empty());
+    let rolls: Vec<[f64; 2]> = rolls
+        .map(|r| [0, 1].map(|i| r[i].parse().unwrap()))
+        .collect();
+    let (fast, slow): (Vec<[f64; 2]>, Vec<_>) = rolls.iter().partition(|r| r[0] > 0.15);
+    assert!(
+        fast.len() >= 8 && fast.iter().all(|r| r[1] > 0.0),
+        "{fast:?}"
+    );
+    let away = slow.iter().filter(|r| r[1] < 0.0);
+    assert!((1..slow.len()).contains(&away.clone().count()));
+    assert!(away.clone().all(|r| r[1] > -0.004));
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    assert!(page.contains("every roll faster than a p'b/2V of 0.15 has a positive\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The page's table is the command's.
