@@ -270,6 +270,35 @@ export function stallCorners(points) {
 }
 
 /**
+ * T3691: the corners of the line of `points`, each the difference of the point
+ * of the same row of `own` and of `theirs` (lines of {@link plotLines}): for
+ * each point the corners [x, y] on the way to the next, where either line drops,
+ * with the difference of the two lines there. None between two rows that aren't
+ * next to each other in both.
+ */
+export function minusCorners(points, own, theirs) {
+  return points.map((p, k) => {
+    const next = points[k + 1];
+    const pieces = [own, theirs].map((line) => {
+      const i = line.points.findIndex((q) => q[2] === p[2]);
+      const [a, b] = [line.points[i], line.points[i + 1]];
+      return a !== undefined && b?.[2] === next?.[2] ? [a, ...(line.corners?.[i] ?? []), b] : null;
+    });
+    if (next === undefined || pieces.includes(null)) {
+      return [];
+    }
+    /** The value at `x`, before the drop where the line falls there. */
+    const at = (piece, x) => {
+      const j = piece.findIndex((q, i) => i > 0 && x <= q[0]);
+      const [a, b] = [piece[j - 1], piece[j]];
+      return x === b[0] ? b[1] : a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+    };
+    const xs = [...new Set(pieces.flatMap((piece) => piece.slice(1, -1).map((q) => q[0])))].sort((a, b) => a - b);
+    return xs.map((x) => [x, at(pieces[0], x) - at(pieces[1], x)]);
+  });
+}
+
+/**
  * The plot's lines of column `y` against column `x`, each `{label, points,
  * joined}` with points `[x, y, row]` in x order: one line for each set of the
  * other parameters' values, in the file's order, named after the ones that
@@ -277,7 +306,8 @@ export function stallCorners(points) {
  * moves with each point) all rows are one line, joined only when x goes up
  * or down all the way (else it is a cloud of points). Rows without both
  * values are left out. T3683: a line of the least stall margin that drops has
- * `corners` (stallCorners).
+ * `corners`, for each point those on the way to the next (stallCorners), and
+ * T3691: so has the difference of two sweeps' margins (minusCorners).
  */
 export function plotLines(table, columns, x, y) {
   const all = table.rows
@@ -295,11 +325,20 @@ export function plotLines(table, columns, x, y) {
     groups.get(key).points.push(point);
   }
   const byX = (points) => [...points].sort((a, b) => a[0] - b[0]);
-  // A difference (comparedTable's) drops at two stalls, or at none.
+  const margin = table.header[y] === "stall_margin";
+  // A difference (comparedTable's) drops where either sweep's margin does.
+  const both =
+    margin && table.own !== undefined ? [table.own, table.theirs].map((t) => plotLines(t, columns, x, y)) : null;
+  const cornersOf = (l) => {
+    if (both === null) {
+      return stallCorners(l.points).map((c) => (c === null ? [] : [c]));
+    }
+    const [own, theirs] = both.map((lines) => lines.find((other) => other.label === l.label));
+    return minusCorners(l.points, own, theirs);
+  };
   const cornered = (l) => {
-    const corners =
-      l.joined && table.header[y] === "stall_margin" && table.name === undefined ? stallCorners(l.points) : [];
-    return corners.some((c) => c !== null) ? { ...l, corners } : l;
+    const corners = l.joined && margin ? cornersOf(l) : [];
+    return corners.some((c) => c.length > 0) ? { ...l, corners } : l;
   };
   if (groups.size > 1 && [...groups.values()].every((g) => g.points.length === 1)) {
     const points = all.map(({ point }) => point);
@@ -444,7 +483,7 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
     .join("");
   const pathOf = (l) =>
     l.points
-      .flatMap((p, i) => (l.corners?.[i] ? [p, l.corners[i]] : [p]))
+      .flatMap((p, i) => [p, ...(l.corners?.[i] ?? [])])
       .map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`)
       .join(" ");
   const dashed = others
