@@ -1095,6 +1095,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// largest lift between them (`--refine`, T3489). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
 /// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
+/// `control` is `--control`'s, a control's name, `=` and its deflections: the
+/// result then has a curve for each of several (T3058).
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
@@ -1102,7 +1104,7 @@ pub fn stall(
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
     ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
-    (cm_zero, x_cg): (Option<&str>, Option<&str>),
+    [cm_zero, x_cg, control]: [Option<&str>; 3],
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1169,14 +1171,22 @@ pub fn stall(
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));
+    extra.extend(control.map(|text| {
+        let (name, to) = text.rsplit_once('=').unwrap_or((text, ""));
+        let to: Vec<&str> = to.split(',').map(str::trim).collect();
+        format!("--control={name}={}", to.join(","))
+    }));
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
-    let solved = result["points"]
-        .as_array()
-        .is_some_and(|p| p.iter().any(|p| p["CL"].is_number()));
+    let solves = |curve: &Value| {
+        let states = curve["points"].as_array();
+        states.is_some_and(|p| p.iter().any(|p| p["CL"].is_number()))
+    };
+    let several = result["deflections"].as_array();
+    let solved = solves(&result) || several.is_some_and(|d| d.iter().any(solves));
     let controls = volar_io::avl::parse_avl(text).map(|f| {
         let names = f.control_names().into_iter();
         names.map(str::to_string).collect::<Vec<_>>()

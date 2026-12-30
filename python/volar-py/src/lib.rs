@@ -921,7 +921,13 @@ impl Prepared {
     /// near it, `near_critical_strips`, with a UserWarning naming each kind
     /// (`kappa=` sets the technology factor, 0.87 when left out).
     /// `induced_drag=True` adds `CDind`, the airplane's induced drag coefficient
-    /// from the strips' lift and their wake.
+    /// from the strips' lift and their wake, and `best_glide`, the largest
+    /// `CL / (CDvis + CDind)` as a dict of `CL/CD`, `alpha` and `at_end`
+    /// ("least", "largest" or "only" where that is an end of the angles
+    /// given, else None), or None where no angle lifts; with `refine=True` it
+    /// has `refined` too, between the angles given: the best `CL/CD` in steps
+    /// of 0.05 degrees, its `alpha`, `from`, `to`, `trim` and `from_stalled` as
+    /// in the dict of the same name.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -975,7 +981,11 @@ impl Prepared {
     /// smaller angles may have more lift; None where there is no angle on both
     /// sides. `refined_least` is the same for `CLmin`, from the larger angle to
     /// the smaller, or None without one.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false))]
+    /// `deflections={"flap": [0, 10, 20]}` sweeps `alpha` once for each of
+    /// these deflections of one control (degrees, in place of the one in
+    /// `delcon`), side by side, and returns a list with the dict of each.
+    /// Its warnings and errors name the deflection.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -993,7 +1003,8 @@ impl Prepared {
         cm_zero: Option<Held>,
         extend_polars: bool,
         refine: bool,
-    ) -> PyResult<Bound<'py, PyDict>> {
+        deflections: Option<std::collections::HashMap<String, Alphas>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
         if self.prepared.force_options() != ForceOptions::default() {
@@ -1025,54 +1036,21 @@ impl Prepared {
             also_held: true,
             refine,
         };
-        let (table, critical) = stall_table(
-            py, m, prep, self.case, &point, &alphas, &polars, &args, wanted,
+        let states = match &deflections {
+            None => vec![(String::new(), point)],
+            Some(of) => at_deflections(&m.case.avl, &name, (of, cm_zero), &point)?,
+        };
+        let tables = stall_tables(
+            py, m, prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
-        let d = stall_dict(py, &table)?;
-        roll_items(py, &d, &table)?;
-        if let Some(stops) = stops_dict(py, &table, |a| a, &alphas)? {
-            d.set_item("stops", stops)?;
+        let dicts = tables
+            .into_iter()
+            .map(|(table, critical)| stall_items(py, &table, critical, &alphas, refine));
+        let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
+        match deflections {
+            None => Ok(dicts.remove(0).into_any()),
+            Some(_) => Ok(pyo3::types::PyList::new(py, dicts)?.into_any()),
         }
-        if refine {
-            refined_items(py, &d, &table, |a| a)?;
-        }
-        // T3714: from which angles the rolls turn round, and going down.
-        if table.roll.is_some() {
-            let found = table.roll_reversals();
-            for (key, down) in [("roll_reversals", false), ("roll_reversals_down", true)] {
-                let side: Vec<_> = found.iter().filter(|r| r.down == down).collect();
-                if down && side.is_empty() {
-                    d.set_item(key, py.None())?;
-                    continue;
-                }
-                let (of, controls) = (PyDict::new(py), PyDict::new(py));
-                of.set_item(volar_cli::stall_table::DAMPING, py.None())?;
-                for r in side {
-                    let at = PyDict::new(py);
-                    at.set_item("alpha", alphas[r.from])?;
-                    at.set_item("except", r.except)?;
-                    match &r.control {
-                        None => of.set_item(volar_cli::stall_table::DAMPING, at)?,
-                        Some(name) => controls.set_item(name, at)?,
-                    }
-                }
-                of.set_item("Cl_d", controls)?;
-                d.set_item(key, of)?;
-            }
-        }
-        // T3417: the least angle with a steady roll from there on.
-        if table.spins.is_some() {
-            d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
-            // T3551: and going down, for a wing that stalls upside down.
-            let down = table.rolls_down_from().map(|k| alphas[k]);
-            d.set_item("autorotation_down_from", down)?;
-        }
-        if let Some(v) = critical {
-            for (key, v) in v.as_object().into_iter().flatten() {
-                d.set_item(key, json_loads(py, v)?)?;
-            }
-        }
-        Ok(d)
     }
 
     /// Solve many states at once, in parallel over the states, each as
@@ -1470,25 +1448,28 @@ impl Prepared {
     }
 }
 
-/// The lift curve past stall at the angles `alphas` (radians) about the state
-/// `point` of run case `case`, with the side file `side`, and with the
+/// The lift curves past stall at the angles `alphas` (radians) about each of
+/// the `states` of run case `case` (T3072: with its name for messages, empty
+/// or like `flap 10 deg: `), with the side file `side`, and with the
 /// Karman-Tsien rule the lists of the strips past and near their critical
 /// Mach number at the largest lift. Its notes are UserWarnings.
 #[allow(clippy::too_many_arguments)]
-fn stall_table(
+fn stall_tables(
     py: Python<'_>,
     m: &Loaded,
     prepared: &RustPrepared,
     case: usize,
-    point: &OperatingPoint,
+    states: &[(String, OperatingPoint)],
     alphas: &[f64],
     side: &std::path::Path,
     args: &SideArgs,
     wanted: StallWanted,
-) -> PyResult<(
-    volar_cli::stall_table::StallTable,
-    Option<serde_json::Value>,
-)> {
+) -> PyResult<
+    Vec<(
+        volar_cli::stall_table::StallTable,
+        Option<serde_json::Value>,
+    )>,
+> {
     side_opens(side)?;
     let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
     let mut polars = on_mesh(m, polars)?;
@@ -1497,51 +1478,153 @@ fn stall_table(
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
-    let table = py
-        .detach(|| {
-            let model = (&m.case.avl, &m.mesh);
-            let mut table = volar_cli::stall_table::stall_table(
-                prepared,
-                model,
-                (&polars.span, &polars.flaps),
-                &reynolds,
-                point,
-                alphas,
-                wanted,
-            )?;
-            if let Some(own) = &own {
-                let at = (point.mach, &point.delcon[..]);
-                let own = (&own.span, &own.flaps[..]);
-                let ends = volar_cli::extend_polars::own_ends(model, own, &reynolds, at)?;
-                table.own_ends = Some(ends);
-            }
-            Ok::<_, String>(table)
-        })
-        .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+    let solved = |(_, point): &(String, OperatingPoint)| {
+        let model = (&m.case.avl, &m.mesh);
+        let mut table = volar_cli::stall_table::stall_table(
+            prepared,
+            model,
+            (&polars.span, &polars.flaps),
+            &reynolds,
+            point,
+            alphas,
+            wanted,
+        )?;
+        if let Some(own) = &own {
+            let at = (point.mach, &point.delcon[..]);
+            let own = (&own.span, &own.flaps[..]);
+            let ends = volar_cli::extend_polars::own_ends(model, own, &reynolds, at)?;
+            table.own_ends = Some(ends);
+        }
+        Ok::<_, String>(table)
+    };
+    // T3072: side by side.
+    use rayon::prelude::*;
+    let tables: Vec<_> = py.detach(|| states.par_iter().map(solved).collect());
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
-    let notes = [
-        table.clamp_note(),
-        table.spin_note(&degrees),
-        table.held_line(),
-        table.other_line(),
-    ];
-    for note in notes.into_iter().flatten() {
-        warn(py, format!("{head}: {note}"))?;
+    let mut out = Vec::with_capacity(states.len());
+    for (table, (at, point)) in tables.into_iter().zip(states) {
+        let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
+        let notes = [
+            table.clamp_note(),
+            table.spin_note(&degrees),
+            table.held_line(),
+            table.other_line(),
+        ];
+        for note in notes.into_iter().flatten() {
+            warn(py, format!("{head}: {at}{note}"))?;
+        }
+        if !args.karman_tsien {
+            out.push((table, None));
+            continue;
+        }
+        use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
+        let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
+            .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+        let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
+        let mut v = serde_json::json!({"karman_tsien": true});
+        add_lists_json(&mut v, &rows, point.mach);
+        let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+        for note in critical_notes(&machs, point.mach) {
+            warn(py, format!("{head}: {at}at the largest CL, {note}"))?;
+        }
+        out.push((table, Some(v)));
     }
-    if !args.karman_tsien {
-        return Ok((table, None));
+    Ok(out)
+}
+
+/// The states of `Prepared.stall`'s `deflections` (T3072): `point` with each
+/// deflection of the one control in turn, with its name for messages.
+fn at_deflections(
+    file: &volar_io::avl::AvlFile,
+    name: &str,
+    (deflections, cm_zero): (&std::collections::HashMap<String, Alphas>, Option<usize>),
+    point: &OperatingPoint,
+) -> PyResult<Vec<(String, OperatingPoint)>> {
+    let refused = |message: String| Err(PyValueError::new_err(message));
+    let mut of = deflections.iter();
+    let (Some((control, list)), None) = (of.next(), of.next()) else {
+        let n = deflections.len();
+        return refused(format!("deflections needs one control, not {n}"));
+    };
+    let i = control_index(&file.control_names(), control, name).map_err(PyValueError::new_err)?;
+    if cm_zero == Some(i) {
+        return refused(format!(
+            "cm_zero: deflections sets the deflection of {control}"
+        ));
     }
-    use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-    let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
-        .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
-    let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
-    let mut v = serde_json::json!({"karman_tsien": true});
-    add_lists_json(&mut v, &rows, point.mach);
-    let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
-    for note in critical_notes(&machs, point.mach) {
-        warn(py, format!("{head}: at the largest CL, {note}"))?;
+    let list = match list {
+        Alphas::One(deg) => std::slice::from_ref(deg),
+        Alphas::Many(list) => &list[..],
+    };
+    if list.is_empty() {
+        return refused(format!("deflections: the list of {control} is empty"));
     }
-    Ok((table, Some(v)))
+    if list.iter().any(|deg| !deg.is_finite()) {
+        return refused(format!("deflections: {control} must be finite"));
+    }
+    let at = |&deg: &f64| {
+        let mut point = point.clone();
+        point.delcon[i] = deg;
+        (format!("{control} {deg} deg: "), point)
+    };
+    Ok(list.iter().map(at).collect())
+}
+
+/// `Prepared.stall`'s dict of a table at the angles `alphas` (radians), with
+/// what [`stall_tables`] gave beside it and with `refine` the largest lift
+/// between the angles.
+fn stall_items<'py>(
+    py: Python<'py>,
+    table: &volar_cli::stall_table::StallTable,
+    critical: Option<serde_json::Value>,
+    alphas: &[f64],
+    refine: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = stall_dict(py, table)?;
+    roll_items(py, &d, table)?;
+    if let Some(stops) = stops_dict(py, table, |a| a, alphas)? {
+        d.set_item("stops", stops)?;
+    }
+    if refine {
+        refined_items(py, &d, table, |a| a)?;
+    }
+    // T3714: from which angles the rolls turn round, and going down.
+    if table.roll.is_some() {
+        let found = table.roll_reversals();
+        for (key, down) in [("roll_reversals", false), ("roll_reversals_down", true)] {
+            let side: Vec<_> = found.iter().filter(|r| r.down == down).collect();
+            if down && side.is_empty() {
+                d.set_item(key, py.None())?;
+                continue;
+            }
+            let (of, controls) = (PyDict::new(py), PyDict::new(py));
+            of.set_item(volar_cli::stall_table::DAMPING, py.None())?;
+            for r in side {
+                let at = PyDict::new(py);
+                at.set_item("alpha", alphas[r.from])?;
+                at.set_item("except", r.except)?;
+                match &r.control {
+                    None => of.set_item(volar_cli::stall_table::DAMPING, at)?,
+                    Some(name) => controls.set_item(name, at)?,
+                }
+            }
+            of.set_item("Cl_d", controls)?;
+            d.set_item(key, of)?;
+        }
+    }
+    // T3417: the least angle with a steady roll from there on.
+    if table.spins.is_some() {
+        d.set_item("autorotation_from", table.rolls_from().map(|k| alphas[k]))?;
+        // T3551: and going down, for a wing that stalls upside down.
+        let down = table.rolls_down_from().map(|k| alphas[k]);
+        d.set_item("autorotation_down_from", down)?;
+    }
+    if let Some(v) = critical {
+        for (key, v) in v.as_object().into_iter().flatten() {
+            d.set_item(key, json_loads(py, v)?)?;
+        }
+    }
+    Ok(d)
 }
 
 /// What `volar.stall_polar` has a row for.
@@ -2059,6 +2142,30 @@ fn stall_dict<'py>(
         d.set_item(key, onset.transpose()?)?;
     }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
+    if table.cdind.is_some() {
+        let best = table.best_glide().map(|(k, glide, end)| {
+            let d = PyDict::new(py);
+            d.set_item("CL/CD", glide)?;
+            d.set_item("alpha", points[k].alpha)?;
+            d.set_item("at_end", end)?;
+            if let Some(r) = &table.refined_glide {
+                let fine = PyDict::new(py);
+                fine.set_item("CL/CD", r.best.0)?;
+                fine.set_item("alpha", r.best.1)?;
+                fine.set_item("from", r.range.0)?;
+                fine.set_item("to", r.range.1)?;
+                if let Some(trim) = r.trim {
+                    fine.set_item("trim", trim)?;
+                }
+                if r.stalled {
+                    fine.set_item("from_stalled", true)?;
+                }
+                d.set_item("refined", fine)?;
+            }
+            PyResult::Ok(d)
+        });
+        d.set_item("best_glide", best.transpose()?)?;
+    }
     Ok(d)
 }
 
@@ -3823,9 +3930,11 @@ fn stall_polar<'py>(
         also_held: true,
         refine,
     };
-    let (table, _) = stall_table(
-        py, m, &prepared, case, &point, &radians, &side, &args, wanted,
+    let state = [(String::new(), point)];
+    let tables = stall_tables(
+        py, m, &prepared, case, &state, &radians, &side, &args, wanted,
     )?;
+    let (table, _) = tables.into_iter().next().expect("one state has one table");
     let points = &table.sweep.points;
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
@@ -5850,7 +5959,8 @@ impl ElementsArg {
 /// of `CD`; critical Mach numbers use the factor too, in place of `kappa`.
 /// `decamber=True` with `polars` bends each strip's lift onto its section
 /// polar, past its peak too, and adds `decambered`, as `volar solve
-/// --decamber` does: `CL` and `CDvis`, the airplane's from the strips, the
+/// --decamber` does: `CL`, `CDvis` and `CDind`, the airplane's from the
+/// strips, the last the induced drag of their lift, the
 /// `stalled` strips (from 1), the `warning` past stall (or None; a
 /// UserWarning too) and `strips`, a dict each of `strip`, `cl`, `cd` and in
 /// degrees `decambering`, `alpha_eff` (the angle the section sees),

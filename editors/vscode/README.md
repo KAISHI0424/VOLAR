@@ -570,9 +570,10 @@ below stall. A half airplane (`iYsym`) has neither, nor the next choice.
 Every model has the pitching moment `Cm` about the run case's reference point:
 where it rises with alpha past stall, the airplane pitches up. Two more are the
 drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
-it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD` is
-how many meters the airplane glides per meter of height, and past stall it falls
-fast.
+it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
+with a ring and a label, is how many meters the airplane glides per meter of
+height, and past stall it falls fast. **look between the angles** finds it to
+0.05 degrees.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall
@@ -582,6 +583,11 @@ deflections too. Type its **stops** in degrees, `-25` to `15`, and they are line
 in that plot, with a ring at the largest lift that it holds between them where
 they take some of it. **center of gravity x** moves the point that the moment is
 about: the foremost loading gives the least lift.
+
+**a line for each angle of** draws more curves: the lift with the control picked
+at each of the deflections typed beside it, `0,10,20` or `0:20:3`, as `volar
+stall --control` works them out. The number at the end of a line is its angle,
+and the words above the plot give each one's largest lift and where stall starts.
 
 **carry the polars on** goes past the last angle of polars that end past stall,
 to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
@@ -1036,7 +1042,9 @@ The line under each field while it has no note (T1981):
 - When Export STL is done, a message names the file, with a **Show in
   Folder** button. It also names what a CFD mesher would stumble over: the
   surfaces that were left out, the solids that overlap and the thickness of
-  the thinnest wing section. When Run Sweep is done, a message has the number of
+  the thinnest wing section. With solids that overlap, **About Overlaps** opens
+  [the page on what a mesher does with them](https://github.com/KAISHI0424/VOLAR/blob/main/docs/stl-export.md#solids-that-cross).
+  When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
   exists already asks before it replaces the file. Export STL replaces an
   existing file without asking, and its message says so. When Check Sweep

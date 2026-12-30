@@ -666,6 +666,50 @@ pub fn write_assets(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(written)
 }
 
+/// T3038: the page's words on how many run cases each of `subs` takes, by
+/// `--case`'s value name and default.
+fn run_cases(subs: &[&clap::Command]) -> String {
+    let with = |name: &str, default: Option<&str>| {
+        let takes = |s: &&&clap::Command| {
+            s.get_arguments().any(|a| {
+                let names = a.get_value_names().unwrap_or_default();
+                let given = a.get_default_values();
+                a.get_id() == "case"
+                    && names.iter().map(|n| n.as_str()).eq([name])
+                    && given.iter().filter_map(|d| d.to_str()).eq(default)
+            })
+        };
+        let names = subs.iter().filter(takes);
+        let all: Vec<String> = names.map(|s| format!("`volar {}`", s.get_name())).collect();
+        match all.split_last() {
+            Some((last, first)) if !first.is_empty() => {
+                format!("{} and {last}", first.join(", "))
+            }
+            _ => all.concat(),
+        }
+    };
+    format!(
+        "\n## Run cases\n\n\
+         `--case N` is the case of that number in the `.run` file, from 1. {} \
+         take `all` or a list such as `1,3` or `2-4` as well, and do case 1 \
+         without the option; {} do every case without it. A case whose trim \
+         fails is named on stderr, the others are done, and the exit code is 1.\n\n\
+         One case at a time is for {}: each works about the state of one case, \
+         many angles, speeds or times to a case. For several, run them in turn, \
+         such as `for n in 1 2 3; do volar stall wing.avl --case $n --alpha \
+         0:20:21 -o stall$n.csv; done`; one that can't be trimmed then leaves \
+         the others alone too. {} compares every case that both files have, or \
+         the one that `--case` names.\n\n\
+         `volar run` and `volar check --solve` do every case of the file, a sweep \
+         file names its own ([`case = 2`](sweep.md)), and `volar replay` goes by \
+         the keys that pick one in AVL.\n",
+        with("N|all", Some("1")),
+        with("N|all", Some("all")),
+        with("N", Some("1")),
+        with("N", None),
+    )
+}
+
 /// Text for a Markdown table cell: `|` escaped, line breaks as blanks.
 fn cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
@@ -741,6 +785,7 @@ pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
          file that is there already is in [the exit codes' \
          page](cli-exit-codes.md#files-that-exist-already).\n",
     );
+    md.push_str(&run_cases(&subs));
     for s in subs {
         // Rendering the usage needs `&mut`.
         let mut s = s.clone();

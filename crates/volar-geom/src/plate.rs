@@ -157,12 +157,10 @@ pub fn plate_mesh(
     let normals = section_normals(&placed);
     let mut rings = Vec::with_capacity(placed.len());
     for (k, sec) in surface.sections.iter().enumerate() {
-        let shape = crate::section::solid_shape_or_words(sec, dir).map_err(|message| {
-            PlateError::Shape {
-                section: k,
-                line: sec.line,
-                message,
-            }
+        let shape = crate::section::solid_shape(sec, dir).map_err(|message| PlateError::Shape {
+            section: k,
+            line: sec.line,
+            message,
         })?;
         let at = placed[k];
         let Some(n) = normals[k] else {

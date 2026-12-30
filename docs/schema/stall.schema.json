@@ -83,6 +83,65 @@
     "CLmax_at_end": {
       "$ref": "#/$defs/CLmax_at_end"
     },
+    "best_glide": {
+      "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "CL/CD": {
+              "description": "The largest CL / (CDvis + CDind)",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "Its angle, in degrees",
+              "$ref": "#/$defs/number"
+            },
+            "at_end": {
+              "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
+              "enum": ["least", "largest", "only", null]
+            },
+            "refined": {
+              "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
+              "type": "object",
+              "properties": {
+                "CL/CD": {
+                  "description": "The largest CL / (CDvis + CDind) there",
+                  "$ref": "#/$defs/number"
+                },
+                "alpha": {
+                  "description": "Its angle, in degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "from": {
+                  "description": "The first angle of the second sweep, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "to": {
+                  "description": "The last angle of the second sweep, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "trim": {
+                  "description": "Only with --cm-zero: the control's deflection there, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "from_stalled": {
+                  "description": "Only where a strip is stalled at the first angle already: a better glide may come before it",
+                  "const": true
+                }
+              },
+              "required": ["CL/CD", "alpha", "from", "to"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["CL/CD", "alpha", "at_end"],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "first_peak": {
       "$ref": "#/$defs/first_peak"
     },

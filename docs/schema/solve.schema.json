@@ -134,6 +134,10 @@
           "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
           "$ref": "#/$defs/float"
         },
+        "CDind": {
+          "description": "The airplane's induced drag coefficient of the decambered strips' lift, on the file's Sref, from their wake in the Trefftz plane (T3730), as volar stall --induced-drag gives it",
+          "$ref": "#/$defs/float"
+        },
         "stalled": {
           "description": "The strips past their polar's largest lift, from 1",
           "type": "array",
@@ -250,6 +254,7 @@
       "required": [
         "CL",
         "CDvis",
+        "CDind",
         "stalled",
         "warning",
         "strips"

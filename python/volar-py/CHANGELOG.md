@@ -36,7 +36,12 @@ New options:
 
 - `volar.solve(convergence=True)` goes with `polars=`.
 - `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
-  drag of the strips' lift, `CDind`.
+  drag of the strips' lift, `CDind`. `Prepared.stall` then also says at which
+  angle the glide is best, `best_glide`, and with `refine=True` where it is
+  between the angles given (`refined` in it).
+- `volar.solve(decamber=True)` has the same `CDind` in `decambered`.
+- `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of
+  several deflections of one control, solved side by side.
 - `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
   moment of a roll, `Cnp`, and of each control, `Cn_d(NAME)`, and the moments of
   a yaw rate, `Clr` and `Cnr`, past stall. `Prepared.stall` then says in

@@ -36,6 +36,9 @@ pub struct DecamberedState {
     pub cd: Vec<Option<f64>>,
     /// The airplane's from them ([`airplane_drag`]).
     pub cdvis: f64,
+    /// The airplane's induced drag coefficient of the strips' lift (T3730),
+    /// as `volar stall --induced-drag` has it ([`strip_induced_drag`]).
+    pub cdind: f64,
     /// Past a section's CLmax: which branch the solution follows
     /// (`volar_aero::decamber::branch_warning`).
     pub warning: Option<String>,
@@ -251,10 +254,13 @@ fn on_sections(
     let (solution, warning) = raised_to(prep, (mesh, camber), &sections, point)?;
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let cd = strip_drag(&sections, &weights, &solution);
+    let wake = strip_induced_drag((file, mesh), &solution.cl, point.mach);
+    let wake: Vec<Option<f64>> = wake.into_iter().map(Some).collect();
     Ok(DecamberedState {
         sections,
         cl: airplane_lift((file, mesh), &solution.cl),
         cdvis: airplane_drag((file, mesh), &cd),
+        cdind: airplane_drag((file, mesh), &wake),
         cd,
         solution,
         warning,
@@ -313,21 +319,24 @@ impl DecamberedState {
 
     /// The listing's block for the state at angle of attack `alpha`
     /// (radians): `volar_aero::decamber::stall_listing`, then a line with
-    /// the airplane's lift and profile drag from the strips (T2997), and
+    /// the airplane's lift and profile drag from the strips (T2997) and the
+    /// induced drag of that lift (T3730), and
     /// with polars carried on one that counts the strips past their own (T3655).
     #[must_use]
     pub fn listing(&self, mesh: &Mesh, alpha: f64) -> String {
         let block = stall_listing(mesh, &self.sections, &self.solution, alpha);
-        let (cl, cd) = (self.cl, self.cdvis);
+        let (cl, cd, wake) = (self.cl, self.cdvis, self.cdind);
         let made_up = self.made_up.as_ref().map_or_else(String::new, |up| {
             let (n, of) = (up.len(), self.sections.len());
             format!(" VOLAR: {n} of {of} strips on made-up polars\n")
         });
-        format!("{block} VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n{made_up}")
+        format!(
+            "{block} VOLAR: CL {cl:.5}, CDvis {cd:.5}, CDind {wake:.5} from the strips\n{made_up}"
+        )
     }
 
     /// The state as a case's `decambered` object (T2714): the airplane's lift
-    /// `CL` and profile drag `CDvis`, the `stalled` strips (from 1), the
+    /// `CL`, profile drag `CDvis` and induced drag `CDind`, the `stalled` strips (from 1), the
     /// `warning` past stall, and each strip's `cl`, `cd`, its `decambering`, and by its section polar the
     /// effective angle `alpha_eff`, the stall angle `alpha_stall` and the
     /// `margin` left, all in degrees; null for a strip without a polar. With
@@ -362,6 +371,7 @@ impl DecamberedState {
         let mut v = json!({
             "CL": number(self.cl),
             "CDvis": number(self.cdvis),
+            "CDind": number(self.cdind),
             "stalled": stalled,
             "warning": self.warning,
             "strips": strips,

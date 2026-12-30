@@ -99,6 +99,8 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
+`best_glide`, the largest `CL / (CDvis + CDind)` with its angle (and between the
+angles given, `refined`, with `refine=True`), and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
 same roll and controls, and both moments of a yaw rate, `Clr` and `Cnr`, per angle;
@@ -124,6 +126,8 @@ angle, so that `CLmax` is a lift the airplane can hold; its deflections
 says between which it does and why not further. With its stops,
 `cm_zero=("elevator", -25, 15)`, `stops` has the largest lift that it holds
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
+`deflections={"flap": [0, 10, 20]}` solves a curve for each of these deflections
+of one control, side by side, and gives a list with the dict of each.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:

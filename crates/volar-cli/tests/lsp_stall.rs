@@ -251,6 +251,37 @@ fn the_curve_is_volar_stall_json() {
     let words = "The center of gravity's x must be a number, not \"aft\".";
     assert_eq!(got["error"], words);
 
+    // T3058: a curve per deflection of a control, one alone, and texts that
+    // the program refuses, in its words.
+    let turned = |s: &mut Server, control: &str| {
+        let params =
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2", "control": control});
+        request(s, params).unwrap()
+    };
+    let got = turned(&mut s, "flap=0, 10 ,20");
+    let want = m.cli(&[alphas, "--control=flap=0,10,20"]);
+    assert_eq!(named(got["result"].clone()), want.0);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+    let deflections = got["result"]["deflections"].as_array().unwrap();
+    let to: Vec<f64> = (deflections.iter())
+        .map(|d| d["deflection"].as_f64().unwrap())
+        .collect();
+    assert_eq!(to, [0.0, 10.0, 20.0]);
+    let got = turned(&mut s, "flap=10");
+    let one = m.cli(&[alphas, "--control=flap=10"]).0;
+    assert_eq!(named(got["result"].clone()), one);
+    assert_eq!(one["points"], want.0["deflections"][1]["points"]);
+    for (bad, words) in [
+        ("flap=5,x", "\"x\" is neither a finite number nor a range"),
+        ("flap", "must be NAME=DEG"),
+        ("slat=0,10", "test.avl has no control named \"slat\""),
+    ] {
+        let got = turned(&mut s, bad);
+        assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+        let said = got["error"].as_str().unwrap();
+        assert!(said.contains(words), "{bad}: {said}");
+    }
+
     // T3466: the polars carried on, alone and with the elevator holding the
     // moment; the note on what is made up is in `error`.
     let deep = |more: Value| {
@@ -336,6 +367,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "inducedDrag": "yes"}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cmZero": true}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cg": 0.2}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "control": 10}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
@@ -446,7 +478,10 @@ fn the_plots_input_is_what_volar_gives() {
         }
         let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         same(name, &got, &want);
-        assert_eq!(got["points"].as_array().unwrap().len(), states);
+        let several = got["deflections"].as_array();
+        for curve in several.map_or(vec![&got], |d| d.iter().collect()) {
+            assert_eq!(curve["points"].as_array().unwrap().len(), states);
+        }
     };
     let m = Model::new("fixture");
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--damping"]).0);
@@ -454,6 +489,9 @@ fn the_plots_input_is_what_volar_gives() {
     // T3727: the same angles with the drag of the wake.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--induced-drag"]).0);
     kept(got, "test", "stall-drag.json", 5);
+    // T3058: the same angles at three deflections of the flap.
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--control=flap=0,10,20"]).0);
+    kept(got, "test", "stall-flaps.json", 5);
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);

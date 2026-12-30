@@ -10,8 +10,11 @@ import { test } from "node:test";
 import {
   COMMANDS,
   MESSAGES,
+  OVERLAPS_HELP,
+  OVERLAPS_PAGE,
   QUANTITY_NOTES,
   SETTINGS_QUERY,
+  SHOW_FILE,
   columnItems,
   levelItems,
   modesOptionItems,
@@ -26,6 +29,7 @@ import {
   replaceQuestion,
   runAllSummary,
   stlCommand,
+  stlButtons,
   stlDone,
   stlFile,
   sweepCommand,
@@ -314,12 +318,26 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(stlDone("/r/bd.stl", 0, true), "VOLAR: replaced bd.stl.");
   // T2970: what the server says about the mesh.
   const flat = (name: string) => ({ kind: "surface", name, reason: "section at line 72: section has no thickness" });
+  const advice =
+    " OpenFOAM's snappyHexMesh joins them; for a mesher that wants one closed surface join them in CAD first.";
   const done = (facts: unknown) => stlDone("/r/bd.stl", 0, false, facts).replace("VOLAR: wrote bd.stl.", "");
   assert.strictEqual(done({ skipped: [], overlaps: [] }), "");
   assert.strictEqual(done(null), "", "no volar program");
   assert.strictEqual(
     done({ skipped: [flat("Fin")], overlaps: [["STAB", "FIN"]] }),
-    " Left out, with no thickness: Fin (see the setting volar.stlFlatThickness). Solids that overlap: STAB with FIN.",
+    " Left out, with no thickness: Fin (see the setting volar.stlFlatThickness). Solids that overlap: STAB with FIN." +
+      advice,
+  );
+  // T3732: with a button for the page that says more, where solids overlap.
+  assert.deepStrictEqual(stlButtons({ skipped: [], overlaps: [["STAB", "FIN"]] }), [SHOW_FILE, OVERLAPS_HELP]);
+  for (const facts of [undefined, null, {}, { skipped: [flat("Fin")], overlaps: [] }]) {
+    assert.deepStrictEqual(stlButtons(facts), [SHOW_FILE]);
+  }
+  const [, page, anchor] = /\/blob\/main\/([^#]+)#(.+)$/.exec(OVERLAPS_PAGE) ?? [];
+  const headings = fs.readFileSync(path.resolve(__dirname, "../../../..", page), "utf8").match(/^#+ .*$/gm) ?? [];
+  assert.ok(
+    headings.some((h) => h.replace(/^#+ /, "").toLowerCase().replaceAll(" ", "-") === anchor),
+    anchor,
   );
   // T3333: a surface of which only some sections are flat, in the program's words.
   const some = (name: string, which: string) => ({
@@ -349,7 +367,8 @@ test("terminal command lines and messages, exact", () => {
     done({ skipped: [..."abcdef"].map(flat).concat([pod]), overlaps: [..."abcde"].map((c) => [c, "Fin"]) }),
     " Left out, with no thickness: a, b, c, d and 2 more (see the setting volar.stlFlatThickness)." +
       " Left out: Pod (a radius of 0)." +
-      " Solids that overlap: a with Fin, b with Fin, c with Fin and 2 more.",
+      " Solids that overlap: a with Fin, b with Fin, c with Fin and 2 more." +
+      advice,
   );
   assert.strictEqual(
     stlDone("/r/bd.stl", 1, true, { skipped: [flat("Fin")] }),

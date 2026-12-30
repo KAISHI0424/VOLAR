@@ -211,7 +211,7 @@ pub fn strip_thickness_ratios(
     for surface in &file.surfaces {
         let mut r = Vec::with_capacity(surface.sections.len());
         for (k, section) in surface.sections.iter().enumerate() {
-            let shape = volar_geom::section::section_shape_or_words(section, dir)
+            let shape = volar_geom::section::section_shape(section, dir)
                 .map_err(|e| format!("surface {} section {}: {e}", surface.name.trim(), k + 1))?;
             r.push(section_thickness_ratio(&shape));
         }

@@ -1039,7 +1039,7 @@
   "overrides": {
     "diff": "^8.0.3",
     "glob": "^15.0.0",
-    "minimatch": "^11.0.10",
+    "minimatch": "^11.0.25",
     "serialize-javascript": "^7.1.5"
   }
 }

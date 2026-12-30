@@ -464,13 +464,15 @@ fn lag_words(text: &str, path: &std::path::Path, n: usize) -> Option<String> {
 }
 
 /// T2583: " Thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of
-/// the chord." for an airfoil file, as `volar check --airfoils` says; empty
-/// for one AVL can't take a shape from.
+/// the chord." for an airfoil file, as `volar check --airfoils` says; T3739:
+/// why AVL stops or hangs on one, in the words of the editor's error; empty
+/// for one without points.
 fn airfoil_size(file: &std::path::Path) -> String {
-    let Some(Ok(shape)) = volar_geom::section::file_shape(file, [0.0, 1.0]) else {
-        return String::new();
+    let words = match volar_geom::section::file_shape(file, [0.0, 1.0]) {
+        None => return String::new(),
+        Some(Ok(shape)) => shape.size_words(),
+        Some(Err(why)) => why.trim_start_matches("airfoil: ").to_string(),
     };
-    let words = shape.size_words();
     let (first, rest) = words.split_at(1);
     format!(" {}{rest}.", first.to_ascii_uppercase())
 }

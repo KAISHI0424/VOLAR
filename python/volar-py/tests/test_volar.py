@@ -8101,11 +8101,38 @@ def test_induced_drag_past_stall(monkeypatch):
         without = setup.stall(radians, polars="wing.polars")
     assert list(got) == list(rows[0])
     assert [n for n in got if n != "CDind"] == list(plain)
-    assert [n for n in whole if n != "CDind"] == list(without)
+    assert [n for n in whole if n not in ("CDind", "best_glide")] == list(without)
     want = np.array([float(r["CDind"] or "nan") for r in rows])
     assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
     assert np.array_equal(got["CDind"], want, equal_nan=True)
     assert np.array_equal(whole["CDind"], want, equal_nan=True)
+    # `best_glide` is the command's, its angle in radians.
+    for some, end in [(degrees[:3], None), (degrees[:2], "largest"), ([10.0, 20.0], "least"), ([10.0], "only")]:
+        args = ["stall", "wing.avl", "--alpha=" + ",".join(map(str, some)), "--induced-drag", "--json", "-q"]
+        printed = json.loads(subprocess.check_output([VOLAR, *args], text=True))["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            mine = setup.stall([math.radians(a) for a in some], polars="wing.polars", induced_drag=True)["best_glide"]
+        assert list(mine) == ["CL/CD", "alpha", "at_end"] and mine["at_end"] == printed["at_end"] == end
+        assert mine["CL/CD"] == printed["CL/CD"] and mine["alpha"] == math.radians(10)
+        assert printed["alpha"] == pytest.approx(10, abs=1e-12)
+        # T3735: with `refine=True` the one between the angles, where there are some on both sides.
+        printed = json.loads(subprocess.check_output([VOLAR, *args, "--refine"], text=True))["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fine = setup.stall(
+                [math.radians(a) for a in some], polars="wing.polars", induced_drag=True, refine=True
+            )["best_glide"]
+        want = printed.pop("refined", None)
+        assert (want is None) == (end is not None)
+        if want is not None:
+            assert list(fine["refined"]) == ["CL/CD", "alpha", "from", "to"]
+            got_fine = {k: v if k == "CL/CD" else math.degrees(v) for k, v in fine.pop("refined").items()}
+            assert got_fine == pytest.approx(want, rel=1e-13) and want["CL/CD"] >= mine["CL/CD"]
+        assert fine == mine
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert setup.stall([-0.1, 0.0], polars="wing.polars", induced_drag=True)["best_glide"] is None
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
@@ -8529,6 +8556,78 @@ def test_stall_from_mach_zero_polars(tmp_path, monkeypatch):
     assert named[0] == [] and len(named[1]) > len(named[2])
     with pytest.raises(ValueError, match="kappa needs karman_tsien=True"):
         setup.stall(alphas, polars="stall.polars", kappa=0.9)
+
+
+def test_stall_curves_of_several_deflections(tmp_path, monkeypatch):
+    """T3072: `deflections` of `Prepared.stall`: a list with the dict of each
+    deflection in `delcon`, bit for bit, whatever else is asked for, its
+    warnings naming the deflection, and what it refuses."""
+    import numpy as np
+
+    def equal(a, b):
+        if isinstance(a, dict):
+            return isinstance(b, dict) and list(a) == list(b) and all(equal(a[k], b[k]) for k in a)
+        if isinstance(a, np.ndarray):
+            return a.dtype == b.dtype and np.array_equal(a, b, equal_nan=a.dtype.kind == "f")
+        if isinstance(a, list):
+            return len(a) == len(b) and all(map(equal, a, b))
+        return type(a) is type(b) and a == b
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            return call(), [str(w.message) for w in seen]
+
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    wing, test = volar.load("wing.avl").prepare(), volar.load("test.avl").prepare()
+    alphas = np.radians([0, 6, 12, 18])
+    flaps = {"polars": "wing.polars"}
+    everything = {"induced_drag": True, "damping": True, "autorotation": "all", "refine": True}
+    held = {"polars": "stall.polars", "cm_zero": ("elevator", -25, 15), "karman_tsien": True}
+    named = 0
+    for setup, start, name, degrees, given in [
+        (wing, [10.0], "flap", [0, 5.0, 17.5], flaps),
+        (wing, None, "flap", np.array([10.0, 0.0]), {**flaps, **everything}),
+        (test, [2.0, 0.0, 1.0, 0.0], "aileron", [-3.0, 0.0], held),
+        (test, None, "flap", 4.0, {"polars": "stall.polars", "beta": 0.05}),
+    ]:
+        i = {"flap": 0, "aileron": 1}[name]
+        given = {**given, "wrot": [0.0, 0.01, 0.0]}
+        got, said = told(lambda: setup.stall(alphas, delcon=start, deflections={name: degrees}, **given))
+        each = np.atleast_1d(degrees).tolist()
+        assert isinstance(got, list) and len(got) == len(each)
+        want = []
+        for deg, mine in zip(each, got):
+            delcon = list(start or [0.0] * (4 if setup is test else 1))
+            delcon[i] = deg
+            alone, notes = told(lambda: setup.stall(alphas, delcon=delcon, **given))
+            assert equal(alone, mine), (name, deg)
+            head = f"of {'test' if setup is test else 'wing'}.avl: "
+            want += [n.replace(head, f"{head}{name} {deg:g} deg: ", 1) for n in notes]
+        assert said == want
+        named += len(want)
+        # Another deflection is another curve.
+        assert len(got) < 2 or not equal(got[0], got[1])
+    assert named > 2
+
+    for given, text in [
+        ({"deflections": {}}, "deflections needs one control, not 0"),
+        ({"deflections": {"flap": [0], "rudder": [1]}}, "deflections needs one control, not 2"),
+        ({"deflections": {"flap": []}}, "deflections: the list of flap is empty"),
+        ({"deflections": {"flap": [0, math.nan]}}, "deflections: flap must be finite"),
+        ({"deflections": {"flop": 1}}, "flop"),
+        ({"deflections": {"elevator": 1}, "cm_zero": "elevator"}, "cm_zero: deflections sets the deflection of elevator"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            test.stall(0.0, polars="stall.polars", **given)
+        assert text in str(e.value)
+    with warnings.catch_warnings(), pytest.raises(ValueError) as e:
+        warnings.simplefilter("ignore")
+        wing.stall(0.0, polars="wing.polars", deflections={"flap": [10, 21]})
+    assert ": flap 21 deg: " in str(e.value) and "outside its flap table's 0 to 20 deg" in str(e.value)
 
 
 def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):

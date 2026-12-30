@@ -315,6 +315,42 @@ suite("Stall curve panel", () => {
     const { roll: under, note: words, stops } = await nothing;
     assert.deepStrictEqual([under, words.includes("holding Cm"), stops], ["", false, ["", ""]]);
 
+    // T3058: a control's deflections, a line for each with its angle at the end.
+    assert.deepStrictEqual([both.turned, both.deflections, both.flaps, both.flapTexts], ["", "", [], []]);
+    const bent = drawn("a line per deflection", (d) => d.flaps.length === 3);
+    panel.type("turned", "flap");
+    const flaps = await bent;
+    assert.deepStrictEqual([flaps.turned, flaps.deflections, flaps.states], ["flap", "0,10,20", both.states]);
+    assert.deepStrictEqual(flaps.flapTexts, ["0°", "10°", "20°"]);
+    for (const { deg, states } of flaps.flaps) {
+      assert.deepStrictEqual(states, volar("0:12:4,8:0:3", `--control=flap=${deg}`));
+    }
+    assert.match(flaps.note, /^flap 10 deg: largest CL 1\.\d+ at alpha /m);
+    const single = drawn("one deflection", (d) => d.deflections === "5" && d.flaps.length === 1);
+    panel.type("deflections", " 5 ");
+    const five = await single;
+    assert.deepStrictEqual(five.flaps, [{ deg: 5, states: volar("0:12:4,8:0:3", "--control=flap=5") }]);
+    const wrongly = drawn("deflections that are none", (d) => d.deflections === "5,x");
+    panel.type("deflections", "5,x");
+    const { flaps: refusedFlaps, note: why, states: asBefore } = await wrongly;
+    assert.deepStrictEqual([refusedFlaps, asBefore], [[], both.states]);
+    assert.match(why, /^flap 5,x deg: must be NAME=DEG or NAME=LIST: "x" is neither/m);
+    // A page restored after a reload tells the panel of them: the next curve has them again.
+    const two = drawn("two deflections", (d) => d.flaps.length === 2);
+    panel.type("deflections", "0, 10");
+    await two;
+    [panel["shown"], panel["turned"], panel["deflections"]] = [undefined, "", ""];
+    const toldFlaps = drawn("the page's word of the flap", (d) => d.limits.x === "0 12 4");
+    panel.type("x", "0 12 4");
+    await toldFlaps;
+    const againFlaps = drawn("both lines again", (d) => d.flaps.length === 2);
+    await panel.resolve();
+    assert.deepStrictEqual((await againFlaps).deflections, "0, 10");
+    const noFlaps = drawn("no deflections", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("x", "auto");
+    panel.type("turned", "");
+    assert.deepStrictEqual((await noFlaps).states, both.states);
+
     // T3466: the polars carried on past their ends, the part of the curve there dashed.
     const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:28:8" && d.states.length > 0);
     panel.type("extend", "on");

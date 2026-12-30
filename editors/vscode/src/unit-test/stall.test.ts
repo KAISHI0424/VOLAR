@@ -1111,6 +1111,82 @@ test("T3727: the lower plot has the drag of the sections and the wake, and the g
   assert.ok(!(s.stallLines(s.stallCurve(older).points[2]) as string[]).some((l) => l.startsWith("CDind")));
 });
 
+test("T3733: the best glide has a ring and a label in the lower plot, but none at the first or last angle", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };
+  const drag = () => read("stall-drag.json") as Dragged;
+  const glide = s.DRAGS.glide as string;
+  const plain = s.stallCurve(drag());
+  const ratios = (curve: { points: { roll: Record<string, number | null> }[] }) =>
+    curve.points.map((p) => p.roll[glide] ?? -Infinity);
+  // Its largest is the first angle's.
+  assert.strictEqual(ratios(plain).indexOf(Math.max(...ratios(plain))), 0);
+  assert.strictEqual(s.bestGlide(plain), null);
+  const labels = (svg: string) => [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const rings = (svg: string) => (svg.match(/<circle class="peak"/g) ?? []).length;
+  const draw = (curve: unknown, name: string | null, size = SIZE) => s.stallSvg(curve, size, s.stallAxes(curve), name);
+  const before = draw(plain, glide);
+  assert.deepStrictEqual(labels(before.svg), []);
+
+  // With more drag there it is the next angle's.
+  const more = drag();
+  more.points[0].CDind = 0.5;
+  const curve = s.stallCurve(more);
+  const best = s.bestGlide(curve) as { alpha: number; glide: number };
+  assert.deepStrictEqual(best, { alpha: 5, glide: ratios(curve)[1] });
+  assert.strictEqual(best.glide, Math.max(...ratios(curve)));
+  const { svg, points, areas } = draw(curve, glide);
+  assert.deepStrictEqual(labels(svg), [`best glide ${Number(best.glide.toPrecision(4))} at 5 deg`]);
+  assert.strictEqual(rings(svg), rings(before.svg) + 1);
+  const at = (points as { x: number; y: number; state: number; roll?: boolean }[]).find((p) => p.roll && p.state === 1);
+  assert.ok(
+    at !== undefined && svg.includes(`<circle class="peak" cx="${at.x.toFixed(2)}" cy="${at.y.toFixed(2)}" r="6"/>`),
+  );
+  // The label stands in the lower plot, off the ring.
+  const [, x, y] = /<text class="glide-text" x="([^"]+)" y="([^"]+)"/.exec(svg) ?? [];
+  const { box } = areas[1] as { box: { left: number; right: number; top: number; bottom: number } };
+  assert.ok(Number(y) > box.top && Number(y) < box.bottom && Number(x) > box.left && Number(x) < box.right);
+  assert.ok(Math.abs(Number(y) - at.y) > 7 || Math.abs(Number(x) - at.x) > 7);
+  // T3735: that between the angles where the program looked for it, with a dot in its ring.
+  const refined = { "CL/CD": best.glide * 1.25, alpha: 6.05, from: 0, to: 10 };
+  const between = s.stallCurve({ ...more, best_glide: { "CL/CD": best.glide, alpha: 5, at_end: null, refined } });
+  assert.deepStrictEqual(s.bestGlide(between), { alpha: 6.05, glide: refined["CL/CD"] });
+  const finer = draw(between, glide);
+  assert.deepStrictEqual(labels(finer.svg), [`best glide ${Number(refined["CL/CD"].toPrecision(4))} at 6.05 deg`]);
+  const dots = [...finer.svg.matchAll(/<circle class="fine" cx="([^"]+)" cy="([^"]+)" r="2"\/>/g)];
+  assert.strictEqual(dots.length, 1);
+  assert.ok(finer.svg.includes(`<circle class="peak" cx="${dots[0][1]}" cy="${dots[0][2]}" r="6"/>`));
+  const span = finer.areas[1] as { box: typeof box; x: Span; y: Span };
+  type Span = { min: number; max: number };
+  const part = (v: number, { min, max }: Span) => (v - min) / (max - min);
+  near(Number(dots[0][1]), span.box.left + part(6.05, span.x) * (span.box.right - span.box.left), 0.01, "alpha");
+  near(
+    Number(dots[0][2]),
+    span.box.bottom - part(refined["CL/CD"], span.y) * (span.box.bottom - span.box.top),
+    0.01,
+    "",
+  );
+  assert.ok(s.rollAxis(between, glide).max >= refined["CL/CD"]);
+  assert.strictEqual((draw(between, null).svg.match(/class="fine"/g) ?? []).length, 0);
+  // Only where the glide is drawn, and in fewer words without room.
+  for (const name of [null, s.DRAGS.drag as string, "Cm"]) {
+    assert.deepStrictEqual(labels(draw(curve, name).svg), []);
+  }
+  assert.deepStrictEqual(labels(draw(curve, glide, { width: 210, height: 500 }).svg), [s.SHORT.glide(best)]);
+
+  // In the order solved, back down again: the least angle counts, not the last state.
+  const back = drag();
+  back.points.reverse();
+  assert.strictEqual(s.bestGlide(s.stallCurve(back)), null);
+  more.points.reverse();
+  assert.deepStrictEqual(s.bestGlide(s.stallCurve(more)), best);
+  // Nor where no angle lifts, nor without the option.
+  const down = drag();
+  down.points.forEach((p) => (p.CL = p.CL === null ? null : -p.CL));
+  assert.strictEqual(s.bestGlide(s.stallCurve(down)), null);
+  assert.strictEqual(s.bestGlide(s.stallCurve(result())), null);
+});
+
 test("T3489: the largest lift between the angles has its ring off the line, with a dot, in both curves", async () => {
   const s = await media("stall.js");
   interface Fine {
@@ -1471,4 +1547,124 @@ test("T3451: without a curve in trim the plot is as before, and states without o
     { orange: "#654321" },
   );
   assert.ok(file.includes("path.held { fill: none; stroke: #654321;") && file.includes('class="held"'), file);
+});
+
+/** T3058: the same angles at three deflections of the flap. */
+const atFlaps = () =>
+  JSON.parse(fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/test/stall-flaps.json"), "utf8")) as {
+    control: string;
+    deflections: (Result & { deflection: number })[];
+  };
+
+test("T3058: a line per deflection at the program's numbers, each with its angle at the end", async () => {
+  const s = await media("stall.js");
+  const flaps = atFlaps();
+  const typed = { control: "flap", to: "0,10,20", result: flaps };
+  const curve = s.stallCurve(result(), null, typed);
+  assert.deepStrictEqual(
+    curve.flaps.map((f: { at: unknown }) => f.at),
+    [0, 10, 20].map((deg) => ({ control: "flap", deg })),
+  );
+  for (const size of [SIZE, { width: 360, height: 420 }]) {
+    const { svg, points } = s.stallSvg(curve, size);
+    const at = scales(svg);
+    // The first path of the class is the key's.
+    const lines = [...svg.matchAll(/<path class="flap" d="([^"]*)"\/>/g)].slice(1).map((m) => m[1] as string);
+    assert.strictEqual(lines.length, 3);
+    const labels = [...svg.matchAll(/<text class="flap-text" x="([^"]+)" y="([^"]+)">([^<]+)<\/text>/g)];
+    assert.deepStrictEqual(
+      labels.map((m) => m[3]),
+      ["0°", "10°", "20°"],
+    );
+    flaps.deflections.forEach(({ points: states }, k) => {
+      const solved = states.filter((p) => p.CL !== null);
+      const steps = lines[k]
+        .split(/[ML] /)
+        .slice(1)
+        .map((p) => p.trim().split(" ").map(Number));
+      assert.strictEqual(steps.length, solved.length);
+      solved.forEach((p, i) => {
+        near(at.x(steps[i][0]), p.alpha, 0.05, "alpha");
+        near(at.y(steps[i][1]), p.CL ?? NaN, 0.01, "CL");
+      });
+      const drawn = (points as { x: number; flap?: number; state: number }[]).filter((p) => p.flap === k);
+      assert.deepStrictEqual(
+        drawn.map((p) => states[p.state].alpha),
+        solved.map((p) => p.alpha),
+      );
+      // Its number stands right of its last state, within the picture.
+      const [x, y] = [Number(labels[k][1]), Number(labels[k][2])];
+      const [endX, endY] = steps[steps.length - 1];
+      near(x, endX + 6, 0.02, "the number's place");
+      assert.ok(Math.abs(y - 4 - endY) <= 26 && y <= size.height, `${y} ${endY}`);
+      assert.ok(x + 6.2 * labels[k][3].length <= size.width, `${x}`);
+    });
+    assert.ok(svg.includes(">flap at the angle beside it<"));
+  }
+});
+
+test("T3058: a state of a deflection's line says it, and the other lines are as before", async () => {
+  const s = await media("stall.js");
+  const flaps = atFlaps();
+  const typed = { control: "flap", to: "0,10,20", result: flaps };
+  const [alone, curve] = [s.stallCurve(result()), s.stallCurve(result(), null, typed)];
+  assert.deepStrictEqual(alone.flaps, []);
+  assert.doesNotMatch(s.stallSvg(alone, SIZE).svg, /flap/);
+  assert.deepStrictEqual({ ...curve, flaps: [] }, alone);
+  const p = flaps.deflections[1].points[1];
+  const lines = s.stallLines(s.stateAt(curve, { state: 1, flap: 1 }));
+  assert.deepStrictEqual(lines.slice(0, 2), [`alpha ${p.alpha} deg`, "flap 10 deg"]);
+  assert.strictEqual(lines[2], `CL ${Number((p.CL ?? NaN).toPrecision(5))}`);
+  assert.strictEqual(s.stateAt(curve, { state: 1 }), curve.points[1]);
+  // One deflection has no list in the program's answer: it is the one typed.
+  const { deflections } = flaps;
+  const one = s.flapCurves({ control: "flap", to: " 10 ", result: deflections[1] });
+  assert.deepStrictEqual(one, [curve.flaps[1]]);
+  // Refused, or without a solution at any angle: no line.
+  const none = deflections.map((d) => ({ ...d, points: d.points.map((q) => ({ ...q, CL: null })) }));
+  for (const nothing of [
+    { control: "flap", to: "", result: null },
+    { control: "flap", to: "0,x", result: null },
+    { control: "flap", to: "0,10,20", result: { ...flaps, deflections: none } },
+    { control: "flap", to: "", result: deflections[1] },
+  ]) {
+    assert.deepStrictEqual(s.stallCurve(result(), null, nothing).flaps, []);
+  }
+  // The axis has room for the largest of them, and the saved picture their colour.
+  const high = deflections.map((d) => ({ ...d, points: d.points.map((q) => ({ ...q, CL: 4 })) }));
+  const tall = s.stallCurve(result(), null, { ...typed, result: { ...flaps, deflections: high } });
+  assert.ok(s.stallAxes(tall).y.max >= 4);
+  const file = s.stallFile(curve, SIZE, undefined, { heading: "h", notes: [] }, { purple: "#123456" });
+  assert.ok(file.includes("path.flap { fill: none; stroke: #123456;") && file.includes('class="flap"'), file);
+  // States that rest on a polar carried on are dashed there too.
+  const made = deflections.map((d) => ({ ...d, points: d.points.map((q, k) => (k > 2 ? { ...q, made_up: [1] } : q)) }));
+  const { svg } = s.stallSvg(s.stallCurve(result(), null, { ...typed, result: { ...flaps, deflections: made } }), SIZE);
+  assert.ok(svg.includes('class="flap made-up"') && svg.includes(">past the polars' end<"), svg);
+});
+
+test("T3058: numbers at lines' ends keep apart, near their ends and above the bottom", async () => {
+  const s = await media("stall.js");
+  // Ends in two columns, by a fixed generator of numbers.
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let round = 0; round < 300; round++) {
+    const count = 1 + Math.floor(next() * 9);
+    const ends = Array.from({ length: count }, () => ({
+      x: next() < 0.7 ? 700 : 400,
+      y: 40 + next() * 360,
+      width: 12 + next() * 20,
+    }));
+    const rows = s.endRows(ends, 400) as number[];
+    assert.strictEqual(rows.length, count);
+    ends.forEach((a, i) => {
+      const column = ends.filter((b) => b.x === a.x).length;
+      assert.ok(rows[i] <= 400 + 1e-9 && Math.abs(rows[i] - a.y) <= 13 * (column - 1) + 1e-9, `${rows[i]} ${a.y}`);
+      ends.forEach((b, j) => {
+        if (i < j && a.x === b.x) {
+          assert.ok(Math.abs(rows[i] - rows[j]) >= 13 - 1e-9, `${rows}`);
+        }
+      });
+    });
+  }
+  assert.deepStrictEqual(s.endRows([], 400), []);
 });

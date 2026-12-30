@@ -1693,20 +1693,24 @@ impl Server {
             };
             let largest = flag("extendPolars").zip(flag("refine"));
             let rolls = lower.zip(largest.map(|(extend, refine)| [extend, refine]));
-            // T3451, T3456: a control's name and `volar stall --cg`'s text, or none.
+            // T3451, T3456, T3058: a control's name, `volar stall --cg`'s
+            // text and `--control`'s, or none.
             let text = |key| {
                 let given = r.params.get(key);
                 given.map_or(Some(None), |text| text.as_str().map(Some))
             };
-            let trimmed = text("cmZero").zip(text("cg"));
+            let texts = match ["cmZero", "cg", "control"].map(text) {
+                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+                _ => None,
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
                 Some(alphas),
                 Some(section_polars),
                 Some(rolls),
-                Some(trimmed),
-            ) = (doc_id, case, alphas, flag("sectionPolars"), rolls, trimmed)
+                Some(texts),
+            ) = (doc_id, case, alphas, flag("sectionPolars"), rolls, texts)
             else {
                 return Response::new_err(
                     r.id,
@@ -1726,7 +1730,7 @@ impl Server {
                             &path,
                             (case as usize, alphas, section_polars),
                             rolls,
-                            trimmed,
+                            texts,
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

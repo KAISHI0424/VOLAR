@@ -2288,7 +2288,8 @@ pub enum Command {
         /// from their wake in the Trefftz plane: past stall the lift along
         /// the span is another one and this drag may be several times the
         /// lattice's at the same CL. With CDvis it is the drag of the lifting
-        /// surfaces
+        /// surfaces, and a line on standard error gives their best glide,
+        /// the largest CL/CD of the angles
         #[arg(long)]
         induced_drag: bool,
         /// Add the roll damping Clp and each control's rolling moment per
@@ -2336,8 +2337,9 @@ pub enum Command {
         /// have it, so that it hardly depends on their step; the rows stay
         /// those of --alpha, and the number comes on stderr, in --json and in
         /// the tables over deflections or --cg. With the stops of --cm-zero
-        /// also the largest CL that the control holds between them, and with a
-        /// stall upside down the least CL
+        /// also the largest CL that the control holds between them, with a
+        /// stall upside down the least CL, and with --induced-drag the best
+        /// glide
         #[arg(long)]
         refine: bool,
         /// Write the table (or the JSON) into this file instead of standard

@@ -418,7 +418,9 @@ Each case holds:
 - `decambered` (T2714), only with `--decamber`: the state with its strips
   decambered onto their section polars ([decambering.md](decambering.md)):
   `CL`, the airplane's lift coefficient from the strips, and `CDvis`, its
-  profile drag coefficient (T2997), as `volar stall` gives them; `stalled`,
+  profile drag coefficient (T2997), as `volar stall` gives them; `CDind`, the
+  induced drag coefficient of that lift (T3730), as `volar stall
+  --induced-drag` gives it; `stalled`,
   the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
   solution follows past stall, as stderr says it (null before stall); and
@@ -1078,6 +1080,14 @@ roll the other way than below stall. Each is an object of `alpha`, the least suc
 angle, and `except`, at how many larger ones it does not hold. For a wing that
 stalls upside down `roll_reversals_down` (T3712) has the same going down: `alpha`
 is the largest such angle and `except` counts the lower ones.
+`--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
+otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
+angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the
+angles given, so that the glide may be better beyond, else null. With `--refine`
+too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
+degrees and its `alpha`, `from` and `to`, the ends of those angles, with
+`--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
+are stalled at `from` already.
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing
