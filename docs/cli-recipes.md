@@ -834,7 +834,10 @@ the freestream instead of x (as `--lag along` below does; the block's
 heading and MODE's VOLAR line then say so). A fourth item, `LP`, takes
 named lag pairs, as `--lag-pairs` does (`lp Wing:Stab,Wing:Fin` on b737,
 whose surfaces share one component; `lp` alone clears them; an unknown
-name says so and keeps the old pairs). The `O` menu lists a switch
+name says so and keeps the old pairs). A fifth, `PO`, takes the section polars
+of `NAME.polars` beside the model into the forces of `X`, `XX` and MODE, as
+`volar solve --polars` and `volar modes --polars` do, also with `V` off; without
+such a file a VOLAR line says so. The `O` menu lists a switch
 only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
 print `ST` and the eigenmodes:

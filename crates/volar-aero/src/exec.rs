@@ -1810,6 +1810,22 @@ impl Session {
         niter: usize,
         axes: AxisOptions,
     ) -> Result<Trimmed, TrimError> {
+        self.exec_with_sections(file, mesh, case, deldes, niter, axes, None)
+    }
+
+    /// [`Session::exec`] with the strips' profile drag and pitching moment
+    /// from `sections` where they give one, as [`exec_with_polars`] (T1120).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn exec_with_sections(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        case: &RunConstraints,
+        deldes: &[f64],
+        niter: usize,
+        axes: AxisOptions,
+        sections: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
+    ) -> Result<Trimmed, TrimError> {
         let start = self.start(case, mesh.n_controls);
         self.check_options(&file.header);
         // After `RE` the bodies' part is built again, also about the same point.
@@ -1849,7 +1865,7 @@ impl Session {
                 niter,
                 axes,
                 TrimOptions::default(),
-                None,
+                sections,
             )
         });
         let left = match &r {

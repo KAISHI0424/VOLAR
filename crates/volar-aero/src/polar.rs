@@ -3151,6 +3151,42 @@ impl PolarSession {
         )
     }
 
+    /// `X` on a run case as the next step of OPER's `solver` session with the
+    /// polars (T1120): [`crate::exec::Session::exec`], its strips' drag and
+    /// moment as [`PolarSession::trim`] gives them.
+    ///
+    /// # Errors
+    /// As [`crate::exec::Session::exec`].
+    ///
+    /// # Panics
+    /// If the session was made for a mesh of another strip count.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn exec_in(
+        &self,
+        solver: &mut crate::exec::Session,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        run: &crate::exec::RunConstraints,
+        deldes: &[f64],
+        niter: usize,
+        axes: crate::exec::AxisOptions,
+    ) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+        let StripConditions { reynolds, mach } = &self.conditions;
+        let n = mesh.strips.len();
+        assert!(
+            [reynolds.len(), mach.len(), self.weights.len()] == [n; 3],
+            "one Reynolds number, Mach number and weight per strip"
+        );
+        let setup = self.setup();
+        let mut shared = SharedLookup::new(&setup, reynolds, run.mach);
+        shared.machs = Some(mach);
+        let drag = |j: usize, cl: f64| shared.drag(j, cl);
+        let moment = |j: usize, cl: f64| shared.moment(j, cl);
+        let sections = Some((&drag as _, Some(&moment as _)));
+        let trimmed = solver.exec_with_sections(file, mesh, run, deldes, niter, axes, sections)?;
+        Ok((trimmed, shared.clamps()))
+    }
+
     /// [`solve_batch_with_conditions`] with the session's setup and
     /// conditions.
     #[must_use]
