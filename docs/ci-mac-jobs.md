@@ -83,6 +83,34 @@ From the drop until the job started, that took 1.0 hour in the middle case and
 11.4 hours at most. The other 73 dropped jobs never ran in that run: most
 were not tried again.
 
+### After it: December 25 to 29
+
+The same count for the five days after pull requests went to the Intel Macs
+(T2949; the jobs are saved in `tests/data/ci/mac-jobs-after.json`):
+
+| Machine | Ran | Dropped | Share dropped |
+|---------|-----|---------|---------------|
+| Apple | 154 | 100 | 39% |
+| Intel | 237 | 9 | 4% |
+
+The jobs that every pull request or merge starts, on each:
+
+| Job | Ran, Apple | Dropped, Apple | Ran, Intel | Dropped, Intel |
+|-----|------------|----------------|------------|----------------|
+| clippy + test (macos-latest) | 35 | 26 | 40 | 1 |
+| wheel (macos-latest) | 38 | 24 | 53 | 2 |
+| extension (darwin-arm64) | 40 | 23 | 64 | 2 |
+| extension (darwin-x64) | 40 | 27 | 65 | 4 |
+
+So a pull request seldom waits for a dropped job any more, while two of five
+jobs on Apple chips are still dropped. Of the 65 jobs that GitHub dropped at
+least once, 54 ran in the end: 32 of them at the first retry, and none needed
+more than 6. That took 1.0 hour after the drop in the middle case and 3.7 hours
+at most. The other 11 were not tried again, or never ran in that run.
+
+The Intel Macs are slower. The test job took 82 minutes on them in the middle
+case (58 to 118) and 44 on Apple chips (36 to 61).
+
 ## What could be done
 
 | Option | What it gives | What it costs |
