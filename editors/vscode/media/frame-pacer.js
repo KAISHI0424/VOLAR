@@ -93,3 +93,20 @@ export function nextFrame(run, page = window) {
   };
   return end;
 }
+
+/**
+ * Lets the page do what waits: a press of a button, a message. Not by a
+ * timer: a browser holds those of a page that nobody sees (a covered window)
+ * back to one a second, which made each saved frame of an animation take one
+ * (T3677).
+ */
+export function pageTurn() {
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done(undefined);
+    };
+    port2.postMessage(null);
+  });
+}

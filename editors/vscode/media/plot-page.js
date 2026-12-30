@@ -155,6 +155,12 @@ export function pageState() {
   const at = [focused?.tagName, focused?.id, focused?.className, window.scrollX, window.scrollY];
   const page = document.body.cloneNode(true);
   page.querySelectorAll(".mark, #tip").forEach((part) => part.remove());
+  // T3677: one that was shown and hidden again has `hidden` after its other attributes: in that place on all of them.
+  for (const part of page.querySelectorAll("[hidden]")) {
+    const word = part.getAttribute("hidden");
+    part.removeAttribute("hidden");
+    part.setAttribute("hidden", word);
+  }
   return `${page.innerHTML}\n${JSON.stringify([fields, at])}`;
 }
 

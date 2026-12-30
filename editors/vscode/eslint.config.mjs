@@ -11,6 +11,7 @@ const BROWSER = [
   "HTMLSelectElement",
   "Image",
   "KeyboardEvent",
+  "MessageChannel",
   "MouseEvent",
   "Option",
   "ResizeObserver",

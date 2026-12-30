@@ -17,6 +17,7 @@ interface Module {
   readonly NO_FRAME: number;
   glFence(gl: object): () => () => boolean;
   nextFrame(run: () => void, page: object): () => void;
+  pageTurn(): Promise<void>;
 }
 const media = async () =>
   (await import(pathToFileURL(path.join(ROOT, "media", "frame-pacer.js")).href)) as unknown as Module;
@@ -250,4 +251,29 @@ test("T2966: the next frame, or a while later in a panel that gets none", async 
   frame?.();
   timer?.();
   assert.strictEqual(ran, 0);
+});
+
+test("T3677: the page's turn needs no timer and lets what waits go first", async () => {
+  const { pageTurn } = await media();
+  const own = globalThis.setTimeout;
+  const order: string[] = [];
+  // A timer of a page that nobody sees comes a second later: here never.
+  globalThis.setTimeout = (() => {
+    throw new Error("a timer");
+  }) as unknown as typeof setTimeout;
+  try {
+    // A message on its way, as a press of Stop from the extension is.
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      order.push("stop");
+      port1.close();
+    };
+    port2.postMessage(null);
+    void Promise.resolve().then(() => order.push("promise"));
+    await pageTurn();
+    order.push("turn");
+  } finally {
+    globalThis.setTimeout = own;
+  }
+  assert.deepStrictEqual(order, ["promise", "stop", "turn"]);
 });
