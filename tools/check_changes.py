@@ -52,7 +52,7 @@ USAGE = "usage: check_changes.py BASE [--logs DIR]"
 # How cargo, pytest, node and VS Code's test program name a failed test.
 FAILED = re.compile(
     r"^test (.+?) (?:- should panic )?\.\.\. FAILED$|^    ([\w:]+)$"
-    r"|^FAILED (\S+)|^not ok \d+ - (.+)$|^  \d+\) (.+)$",
+    r"|^FAILED (\S+)|^not ok \d+ - (.+)$|^  \d+\) (.+(?:\n +\S.*)*)$",
     re.M,
 )
 # The crates that neither the Python module nor the extension's programs are built from.
@@ -125,7 +125,8 @@ def run(name, command, logs, env):
         print(f"{name}: passed, {took}", flush=True)
         return True
     said = [f"{name}: failed (exit code {code}), {took}, {log}"]
-    tests = ["".join(found) for found in FAILED.findall(text)]
+    # VS Code's: its suites and the test, a line each, and a colon.
+    tests = [re.sub(r"\n +", ": ", "".join(found)).rstrip(":") for found in FAILED.findall(text)]
     # Without a failed test, such as one that doesn't build, its last words.
     for line in dict.fromkeys(tests) or [x.strip() for x in text.splitlines() if x.strip()][-3:]:
         said.append(f"    {line}")

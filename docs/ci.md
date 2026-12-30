@@ -97,6 +97,28 @@ downloaded its program (`VOLAR_TEST_CODE`). Every part runs, and the last line
 names the ones that failed. Pull request 774's musl job was red for a test that
 had failed here too, in a script that printed the failure and ended well.
 
+Which part finds which error, by a test planted for each on December 30, 2026
+(T3556), and how long each part took for the 17 tasks of pull request 775, an
+hour in all with four processors:
+
+| Part | Time | Planted | Red |
+|---|---|---|---|
+| `build` | 1:21 | | |
+| `musl` | 6:41 | the last bits of glibc's `sin` and `exp` | `musl` alone |
+| `cli` | 21:00 | | |
+| `python-build`, `python` | 8:47 | | |
+| `python-crlf` | 8:54 | a Python test that takes a page's lines to end as on Linux | `python-crlf` alone |
+| `unit` | 0:37 | | |
+| `unit-crlf` | 0:18 | the same in a unit test of the extension | `unit-crlf` alone |
+| `vscode` | 5:48 | a test in VS Code that needs four processors | `vscode` alone |
+| `vscode-crlf` | 4:19 | a test in VS Code that takes a file's lines to end as on Linux | `vscode-crlf` alone |
+| `crlf` | 6:40 | the same in a changed Rust test | `crlf` alone |
+| `snapshots` | 2:00 | a snapshot that its test takes for equal, with one more empty line | `snapshots` alone |
+
+The parts without a planted error run the plain tests, or build what they need.
+`musl` and `cli` run in turn beside `unit` and `vscode`, then the parts with
+other line ends one after the other, as each writes the working tree anew.
+
 ## Jobs that ended on the network
 
 Of the last 1000 finished workflow runs on December 29, 2026 (back to December
