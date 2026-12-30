@@ -76,6 +76,7 @@ In [`crates/volar-theory/tests/controls.rs`](../../crates/volar-theory/tests/con
 | Mach 0.7 | 1.18772 | 1.19000 | 1.18839 |
 
 - `swept_tail_rate_arm.rs` (T2121) and `rate_offset.rs` (T2122): swept 30°, the three-quarter-chord estimate overshoots `Cm_q` by 3.7%, 2.7% and 1.6% at arms of 2, 4 and 8 tail chords. `CL_q c/(2 CL_α) − l_t` is one length `d` per planform whatever the arm (0.5177 tail chords unswept, 0.4215 swept 30°). Over sweeps 0 to 45° at AR 2, 4 and 8, `d ≈ 1/2 + (ȳ − b/4) tan Λ / c_t` is within 0.040 tail chords when `ȳ` is the centroid of the reversed-flow (forward-swept) load, as the reverse-flow theorem says, and up to 0.22 off with the tail's own load. With that `d`, Etkin's `Cm_q` of the tail swept 30° is within 0.8% of the lattice's at every arm (T2124).
+- `tail_own_damping.rs` (T3680): the pitch damping without an arm, about the mean chord's quarter point, which Etkin's formula leaves out. A thin section has `−Cm_q = π/4`, and `(1 − 1/N²) π/4` with `N` vortices along the chord. Unswept tails have 0.732, 0.840 and 0.907 of `π/4` at aspect ratios 2, 4 and 8 and 0.990 of the lattice's section at 64. Swept 45° they have 0.689, 1.856 and 8.583, since the sections ahead of and behind the middle one heave; strips with a uniform load, `2 CL_α (AR tan Λ)²/48`, give 1.6 times that gain at aspect ratio 8.
 
 ## Differences found
 
