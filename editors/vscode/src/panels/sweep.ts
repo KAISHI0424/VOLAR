@@ -15,7 +15,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { differencesFileName, plotFileName } from "./file-names";
 import { scriptMissing } from "./kept-tab";
-import { NOTE_STYLE } from "./note-style";
+import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
 import { saveFile } from "../save-file";
@@ -57,13 +57,13 @@ export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number; readonly reads: string | null }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
-  /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels). */
+  /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels); T3699: and the sides with hidden columns and their shade at its start, on the way and there. */
   | {
       readonly type: "previewed";
       readonly uri: string;
       readonly rows: number;
       readonly beyond: number;
-      readonly farRight: readonly [number, number];
+      readonly farRight: readonly [number, number, readonly string[]];
     }
   | {
       readonly type: "summarised";
@@ -71,7 +71,7 @@ export type SweepReport =
       readonly rows: number;
       readonly caption: string;
       readonly beyond: number;
-      readonly farRight: readonly [number, number];
+      readonly farRight: readonly [number, number, readonly string[]];
     }
   | {
       readonly type: "strongest-shown";
@@ -466,7 +466,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             rows: Number(m.rows),
             caption: String(m.caption),
             beyond: Number(m.beyond),
-            farRight: (m.farRight ?? [0, 0]) as [number, number],
+            farRight: (m.farRight ?? [0, 0, []]) as [number, number, string[]],
           });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
@@ -511,7 +511,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             uri,
             rows: Number(m.rows),
             beyond: Number(m.beyond),
-            farRight: (m.farRight ?? [0, 0]) as [number, number],
+            farRight: (m.farRight ?? [0, 0, []]) as [number, number, string[]],
           });
         } else if (m.type === "results-shown") {
           this.reports.fire({
@@ -1051,9 +1051,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .actions { margin-top: 16px; }
   #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
   table.preview { border-collapse: collapse; margin-top: 4px; }
-  .wide { overflow-x: auto; }
   /* T2929: the first column stays, with a line where the others pass under it (a collapsed border would scroll away, and half of the left one is outside the cell). */
-  .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
+  .sideways :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
   table.strongest td { white-space: nowrap; }
   /* T3408: a number that twice the vortex counts change. */
@@ -1074,6 +1073,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .plot .grid { stroke: var(--vscode-panel-border); stroke-opacity: 0.5; }
   .plot path { fill: none; stroke-width: 1.5; }
 ${NOTE_STYLE}
+${SIDEWAYS_STYLE}
   .plot circle { cursor: pointer; }
   .plot .reach { stroke: var(--vscode-foreground); stroke-dasharray: 5 4; }
   .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }

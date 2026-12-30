@@ -78,9 +78,12 @@ suite("Root locus panel", () => {
     const { place } = await thin;
     assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "table"]);
     assert.ok(place.top < 150, `the plot starts ${place.top} pixels down`);
+    // T3699: the table goes on at the right there, and in the wide panel not.
+    assert.deepStrictEqual(place.more, { table: "right" });
     const wide = drawn("the wide panel", (d) => d.place.width > 480);
     await layout(0.3, 0.7);
-    assert.deepStrictEqual((await wide).place.under, []);
+    const { place: roomy } = await wide;
+    assert.deepStrictEqual([roomy.under, roomy.more], [[], { table: "" }]);
 
     const box = next(panel.onDidHover, "the hover box");
     panel.hover(2, 0);

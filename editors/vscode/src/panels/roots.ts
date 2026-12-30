@@ -20,12 +20,12 @@ const PAGE = {
   viewType: ROOTS_VIEW_TYPE,
   title: "VOLAR Root Locus",
   script: "roots-panel.js",
-  body: `<div id="table"><table id="parameters"></table></div>
+  body: `<div id="table" class="sideways"><table id="parameters"></table></div>
 <div id="levels" hidden></div>
 <div id="note" role="status" hidden></div>
 <div id="toolbar" role="toolbar" aria-label="Root locus plot"><div id="limits" role="group" aria-label="Limits"><label>sigma limits <input id="x"></label><label>omega limits <input id="y"></label></div><div id="sweep" role="group" aria-label="Sweep"><label title="Draws each mode's curve over a sweep of a run case, as volar locus gives it">sweep <select id="sweep-what"></select></label><label>of case <select id="sweep-case"></select></label><label title="The control that the damper moves, by minus the gain times the state">with <select id="sweep-control"></select></label><label title="In degrees and degrees per second">on <select id="sweep-state"></select></label><label title="The time constant of a washout filter in the damper's loop, T s / (T s + 1), which lets a lasting rate through, as that of a steady turn; empty: no filter">washout (s) <input id="sweep-washout"></label><label title="The time constant of the lag with which the control follows the damper, 1 / (S s + 1); empty: it follows at once">servo (s) <input id="sweep-servo"></label><label title="FROM:TO:COUNT; an emptied box takes a range about the run case's own">range <input id="sweep-range"></label><label title="Draws this number of each mode against the swept value in a plot under the roots">plot under it <select id="sweep-lower"></select></label><label title="Trims the run case again at each speed, whose Reynolds numbers the section polars read, instead of keeping its trimmed state (slower)"><input type="checkbox" id="sweep-each">trim each speed</label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
-  #table { overflow-x: auto; margin-bottom: 8px; }
+  #table { margin-bottom: 8px; }
   #parameters th { text-align: right; }
   #parameters th, #parameters td { padding: 0 16px 0 0; white-space: nowrap; }
   #note, #levels { white-space: pre-line; }

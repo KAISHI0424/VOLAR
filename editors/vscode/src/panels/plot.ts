@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import { NOTE_STYLE } from "./note-style";
+import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { newNames } from "./rename-order";
 import { loadPage, pageScript } from "./page-load";
@@ -64,6 +64,7 @@ const STYLE = `
     #tables, #table { order: 2; margin: 8px 0 0; }
   }
 ${NOTE_STYLE}
+${SIDEWAYS_STYLE}
 ${ZOOM_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
@@ -85,6 +86,8 @@ export interface PlotPlace {
   /** T3670: the plot's height. */
   readonly tall: number;
   readonly under: readonly string[];
+  /** T3699: the sides ("left", "right", "left right" or "") where the page's wide tables have hidden columns, by their boxes' ids. */
+  readonly more: Readonly<Record<string, string>>;
 }
 
 /** T2887: a note typed on a plot, its place as fractions of the plot's width and height. */

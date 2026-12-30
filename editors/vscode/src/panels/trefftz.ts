@@ -16,11 +16,11 @@ const PAGE = {
   viewType: TREFFTZ_VIEW_TYPE,
   title: "VOLAR Trefftz Plane",
   script: "trefftz-panel.js",
-  body: `<div id="tables"><table id="numbers"></table><table id="controls"></table></div>
+  body: `<div id="tables" class="sideways"><table id="numbers"></table><table id="controls"></table></div>
 <div id="note" role="status" hidden></div>
 <div id="toolbar" role="toolbar" aria-label="Trefftz plane plot"><div id="views" role="group" aria-label="View"></div><div id="curves" role="group" aria-label="Curves"></div><div id="limits" role="group" aria-label="Limits"><label><span id="across-name">y limits</span> <input id="across"></label><label>cl limits <input id="load"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
-  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 28px; margin-bottom: 8px; overflow-x: auto; }
+  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 28px; margin-bottom: 8px; }
   #tables td:last-child { padding-right: 0; }
   .key { vertical-align: middle; }
   .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
