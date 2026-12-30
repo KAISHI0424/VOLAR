@@ -80,7 +80,8 @@ New options:
   `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, `wake_cores=True` gives the neutral point without the
-  vortex cores of a wake that reach a tail, and every answer has the
+  vortex cores of a wake that reach a tail, `trefftz_slopes=True` the right slopes of
+  `CDff` and `e` with both symmetry planes on, and every answer has the
   `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, with the yawing

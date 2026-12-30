@@ -5221,6 +5221,27 @@ struct SolvedRun {
 }
 
 impl SolvedRun {
+    /// `volar derivs --trefftz-slopes`' object (T3777) of run case `case` of `m`.
+    fn trefftz_slopes(
+        &self,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::trefftz_slopes::{json, refused};
+        let (file, name) = (&m.case.avl, path.display());
+        if let Some(why) = refused(file) {
+            let text = format!("trefftz_slopes: {name}: {why}");
+            return Err(PyValueError::new_err(text));
+        }
+        let (setup, point) = (&self.setup.prepared, &self.solved.point);
+        let own = setup.far_field_with_own_slopes(file, &m.mesh, point, &m.deldes);
+        let own = own.map_err(|e| {
+            PyValueError::new_err(format!("run case {case} of {name}: trefftz_slopes: {e}"))
+        })?;
+        Ok(json(file, &own))
+    }
+
     /// `volar derivs --wake-cores`' object (T3754) of run case `case` of `m`:
     /// the case solved again, as this one was, without vortex cores.
     fn wake_cores(
@@ -7201,6 +7222,12 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `downstream`, `height`, `radius`), and the `neutral_point` and
 /// `static_margin` of the case solved without cores, None where there are no
 /// such surfaces, as `volar derivs --wake-cores` does (not with `axes="body"`).
+/// `trefftz_slopes=True`, for a file with both symmetry planes on, adds
+/// `trefftz_slopes`, a dict: `controls` and `designs`, each a list of dicts of
+/// `name`, `CDff` and `e`, the slopes of the two as they change, which AVL's
+/// listing (and so the case's own `controls` and `designs`) has wrong there, as
+/// `volar derivs --trefftz-slopes` does (not with `axes="body"`); a file with one
+/// plane or none, whose own slopes are right, raises ValueError.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -7221,7 +7248,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7230,6 +7257,7 @@ fn derivatives<'py>(
     axes: &str,
     by_surface: bool,
     wake_cores: bool,
+    trefftz_slopes: bool,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -7252,7 +7280,11 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    for (name, given) in [("by_surface", by_surface), ("wake_cores", wake_cores)] {
+    for (name, given) in [
+        ("by_surface", by_surface),
+        ("wake_cores", wake_cores),
+        ("trefftz_slopes", trefftz_slopes),
+    ] {
         if given && kind == volar_cli::derivs_json::Derivs::Body {
             let text = format!("{name} can't go with axes=\"body\"");
             return Err(PyValueError::new_err(text));
@@ -7276,6 +7308,9 @@ fn derivatives<'py>(
         }
         if wake_cores {
             value["wake_cores"] = r.wake_cores(py, &path, m, case)?;
+        }
+        if trefftz_slopes {
+            value["trefftz_slopes"] = r.trefftz_slopes(&path, m, case)?;
         }
         r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)

@@ -179,7 +179,20 @@ class _WakeCores(TypedDict):
 class _WithoutCores(TypedDict, total=False):
     wake_cores: _WakeCores
 
-class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores):
+class _TrefftzSlope(TypedDict):
+    name: str
+    CDff: float
+    e: float
+
+class _TrefftzSlopes(TypedDict):
+    controls: list[_TrefftzSlope]
+    designs: list[_TrefftzSlope]
+
+# Only with `trefftz_slopes=True`.
+class _WithTrefftzSlopes(TypedDict, total=False):
+    trefftz_slopes: _TrefftzSlopes
+
+class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores, _WithTrefftzSlopes):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -1626,6 +1639,7 @@ def derivatives(
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
     wake_cores: bool = False,
+    trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1653,6 +1667,7 @@ def derivatives(
     axes: Literal["body"],
     by_surface: Literal[False] = False,
     wake_cores: Literal[False] = False,
+    trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1680,6 +1695,7 @@ def derivatives(
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
     wake_cores: bool = False,
+    trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1708,6 +1724,7 @@ def derivatives(
     axes: Literal["body"],
     by_surface: Literal[False] = False,
     wake_cores: Literal[False] = False,
+    trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,

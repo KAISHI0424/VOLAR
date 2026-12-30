@@ -161,6 +161,8 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     coreless = volar.derivatives(folder / "vanilla.avl", wake_cores=True)["wake_cores"]
     print([pair["downstream"] for pair in coreless["pairs"]], coreless["neutral_point"])
+    near_ground = volar.derivatives(folder / "greff.avl", trefftz_slopes=True)["trefftz_slopes"]
+    print({slope["name"]: slope["CDff"] for slope in near_ground["controls"]})
     margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])

@@ -4259,6 +4259,47 @@ def test_modes_point_to_the_wake_cores(recwarn):
     assert not recwarn.list
 
 
+def test_derivatives_trefftz_slopes(tmp_path):
+    """T3777: `trefftz_slopes=True` is `volar derivs --trefftz-slopes --json`."""
+
+    def cli(name, *args, code=0):
+        line = [VOLAR, "derivs", name, "-q", "--trefftz-slopes", "--json", *args]
+        out = subprocess.run(line, capture_output=True, text=True, cwd=tmp_path)
+        assert out.returncode == code, out.stderr
+        return json.loads(out.stdout)["cases"] if code == 0 else out.stderr.strip()
+
+    greff = (RUNS / "greff.avl").read_text()
+    testdes = (RUNS / "testdes.avl").read_text()
+    flags = {"greff": " 1       1       -0.05", "testdes": " 1       0       0.0"}
+    assert greff.count(flags["greff"]) == testdes.count(flags["testdes"]) == 1
+    (tmp_path / "greff.avl").write_text(greff)
+    (tmp_path / "surface.avl").write_text(greff.replace(flags["greff"], " 1 -1 -0.05"))
+    (tmp_path / "testdes.avl").write_text(testdes.replace(flags["testdes"], " 1 1 -0.5"))
+    (tmp_path / "one.avl").write_text(greff.replace(flags["greff"], " 0 1 -0.05"))
+    for name, args, kwargs in [
+        ("greff.avl", ["--alpha=2"], {"alpha": 2.0}),
+        ("greff.avl", ["--cl=0.4", "--control=flap2=3"], {"cl": 0.4, "controls": {"flap2": 3.0}}),
+        ("surface.avl", ["--alpha=5", "--mixed"], {"alpha": 5.0, "axes": "mixed"}),
+        ("testdes.avl", ["--alpha=4", "--design=Des2=1.5"], {"alpha": 4.0, "designs": {"Des2": 1.5}}),
+    ]:
+        got = volar.derivatives(tmp_path / name, trefftz_slopes=True, **kwargs)
+        assert [got] == cli(name, *args), name
+        own = got.pop("trefftz_slopes")
+        assert got == volar.derivatives(tmp_path / name, **kwargs)
+        for key in ["controls", "designs"]:
+            assert [s["name"] for s in own[key]] == [v["name"] for v in got[key]]
+            assert all(s["CDff"] != v["CDff"] for s, v in zip(own[key], got[key]))
+        assert own["controls"] or own["designs"]
+    # The program's words, with the keyword's name and the path given.
+    words = cli("one.avl", code=1).replace("volar derivs: --trefftz-slopes: one.avl: ", "")
+    one = tmp_path / "one.avl"
+    with pytest.raises(ValueError) as refused:
+        volar.derivatives(one, trefftz_slopes=True)
+    assert str(refused.value) == f"trefftz_slopes: {one}: {words}"
+    with pytest.raises(ValueError, match="^trefftz_slopes can't go with axes=\"body\"$"):
+        volar.derivatives(tmp_path / "greff.avl", axes="body", trefftz_slopes=True)
+
+
 def test_derivatives_wake_cores(tmp_path):
     """T3754: `wake_cores=True` is `volar derivs --wake-cores --json`, at the
     file's own state, with overrides, trims and section polars."""
