@@ -292,6 +292,33 @@ deflections on the finer mesh, so the block says how much CL there is off
 from the target, not how much more alpha the finer mesh would need. Both go
 with `--polars`, whose tables the finer mesh's strips then read too.
 
+The strips along the span matter more where a tail lies near the wing's wake. AVL
+smooths each vortex over a core twice as wide as its strip, and a tail inside
+these cores feels too little of the downwash. `volar check` names such a tail,
+and `--wake-cores` says what it does to the neutral point:
+
+```console
+$ volar derivs vanilla.avl --wake-cores
+```
+
+```text
+ Vortex cores of the wakes of run case 1 (VOLAR's own)
+
+  The wake of Wing passes 0.0908 from H-stab, inside its cores (radius up to 1.0560).
+
+                            Xnp   static margin
+  as listed            0.678386        0.031540
+  with CORE 0 0 1      0.754901        0.116557
+
+  The cores move the neutral point 0.076515 forward, 8.50 % of Cref.
+```
+
+The second number is the better one: with four times the strips the listing's own
+neutral point is 0.734, and with six times 0.743, on its way to 0.751. Without
+cores it is 0.752 and 0.751 on those meshes. So the airplane has a static margin
+of 11 or 12 % of the chord, not 3 %. A line `CORE` with `0 0 1` under it in the
+`.avl` file's header leaves the cores out of every command.
+
 ## Is a large deflection still a straight line?
 
 AVL takes each deflection as a straight-line change and leaves out part of it
@@ -2257,6 +2284,40 @@ Look at the elevator too. At the foremost place the largest lift takes -11.9
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:
 the last row it can hold is 8 degrees, at a `CL` of 1.116. `--cm-zero
 elevator=-10:15` gives the command both stops, and it names that row itself.
+
+## At which angle does it fly the approach?
+
+An approach is often flown at 1.3 times the stall speed. In level flight the lift
+is the weight, so the speed is `V = √(2 m g / (ρ S CL))`, and 1.3 times the stall
+speed goes with the largest `CL` over 1.3² = 1.69, whatever the weight. First the
+largest `CL` that the elevator can hold, with the center of gravity where it costs
+the most lift:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 -o slow.csv
+```
+
+It is 1.134, at 10 degrees with the elevator at -11.9. Over 1.69 that is 0.671.
+`--at-cl` finds the state that carries it, between the angles, and `--induced-drag`
+adds the drag of the wake:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 --induced-drag --at-cl 0.671 -o approach.csv
+```
+
+One of its messages is
+
+```text
+volar stall: CL 0.6710 at alpha -1.4913 deg, held by elevator 6.1479 deg: CDvis 0.01628, CDind 0.01155, Cm 0.00000, no strip stalled
+```
+
+So the nose is 11.5 degrees lower than at the stall, and the elevator moves 18.0
+degrees between the two. If the sample's lengths are metres, with its 8 m² and
+450 kg at sea level (1.225 kg/m³), the stall is at 28.2 m/s and the approach at
+36.6 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
+thrust of a level approach. `--at-cl 0.5,0.671,0.9` gives the
+angles of three speeds in one run; a `CL` above 1.134 has none, and the message
+says so.
 
 ## What happens far past the stall?
 

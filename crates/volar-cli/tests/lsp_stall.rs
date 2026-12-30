@@ -282,6 +282,36 @@ fn the_curve_is_volar_stall_json() {
         assert!(said.contains(words), "{bad}: {said}");
     }
 
+    // T3751: the angle that carries a lift, a lift that no angle has, and a
+    // text that is no number.
+    let lifted = |s: &mut Server, cl: &str, more: Value| {
+        let mut params =
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2", "atCl": cl});
+        let more = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(more);
+        request(s, params).unwrap()
+    };
+    for (cl, more, args) in [
+        (" 0.9 ", json!({}), &["--at-cl=0.9"][..]),
+        (
+            "0.9",
+            json!({"cmZero": "elevator"}),
+            &["--at-cl=0.9", "--cm-zero=elevator"],
+        ),
+        ("-9", json!({}), &["--at-cl=-9"]),
+    ] {
+        let got = lifted(&mut s, cl, more);
+        let want = m.cli(&[&[alphas], args].concat());
+        assert_eq!(named(got["result"].clone()), want.0);
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+        assert!(want.1.contains("volar stall: CL "), "{}", want.1);
+        assert_eq!(want.0["at_CL"]["alpha"].is_number(), cl != "-9");
+    }
+    let got = lifted(&mut s, "much", json!({}));
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let words = "The lift coefficient must be a number, not \"much\".";
+    assert_eq!(got["error"], words);
+
     // T3466: the polars carried on, alone and with the elevator holding the
     // moment; the note on what is made up is in `error`.
     let deep = |more: Value| {
@@ -368,6 +398,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cmZero": true}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "cg": 0.2}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "control": 10}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "atCl": 0.8}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
@@ -492,6 +523,15 @@ fn the_plots_input_is_what_volar_gives() {
     // T3058: the same angles at three deflections of the flap.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--control=flap=0,10,20"]).0);
     kept(got, "test", "stall-flaps.json", 5);
+    // T3751: the angle that carries a lift, with the elevator as it is and
+    // holding the moment.
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--at-cl=1"]).0);
+    kept(got, "test", "stall-lift.json", 5);
+    let got = rounded(
+        m.cli(&["--alpha", "0:20:5", "--at-cl=1", "--cm-zero=elevator"])
+            .0,
+    );
+    kept(got, "test", "stall-held-lift.json", 5);
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);

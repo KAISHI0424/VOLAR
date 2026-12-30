@@ -196,7 +196,7 @@ pub fn trim_column(name: &str) -> String {
 
 /// What a table has at every angle besides the lift curve.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct StallWanted {
+pub struct StallWanted<'a> {
     /// The induced drag of the strips' lift (T3726).
     pub induced: bool,
     /// The roll damping and the controls' rolling moments (T3010).
@@ -218,9 +218,9 @@ pub struct StallWanted {
     /// The largest lift in steps of 0.05 degrees too (T3487), and with the
     /// stops the largest one between them (T3491).
     pub refine: bool,
-    /// A lift coefficient whose angle is looked for between the angles given
-    /// (T3749).
-    pub at_cl: Option<f64>,
+    /// Lift coefficients whose angles are looked for between the angles given
+    /// (T3749, T3753).
+    pub at_cl: &'a [f64],
 }
 
 /// The control that holds the pitching moment at zero over a sweep (T3448).
@@ -357,8 +357,9 @@ pub struct StallTable {
     /// With [`StallWanted::induced`] too the best glide in fine steps (T3735),
     /// where there are angles given on both sides of [`Self::best_glide`]'s.
     pub refined_glide: Option<RefinedGlide>,
-    /// With [`StallWanted::at_cl`] the state that carries that lift (T3749).
-    pub at_cl: Option<AtLift>,
+    /// The state that carries each lift of [`StallWanted::at_cl`] (T3749), in
+    /// their order.
+    pub at_cl: Vec<AtLift>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
     /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
     /// own where it did not solve.
@@ -794,7 +795,7 @@ pub fn stall_table(
         refined: None,
         refined_least: None,
         refined_glide: None,
-        at_cl: None,
+        at_cl: Vec::new(),
         lattice,
         strip_cd,
         cdvis,
@@ -841,7 +842,7 @@ pub fn stall_table(
             }
         }
     };
-    let at_cl = wanted.at_cl.map(|wanted_cl| {
+    let at_cl = wanted.at_cl.iter().map(|&wanted_cl| {
         let of = (alphas.iter().copied()).zip(table.cl.iter().copied());
         let bracket = between(&of.collect::<Vec<_>>(), wanted_cl);
         let found = bracket.and_then(|bracket| {
@@ -888,6 +889,7 @@ pub fn stall_table(
             found,
         }
     });
+    let at_cl = at_cl.collect();
     table.at_cl = at_cl;
     if !wanted.refine {
         return Ok(table);
@@ -1797,11 +1799,10 @@ impl StallTable {
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
     }
 
-    /// With `--at-cl` its line (T3749), for stderr.
-    #[must_use]
-    pub fn at_cl_line(&self) -> Option<String> {
+    /// With `--at-cl` a line for each of its lifts (T3749), for stderr.
+    pub fn at_cl_lines(&self) -> impl Iterator<Item = String> {
         let control = self.trimmed.as_ref().map(|t| &t.control[..]);
-        Some(self.at_cl.as_ref()?.line(control))
+        self.at_cl.iter().map(move |at| at.line(control))
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
@@ -2145,8 +2146,11 @@ impl StallTable {
                 v["best_glide"]["refined"] = r.json();
             }
         }
-        if let Some(at) = &self.at_cl {
-            v["at_CL"] = at.json();
+        // One lift is an object, several are a list (T3753).
+        match &self.at_cl[..] {
+            [] => {}
+            [at] => v["at_CL"] = at.json(),
+            all => v["at_CL"] = all.iter().map(AtLift::json).collect(),
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});

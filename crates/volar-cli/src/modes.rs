@@ -18,7 +18,8 @@ use std::process::ExitCode;
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
 use volar_cli::dynamics::{
-    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, session_systems_model,
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, cores_note, fresh_systems_model,
+    session_systems_model,
 };
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
@@ -299,6 +300,7 @@ pub fn run(
     }
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `volar trim --polars` trims it.
+    let mut used = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -323,6 +325,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
+                used = Some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -347,6 +350,14 @@ pub fn run(
         {
             volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
         }
+    }
+    // T3755: how far a wake's vortex cores move the neutral point.
+    let again = |bare: &Loaded, k: usize| match &used {
+        Some(p) => volar_cli::dynamics::polar_systems(bare, &[k], (&p.span, p.scales)),
+        None => fresh_systems_model(bare, &[k], false, false, &LagModel::X),
+    };
+    if !quiet && let Some(note) = cores_note(&loaded, &outcomes, again) {
+        volar_cli::tell_line!("volar modes: {note}");
     }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
