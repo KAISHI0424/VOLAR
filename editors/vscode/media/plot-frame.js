@@ -45,6 +45,19 @@ export function thinned(ticks, room) {
   return ticks.map((t, k) => ((k - zero) % n === 0 ? t : { ...t, label: "" }));
 }
 
+/** T3672: a picture narrower than this many pixels gives its plot what room beside it can be spared. */
+export const NARROW = 400;
+
+/**
+ * T3684: the room left of a plot in a picture `width` pixels wide: `most`, and
+ * in a narrow one no more than the axis' name and its longest label of
+ * `labels` (axesSvg) take.
+ */
+export function leftMargin(most, width, labels) {
+  const longest = labels.reduce((n, label) => Math.max(n, label.length), 0);
+  return width < NARROW ? Math.min(most, Math.ceil(26 + TICK_LETTER * longest)) : most;
+}
+
 /**
  * The grid and the labels of a plot in `box` ({left, right, top, bottom} in
  * pixels): `xs`, `ys` and optional `right` ticks as `{at, label}` (`at` in

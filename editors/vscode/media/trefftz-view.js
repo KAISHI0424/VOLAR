@@ -2,7 +2,7 @@
 // the editor's colours, for the size of the panel, with the places of its
 // points for the mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { axesSvg, escape, leftMargin, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { ticksInside } from "./plot-zoom.js";
 import {
   CURVES,
@@ -25,13 +25,17 @@ export const VIEWS = [
 
 const MARGIN = { left: 60, right: 18, rightAxis: 64, top: 12, bottom: 44 };
 
-/** The plot's box in `size` ({width, height}), with room for a second axis at the right or not. */
-const boxOf = (size, second) => ({
-  left: MARGIN.left,
-  right: Math.max(MARGIN.left + 40, size.width - (second ? MARGIN.rightAxis : MARGIN.right)),
-  top: MARGIN.top,
-  bottom: Math.max(MARGIN.top + 40, size.height - MARGIN.bottom),
-});
+/** The plot's box in `size` ({width, height}), with room for a second axis at the right or not, and for the numbers of `axis`. */
+const boxOf = (size, second, axis) => {
+  const numbers = ticksOf(axis).map((t) => tickLabel(t, axis.step));
+  const left = leftMargin(MARGIN.left, size.width, numbers);
+  return {
+    left,
+    right: Math.max(left + 40, size.width - (second ? MARGIN.rightAxis : MARGIN.right)),
+    top: MARGIN.top,
+    bottom: Math.max(MARGIN.top + 40, size.height - MARGIN.bottom),
+  };
+};
 
 /**
  * T2844: surface numbers as AVL's `N` draws them, a little above and right of
@@ -68,7 +72,7 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
   };
   const cut = typed[across] !== own[across] || typed.load !== own.load;
   const p = loadingPlot(data, across, shown, typed);
-  const box = boxOf(size, p.withAngle);
+  const box = boxOf(size, p.withAngle, p.load);
   // The plot's lowest and highest places, as PLOTTP's height takes them; T2915:
   // after a zoom the box's own, the angle's axis cut to it.
   const zoomed = boxed && typed.load !== own.load;
@@ -149,7 +153,7 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
 
 function traceSvg(data, size, { numbers = false }) {
   const t = tracePlot(data);
-  const box = boxOf(size, false);
+  const box = boxOf(size, false, t.z);
   const [w, h] = [t.y.max - t.y.min, t.z.max - t.z.min];
   // One scale for y and z, the plot at the top of its box.
   const scale = Math.min((box.right - box.left) / w, (box.bottom - box.top) / h);

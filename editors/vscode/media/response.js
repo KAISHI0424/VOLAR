@@ -3,7 +3,7 @@
 // unit tests.
 
 import { BODE_STATES, COLOURS, lagWords } from "./bode.js";
-import { axesSvg, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
+import { axesSvg, leftMargin, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
 import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
@@ -172,7 +172,6 @@ export function responseSvg(data, picked, size, input, zoom = null) {
   // The plots above the states'.
   const over = data.damper === undefined ? 1 : 2;
   const count = shown.length + over;
-  const [left, right] = [MARGIN.left, Math.max(MARGIN.left + 40, size.width - MARGIN.right)];
   const room = size.height - MARGIN.top - MARGIN.bottom - (count - 1) * MARGIN.between;
   const high = Math.max(LEAST, Math.floor(room / count));
   const boxOf = (j) => {
@@ -183,11 +182,7 @@ export function responseSvg(data, picked, size, input, zoom = null) {
   const end = data.time.at(-1) > start ? data.time.at(-1) : start + 1;
   const first = zoom?.x.min ?? start;
   const span = (zoom?.x.max ?? end) - first;
-  const across = (t) => left + ((t - first) / span) * (right - left);
   const ticks = axisAdjust(first, first + span);
-  const xs = ticksOf(ticks)
-    .filter((t) => t >= first - 1e-9 * span && t <= first + span * (1 + 1e-9))
-    .map((t) => ({ at: across(t), label: tickLabel(t, ticks.step) }));
   const up = (box, axis, v) => box.bottom - ((v - axis.min) / (axis.max - axis.min)) * high;
   const areas = [];
   /** The axis of the plot of `part`, whose lines in values are `lines`: about what they have at the times drawn, or zoomed. */
@@ -201,6 +196,33 @@ export function responseSvg(data, picked, size, input, zoom = null) {
     }
     return valueAxis(lines.flatMap((l) => heightsIn(l, zoom.x)));
   };
+  const corners = [inputCorners(input, end)];
+  const inputAxis = axisOf("input", corners);
+  /** The curve through `values`: a line for each run of numbers. */
+  const curve = (values) => {
+    const lines = [[]];
+    values.forEach((v, k) => (v === null ? lines.push([]) : lines.at(-1).push([data.time[k], v])));
+    return lines.filter((l) => l.length > 0);
+  };
+  const moved = over === 2 ? curve(data.damper.moved) : [];
+  const damperAxis = over === 2 ? axisOf("damper", moved) : null;
+  const drawnStates = shown.map(({ s, state }) => {
+    const [main, without] = [s.damped ?? s.values, s.damped === undefined ? [] : s.values];
+    return { s, state, main, without, axis: axisOf(s.name, [...curve(without), ...curve(main)]) };
+  });
+  /** The numbers on an axis, and what they read. */
+  const labelled = (axis) => spacedTicks(axis, high).map((v) => ({ v, label: tickLabel(v, axis.step) }));
+  const all = [inputAxis, ...(damperAxis === null ? [] : [damperAxis]), ...drawnStates.map((d) => d.axis)];
+  const left = leftMargin(
+    MARGIN.left,
+    size.width,
+    all.flatMap(labelled).map((t) => t.label),
+  );
+  const right = Math.max(left + 40, size.width - MARGIN.right);
+  const across = (t) => left + ((t - first) / span) * (right - left);
+  const xs = ticksOf(ticks)
+    .filter((t) => t >= first - 1e-9 * span && t <= first + span * (1 + 1e-9))
+    .map((t) => ({ at: across(t), label: tickLabel(t, ticks.step) }));
   const frame = (j, axis, name, part) => {
     const box = boxOf(j);
     areas.push({ part, box, x: { min: first, max: first + span }, y: { min: axis.min, max: axis.max } });
@@ -208,7 +230,7 @@ export function responseSvg(data, picked, size, input, zoom = null) {
     return [
       ...axesSvg(box, {
         xs: under ? xs : xs.map((t) => ({ ...t, label: "" })),
-        ys: spacedTicks(axis, high).map((v) => ({ at: up(box, axis, v), label: tickLabel(v, axis.step) })),
+        ys: labelled(axis).map(({ v, label }) => ({ at: up(box, axis, v), label })),
         xName: under ? "time (s)" : "",
         yName: name,
       }),
@@ -223,19 +245,9 @@ export function responseSvg(data, picked, size, input, zoom = null) {
       .flatMap((l) => (zoom === null ? [l] : cutCurve(l, { x: { min: first, max: first + span }, y: axis })))
       .map((l) => l.map(([t, v]) => [across(t), up(boxOf(j), axis, v)]))
       .map((l) => `<path class="response ${style}" d="${pathOf(l.length > 1 ? l : [l[0], l[0]])}"/>`);
-  const corners = [inputCorners(input, end)];
-  const inputAxis = axisOf("input", corners);
   const points = [];
-  /** The curve through `values`: a line for each run of numbers. */
-  const curve = (values) => {
-    const lines = [[]];
-    values.forEach((v, k) => (v === null ? lines.push([]) : lines.at(-1).push([data.time[k], v])));
-    return lines.filter((l) => l.length > 0);
-  };
-  const plots = shown.flatMap(({ s, state }, i) => {
+  const plots = drawnStates.flatMap(({ s, state, main, without, axis }, i) => {
     const [j, colour] = [i + over, `c${s.colour % 8}`];
-    const [main, without] = [s.damped ?? s.values, s.damped === undefined ? [] : s.values];
-    const axis = axisOf(s.name, [...curve(without), ...curve(main)]);
     main.forEach((v, k) => {
       const t = data.time[k];
       if (v !== null && (zoom === null || (t >= first && t <= first + span && v >= axis.min && v <= axis.max))) {
@@ -249,11 +261,10 @@ export function responseSvg(data, picked, size, input, zoom = null) {
       ...drawn(j, axis, curve(main), colour),
     ];
   });
-  const damper = () => {
-    const moved = curve(data.damper.moved);
-    const axis = axisOf("damper", moved);
-    return [...frame(1, axis, `${data.damper.control} (damper)`, "damper"), ...drawn(1, axis, moved, "input")];
-  };
+  const damper = () => [
+    ...frame(1, damperAxis, `${data.damper.control} (damper)`, "damper"),
+    ...drawn(1, damperAxis, moved, "input"),
+  ];
   const markup = [
     ...frame(0, inputAxis, input.name, "input"),
     ...drawn(0, inputAxis, corners, "input"),

@@ -4,7 +4,7 @@
 // or a control's rolling moment of `--damping`, (T3060) the pitching moment, or
 // (T3401) the roll rate a dropped wing settles at, as SVG markup for the size of the panel. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pictureFile, tickLabel } from "./plot-frame.js";
+import { axesSvg, escape, leftMargin, pictureFile, tickLabel } from "./plot-frame.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
 const MARGIN = { left: 60, right: 18, top: 34, bottom: 44 };
@@ -367,7 +367,10 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const madeUp = (p) => p.madeUp > 0;
   const anyMadeUp = [...curve.points, ...(held?.points ?? [])].some((p) => p.CL !== null && madeUp(p));
   const narrow = size.width < KEY_WIDTH;
-  const right = Math.max(MARGIN.left + 40, size.width - MARGIN.right);
+  const z = roll === null ? null : (axes.roll ?? rollAxis(curve, roll));
+  const numbers = [y, ...(z === null ? [] : [z])].flatMap((axis) => ticksOf(axis).map((v) => tickLabel(v, axis.step)));
+  const left = leftMargin(MARGIN.left, size.width, numbers);
+  const right = Math.max(left + 40, size.width - MARGIN.right);
   // The key above the plot, each line a row of its own without room.
   const heads = keyRows(
     [
@@ -376,11 +379,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ...(anyMadeUp ? [{ cls: "stall made-up", words: "past the polars' end", room: 0 }] : []),
       { cls: "lattice", words: "the lattice's, without stall", room: 0 },
     ].map((item) => ({ ...item, room: item.room || 46 + LETTER * item.words.length })),
-    right - MARGIN.left,
+    right - left,
   );
   const above = MARGIN.top + KEY_ROW * (heads.length - 1);
   const box = {
-    left: MARGIN.left,
+    left,
     right,
     top: above,
     bottom: Math.max(above + 40, size.height - MARGIN.bottom),
@@ -412,7 +415,6 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     lower.top = box.bottom + BETWEEN + KEY_ROW * Math.max(0, keys.length - 1);
     lower.bottom = Math.max(lower.bottom, lower.top + 30);
   }
-  const z = roll === null ? null : (axes.roll ?? rollAxis(curve, roll));
   const across = (a) => box.left + ((a - x.min) / (x.max - x.min)) * (box.right - box.left);
   const height = (b, axis) => (v) => b.bottom - ((v - axis.min) / (axis.max - axis.min)) * (b.bottom - b.top);
   const up = height(box, y);

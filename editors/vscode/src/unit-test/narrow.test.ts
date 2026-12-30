@@ -208,3 +208,42 @@ test("T3444: labels too close together are thinned out, 0 and the grid lines sta
   );
   assert.strictEqual([...svg.matchAll(/class="grid"/g)].length, 10);
 });
+
+// T3684: under 400 pixels the axes take only what their numbers need, and the
+// Bode plot leaves out its axis in dB (T3672: the root locus its cycles).
+test("T3684: a narrow picture gives its plots three quarters of its width and more", async () => {
+  const [frame, bode, response, stall, trefftz, trefftzView] = await Promise.all(
+    ["plot-frame.js", "bode.js", "response.js", "stall.js", "trefftz.js", "trefftz-view.js"].map(media),
+  );
+  const elevator = bode.bodeData(plot("bd/bode-elevator"));
+  const gust = response.responseData(plot("bd/response-damped"));
+  const lift = stall.stallCurve(plot("test/stall-refined"));
+  const { geometry, case: run } = plot("bd/case-1");
+  const loads = trefftz.trefftzData(geometry, run);
+  const input = { name: "elevator (deg)", step: 1 };
+  const draws: [string, (size: Size) => { svg: string }, number, number][] = [
+    ["bode", (size) => bode.bodeSvg(elevator, ["u", "q"], size), 184, 247],
+    ["response", (size) => response.responseSvg(gust, ["v", "p", "phi"], size, input), 228, 247],
+    ["stall", (size) => stall.stallSvg(lift, size), 242, 257],
+    ["Trefftz", (size) => trefftzView.trefftzSvg(loads, "y", ["cl"], size), 242, 257],
+    // Its second axis stays: another quantity, which stands nowhere else.
+    ["Trefftz with ai", (size) => trefftzView.trefftzSvg(loads, "y", ["cl", "ai"], size), 196, 211],
+  ];
+  /** The first line of the grid across a plot: where it starts and ends. */
+  const across = (svg: string) => /class="grid" d="M (\S+) \S+ H (\S+)"/.exec(svg)?.slice(1).map(Number) ?? [];
+  for (const [name, draw, before, now] of draws) {
+    const [left, right] = across(draw({ width: 320, height: 400 }).svg);
+    assert.strictEqual(right - left, now, `${name}: ${before} pixels before`);
+    // A picture of 400 pixels has every margin that it had, whatever its numbers.
+    const [from, to] = across(draw({ width: 400, height: 400 }).svg);
+    assert.strictEqual(to - from, before + 80, name);
+  }
+  assert.ok(!bode.bodeSvg(elevator, ["u"], { width: 399, height: 400 }).svg.includes("gain (dB)"));
+  assert.ok(bode.bodeSvg(elevator, ["u"], { width: 400, height: 400 }).svg.includes("gain (dB)"));
+  // The room is for the longest number, up to the wide picture's.
+  const room = (width: number, ...labels: string[]) => frame.leftMargin(70, width, labels);
+  assert.deepStrictEqual(
+    [room(399), room(399, "5", "-0.05"), room(399, "-0.000125"), room(400, "5"), room(1200)],
+    [26, 57, 70, 70, 70],
+  );
+});

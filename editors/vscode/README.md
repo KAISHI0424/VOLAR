@@ -470,7 +470,8 @@ The short curves in the middle are the tail's.
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
 a PNG picture (the root locus plot too). In a narrow panel the plot comes first,
-half of the panel high, and its limits, buttons and numbers follow it.
+half of the panel high, and its limits, buttons and numbers follow it; the Bode
+plot then has its decibels in the hover alone.
 
 **Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
 (AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives

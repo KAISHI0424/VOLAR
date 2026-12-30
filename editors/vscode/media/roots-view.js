@@ -2,7 +2,7 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { NARROW, TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutLine } from "./plot-zoom.js";
 import {
   LEVELS,
@@ -21,10 +21,10 @@ import { ticksOf } from "./trefftz.js";
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
 /**
- * T3672: a picture narrower than this has no axis in cycles at the right,
- * whose room makes the roots' plot larger: `right` is then the margin there.
+ * T3672: the margin at the right of a narrow picture, which has no axis in
+ * cycles there: its room makes the roots' plot larger.
  */
-const NARROW = { width: 400, right: 18 };
+const NARROW_RIGHT = 18;
 /** T3290: the height of the plot under the roots. */
 const LOWER_HEIGHT = 180;
 
@@ -159,8 +159,8 @@ export function rootsSvg(
 ) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
-  const narrow = size.width < NARROW.width;
-  const beside = narrow ? NARROW.right : MARGIN.right;
+  const narrow = size.width < NARROW;
+  const beside = narrow ? NARROW_RIGHT : MARGIN.right;
   const wide = Math.max(40, size.width - MARGIN.left - beside);
   const high = Math.max(40, size.height - MARGIN.top - MARGIN.bottom);
   const scale = Math.min(wide / w, high / h);
