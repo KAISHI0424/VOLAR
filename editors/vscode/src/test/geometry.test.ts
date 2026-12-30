@@ -58,8 +58,48 @@ async function selectAndWait(panel: GeometryPanel, id: string | undefined): Prom
 }
 
 suite("3D geometry panel", () => {
+  // T3656: no drawing of these tests may ask for a shader that doesn't compile.
+  const refusals: (string | null)[] = [];
+  let watch: vscode.Disposable | undefined;
+  suiteSetup(async () => {
+    watch = (await api()).geometry?.onDidRefuse((error) => refusals.push(error));
+  });
+  suiteTeardown(() => watch?.dispose());
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    assert.deepStrictEqual(refusals.splice(0), []);
+  });
+
+  test("T3656: a shader the graphics card refuses is told, and the rest is still drawn", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const shown = async () => {
+      const page = next<{ status: string }>(geometry.onDidShowPage, "the page");
+      geometry.askPage();
+      return (await page).status;
+    };
+    assert.ok(!(await shown()).includes("missing"));
+    const told = next<string | null>(geometry.onDidRefuse, "the refusal");
+    geometry.breakShader(true);
+    const why = await told;
+    assert.ok(why?.includes("broken for a test"), String(why));
+    const text = await shown();
+    assert.ok(text.includes(`Part of the drawing is missing: the graphics card refused it (${why}).`), text);
+    // The lines are still drawn and the view still turns.
+    const turned = next<unknown>(geometry.onDidTurn, "the turn");
+    geometry.key("2");
+    await turned;
+    const mended = next<string | null>(geometry.onDidRefuse, "the end of the refusal");
+    geometry.breakShader(false);
+    assert.strictEqual(await mended, null);
+    assert.ok(!(await shown()).includes("missing"));
+    assert.deepStrictEqual(refusals.splice(0), [why, null]);
   });
 
   test("vanilla.avl: panel opens, draws 3 surfaces, selection round trip", async () => {
@@ -418,7 +458,7 @@ suite("3D geometry panel", () => {
     await layout(0.3, 0.7);
     const after = await settled("wide again", (w) => w === before.width);
     const at = [...before.state].findIndex((c, k) => c !== after.state[k]);
-    const part = (r: PageReport) => r.state.slice(Math.max(0, at - 200), at + 300);
+    const part = (r: { state: string }) => r.state.slice(Math.max(0, at - 200), at + 300);
     assert.ok(after.state === before.state, `before:\n${part(before)}\nafter:\n${part(after)}`);
     for (const shown of ["Surface", "legend", "keys-help", "stroke"]) {
       assert.ok(before.state.includes(shown), shown);

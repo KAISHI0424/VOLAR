@@ -19,9 +19,12 @@
 //                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, without vortex the strip, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "save-frames"}   (T2866: send the animation's frames)
+//                       {type: "break-shader", on}   (T3656, for tests: the surfaces' shader no longer compiles)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
+//                       {type: "refused", error}   (T3656: the graphics card refuses a shader of the drawing, whose
+//                       part is missing; null once the drawing needs it no more)
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
 //                       T1696: the quantity coloured by)
@@ -148,7 +151,25 @@ try {
 }
 /** T2966: the frames, drawn as fast as the graphics card finishes them. */
 const frames =
-  renderer === null ? null : framePacer(() => renderer.render(scene3, camera), glFence(renderer.getContext()));
+  renderer === null
+    ? null
+    : framePacer(() => {
+        renderer.render(scene3, camera);
+        sayRefused();
+      }, glFence(renderer.getContext()));
+/** T3656: the shader programs that the graphics card refused, with its first word on each. */
+const refusedPrograms = new Map();
+if (renderer !== null) {
+  renderer.debug.onShaderError = (gl, program, ...shaders) => {
+    const logs = [...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(program)];
+    const line = logs.map((l) => (l ?? "").trim().split("\n")[0]).find((l) => l !== "");
+    refusedPrograms.set(program, line ?? "no reason given");
+  };
+}
+/** Why a part of the drawing is missing, or null; and what `status` says besides. */
+let refusal = null;
+let drawnText = "";
+let brokenShader = false; // for tests
 /** The drawing's size, as "width height". */
 let drawnSize = "";
 
@@ -533,6 +554,9 @@ function paint() {
  * backs in a pass of their own, FLIP_SIDED, in which they count as fronts.)
  */
 function twoSided(shader) {
+  if (brokenShader) {
+    shader.fragmentShader = `#error broken for a test\n${shader.fragmentShader}`;
+  }
   const varying = "#ifdef TWO_SIDES\nvarying vec3 vColorBack;\n#endif\n";
   shader.vertexShader =
     `#ifdef TWO_SIDES\nattribute vec3 colorBack;\n#endif\n${varying}` +
@@ -554,6 +578,28 @@ function twoSided(shader) {
       #include <color_fragment>
       #endif`,
     );
+}
+
+function showStatus() {
+  status.textContent =
+    drawnText + (refusal === null ? "" : ` Part of the drawing is missing: the graphics card refused it (${refusal}).`);
+}
+
+/** T3656: says so while the drawing needs a shader that the graphics card refused. */
+function sayRefused() {
+  let error = null;
+  if (refusedPrograms.size > 0) {
+    // The program each material was last drawn with: three.js keeps its earlier ones too.
+    scene3.traverseVisible((o) => {
+      const program = o.material && renderer.properties.get(o.material).currentProgram?.program;
+      error ??= refusedPrograms.get(program) ?? null;
+    });
+  }
+  if (error !== refusal) {
+    refusal = error;
+    showStatus();
+    vscode.postMessage({ type: "refused", error });
+  }
 }
 
 function draw(geometry, keepView) {
@@ -580,6 +626,7 @@ function draw(geometry, keepView) {
         }),
       );
       mesh.material.onBeforeCompile = twoSided;
+      mesh.material.customProgramCacheKey = () => `two-sided ${brokenShader}`;
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
@@ -607,13 +654,14 @@ function draw(geometry, keepView) {
   outlineSelection();
   paint();
   const s = summary(scene);
-  status.textContent =
+  drawnText =
     scene === null
       ? "No geometry."
       : scene.status === "error"
         ? `Not drawn: ${scene.error}`
         : `${s.sources} ${s.sources === 1 ? "surface" : "surfaces"} (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} ${s.bodies === 1 ? "body" : "bodies"}` +
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
+  showStatus();
   render();
   vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
 }
@@ -1207,6 +1255,10 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
     showSelection();
+  } else if (msg.type === "break-shader") {
+    brokenShader = msg.on === true;
+    current?.objects.filter((o) => o.mesh).forEach((o) => (o.mesh.material.needsUpdate = true));
+    render();
   } else if (msg.type === "key") {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
@@ -1309,7 +1361,7 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "hovered", label });
   } else if (msg.type === "page") {
     // T3578: what the page shows, for the extension's tests.
-    vscode.postMessage({ type: "page", width: window.innerWidth, state: pageState() });
+    vscode.postMessage({ type: "page", width: window.innerWidth, state: pageState(), status: status.textContent });
   }
 });
 

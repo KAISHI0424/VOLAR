@@ -35,6 +35,8 @@ export const VIEW_TYPE = "volar.geometry";
 export interface PageReport {
   readonly width: number;
   readonly state: string;
+  /** T3656: the line that says what is drawn. */
+  status: string;
 }
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
@@ -226,6 +228,12 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly viewed = new vscode.EventEmitter<readonly number[]>();
   /** T1659: fires after setView with the camera's target. */
   readonly onDidView = this.viewed.event;
+  private readonly refused = new vscode.EventEmitter<string | null>();
+  /**
+   * T3656: fires when the graphics card refuses a shader of the drawing, whose
+   * part is then missing, with its reason; and with null once none is needed.
+   */
+  readonly onDidRefuse = this.refused.event;
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
@@ -737,6 +745,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "key", key, shift });
   }
 
+  /** T3656, for tests: the surfaces' shader no longer compiles, or does again. */
+  breakShader(on: boolean): void {
+    this.post({ type: "break-shader", on });
+  }
+
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
   click(surface: number, panel: number): void {
     this.post({ type: "click", surface, panel });
@@ -850,6 +863,8 @@ export class GeometryPanel implements vscode.Disposable {
         distance: Number(m.distance),
         lines: Number(m.lines),
       });
+    } else if (m.type === "refused") {
+      this.refused.fire(typeof m.error === "string" ? m.error : null);
     } else if (m.type === "turned") {
       this.turned.fire({
         view: String(m.view),
@@ -867,7 +882,7 @@ export class GeometryPanel implements vscode.Disposable {
         width: Number(m.width),
       });
     } else if (m.type === "page") {
-      this.paged.fire({ width: Number(m.width), state: String(m.state) });
+      this.paged.fire({ width: Number(m.width), state: String(m.state), status: String(m.status) });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
