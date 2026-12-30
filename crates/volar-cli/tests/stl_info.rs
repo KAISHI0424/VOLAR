@@ -451,6 +451,10 @@ fn ellipsoid_converges_at_second_order() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2977: the last note where solids overlap.
+const ADVICE: &str = "volar stl: note: OpenFOAM's snappyHexMesh joins solids that overlap; for a \
+                      mesher that wants one closed surface join them in CAD first";
+
 /// T2563: the pairs of solids that overlap, by the notes on stderr.
 fn overlaps(name: &str, args: &[&str]) -> Vec<(String, String)> {
     let dir = scratch(&format!("over-{name}"));
@@ -458,10 +462,15 @@ fn overlaps(name: &str, args: &[&str]) -> Vec<(String, String)> {
     let (_, err, code) = run_stl(&runs_dir(), name, args, &out);
     assert_eq!(code, 0, "{name}: {err}");
     std::fs::remove_dir_all(&dir).unwrap();
-    let notes: Vec<&str> = err
+    let mut notes: Vec<&str> = err
         .lines()
         .skip_while(|l| !l.starts_with("volar stl: note: "))
         .collect();
+    // T2977: after any pair, once, what a mesher does with them.
+    if !notes.is_empty() {
+        assert_eq!(notes.pop(), Some(ADVICE), "{name}");
+        assert!(!notes.is_empty(), "{name}");
+    }
     notes
         .iter()
         .map(|l| {
@@ -504,6 +513,53 @@ fn overlaps_by_points(c: &CaseSolids) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// T2977: the numbers of docs/stl-export.md, "Solids that cross": the volume of
+/// the tail and the fin joined, from their formula, and the box without the
+/// cells that OpenFOAM made.
+#[test]
+fn the_page_on_solids_that_cross() {
+    let page = volar_testdata::doc_text("docs/stl-export.md");
+    let part = page.split("## Solids that cross\n").nth(1).unwrap();
+    let part = part.split("\n## ").next().unwrap();
+    let line = part.split("$ volar stl ").nth(1).unwrap().lines().next();
+    let args: Vec<&str> = line.unwrap().split(' ').collect();
+    let dir = scratch("cross");
+    let out = dir.join("tail.stl");
+    let [name, options @ .., "-o", _] = &args[..] else {
+        panic!("{args:?}")
+    };
+    let options = [options, &["--info"]].concat();
+    let (_, err, code) = run_stl(&runs_dir(), name, &options, &out);
+    assert_eq!(code, 0, "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let solids = info(&err);
+    let names: Vec<&str> = solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["STAB", "FIN"]);
+    // The fin stands on the tail's middle, both 12 % thick on a chord of 0.4:
+    // half the tail's thickness times the fin's whole one, along the chord.
+    let half = |x: f64| {
+        let p = 0.2969 * x.sqrt() - 0.126 * x - 0.3516 * x.powi(2) + 0.2843 * x.powi(3);
+        0.4 * 0.6 * (p - 0.1015 * x.powi(4))
+    };
+    const N: usize = 100_000;
+    let square = |k: usize| half((k as f64 + 0.5) / N as f64).powi(2);
+    let shared = 2.0 * 0.4 * (0..N).map(square).sum::<f64>() / N as f64;
+    let both: f64 = solids.iter().map(|s| s.volume).sum();
+    let mut rows = part.lines().filter(|l| l.starts_with("| `STAB`"));
+    for (volume, removed) in [
+        (solids[0].volume, 10.368 - 10.32758706),
+        (both - shared, 10.368 - 10.31773431),
+        (both - shared, 10.368 - 10.31773429),
+    ] {
+        let row = rows.next().unwrap();
+        assert!(
+            row.contains(&format!("| {volume:.5} | {removed:.5} | 1 |")),
+            "{row}"
+        );
+    }
+    assert!(part.contains(&format!("volumes add up to {both:.5}")));
 }
 
 #[test]
@@ -717,6 +773,10 @@ fn json_says_what_the_lines_say() {
                     word(&p[0]),
                     word(&p[1])
                 ));
+            }
+            // The object has the pairs alone.
+            if !list("overlaps").is_empty() {
+                lines.push(ADVICE.to_string());
             }
             // The note on collapsed triangles has the names as AVL gives them.
             let in_file = |l: &str| -> Option<String> {

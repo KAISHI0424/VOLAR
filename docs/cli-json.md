@@ -1462,7 +1462,7 @@ which prints the usual message there, nothing on standard output, and exits 1.
 | `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `edges` (the shortest and the longest edge of its triangles), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body), `nose` (the section of a surface whose nose has the longest edge: its number `section` and that `edge`, the longest along it that begins within the first percent of the chord; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
 | `skipped` | array | The surfaces and bodies that can't be meshed: `kind` (`surface` or `body`), `name` and `reason`. Those that `--skip` leaves out aren't listed |
 | `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
-| `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
+| `overlaps` | array | The names of each two solids whose insides overlap: `snappyHexMesh` joins them, and a mesher that wants one closed surface needs an empty list ([solids that cross](stl-export.md#solids-that-cross)) |
 | `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |
 
 ## When a run case can't be trimmed

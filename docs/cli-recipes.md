@@ -586,8 +586,10 @@ Fin is left out: section at line 234: section has no thickness
 the span is 134, not 3.4
 ```
 
-A tail that crosses the fin has to be joined with it in a CAD program or in
-the mesher first:
+A tail that crosses the fin has to be joined with it in a CAD program first,
+unless the mesher does it. OpenFOAM's `snappyHexMesh`
+[does](stl-export.md#solids-that-cross): for it, take the script's line with
+`overlaps` out.
 
 ```sh
 volar stl plane.avl --flat-thickness 0.12 --info --json | python3 check_mesh.py 15

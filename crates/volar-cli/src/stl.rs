@@ -335,13 +335,22 @@ fn written_airfoils<'a>(
     uses
 }
 
+/// What the overlap notes end with (T2977). snappyHexMesh v1912 meshed the
+/// crossing tail and fin of `plane.avl` so (docs/stl-export.md).
+pub const OVERLAP_ADVICE: &str = "volar stl: note: OpenFOAM's snappyHexMesh joins solids that \
+     overlap; for a mesher that wants one closed surface join them in CAD first\n";
+
 /// The notes `volar stl --info` ends with (task T2563): a line per pair of
-/// solids that overlap ([`overlaps`]).
+/// solids that overlap ([`overlaps`]), and after any [`OVERLAP_ADVICE`].
 pub fn overlap_lines(c: &CaseSolids) -> String {
-    overlaps(c)
-        .iter()
+    let pairs = overlaps(c);
+    let mut text: String = (pairs.iter())
         .map(|[a, b]| format!("volar stl: note: {a} and {b} overlap\n"))
-        .collect()
+        .collect();
+    if !pairs.is_empty() {
+        text.push_str(OVERLAP_ADVICE);
+    }
+    text
 }
 
 /// The pairs of solids whose insides overlap
