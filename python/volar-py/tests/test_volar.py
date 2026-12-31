@@ -6394,6 +6394,74 @@ def test_at_cl_equals_the_cli(tmp_path, held):
             call([0.0], polars=polars, at_cl=math.nan)
 
 
+@pytest.mark.parametrize("held", [False, True])
+def test_at_speed_equals_the_cli(tmp_path, held):
+    """T3809: `at_speed=` gives what `volar stall --at-speed` does, a dict for
+    one speed and a list for a list, and `at_cl=` finds the same state."""
+    import numpy as np
+
+    runs = RUNS
+    for name in ("vanilla.avl", "vanilla.run", "sd7037.dat"):
+        shutil.copy(runs / name, tmp_path / name)
+    shutil.copy(ROOT / "tests" / "data" / "polars" / "stall.csv", tmp_path / "stall.csv")
+    (tmp_path / "vanilla.polars").write_text("Wing, 1, stall.csv\nWing, 2, stall.csv\n")
+    path, degrees = tmp_path / "vanilla.avl", [-6.0, 0.0, 6.0, 12.0, 15.0]
+    flags = ["--cm-zero=elevator", "--induced-drag"] if held else ["--control=elevator=0"]
+    given = {"cm_zero": "elevator", "induced_drag": True} if held else {"controls": {"elevator": 0.0}}
+
+    def mine(**asked):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return volar.stall_polar(path, degrees, **asked, **given)
+
+    def cli(option):
+        args = ["stall", path, "--alpha=" + ",".join(map(str, degrees)), option, *flags]
+        run = subprocess.run([VOLAR, *args, "--json"], capture_output=True, text=True, check=True)
+        return json.loads(run.stdout)["at_speed"]
+
+    speeds = [60.0, 36.0, 20.0]
+    want = cli("--at-speed=60,36,20")
+    got = mine(at_speed=speeds)
+    assert "at_CL" not in got and "at_speed" not in mine()
+    got = got["at_speed"]
+    assert [at["alpha"] is None for at in got] == [False, False, True]
+    for at, of_cli, speed in zip(got, want, speeds):
+        assert at.keys() == of_cli.keys() and at["speed"] == speed
+        # 2 m g / (rho V^2 S) of vanilla.run's mass 100, g 10 and density 0.2.
+        assert at["CL"] == pytest.approx(2 * 100 * 10 / (0.2 * speed**2 * 9), rel=1e-14)
+        for key, value in of_cli.items():
+            assert at[key] == (pytest.approx(value, rel=1e-13, abs=1e-13) if isinstance(value, float) else value), key
+        assert mine(at_speed=speed)["at_speed"] == at
+        lift = mine(at_cl=at["CL"])["at_CL"]
+        assert lift == {k: v for k, v in at.items() if k != "speed"}
+    assert mine(at_speed=np.array(speeds))["at_speed"] == got == mine(at_speed=tuple(speeds))["at_speed"]
+    assert mine(at_speed=[36.0])["at_speed"] == [got[1]]
+    both = mine(at_speed=36.0, at_cl=[0.3, 0.5])
+    assert (both["at_speed"], len(both["at_CL"])) == (got[1], 2)
+    # What it refuses.
+    for wrong, why in [
+        (0.0, "at_speed: 0: a speed must be above zero"),
+        ([30.0, -2.5], "at_speed: -2.5: a speed must be above zero"),
+        ([], "the list of speeds at_speed is empty"),
+        (math.nan, "at_speed must be finite"),
+    ]:
+        with pytest.raises(ValueError, match=f"^{re.escape(why)}$"):
+            mine(at_speed=wrong)
+    for several, name in [({"controls": {"flap": [0.0, 10.0]}}, "deflection of flap"), ({"cg": [0.5, 0.6]}, "cg")]:
+        with pytest.raises(ValueError, match=f"^at_speed needs one {name}: "):
+            volar.stall_polar(path, degrees, at_speed=36.0, **several)
+    # A run case without a weight, and no mass file.
+    text = (tmp_path / "vanilla.run").read_bytes().decode("latin-1")
+    lines = [line for line in text.splitlines() if not re.match(r" *(mass|grav\.acc\.) *=", line)]
+    (tmp_path / "vanilla.run").write_bytes("\n".join(lines).encode("latin-1"))
+    with pytest.raises(ValueError) as told:
+        mine(at_speed=36.0)
+    assert str(told.value) == (
+        "at_speed: the lift of level flight needs the airplane's mass and gravity: run case 1 of "
+        f"{tmp_path / 'vanilla.run'} has no mass and no gravity above zero and there is no mass file {tmp_path / 'vanilla.mass'}"
+    )
+
+
 def test_several_lifts_equal_the_cli(tmp_path):
     """T3756: `at_cl=[..]` gives the list of `volar stall --at-cl A,B,...`, each
     entry that of its lift alone; a list of one stays a list."""

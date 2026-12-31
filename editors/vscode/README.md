@@ -35,7 +35,8 @@ and [the others](https://github.com/KAISHI0424/VOLAR/blob/main/docs/README.md).
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image), and turns the view to it when it is out
-of sight; a section's chord line is also marked on its surface; clicking a surface jumps to its
+of sight; a section's chord line is also marked on its surface, with its number and
+airfoil at the leading edge; clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk. A surface
 without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
@@ -211,7 +212,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   variable's other lines.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
-  keeping the `.run` columns. On a `DESIGN` name it renames that design's
+  keeping the `.run` columns. The flap lines of the `.polars` file beside
+  them follow, and the name can be renamed there too. On a `DESIGN` name it renames that design's
   lines, unless the new name would change how AVL groups them. On a sweep
   file's `path` value it renames the control or design in the model and in
   every `path` of the sweep file. On a `Run case N:` title it renames
@@ -512,6 +514,11 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
+**Take each case by itself** appears where a run case that can't be trimmed
+keeps others from trimming, as in one session of AVL: pressed, the plot finds
+every case's roots from a session of its own (`volar modes --fresh`). After
+**VOLAR: Show Modes** the error above the tables has **Take this case by itself**.
+
 **Its sweep box** draws the curves of one run case's modes over a range
 (`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
 of gravity (the case trimmed again at each place), or the gain of a damper from
@@ -623,7 +630,9 @@ lines to it from both axes and its profile drag and moment beside it. The curve
 with the elevator holding the moment gets its own. Where no angle solved carries
 the lift, the words above the plot say why. Several, such as `0.4, 0.6, 0.8` for
 several speeds, get a dot each and one label with their angles; the drag and the
-moment of each stand above the plot.
+moment of each stand above the plot. **speed** beside it takes the speeds
+themselves, as `volar stall --at-speed` does: the lift coefficient is then that of
+level flight, from the run case's or the mass file's mass, gravity and density.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
@@ -768,7 +777,9 @@ either way as the strip furthest past it, at least 0.05.
 **Angle past stall:** with the section polars on, how many degrees each strip's
 angle is past its section's stall angle: red strips are stalled, white is at
 the largest lift and blue below it, grey has no polar. The `auto` range reaches
-as far either way as the strip furthest past it, at least 2 degrees.
+as far either way as the strip furthest past it, at least 2 degrees. The label
+of the strip under the mouse adds its stall margin, with the sign it has in the
+results panel, and says when its polar is made up at that angle.
 
 **Delta Cp:**
 
@@ -820,6 +831,10 @@ parameters that change and the outputs to write.
 
 **Marks and quick fixes:**
 
+- **Make all N sure fixes**, beside a mark's own quick fix, does it for every mark
+  that has one right answer, and leaves the choices. It is VS Code's **Fix All**
+  too: `"editor.codeActionsOnSave": { "source.fixAll": "explicit" }` in the settings
+  does it on every save. `.polars` files have it as well.
 - The text editor also marks, each on its line, what `volar sweep` would
   refuse: an output column or sensitivity it does not know, a parameter
   path the model does not have, more points than max_points, and a derived
@@ -829,7 +844,8 @@ parameters that change and the outputs to write.
   under that parameter in the form); an unknown column's or
   parameter's quick fix offers the nearest known names (first the one the
   message means, whatever its case or everyday word), and the Mach
-  warning's removes those values from a `values` list.
+  warning's removes those values from a `values` list. In the sweep editor a
+  "Use NAME" button beside such a name takes the only near one.
 - Every refused parameter and `[[derived]]` table is marked at once, each with
   its own fix, and a misspelt key or table name gets a quick fix to the nearest
   one the file accepts. A model, mass or run name whose file doesn't read gets a
@@ -952,7 +968,10 @@ Its buttons:
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). The **range** row under it gives each
   column's lowest and highest number, and a click there marks their rows (▼ and
-  ▲) and their dots in the plot. A dot or a row number opens that row of
+  ▲) and their dots in the plot. The filter box keeps the rows whose numbers fit
+  (`CL > 0.5`, `Mach = 0.3`, `row <= 10`, several with spaces between), or whose
+  error holds a word (`error` for every failed row): the table, the plot, the range and the
+  copies then have these alone. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.
@@ -981,7 +1000,8 @@ Its buttons:
   greatest value, as `volar sweep --best`: "at Mach = 0.3, CDff is least at
   alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
   like, and with **Open row**. The plot has a larger ring at each point found
-  when it shows that output.
+  when it shows that output, and a dashed one where the parabola through that
+  row and the two beside it turns (`volar sweep --best --between`).
 - **Sensitivities** lists the dimensions of the model (chords, positions, twists
   and the like) that an output changes most with, and by how much it and the
   other outputs change for one percent more of each. Picking another output

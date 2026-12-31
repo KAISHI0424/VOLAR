@@ -17,6 +17,10 @@
   "status": "loaded",
   "surfaces": [
     {
+      "airfoils": [
+        "sd7037.dat",
+        "sd7037.dat"
+      ],
       "boundLegs": [
         [
           [
@@ -4067,6 +4071,10 @@
       ]
     },
     {
+      "airfoils": [
+        "sd7037.dat",
+        "sd7037.dat"
+      ],
       "boundLegs": [
         [
           [
@@ -8117,6 +8125,10 @@
       ]
     },
     {
+      "airfoils": [
+        null,
+        null
+      ],
       "boundLegs": [
         [
           [
@@ -9695,6 +9707,10 @@
       ]
     },
     {
+      "airfoils": [
+        null,
+        null
+      ],
       "boundLegs": [
         [
           [
@@ -11273,6 +11289,10 @@
       ]
     },
     {
+      "airfoils": [
+        null,
+        null
+      ],
       "boundLegs": [
         [
           [

@@ -29,6 +29,8 @@ pub struct CarriedAt {
 pub struct AtLift {
     /// The lift coefficient.
     pub cl: f64,
+    /// The speed whose level flight needs it, with `--at-speed` (T3788).
+    pub speed: Option<f64>,
     /// The state, or a message.
     pub found: Result<CarriedAt, String>,
 }
@@ -150,9 +152,10 @@ impl AtLift {
     /// The line for stderr; `control` holds the moment.
     #[must_use]
     pub fn line(&self, control: Option<&str>) -> String {
-        let cl = self.cl;
+        let speed = self.speed.map(|v| format!("at speed {v}: "));
+        let cl = format!("{}CL {:.4}", speed.unwrap_or_default(), self.cl);
         let at = match &self.found {
-            Err(why) => return format!("CL {cl:.4}: {why}"),
+            Err(why) => return format!("{cl}: {why}"),
             Ok(at) => at,
         };
         let held = control
@@ -168,7 +171,7 @@ impl AtLift {
         let cm = format!("{:.5}", at.cm);
         let cm = if cm == "-0.00000" { &cm[1..] } else { &cm };
         format!(
-            "CL {cl:.4} at alpha {:.4} deg{}: CDvis {:.5}{}, Cm {cm}, {stalled}",
+            "{cl} at alpha {:.4} deg{}: CDvis {:.5}{}, Cm {cm}, {stalled}",
             at.alpha.to_degrees(),
             held.unwrap_or_default(),
             at.cdvis,
@@ -177,9 +180,18 @@ impl AtLift {
     }
 
     /// Its JSON, angles in degrees: only `CL`, a null `alpha` and the
-    /// `message` where no state carries the lift.
+    /// `message` where no state carries the lift; and the `speed`.
     #[must_use]
     pub fn json(&self) -> Value {
+        let mut v = self.state_json();
+        if let Some(speed) = self.speed {
+            v["speed"] = number(speed);
+        }
+        v
+    }
+
+    /// [`Self::json`] without the speed.
+    fn state_json(&self) -> Value {
         let at = match &self.found {
             Err(why) => return json!({"CL": number(self.cl), "alpha": null, "message": why}),
             Ok(at) => at,
@@ -245,6 +257,7 @@ mod tests {
             };
             let line = AtLift {
                 cl: 0.5,
+                speed: None,
                 found: Ok(at),
             }
             .line(Some("elevator"));

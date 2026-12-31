@@ -73,3 +73,94 @@ fn x_and_n_are_the_commands_with_polars() {
     assert!(off(&modes(&[])) > 1e-2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3771: `--polars FILE` is the `PO` switch turned on before the first
+/// keystroke: the text after OPER's first prompt is, byte for byte, the one
+/// after the prompt that `PO` in the `O` menu comes back to; also with the file
+/// in a folder of its own, beside another one of the model's name, and after `LOAD`.
+#[test]
+fn the_option_is_the_switch_from_the_start() {
+    let dir = std::env::temp_dir().join(format!("volar-replay-opt-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("wind-tunnel")).unwrap();
+    for name in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for (name, to) in [
+        ("test.run", "test.run"),
+        ("test.polars", "test.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+        ("stall.polars", "wind-tunnel/other.polars"),
+        ("stall.csv", "wind-tunnel/stall.csv"),
+    ] {
+        std::fs::copy(data.join(name), dir.join(to)).unwrap();
+    }
+    let run = |keys: &str, more: &[&str]| {
+        std::fs::write(dir.join("s.keys"), keys).unwrap();
+        let mut c = Command::cargo_bin("volar").unwrap();
+        c.current_dir(&dir).args(["replay", "test.avl", "s.keys"]);
+        let out = c.args(more).output().unwrap();
+        let [text, said] = [out.stdout, out.stderr].map(|b| String::from_utf8(b).unwrap());
+        (out.status.code().unwrap(), text, said)
+    };
+    let rest = "x\n\nmode\nn\n\nquit\n";
+    let text = |keys: &str, more: &[&str]| {
+        let (code, text, said) = run(keys, more);
+        assert_eq!((code, &*said), (0, ""), "{keys:?} {more:?}");
+        text
+    };
+    let plain = text(&format!("oper\n{rest}"), &[]);
+    let switched = text(&format!("oper\no\npo\n\n{rest}"), &[]);
+    let own = text(&format!("oper\n{rest}"), &["--polars", "test.polars"]);
+    let prompt = "c>  ";
+    let after = |text: &str| {
+        let at = text.find(prompt).unwrap() + prompt.len();
+        (text[..at].to_string(), text[at..].to_string())
+    };
+    let (menu, solved) = after(&own);
+    assert_eq!(menu, after(&plain).0);
+    assert_eq!(menu, after(&switched).0);
+    assert!(solved.contains("CDvis =   0.01") && solved.contains("mode 1:"));
+    assert!(
+        switched.ends_with(&format!("{prompt}{solved}")),
+        "{switched}"
+    );
+    assert_ne!(solved, after(&plain).1);
+
+    // Another file than the model's own, which the switch reads.
+    let other = ["--polars", "wind-tunnel/other.polars"];
+    let elsewhere = text(&format!("oper\n{rest}"), &other);
+    assert_ne!(elsewhere, own);
+    std::fs::copy(data.join("stall.polars"), dir.join("test.polars")).unwrap();
+    std::fs::copy(data.join("stall.csv"), dir.join("stall.csv")).unwrap();
+    let as_own = text(&format!("oper\no\npo\n\n{rest}"), &[]);
+    assert!(as_own.ends_with(&after(&elsewhere).1));
+
+    // The menu shows it on, and turns it off.
+    let shown = text("oper\no\n\n\nquit\n", &other);
+    assert!(shown.contains("    PO section polars in the forces (VOLAR):  T\n"));
+    let off = text(&format!("oper\no\npo\n\n{rest}"), &other);
+    assert!(off.ends_with(&after(&plain).1));
+    // It stays after the same model is read again.
+    let again = text(&format!("load test.avl\noper\n{rest}"), &other);
+    let tail = |t: &str| t[t.rfind(" Vortex Lattice Output").unwrap()..].to_string();
+    assert_eq!(tail(&again), tail(&elsewhere));
+
+    // Refused before the first keystroke.
+    std::fs::write(dir.join("bad.polars"), "Wing, 9, stall.csv\n").unwrap();
+    for (more, code, why) in [
+        (&["--polars", "none.polars"][..], 1, "none.polars: "),
+        (&["--polars", "bad.polars"], 1, "bad.polars: line 1: "),
+        (
+            &["--polars", "test.polars", "--check", "s.keys"],
+            2,
+            "'--check",
+        ),
+    ] {
+        let (got, text, said) = run("oper\n\nquit\n", more);
+        assert_eq!((got, &*text), (code, ""), "{more:?}: {said}");
+        assert!(said.contains(why), "{more:?}: {said}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

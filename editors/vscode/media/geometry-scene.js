@@ -845,6 +845,23 @@ export function sectionLines(geometry, selection) {
     .flatMap(([le, te]) => [...le.slice(0, 3), ...te.slice(0, 3)]);
 }
 
+/**
+ * T3206: what stands at the leading edge of the section that `selection`
+ * picks, and where: `{text, at}` with its number as in the tree and its
+ * airfoil's name, on the file's own surface; null where nothing is marked.
+ */
+export function sectionLabel(geometry, selection) {
+  const line = sectionLines(geometry, selection);
+  if (line.length === 0) {
+    return null;
+  }
+  const own = geometry.surfaces.find((s) => s.source === selection.index);
+  // An older server names no airfoils.
+  const airfoil = own.airfoils?.[selection.section];
+  const what = airfoil === undefined ? "" : `: ${airfoil ?? "no airfoil"}`;
+  return { text: `Section ${selection.section + 1}${what}`, at: line.slice(0, 3) };
+}
+
 /** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
@@ -911,7 +928,9 @@ export function panelOfTriangle(panels, face) {
  * change from the compared run `other` (`{label, result}`), if any. T3104:
  * a surface without vortex elements, whose panels are its strips, has its
  * note there; T3649: for `cp`, of the side that the mouse is on (`lower` or
- * not). `null` for no such panel.
+ * not). T3719: with the angle past stall, the strip's stall margin as the
+ * results panel's table has it, and whether its polar is made up at its
+ * angle. `null` for no such panel.
  */
 export function panelLabel(geometry, result, coloured, index, panel, other = null, lower = false) {
   const quantity = coloured !== "cp" ? coloured : lower ? "cp_lower" : "cp_upper";
@@ -935,7 +954,9 @@ export function panelLabel(geometry, result, coloured, index, panel, other = nul
   const text = (x) => (Number.isFinite(x) ? String(Number(x.toPrecision(5))) : String(x));
   const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
   const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";
-  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}`;
+  const margin = quantity === "stall" && Number.isFinite(v) ? `, stall margin ${text(strip.stall_margin)} deg` : "";
+  const madeUp = quantity === "stall" && strip?.made_up === true ? ", on a made-up polar" : "";
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}${margin}${madeUp}`;
 }
 
 /**

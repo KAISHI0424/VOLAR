@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Runs what a branch changed the way GitHub's other machines see it (T3642).
 
-    tools/check_changes.py BASE [--logs DIR]
+    tools/check_changes.py [BASE] [--logs DIR]
 
-BASE is the commit the branch started from, such as `origin/main`. On Linux
+BASE is the commit the branch started from, such as `origin/main`; without one,
+the last commit that all of this passed on (T3789), which the file
+`volar-check-passed` in git's own folder names for every working tree. On Linux
 with glibc, first those that leave the files alone, in two rows side by side:
 
     musl         the changed Rust tests with musl's math library, which rounds
@@ -50,7 +52,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("VOLAR_CHECK_ROOT") or os.path.join(HERE, ".."))
 MUSL = "x86_64-unknown-linux-musl"
-USAGE = "usage: check_changes.py BASE [--logs DIR]"
+USAGE = "usage: check_changes.py [BASE] [--logs DIR]"
 # How cargo, pytest, node and VS Code's test program name a failed test.
 FAILED = re.compile(
     r"^test (.+?) (?:- should panic )?\.\.\. FAILED$|^    ([\w:]+)$"
@@ -67,6 +69,27 @@ def git(*args):
     if done.returncode:
         sys.exit(USAGE)
     return [os.fsdecode(name) for name in done.stdout.split(b"\0") if name]
+
+
+def passed():
+    """The file that names the last commit all parts passed on."""
+    done = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    if done.returncode:
+        sys.exit(USAGE)
+    return os.path.join(ROOT, done.stdout.rstrip("\n"), "volar-check-passed")
+
+
+def last_passed():
+    """That commit, which HEAD must hold: its tests and the changes since are then the branch's."""
+    try:
+        with open(passed(), encoding="ascii") as file:
+            commit = file.read().strip()
+    except FileNotFoundError:
+        sys.exit("no commit has passed here yet: name a BASE")
+    holds = subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=ROOT, stderr=subprocess.DEVNULL)
+    if holds.returncode:
+        sys.exit(f"the last commit that passed, {commit[:12]}, is not in this branch: name a BASE")
+    return commit
 
 
 def rust_tests():
@@ -151,12 +174,13 @@ def python_tests():
 
 def main(args):
     logs = None
-    if len(args) == 3 and args[1] == "--logs":
+    if len(args) in (2, 3) and args[-2] == "--logs":
         logs = os.path.abspath(args.pop())
         args.pop()
-    if len(args) != 1 or args[0].startswith("-"):
+    if len(args) > 1 or any(a.startswith("-") for a in args):
         sys.exit(USAGE)
-    base = args[0]
+    base = args[0] if args else last_passed()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, stdout=subprocess.PIPE, text=True).stdout
     changed = git("diff", "-z", "--name-only", "--no-renames", "--diff-filter=AM", f"{base}...HEAD", "--")
     if git("status", "-z", "--porcelain"):
         sys.exit("needs a working tree without changes")
@@ -164,6 +188,8 @@ def main(args):
         logs = tempfile.mkdtemp(prefix="volar-check-")
     os.makedirs(logs, exist_ok=True)
     own, readers = changed_tests(set(changed), rust_tests())
+    if not args:
+        print(f"since {base[:12]}, the last commit that passed", flush=True)
     print(f"{len(own)} changed tests, {len(readers)} that read a changed file", flush=True)
 
     # Its tests need no compiler of its own; build scripts ask for one.
@@ -235,6 +261,8 @@ def main(args):
     if failed:
         print(f"FAILED: {', '.join(failed)}")
         sys.exit(1)
+    with open(passed(), "w", encoding="ascii") as file:
+        file.write(head)
     print("all passed")
 
 

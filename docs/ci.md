@@ -82,7 +82,8 @@ Code.
 
 ## Before a pull request
 
-`tools/check_changes.py BASE` (T3642; BASE such as `origin/main`) finds the
+`tools/check_changes.py BASE` (T3642; BASE such as `origin/main`, without one the
+last commit that all of it passed on, T3789) finds the
 tests that a branch changed, and those that read a page it changed, and runs
 them on Linux as GitHub's other machines see them: with musl's math library,
 which rounds as Windows' and macOS' do, and with Windows' line ends. Then it

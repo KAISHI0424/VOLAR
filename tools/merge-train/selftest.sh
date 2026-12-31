@@ -101,6 +101,23 @@ git merge-base --is-ancestor main top || fail "top does not hold main"
 want=$({ echo '# Tasks'; row T1 'done x1'; row T2 'done y1'; row T4 todo; row T3 todo; row T5 'done main'; echo 'end'; })
 [ "$(cat TASKS.md)" = "$want" ] || fail "TASKS.md after main went in:
 $(cat TASKS.md)"
+# And by the branch's name alone (T3789), which needs no NOPUSH and no LOCAL.
+git checkout -q -b plan/top y1
+NOFETCH=1 NOREADME=1 "$here/cascade.sh" plan/top main > "$tmp/name.out" 2>&1 \
+  || fail "a branch: cascade.sh exited $?: $(cat "$tmp/name.out")"
+[ "$(cat "$tmp/name.out")" = "0 plan/top $(git rev-parse --short plan/top)" ] || fail "a branch: $(cat "$tmp/name.out")"
+[ "$(git rev-parse 'plan/top^{tree}')" = "$(git rev-parse 'top^{tree}')" ] || fail "a branch: another tree than by the file"
+: > "$tmp/empty.tsv"
+for wrong in no-such "$tmp/empty.tsv" "$tmp"; do
+  set +e
+  NOFETCH=1 NOREADME=1 "$here/cascade.sh" "$wrong" main > "$tmp/wrong.out" 2> "$tmp/wrong.err"
+  code=$?
+  set -e
+  [ "$code" -eq 1 ] && [ ! -s "$tmp/wrong.out" ] || fail "$wrong: exit $code, $(cat "$tmp/wrong.out")"
+done
+"$here/cascade.sh" no-such 2>&1 | grep -qx "cascade.sh: no-such is neither a train file with rows nor a local branch" \
+  || fail "the message for a name that is neither"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse plan/top)" ] || fail "a refused name moved the work tree"
 # A conflict outside TASKS.md stops the cascade with exit 2.
 git checkout -q -b z1 main
 echo z > x.txt && git add x.txt && git commit -q -m z1

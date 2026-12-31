@@ -178,7 +178,15 @@ fn the_root_plots_inputs_are_what_volar_gives() {
         let bytes = std::fs::read(&avl).unwrap();
         let text = volar_io::text::decode(&bytes).text.into_owned();
         let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
-        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None);
+        let answer = volar_lsp::run::roots(
+            Some(cli),
+            &avl,
+            &text,
+            None,
+            None,
+            (false, &[], false),
+            None,
+        );
         assert_eq!(answer["ok"], true, "{answer}");
         let mut result = answer["result"].clone();
         result["file"] = json!(format!("{name}.avl"));
@@ -281,7 +289,15 @@ fn the_yaw_damper_picture_s_inputs_are_what_volar_gives() {
     };
     kept(
         "roots",
-        volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None),
+        volar_lsp::run::roots(
+            Some(cli),
+            &avl,
+            &text,
+            None,
+            None,
+            (false, &[], false),
+            None,
+        ),
     );
     for (kind, servo, gain) in [
         ("damper", None, -0.0444),
@@ -498,7 +514,15 @@ fn the_animated_modes_inputs_are_what_volar_gives() {
             .text
             .into_owned();
         let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
-        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None, (false, &[]), None);
+        let answer = volar_lsp::run::roots(
+            Some(cli),
+            &avl,
+            &text,
+            None,
+            None,
+            (false, &[], false),
+            None,
+        );
         assert_eq!(answer["ok"], true, "{answer}");
         let mut run = answer["result"]["cases"][case - 1].clone();
         let modes = run["modes"].as_array().unwrap();

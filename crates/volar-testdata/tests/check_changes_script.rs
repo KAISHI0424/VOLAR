@@ -413,14 +413,92 @@ fn the_other_packages_failures() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T3789: without a BASE the script goes on from the last commit on which
+/// everything passed, whichever working tree that was in.
+#[test]
+fn from_the_last_commit_that_passed() {
+    let fail = "case $part in crlf) [ ! -e \"$FAIL\" ] || exit 1;; esac";
+    let dir = folder("last", &["pages/page.md"], &fail.replace("$FAIL", "fail"));
+    let repo = dir.join("repo");
+    std::fs::write(repo.join(".git/info/exclude"), "fail\n").unwrap();
+    let hash = |what: &str| {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(["rev-parse", what])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let refused = |want: &str| {
+        let (code, out, err) = script(&dir, &[]);
+        assert_eq!((code, &*out, &*err), (1, "", want));
+    };
+    refused("no commit has passed here yet: name a BASE\n");
+    // One that failed is not kept.
+    std::fs::write(repo.join("fail"), "").unwrap();
+    assert_eq!(script(&dir, &["first"]).0, 1);
+    refused("no commit has passed here yet: name a BASE\n");
+    std::fs::remove_file(repo.join("fail")).unwrap();
+    assert_eq!(script(&dir, &["first"]).0, 0);
+    let first = hash("HEAD");
+    // The next commit's change alone: the page's reader ran before.
+    let commit = |path: &str| {
+        write(&repo.join(path), "// next\n");
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "next"]);
+    };
+    commit("crates/one/tests/changed.rs");
+    let logs = dir.join("logs");
+    let (code, out, err) = script(&dir, &["--logs", logs.to_str().unwrap()]);
+    let said = format!(
+        "since {}, the last commit that passed\n1 changed tests, 0 that read a changed file\n\
+         musl: passed\ncrlf: passed\nsnapshots: passed\nall passed\n",
+        &first[..12]
+    );
+    assert_eq!((code, &*out, &*err), (0, &*said, ""));
+    assert!(logs.join("musl.txt").is_file());
+    // It is kept for the other working trees too, and nothing is new now.
+    let second = hash("HEAD");
+    let (_, out, _) = script(&dir, &[]);
+    let since = format!(
+        "since {}, the last commit that passed\n0 changed",
+        &second[..12]
+    );
+    assert!(out.starts_with(&since), "{out}");
+    let other = dir.join("other");
+    git(&repo, &["worktree", "add", "-q", other.to_str().unwrap()]);
+    let out = Command::new("python3")
+        .arg(workspace_root().join("tools/check_changes.py"))
+        .env("VOLAR_CHECK_ROOT", &other)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(said.starts_with(&since), "{said}");
+    // A branch without that commit asks for a BASE.
+    git(&repo, &["checkout", "-q", "first"]);
+    commit("crates/one/tests/other.rs");
+    let short = &second[..12];
+    refused(&format!(
+        "the last commit that passed, {short}, is not in this branch: name a BASE\n"
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn what_it_refuses() {
     let dir = folder("refuses", &["pages/page.md"], "true");
-    let usage = "usage: check_changes.py BASE [--logs DIR]\n";
+    let usage = "usage: check_changes.py [BASE] [--logs DIR]\n";
     for args in [
-        &[][..],
-        &["first", "second"],
-        &["--logs", "a"],
+        &["first", "second"][..],
+        &["first", "second", "--logs", "a"],
         &["first", "--logs"],
         &["--help"],
         &["no-such-commit"],

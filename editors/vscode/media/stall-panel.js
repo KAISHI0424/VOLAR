@@ -53,6 +53,8 @@ const cg = element("cg");
 
 /** T3751: the lift coefficient whose angle is looked for ("" none). */
 const atCl = element("atCl");
+/** T3813: the speeds whose angle is looked for ("" none). */
+const atSpeed = element("atSpeed");
 
 /** T3466: whether the polars are carried on past their last angles. */
 const extend = element("extend");
@@ -93,6 +95,7 @@ const again = () =>
     deflections: deflections.value,
     cg: cg.value,
     atCl: atCl.value,
+    atSpeed: atSpeed.value,
     extendPolars: extend.checked,
     refine: refine.checked,
   });
@@ -100,6 +103,7 @@ add("options", "again", "Run again", "Solve the angles again, after an edit", ag
 angles.addEventListener("change", again);
 cg.addEventListener("change", again);
 atCl.addEventListener("change", again);
+atSpeed.addEventListener("change", again);
 extend.addEventListener("change", again);
 refine.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
@@ -282,6 +286,7 @@ function draw() {
   angles.value = message?.alphas ?? "";
   cg.value = message?.cg ?? "";
   atCl.value = message?.atCl ?? "";
+  atSpeed.value = message?.atSpeed ?? "";
   extend.checked = message?.extendPolars === true;
   refine.checked = message?.refine === true;
   chooseHolder();
@@ -342,6 +347,7 @@ function draw() {
     within: texts(".stops-text").join(""),
     cg: cg.value,
     atCl: atCl.value,
+    atSpeed: atSpeed.value,
     carried: texts(".carried-text"),
     marks: plot.querySelectorAll("circle.carried").length,
     extendPolars: extend.checked,

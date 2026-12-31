@@ -1139,6 +1139,9 @@ lift (or upside down their least), with `--cm-zero` the control's deflection,
 `trim`, and `message`, null. Where no angle carries it there are only `CL`, `alpha`,
 null, and `message`, which says why. With several lifts (T3753) `at_CL` is a list of
 such objects, in the order given.
+`--at-speed` also gives `at_speed` (T3788), in the same places: such an object, or a
+list of them for several speeds, with the `speed` asked for too; its `CL` is that of
+level flight there, and the polars are read at that speed's Reynolds numbers (T3808).
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing
@@ -1367,7 +1370,12 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766) and `left_out` (T3324) when there is one (schema
+run's `no_wake_lag` (T2766), `left_out` (T3324), `idle_fast`, `extended_polars`
+and `no_flap_table` (T3794) when there is one. `moved_by_cores` (T3794) is there
+where `volar sweep` notes on stderr that the vortex cores of a wake move the
+neutral point under a column of the short period: the `point`, always 1, and the
+`case`, `pairs`, `neutral_point`, `without_cores` and `shift` of the same key of
+`volar modes --json` (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

@@ -198,7 +198,8 @@ export function rollAxis(curve, name) {
  * and stands in `peak`, or in `first` where it is that peak's; `given` is the
  * largest at the angles themselves. T3751, T3757: `carried` are the states that
  * carry the lifts asked for (`--at-cl`), `{CL, alpha, CDvis, CDind, Cm}` each,
- * without those that no angle has. T3735: `fineGlide` is the best glide between
+ * without those that no angle has, and T3813: `flown` those of the speeds asked
+ * for (`--at-speed`), with the `speed` too. T3735: `fineGlide` is the best glide between
  * the angles, `{alpha, glide}`, or null. T3058: `flaps` are the curves of `turned`,
  * {@link flapCurves}. Null when there are no states.
  */
@@ -289,15 +290,17 @@ export function stallCurve(result, trimmed = null, turned = null) {
     rollsDown: number(result.autorotation_down_from),
     held,
     carried: carriedAt(result.at_CL),
+    flown: carriedAt(result.at_speed),
     flaps: turned === null ? [] : flapCurves(turned),
   };
 }
 
-/** T3751: the states of the answer's `at_CL`, one or a list, without the lifts that no angle carries. */
+/** T3751: the states of the answer's `at_CL` (T3813: or `at_speed`), one or a list, without the lifts that no angle carries. */
 const carriedAt = (asked) =>
   (Array.isArray(asked) ? asked : [asked])
     .filter((at) => number(at?.CL) !== null && number(at.alpha) !== null)
-    .map(({ CL, alpha, CDvis, CDind, Cm }) => ({
+    .map(({ speed, CL, alpha, CDvis, CDind, Cm }) => ({
+      ...(speed === undefined ? {} : { speed }),
       CL,
       alpha,
       CDvis: number(CDvis),
@@ -359,14 +362,20 @@ export const carriedText = (at, holds = false) => {
     .map(([name, v]) => `${name} ${short(v, 3)}`);
   return `${SHORT.peak(at)}${more.length === 0 ? "" : `: ${more.join(", ")}`}`;
 };
-/** T3757: that of one, or the angles of several, then their angles alone for a narrow plot; `holds` with Cm at zero. */
+/**
+ * T3757: that of one, or the angles of several, then their angles alone for a
+ * narrow plot; `holds` with Cm at zero. T3813: with the speeds where they were asked for.
+ */
 export const carriedTexts = (states, holds = false) => {
+  const flown = states[0].speed !== undefined;
   const all = (key) => states.map((at) => short(at[key], 4)).join(", ");
   const angles = `${all("alpha")} deg`;
   const texts =
     states.length === 1
-      ? [carriedText(states[0], holds), SHORT.peak(states[0])]
-      : [`CL ${all("CL")} at ${angles}`, angles];
+      ? [carriedText(states[0], holds), SHORT.peak(states[0])].map((words) =>
+          flown ? `speed ${all("speed")}: ${words}` : words,
+        )
+      : [flown ? `speed ${all("speed")} at ${angles}` : `CL ${all("CL")} at ${angles}`, angles];
   return holds ? texts.map((words) => `held: ${words}`) : texts;
 };
 /** T3733: the best glide, and its angle. */
@@ -498,7 +507,7 @@ export function labelSpot(want, width, box, lines, others) {
  * where they leave less lift, the largest between them has a ring too. T3489:
  * the largest lift between the angles has a dot in its ring, for it is no state
  * of the lines. T3751: the state that carries the lift asked for
- * (`curve.carried`, and those of the curve in trim) has a full dot, with thin
+ * (`curve.carried`, `curve.flown`, and those of the curve in trim) has a full dot, with thin
  * lines to it from the lift and to its angle. T3058: the curves of a control's deflections (`curve.flaps`) are
  * lines with their deflection at the end, their states in `points` with `flap`,
  * the curve's index.
@@ -753,8 +762,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       [at, box.bottom],
     ]);
   // T3751, T3757: the lifts asked for, on the curve and on the one in trim, and the lines from the axes to them.
-  const reached = [curve, held].map((one) => (one?.carried ?? []).filter((at) => summit(at) !== null));
-  const dots = reached.flat().map(summit);
+  const reached = [curve, held].flatMap((one) =>
+    [one?.carried ?? [], one?.flown ?? []].map((states) => ({
+      states: states.filter((at) => summit(at) !== null),
+      holds: one === held,
+    })),
+  );
+  const dots = reached.flatMap(({ states }) => states.map(summit));
   const guides = dots.flatMap(({ x, y }) => [
     [
       [box.left, y],
@@ -876,7 +890,6 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   // T3751: right of the lines down to their angles, the one below the other.
   const beyondDots = Math.max(...dots.map((at) => at.x)) + 8;
   reached
-    .map((states, k) => ({ states, holds: k === 1 }))
     .filter(({ states }) => states.length > 0)
     .forEach(({ states, holds }, k) => {
       // Of several, under the one furthest right.

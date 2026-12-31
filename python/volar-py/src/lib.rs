@@ -1073,6 +1073,7 @@ impl Prepared {
             also_held: true,
             refine,
             at_cl: &at_cl.0,
+            at_speed: &[],
         };
         let states = match (&deflections, &xyz_ref) {
             (None, None) => vec![(String::new(), point)],
@@ -1561,6 +1562,7 @@ fn stall_tables(
         let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
         let notes = [
             table.clamp_note(),
+            table.speed_clamp_note(),
             table.bare_flap_note(),
             table.spin_note(&degrees),
             table.held_line(),
@@ -1981,8 +1983,7 @@ fn refined_items(
 }
 
 /// With `at_cl=` in `d` the state that carries that lift (T3750), as `volar
-/// stall --at-cl --json` has it, or a `list` of them (T3756). `angle` turns
-/// radians to the caller's unit.
+/// stall --at-cl --json` has it, or a `list` of them (T3756).
 fn at_cl_item(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
@@ -1990,25 +1991,40 @@ fn at_cl_item(
     list: bool,
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<()> {
-    let all = table.at_cl.iter().map(|at| at_cl_dict(py, at, &angle));
+    at_lift_item(py, d, ("at_CL", &table.at_cl), list, angle)
+}
+
+/// The states of `at` as the item `key` of `d`, one or a `list` of them.
+/// `angle` turns radians to the caller's unit.
+fn at_lift_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    (key, at): (&str, &[volar_cli::stall_at_cl::AtLift]),
+    list: bool,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<()> {
+    let all = at.iter().map(|at| at_cl_dict(py, at, &angle));
     let mut all = all.collect::<PyResult<Vec<_>>>()?;
     match all.pop() {
         None => Ok(()),
-        Some(one) if !list => d.set_item("at_CL", one),
+        Some(one) if !list => d.set_item(key, one),
         Some(last) => {
             all.push(last);
-            d.set_item("at_CL", all)
+            d.set_item(key, all)
         }
     }
 }
 
-/// A lift asked for and the state that carries it, for [`at_cl_item`].
+/// A lift asked for and the state that carries it, for [`at_lift_item`].
 fn at_cl_dict<'py>(
     py: Python<'py>,
     at: &volar_cli::stall_at_cl::AtLift,
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<Bound<'py, PyDict>> {
     let of = PyDict::new(py);
+    if let Some(speed) = at.speed {
+        of.set_item("speed", speed)?;
+    }
     of.set_item("CL", at.cl)?;
     match &at.found {
         Ok(at) => {
@@ -3685,6 +3701,29 @@ fn lifts(at_cl: Option<Alphas>) -> PyResult<(Vec<f64>, bool)> {
     Ok((lifts, list))
 }
 
+/// The speeds of `at_speed=` (T3809) as [`lifts`] takes `at_cl=`; a
+/// ValueError for one that is not above zero too, as `volar stall
+/// --at-speed` refuses it.
+fn speeds(at_speed: Option<Alphas>) -> PyResult<(Vec<f64>, bool)> {
+    let (speeds, list) = match at_speed {
+        None => (Vec::new(), false),
+        Some(Alphas::One(v)) => (vec![v], false),
+        Some(Alphas::Many(all)) if all.is_empty() => {
+            return Err(PyValueError::new_err(
+                "the list of speeds at_speed is empty",
+            ));
+        }
+        Some(Alphas::Many(all)) => (all, true),
+    };
+    all_finite(speeds.iter().map(|v| ("at_speed", *v)))?;
+    match speeds.iter().find(|v| **v <= 0.0) {
+        Some(v) => Err(PyValueError::new_err(format!(
+            "at_speed: {v}: a speed must be above zero"
+        ))),
+        None => Ok((speeds, list)),
+    }
+}
+
 /// `volar.stall_polar`'s `cg`: one place, or several (T3465).
 #[derive(FromPyObject)]
 enum Places {
@@ -3886,7 +3925,12 @@ fn strip_polars<'py>(
 /// `refined_stops` and `alpha_refined_stops`. `at_cl=0.8` is `volar stall
 /// --at-cl 0.8`: the angle that carries this lift, with the drag and the
 /// moment there, as the dict `at_CL` of `Prepared.stall`, in degrees, or a
-/// list of them for a list of lifts; not in the tables below. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// list of them for a list of lifts; not in the tables below. `at_speed=30`
+/// is `volar stall --at-speed 30`: the same at the lift coefficient of level
+/// flight at that speed (at the run case's bank angle), from the mass, gravity
+/// and density of the run case or the mass file and in the mass file's units,
+/// as the item `at_speed` with the `speed`; its polars are read at that speed's
+/// Reynolds numbers. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall
@@ -3900,7 +3944,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3922,6 +3966,7 @@ fn stall_polar<'py>(
     extend_polars: bool,
     refine: bool,
     at_cl: Option<Alphas>,
+    at_speed: Option<Alphas>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3935,6 +3980,7 @@ fn stall_polar<'py>(
     let numbers = [("mach", mach), ("beta", beta)];
     all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
     let at_cl = lifts(at_cl)?;
+    let at_speed = speeds(at_speed)?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
     let varied = several.next();
@@ -3948,6 +3994,7 @@ fn stall_polar<'py>(
         (autorotation != Rolls::None, "autorotation"),
         (induced_drag, "induced_drag"),
         (!at_cl.0.is_empty(), "at_cl"),
+        (!at_speed.0.is_empty(), "at_speed"),
     ];
     let one_only = one_only
         .into_iter()
@@ -4107,6 +4154,8 @@ fn stall_polar<'py>(
         );
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
+    let level = volar_cli::stall_at_speed::case_lifts(&at_speed.0, &m.case, case, &run_name)
+        .map_err(|e| PyValueError::new_err(e.replacen("--at-speed", "at_speed", 1)))?;
     let wanted = StallWanted {
         induced: induced_drag,
         damping,
@@ -4117,6 +4166,7 @@ fn stall_polar<'py>(
         also_held: true,
         refine,
         at_cl: &at_cl.0,
+        at_speed: &level,
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
@@ -4174,6 +4224,8 @@ fn stall_polar<'py>(
         refined_items(py, &d, &table, f64::to_degrees)?;
     }
     at_cl_item(py, &d, &table, at_cl.1, f64::to_degrees)?;
+    let level = ("at_speed", &table.at_speed[..]);
+    at_lift_item(py, &d, level, at_speed.1, f64::to_degrees)?;
     Ok(d)
 }
 

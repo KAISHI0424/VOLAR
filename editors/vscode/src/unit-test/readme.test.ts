@@ -879,6 +879,27 @@ test("T2472: README names the control rename", () => {
   );
 });
 
+// T3303: the README says what the dashed ring in a sweep's plot is.
+test("T3303: README names the ring between the rows", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(
+    readme.replace(/\s+/g, " "),
+    /a dashed one where the parabola through that row and the two beside it turns/,
+  );
+});
+
+// T3298: the README names the buttons for cases that another one spoils.
+test("T3298: README names the buttons for a case by itself", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.ok(readme.includes("**Take each case by itself**") && readme.includes("**Take this case by itself**"));
+});
+
+// T3074: the README names the side file's flap lines, which follow a rename.
+test("T3074: README names the flap lines of a control rename", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(readme.replace(/\s+/g, " "), /flap lines of the `\.polars` file beside them follow/);
+});
+
 // T2470: the README names the .avl CONTROL references into the .run file (T2469).
 test("T2470: README names the control references into the run file", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

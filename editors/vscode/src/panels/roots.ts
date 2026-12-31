@@ -5,7 +5,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
-import { ranPolars, ranWith, type ComparedRun, type RunAnswer } from "../commands/report";
+import { ranPolars, ranWith, trimsAlone, type ComparedRun, type RunAnswer } from "../commands/report";
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, beside, fileName, type PlotPlace } from "./plot";
@@ -71,6 +71,8 @@ export interface RootsDrawn {
   /** T2902: the lines from the compared run's roots, and the heading, which names it. */
   readonly moved: number;
   readonly title: string;
+  /** T3298: the button for each case by itself: "" not there, "off", or "on" pressed. */
+  readonly alone: string;
   /** T3285: a sweep's lines and the dots on them, and its boxes on show. */
   readonly curves: number;
   readonly dots: number;
@@ -118,6 +120,8 @@ export class RootsPanel extends PlotPanel {
   private compared: ComparedRun | undefined;
   /** The file shown. */
   private shownUri: string | undefined;
+  /** T3298: whether each run case of that file is taken by itself (`volar modes --fresh`). */
+  private alone = false;
 
   constructor(
     extensionUri: vscode.Uri,
@@ -134,6 +138,7 @@ export class RootsPanel extends PlotPanel {
 
   /** Finds every run case's roots of `uri` and draws them; T3288: with the curves of case `over` over its speed. */
   async show(uri: vscode.Uri, over?: number): Promise<RunAnswer | null> {
+    this.alone &&= uri.toString() === this.shownUri;
     return this.find(uri, over, () => this.open());
   }
 
@@ -182,6 +187,8 @@ export class RootsPanel extends PlotPanel {
         // T2867: what tells the cases of one title apart, by number.
         apart: Object.fromEntries([...apart].filter(([, text]) => text !== "")),
         moved: this.moved(),
+        // T3298: the button for each case by itself: none, not pressed or pressed.
+        alone: this.alone ? "on" : trimsAlone(answer.error) ? "off" : "",
         // T3166: the runs take section polars, so a sweep of the speed can trim each one.
         polars: ranPolars(answer) !== undefined,
         // T3285: what a damper can move.
@@ -288,7 +295,8 @@ export class RootsPanel extends PlotPanel {
     token = new vscode.CancellationTokenSource().token,
   ): Promise<RunAnswer | null> {
     await openForServer(vscode.Uri.parse(uri));
-    const params = { textDocument: { uri }, ...this.runOptions(), ...more };
+    const fresh = this.alone ? { fresh: true } : {};
+    const params = { textDocument: { uri }, ...this.runOptions(), ...fresh, ...more };
     return this.client.sendRequest<RunAnswer | null>("volar/roots", params, token);
   }
 
@@ -372,7 +380,10 @@ export class RootsPanel extends PlotPanel {
       }
     } else if (m.type === "drawn") {
       // A page restored after a reload says what it still shows.
-      this.shownUri ??= typeof m.uri === "string" ? m.uri : undefined;
+      if (this.shownUri === undefined) {
+        this.shownUri = typeof m.uri === "string" ? m.uri : undefined;
+        this.alone = m.alone === "on";
+      }
       this.drawn.fire({
         cases: Array.isArray(m.cases) ? m.cases.map(Number) : [],
         roots: Number(m.roots),
@@ -383,6 +394,7 @@ export class RootsPanel extends PlotPanel {
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
         moved: Number(m.moved),
+        alone: String(m.alone ?? ""),
         title: String(m.title ?? ""),
         curves: Number(m.curves),
         dots: Number(m.dots),
@@ -399,6 +411,9 @@ export class RootsPanel extends PlotPanel {
       });
     } else if (m.type === "again" && this.shownUri !== undefined) {
       void this.show(vscode.Uri.parse(this.shownUri));
+    } else if (m.type === "alone" && this.shownUri !== undefined) {
+      this.alone = !this.alone;
+      void this.find(vscode.Uri.parse(this.shownUri));
     } else if (m.type === "sweep" && this.shownUri !== undefined) {
       void this.sweep(this.shownUri, m);
     } else if (m.type === "eig" && this.shownUri !== undefined) {

@@ -246,9 +246,21 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
     const again = drawn();
-    editor.fillLagPairs(doc);
+    editor.pressFill(doc);
     await again;
-    assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
+    const paired = `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`;
+    assert.strictEqual(doc.getText(), paired);
+    // T3091: a misspelt column has one too, that spells it right.
+    const wrong = new vscode.WorkspaceEdit();
+    const at = doc.positionAt(paired.indexOf("roll.re"));
+    wrong.replace(file, new vscode.Range(at, at.translate(0, "roll.re".length)), "rol.re");
+    const misspelt = drawn();
+    await vscode.workspace.applyEdit(wrong);
+    await misspelt;
+    const right = drawn();
+    editor.pressFill(doc);
+    await right;
+    assert.strictEqual(doc.getText(), paired);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await removeFolder(dir);
   });
@@ -658,6 +670,57 @@ suite("sweep editor", () => {
     await editor.compareResults(doc, null);
     assert.deepStrictEqual(await stopped, kept);
   });
+  test("T3303: a dashed ring where the parabola through the best row turns", async function () {
+    if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-between-")));
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const uri = file.toString();
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`);
+    // CL = 1 - (alpha - 2.5)^2 / 4 at three angles, greatest in row 2.
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,-0.5625,\n2,0.9375,\n4,0.4375,\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the editor");
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const results = next(
+      editor.onDidReport,
+      (r) => r.type === "results-shown" && r.uri === uri && r.rows === 3,
+      30_000,
+      "the results",
+    );
+    assert.strictEqual(await editor.showResults(doc), true);
+    await results;
+    const summary = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === uri, 30_000, "the summary");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    await summary;
+    const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, "the best row");
+    editor.findBest(doc, "CL", "greatest", "");
+    const best = await found;
+    assert.ok(best.type === "best-rows");
+    assert.deepStrictEqual(best.lines, [
+      "CL is greatest at alpha = 2, in row 2: 0.9375; " +
+        "greatest between the rows at alpha = 2.5: 1 (parabola through rows 1, 2, 3)",
+    ]);
+    const saved = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved plot");
+    editor.savePlot(doc, vscode.Uri.file(path.join(dir, "best.svg")));
+    const plot = await saved;
+    assert.ok(plot.type === "plot-saved");
+    assert.strictEqual(plot.svg.match(/ class="reached best" /g)?.length, 1);
+    assert.strictEqual(plot.svg.match(/ class="reached best between" /g)?.length, 1);
+    await assertAsShown(editor, doc);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
   test("T1617: the results appear after a run", async function () {
     if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
       this.skip();
@@ -771,6 +834,38 @@ suite("sweep editor", () => {
       await markdown("results"),
       `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`,
     );
+    // T3077: the rows, the dots, the lines and the copy of a filter; all are back without it.
+    const filtered = async (text: string) => {
+      const done = shown("the filtered results", () => true);
+      editor.filterResults(doc, text);
+      const report = await done;
+      const saving = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the filtered plot");
+      const target = path.join(dir, `filtered-${text.length}.svg`);
+      assert.strictEqual(editor.savePlot(doc, vscode.Uri.file(target)), true);
+      await saving;
+      const svg = fs.readFileSync(target, "utf8");
+      const dots = [...svg.matchAll(/data-row="(\d+)"/g)].map((m) => Number(m[1]));
+      return { report, svg, dots, copied: await markdown("results") };
+    };
+    const before = { type: "results-shown", uri, rows: 6, lines: 2, caption };
+    const some = await filtered("Mach = 0.3  alpha > -99");
+    assert.deepStrictEqual(some.report, { ...before, rows: 3, lines: 1, filter: "3 of 6 rows fit the filter." });
+    assert.deepStrictEqual(some.dots, [2, 4, 6]);
+    assert.ok(some.svg.includes("out.csv: CL against alpha (Mach = 0.3 alpha &gt; -99)"), some.svg);
+    const theirs = lines.filter((_, k) => k % 2 === 1).map(row);
+    const heading = "### out.csv (Mach = 0.3 alpha > -99)\n\n";
+    assert.strictEqual(some.copied, `${heading}${row(head)}${rule(head.length)}${theirs.join("")}`);
+    const bad = await filtered("Mach >");
+    const why = 'Not filtered: "mach >" is no condition such as CL > 0.5.';
+    assert.deepStrictEqual(bad.report, { ...before, filter: why });
+    const back = await filtered("");
+    assert.deepStrictEqual(back.report, before);
+    for (const all of [bad, back]) {
+      assert.deepStrictEqual([...all.dots].sort(), [1, 2, 3, 4, 5, 6]);
+      assert.ok(all.svg.includes(">out.csv: CL against alpha</text>"), all.svg);
+      assert.strictEqual(all.copied, `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`);
+    }
+
     const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === uri, 30_000, "the points");
     assert.strictEqual(await editor.showPoints(doc), true);
     await previewed;
@@ -843,7 +938,9 @@ suite("sweep editor", () => {
       perMach,
       ["0", "0.3"].map((mach) => {
         const k = byCl.filter((i) => lines[i][1] === mach).pop() as number;
-        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}`;
+        // T3303: at the last alpha, where no parabola goes through three rows.
+        const alone = ", at an end of alpha: a wider range may have a greater value";
+        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}${alone}`;
       }),
     );
 

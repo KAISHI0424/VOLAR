@@ -360,7 +360,7 @@ fn the_options_that_read_a_file() {
         .chain(sweep)
         .collect();
     assert_eq!(read, want);
-    assert_eq!(refused.values().sum::<usize>(), 48, "{refused:?}");
+    assert_eq!(refused.values().sum::<usize>(), 49, "{refused:?}");
 }
 
 /// T3590: the options that read standard input print what they print of the

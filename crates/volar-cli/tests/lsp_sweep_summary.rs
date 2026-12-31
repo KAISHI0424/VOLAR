@@ -200,6 +200,7 @@ fn the_first_row_is_the_programs() {
 /// T2621: `volar/sweepBest` is `volar sweep --summary CSV --best COLUMN
 /// --json`, with and without `--greatest` and `--per`, on a CSV with a
 /// failed row and one whose value is NaN; each refusal is the program's.
+/// T3303: with `--between` where one parameter varies besides that of `--per`.
 #[test]
 fn the_best_rows_are_the_programs() {
     let dir = folder("best");
@@ -242,12 +243,12 @@ fn the_best_rows_are_the_programs() {
     // The rows of each answer without and with the changed CSV below, then
     // two refusals.
     let cases = [
-        ("CL", false, None, Some(1)),
-        ("CL", true, None, Some(1)),
-        ("CL", false, Some("alpha"), Some(3)),
-        ("CL", true, Some("rudder"), Some(2)),
-        ("CLx", false, None, None),
-        ("CL", false, Some("Mach"), None),
+        ("CL", false, None, Some(1), false),
+        ("CL", true, None, Some(1), false),
+        ("CL", false, Some("alpha"), Some(3), true),
+        ("CL", true, Some("rudder"), Some(2), true),
+        ("CLx", false, None, None, false),
+        ("CL", false, Some("Mach"), None, false),
     ];
     let mut seen = Vec::new();
     for changed in [false, true] {
@@ -275,11 +276,13 @@ fn the_best_rows_are_the_programs() {
             lines[2] = edit(&lines[2], &|k, c| if k == cl { "NaN" } else { c }.into());
             std::fs::write(&csv, lines.join("\n") + "\n").unwrap();
         }
-        for (column, greatest, per, rows) in cases {
+        for (column, greatest, per, rows, between) in cases {
             let mut args = vec!["sweep", "--summary", "out.csv", "--json", "--best", column];
             args.extend(greatest.then_some("--greatest"));
             args.extend(per.iter().flat_map(|p| ["--per", p]));
-            let printed = volar(&dir, &args);
+            let with = [&args[..], &["--between"]].concat();
+            assert_eq!(volar(&dir, &with).status.success(), between);
+            let printed = volar(&dir, if between { &with } else { &args });
             let stderr = String::from_utf8_lossy(&printed.stderr);
             let mut asked = json!({"column": column, "per": per});
             // Left out, `greatest` is false.
@@ -292,6 +295,7 @@ fn the_best_rows_are_the_programs() {
                 let best: Value = serde_json::from_slice(&printed.stdout).unwrap();
                 let found = best["rows"].as_array().unwrap();
                 assert!(found.len() == n || changed, "{best}");
+                assert!(found.iter().all(|r| r["between"].is_object() == between));
                 assert!(
                     !changed || found.iter().all(|r| r["row"].as_u64() > Some(2)),
                     "{best}"
@@ -306,6 +310,29 @@ fn the_best_rows_are_the_programs() {
             assert_eq!(got, expected);
         }
     }
+    // No parabola through levels and counts.
+    let counts = "alpha,rudder,CL,past_mcr,stalled_strips,made_up_strips,sp_level,error\n\
+                  0,0,1,1,1,1,1,\n2,0,3,3,3,3,3,\n4,0,2,2,2,2,2,\n";
+    let written = std::fs::read_to_string(&csv).unwrap();
+    std::fs::write(&csv, counts).unwrap();
+    for column in [
+        "CL",
+        "past_mcr",
+        "stalled_strips",
+        "made_up_strips",
+        "sp_level",
+    ] {
+        let got = ask(json!({"column": column, "greatest": true})).unwrap();
+        let row = &got["best"]["rows"][0];
+        assert_eq!(row["row"], json!(2), "{got}");
+        let turn = row["between"]["at"].as_f64();
+        assert_eq!(
+            turn.is_some_and(|at| (2.0..3.0).contains(&at)),
+            column == "CL",
+            "{got}"
+        );
+    }
+    std::fs::write(&csv, written).unwrap();
     // The changed CSV changes answers: its rows count.
     assert_ne!(seen[..4], seen[4..]);
     // The column is needed, as a text, and `greatest` is yes or no.

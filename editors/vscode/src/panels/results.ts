@@ -6,6 +6,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import {
   runShown,
+  trimsAlone,
   type AllCasesShown,
   type ComparedRun,
   type RunAnswer,
@@ -359,6 +360,9 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidAskColumns = this.askedColumns.event;
   /** T1912: fires when the Modes table's Options... button was pressed. */
   readonly onDidAskModesOptions = this.askedModesOptions.event;
+  private readonly askedAlone = new vscode.EventEmitter<RunEvent>();
+  /** T3298: fires with the run shown when its modes are asked for with its case by itself. */
+  readonly onDidAskAlone = this.askedAlone.event;
   private readonly askedOverSpeed = new vscode.EventEmitter<{ uri: string; case: number }>();
   /** T3288: fires when the modes table's Over speed button is pressed, with the run case shown. */
   readonly onDidAskOverSpeed = this.askedOverSpeed.event;
@@ -424,6 +428,10 @@ export class ResultsPanel implements vscode.Disposable {
     // T3271: and its modes as an eigenvalue file.
     if (hasModes(e.answer)) {
       fresh = { ...fresh, modes: true };
+    }
+    // T3298: or the button for the modes of the case by itself.
+    if (trimsAlone(e.answer?.error)) {
+      fresh = { ...fresh, alone: true };
     }
     this.answers.set(fresh, e.answer);
     // T1621: a new run of the case shown is compared with its last tables
@@ -828,6 +836,10 @@ export class ResultsPanel implements vscode.Disposable {
           this.askedColumns.fire();
         } else if (m.type === "modes-options") {
           this.askedModesOptions.fire();
+        } else if (m.type === "alone") {
+          if (this.last !== undefined) {
+            this.askedAlone.fire(this.last);
+          }
         } else if (m.type === "over-speed") {
           if (this.last !== undefined) {
             this.askedOverSpeed.fire({ uri: this.last.uri, case: this.last.case });
@@ -1529,6 +1541,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "columns"
       | "options"
       | "over-speed"
+      | "alone"
       | "run-failed",
     title?: string,
     row?: number,
@@ -1753,6 +1766,7 @@ ${pageScript(nonce, main.toString())}
     this.askedColumns.dispose();
     this.askedModesOptions.dispose();
     this.askedOverSpeed.dispose();
+    this.askedAlone.dispose();
     this.askedAnimation.dispose();
   }
 }

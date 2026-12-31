@@ -403,7 +403,10 @@ the angles, as `--refine` does (`refined`), so that it no longer depends on thei
 step, and with stops the largest one between them (`refined` in `stops`);
 `refined_least` is the least lift of a wing that stalls upside down, or None.
 `at_cl=0.8` finds the angle that carries this lift (`at_CL`), as `--at-cl` does,
-and `at_cl=[0.4, 0.6, 0.8]` a list with that of each.
+and `at_cl=[0.4, 0.6, 0.8]` a list with that of each. `at_speed=30` (or a list)
+does so for the lift of level flight at that speed, as `--at-speed` does, from
+the run case's or the mass file's mass, gravity and density (`at_speed`, with
+the `speed` in it).
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

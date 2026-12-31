@@ -5,6 +5,7 @@
 // numbers.
 
 import { TICK_LETTER, leftMargin, pictureFile, thinned } from "./plot-frame.js";
+import { turnOf } from "./sweep-form.js";
 
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
@@ -86,6 +87,89 @@ export function resultRanges(table) {
     const [lows, highs] = [rows(low), rows(high)];
     return { text: `${low} to ${high}`, low: lows, high: highs, note: `low: ${some(lows)}, high: ${some(highs)}` };
   });
+}
+
+/** T3077: a number of a condition. */
+const BOUND = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
+
+/** T3077: whether the CSV's cell `cell` fits a condition; "=" as the table shows both, to 6 digits. */
+function fits(cell, { op, bound }) {
+  const v = valueOf(cell);
+  if (Number.isNaN(v)) {
+    return false;
+  }
+  switch (op) {
+    case ">":
+      return v > bound;
+    case ">=":
+      return v >= bound;
+    case "<":
+      return v < bound;
+    case "<=":
+      return v <= bound;
+    default:
+      return v === bound || cellText(cell) === cellText(String(bound));
+  }
+}
+
+/**
+ * T3077: `table` with the rows that `filter` keeps, and those of its `own` and
+ * `theirs` (comparedTable's), as `{table, note}`: conditions on a column
+ * (`CL > 0.5`, `row <= 10`, `Mach = 0.3`), or on any of a row's numbers
+ * (`> 100`), which must all fit, and words that the row's error must hold, or
+ * `error` for every failed row. A filter that names no column of the table, or
+ * that holds a sign without its number, keeps every row and `note` says why.
+ */
+export function filteredResults(table, filter) {
+  const last = table.header.length - 1;
+  // The longest name first: "CL" is the start of "CLa", and `trim(a b) > 1` has a space.
+  const names = [...new Set([...table.header.slice(0, last), "row"])].sort((a, b) => b.length - a.length);
+  const literal = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const conditions = [];
+  const pattern = new RegExp(
+    `(?:^|(?<=[\\s,]))(${literal}|[^\\s,<>=]*)\\s*(>=|<=|>|<|=)\\s*(${BOUND})(?=[\\s,]|$)`,
+    "gi",
+  );
+  const rest = String(filter ?? "").replace(pattern, (_, name, op, bound) => {
+    conditions.push({ name, op, bound: Number(bound) });
+    return " ";
+  });
+  const words = rest
+    .toLowerCase()
+    .split(/\s+/)
+    // What stands between two conditions.
+    .map((w) => (conditions.length === 0 ? w : w.replace(/^,+|^and$/, "")))
+    .filter((w) => w !== "")
+    .join(" ");
+  if (conditions.length === 0 && words === "") {
+    return { table, note: "" };
+  }
+  if (/[<>=]/.test(words)) {
+    return { table, note: `Not filtered: "${words}" is no condition such as CL > 0.5.` };
+  }
+  const places = conditions.map(({ name }) => {
+    const same = table.header.findIndex((h, k) => k < last && h === name);
+    const alike = table.header.findIndex((h, k) => k < last && h.toLowerCase() === name.toLowerCase());
+    return same >= 0 ? same : alike >= 0 ? alike : name.toLowerCase() === "row" ? "row" : name === "" ? "any" : null;
+  });
+  const unknown = places.indexOf(null);
+  if (unknown >= 0) {
+    return { table, note: `Not filtered: the results have no column "${conditions[unknown].name}".` };
+  }
+  const keeps = (r) =>
+    conditions.every((c, i) => {
+      const at = places[i];
+      const cells = at === "row" ? [String(r.row)] : at === "any" ? r.cells.slice(0, last) : [r.cells[at]];
+      return cells.some((cell) => fits(cell, c));
+    }) &&
+    (words === "" || (words === "error" ? r.cells[last] !== "" : r.cells[last].toLowerCase().includes(words)));
+  const kept = new Set(table.rows.filter(keeps).map((r) => r.row));
+  const only = (t) => ({ ...t, rows: t.rows.filter((r) => kept.has(r.row)) });
+  const parts = Object.fromEntries(["own", "theirs"].filter((k) => table[k]).map((k) => [k, only(table[k])]));
+  return {
+    table: { ...only(table), ...parts },
+    note: `${kept.size} of ${table.rows.length} rows fit the filter.`,
+  };
 }
 
 /**
@@ -402,14 +486,16 @@ export function reachMarks(reply, lines, xName, yName) {
 /**
  * T3163: what a `volar/sweepBest` answer marks on the same plot: the points
  * of its rows as `dots` like reachMarks', with `best`; none for an answer
- * about another output, or none, and for a row that is not drawn.
+ * about another output, or none, and for a row that is not drawn. T3303:
+ * and where the parabola through a row and the two beside it turns, with
+ * `between`, against the parameter that varies.
  */
 export function bestMarks(reply, lines, xName, yName) {
   const found = reply?.best ?? null;
   if (found === null || found.column !== yName) {
     return [];
   }
-  return found.rows.flatMap(({ row }) => {
+  return found.rows.flatMap(({ row, between }) => {
     const line = lines.slice(0, MAX_LINES).findIndex((l) => l.points.some((p) => p[2] === row));
     if (line < 0) {
       return [];
@@ -418,7 +504,24 @@ export function bestMarks(reply, lines, xName, yName) {
     const name = lines[line].label === "" ? "" : `${lines[line].label}: `;
     const end = `${yName} is ${found.greatest ? "greatest" : "least"}`;
     const place = `${cellText(String(y))} at ${xName} = ${cellText(String(x))}`;
-    return [{ x, y, line, row, text: `${name}${end}, ${place}`, best: true }];
+    const top = turnOf(row, between);
+    const turn = top === null ? "" : `${cellText(String(top.value))} at ${xName} = ${cellText(String(top.at))}`;
+    return [
+      { x, y, line, row, text: `${name}${end}, ${place}`, best: true },
+      ...(top === null || top.parameter !== xName
+        ? []
+        : [
+            {
+              x: top.at,
+              y: top.value,
+              line,
+              row,
+              text: `${name}${end} between the rows, ${turn}, on the parabola through rows ${top.rows.join(", ")}`,
+              best: true,
+              between: true,
+            },
+          ]),
+    ];
   });
 }
 
@@ -446,7 +549,9 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
     return "";
   }
   const [x0, x1] = ends(points.map((p) => p[0]));
-  const [y0, y1] = ends(points.map((p) => p[1]));
+  // T3303: a parabola turns past its rows' own values.
+  const turns = (marks?.dots ?? []).filter((d) => d.between === true);
+  const [y0, y1] = ends([...points.map((p) => p[1]), ...turns.map((d) => d.y)]);
   const right = size.width - size.right;
   const bottom = size.height - size.bottom;
   const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
@@ -518,8 +623,8 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
       : []),
     ...(marks?.dots ?? []).map(
       (d) =>
-        `<g class="line-${d.line}"><circle class="reached${d.best ? " best" : ""}" cx="${px(d.x)}" cy="${py(d.y)}" r="${d.best ? 7 : 5}" data-row="${d.row}">` +
-        `<title>${escape(d.text)} (row ${d.row})</title></circle></g>`,
+        `<g class="line-${d.line}"><circle class="reached${d.best ? " best" : ""}${d.between ? " between" : ""}" cx="${px(d.x)}" cy="${py(d.y)}" r="${d.best ? 7 : 5}" data-row="${d.row}">` +
+        `<title>${escape(d.text)}${d.between ? "" : ` (row ${d.row})`}</title></circle></g>`,
     ),
   ].join("");
   return (
@@ -586,7 +691,7 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
       `.frame { fill: none; stroke: ${colour.border}; }`,
       `.grid { stroke: ${colour.border}; stroke-opacity: 0.5; }`,
       `.reach { stroke: ${colour.text}; stroke-dasharray: 5 4; } .reached { stroke: ${colour.text}; stroke-width: 1.5; }`,
-      "g circle.best { fill: none; }",
+      "g circle.best { fill: none; } g circle.between { stroke-dasharray: 3 2; }",
       ...FILE_LINES.map(
         (c, k) =>
           `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,

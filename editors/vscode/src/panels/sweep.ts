@@ -101,6 +101,8 @@ export type SweepReport =
       readonly caption: string;
       /** T3518: why the results are not compared with the CSV picked for it. */
       readonly refused?: string;
+      /** T3077: what the filter over them says. */
+      readonly filter?: string;
     }
   /** T2987: after a click in the results' range row: its column (null: the marks are gone), the CSV rows marked in the table and in the plot. */
   | {
@@ -521,6 +523,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             lines: Number(m.lines),
             caption: String(m.caption),
             ...(typeof m.refused === "string" ? { refused: m.refused } : {}),
+            ...(typeof m.filter === "string" ? { filter: m.filter } : {}),
           });
         } else if (m.type === "range-marked") {
           this.reports.fire({
@@ -928,6 +931,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.saveDifferences(target);
   }
 
+  /** T3077, for tests: type `text` into the filter over the results in the open sweep editor of `document`. */
+  filterResults(document: vscode.TextDocument, text: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "filter-results", text });
+  }
+
   /** T3536, for tests: press the box "both sweeps' lines" of the compared results in the open sweep editor of `document`. */
   bothLines(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-both-lines" });
@@ -966,8 +974,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-range", column, sort });
   }
 
-  /** T2771, for tests: press "Fill Lag pairs" in the open sweep editor of `document`. */
-  fillLagPairs(document: vscode.TextDocument): void {
+  /** T2771, T3091, for tests: press the first button beside a field's words, such as "Fill Lag pairs", in the open sweep editor of `document`. */
+  pressFill(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-fill" });
   }
 
@@ -1060,6 +1068,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
   button.sort.range { font-weight: inherit; }
+  .results-filter { width: min(24em, 60%); }
+  .filter-says { color: var(--vscode-descriptionForeground); }
   /* T2987: the rows of a column's lowest and highest number, as in the results panel. */
   tr.picked td { background-color: var(--vscode-list-inactiveSelectionBackground); }
   td.lowest::before { content: "\\25BC"; }
@@ -1078,6 +1088,7 @@ ${SIDEWAYS_STYLE}
   .plot .reach { stroke: var(--vscode-foreground); stroke-dasharray: 5 4; }
   .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .plot g circle.best { fill: none; }
+  .plot g circle.between { stroke-dasharray: 3 2; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
 ${LINE_COLOURS.map((c, k) => `  .plot g.theirs.line-${k} path { stroke: ${c}; } .plot g.theirs.line-${k} circle { fill: var(--vscode-editor-background); stroke: ${c}; }`).join("\n")}
   .reaches, .bests { margin-top: 8px; }

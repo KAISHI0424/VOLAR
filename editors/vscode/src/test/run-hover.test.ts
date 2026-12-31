@@ -234,6 +234,58 @@ suite(".run file hovers", () => {
     await removeFolder(dir);
   });
 
+  // T3074: the flap lines of the side file follow, from all three editors.
+  test("T3074: renaming a control edits the flap line of the .polars file", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-rename-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    fs.writeFileSync(path.join(dir, "bd.polars"), "flap elevator, 0 = a.csv\nflap rudder, 0 = a.csv\n");
+    const uri = (f: string) => vscode.Uri.file(path.join(dir, f));
+    let name = "rudder";
+    for (const [k, f] of ["bd.polars", "bd.avl", "bd.run"].entries()) {
+      const doc = await vscode.workspace.openTextDocument(uri(f));
+      await vscode.window.showTextDocument(doc);
+      const lines = doc.getText().split(/\r?\n/);
+      const row = lines.findIndex((l) => l.trimStart().startsWith(f === "bd.polars" ? "flap rudder" : name));
+      const at = new vscode.Position(row, lines[row].indexOf(name) + 1);
+      const next = `yaw_${String(k)}`;
+      const end = Date.now() + 20000;
+      let edit: vscode.WorkspaceEdit | undefined;
+      // The server knows an editor's text a moment after the editor opened.
+      while (edit === undefined && Date.now() < end) {
+        try {
+          edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+            "vscode.executeDocumentRenameProvider",
+            uri(f),
+            at,
+            next,
+          );
+        } catch {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      assert.ok(edit, f);
+      const files = edit.entries().map(([u]) => path.basename(u.fsPath));
+      assert.deepStrictEqual(files.sort(), ["bd.avl", "bd.polars", "bd.run"], f);
+      assert.ok(await vscode.workspace.applyEdit(edit), f);
+      const side = await vscode.workspace.openTextDocument(uri("bd.polars"));
+      assert.strictEqual(
+        side.getText().replace(/\r\n/g, "\n"),
+        `flap elevator, 0 = a.csv\nflap ${next}, 0 = a.csv\n`,
+        f,
+      );
+      name = next;
+    }
+    await removeFolder(dir);
+  });
+
   // T2480: Find All References from bd.run's rudder line (T2479).
   test("bd.run: a control name's references list bd.avl and bd.run lines", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");

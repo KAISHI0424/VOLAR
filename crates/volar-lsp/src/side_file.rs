@@ -406,6 +406,95 @@ pub fn side_definition(text: &str, model: (&Path, &str), at: Position) -> Vec<Lo
     find().unwrap_or_default()
 }
 
+/// T3074: the edits that give the control `old` of the model `model` the name
+/// `new` in the flap lines of the side file `side`, its text and its path.
+/// Refused (Err) for a name that such a line can't hold (it ends at the first
+/// comma, and `flap NAME` must not be a surface's name) and for one that has a
+/// flap table there already.
+pub fn flap_edits(
+    (text, path): (&str, &Path),
+    model: &str,
+    old: &str,
+    new: &str,
+) -> Result<Vec<TextEdit>, String> {
+    let file = parse_avl(model).ok();
+    let name_of = |raw: &str| {
+        let words = side_words(raw, file.as_ref()).filter(|w| w.flap)?;
+        Some((raw[words.name.clone()].to_string(), words.name))
+    };
+    let lines = crate::layout::lsp_lines(text);
+    let mut edits = Vec::new();
+    for (raw, line) in lines.iter().zip(0..) {
+        let Some((_, span)) = name_of(raw).filter(|(name, _)| name == old) else {
+            continue;
+        };
+        let changed = format!("{}{new}{}", &raw[..span.start], &raw[span.end..]);
+        if name_of(&changed).is_none_or(|(name, _)| name != new) {
+            return Err(format!(
+                "{} can't have a flap table for `{new}`: its line would be read as another name",
+                file_name(path)
+            ));
+        }
+        edits.push(TextEdit::new(span_range(raw, line, &span), new.to_string()));
+    }
+    let taken = |raw: &&str| name_of(raw).is_some_and(|(name, _)| name == new);
+    if !edits.is_empty() && old != new && lines.iter().any(taken) {
+        return Err(format!(
+            "{} has a flap table for `{new}` already",
+            file_name(path)
+        ));
+    }
+    Ok(edits)
+}
+
+/// T3074: where the control's name under `at` of the side file `text` is, when
+/// `model` (its text) has that control.
+pub fn flap_name_at(text: &str, model: &str, at: Position) -> Option<Range> {
+    let raw = crate::hover::nth_line(text, at.line as usize)?;
+    let file = parse_avl(model).ok()?;
+    let words = side_words(raw, Some(&file)).filter(|w| w.flap)?;
+    let range = span_range(raw, at.line, &words.name);
+    let on = range.start <= at && at <= range.end;
+    (on && file.control_names().contains(&&raw[words.name])).then_some(range)
+}
+
+/// T3074: rename the control under `at` of the side file `side`: the edits of
+/// [`crate::run::control_rename_from_avl`] in the model, its run file `run` and
+/// the side file. `Ok(None)` off such a name.
+pub fn side_rename(
+    side: (&str, &Path),
+    model: (&str, &Path),
+    run: Option<(&str, &Path)>,
+    at: Position,
+    new_name: &str,
+) -> Result<Option<WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let Some(range) = flap_name_at(side.0, model.0, at) else {
+        return Ok(None);
+    };
+    let raw = crate::hover::nth_line(side.0, at.line as usize).unwrap_or_default();
+    let chars: Vec<u16> = raw.encode_utf16().collect();
+    let name = &chars[range.start.character as usize..range.end.character as usize];
+    let name = String::from_utf16_lossy(name);
+    let all = occurrences(model.0);
+    let Some(hit) = (all.iter()).find(|o| o.kind == Kind::Control && o.name == name) else {
+        return Ok(None);
+    };
+    let polars = Some(side);
+    crate::run::control_rename_from_avl(
+        model,
+        crate::run::Beside { run, polars },
+        hit.range.start,
+        new_name,
+    )
+}
+
+/// A path's last part, for a message.
+fn file_name(p: &Path) -> String {
+    let name = p.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 /// The polar files that line `line` (from 0) of a side file names: each name
 /// and where it is.
 fn named_files<'a>(raw: &'a str, line: u32, model: Option<&AvlFile>) -> Vec<(&'a str, Range)> {

@@ -46,6 +46,9 @@ def main(folder: pathlib.Path) -> None:
     glide = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, refine=True)["best_glide"]
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)
     lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
+    flown = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_speed=[30.0, 40.0])["at_speed"]
+    if isinstance(flown, list):
+        print(flown[0]["speed"], flown[0]["CL"], flown[1]["alpha"])
     lifted_too = prepared.stall([0.0, 0.1], polars="stall.polars", at_cl=0.8)["at_CL"]
     lifted_all = prepared.stall([0.0, 0.1], polars="stall.polars", at_cl=[0.6, 0.8])["at_CL"]
     if not isinstance(lifted, list) and not isinstance(lifted_too, list) and isinstance(lifted_all, list):

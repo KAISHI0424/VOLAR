@@ -398,6 +398,20 @@ test("the strips' angles past stall", async () => {
   const both = ["Grey: no section polar", "Hatched: 2 strips on made-up polars"];
   assert.deepStrictEqual(s.stallNotes("stall", v, madeUp([1, 2])), both);
   assert.deepStrictEqual(s.stallNotes("cl", v, madeUp([1, 2])), []);
+  // T3719: a strip's label has its margin as the table does, and says when its polar is made up there.
+  const named = { surfaces: g.surfaces.map((f) => ({ ...f, name: "Wing" })) };
+  const hover = (run: unknown, q: string, i: number, panel: number, other: unknown = null) =>
+    s.panelLabel(named, run, q, i, panel, other as null);
+  const second = madeUp([2]);
+  assert.strictEqual(hover(second, "stall", 0, 0), "Wing, strip 1: Angle past stall 3, stall margin -3 deg");
+  const past = "Wing, strip 2: Angle past stall -1.5";
+  assert.strictEqual(hover(second, "stall", 0, 3), `${past}, stall margin 1.5 deg, on a made-up polar`);
+  assert.strictEqual(hover(madeUp([]), "stall", 0, 3), `${past}, stall margin 1.5 deg`);
+  assert.strictEqual(hover(second, "stall", 1, 1), "Wing, strip 3: Angle past stall NaN");
+  const was = { label: "case 2", result: answer(on([1, 2, null])) };
+  const moved = `${past} (+0.5 from case 2), stall margin 1.5 deg, on a made-up polar`;
+  assert.strictEqual(hover(second, "stall", 0, 3, was), moved);
+  assert.strictEqual(hover(second, "cl", 0, 3), "Wing, strip 2: Strip cl 1");
   // The change from another run; and the run's own numbers stay.
   const change = s.panelChanges(g, answer(on([-3, 1.5, null])), answer(on([1, 2, null])), "stall");
   assert.deepStrictEqual(change?.values[0], [4, 4, 0.5, 0.5]);
