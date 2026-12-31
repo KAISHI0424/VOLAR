@@ -88,27 +88,52 @@ pub fn stability_moments(
     moments(model, of, point.alpha, point.xyz_ref, flow)
 }
 
+/// The yawing moment in a steady roll ([`rolling_yaw`]) and how it goes with a
+/// yaw rate that comes to the roll.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpinYaw {
+    /// The yawing moment coefficient.
+    pub cn: f64,
+    /// `Cnr` there (T3724): its change per unit `r'b/2V` with the roll rate
+    /// held, so that `-cn / cnr` is the first estimate of the yaw rate that the
+    /// roll turns into; `None` where the strips' equations have no slope.
+    pub cnr: Option<f64>,
+}
+
 /// The yawing moment coefficient of the wing in its steady roll `found`
 /// (T3705): [`stability_moments`] of the strips there, with `sections` for
 /// their profile drag and the state `point` without the roll. Positive for the
 /// nose to the right, so of the sign of the roll where it turns a dropped wing
 /// into a spin. As in the search, a strip's own speed is the freestream's: the
-/// roll adds to it only by its square.
+/// roll adds to it only by its square. With `prep` and `camber`, the setup and its
+/// strips' camber solutions, its slope with a yaw rate.
 #[must_use]
 pub fn rolling_yaw(
-    model: (&AvlFile, &Mesh),
+    (model, prep, camber): ((&AvlFile, &Mesh), &Prepared, &StripCamber),
     weights: &[StripWeight],
     point: &OperatingPoint,
     sections: &[Option<StripSection>],
     found: &Autorotation,
-) -> f64 {
+) -> SpinYaw {
     let at = rolling(point, found.rate, model.0.header.bref_used());
     let strips = &found.solution;
     let induced = strip_induced_drag(model, &strips.cl, point.mach);
     let profile = strip_drag(sections, weights, strips);
     let cd = induced.iter().zip(profile);
     let cd: Vec<f64> = cd.map(|(i, p)| i + p.unwrap_or(0.0)).collect();
-    stability_moments(model, (&strips.cl, &cd), &at)[1]
+    let state = YawState {
+        model,
+        prep,
+        camber,
+        weights,
+        point: &at,
+        sections,
+        solution: strips,
+    };
+    SpinYaw {
+        cn: stability_moments(model, (&strips.cl, &cd), &at)[1],
+        cnr: state.yaw_rate().map(|[_, yaw]| yaw),
+    }
 }
 
 /// How each strip's profile drag ([`strip_drag`]) goes with the lift and the

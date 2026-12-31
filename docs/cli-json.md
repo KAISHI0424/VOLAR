@@ -1107,9 +1107,12 @@ the right wing down, and `from`, the one from which the roll drives itself (both
 null when every roll dies out, `rate` alone when no steady one was found);
 `moment`, the rolling moment there, zero or its value just before it jumps
 through zero; `Clp`, the roll damping there, null at such a jump; `Cn` (T3705),
-the yawing moment there, positive for the nose to the right; `faster`
+the yawing moment there, positive for the nose to the right; `Cnr` (T3724),
+its change per unit r'b/2V with the roll rate held, so that `-Cn / Cnr` is the
+first estimate of the yaw rate the roll turns into, null where the strips have
+no slope; `faster`
 (T3511), the steady rolls past it that a harder push takes the wing to, slowest
-first, each with its own `rate`, `from`, `moment`, `Clp` and `Cn`; `to`, the
+first, each with its own `rate`, `from`, `moment`, `Clp`, `Cn` and `Cnr`; `to`, the
 largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
 search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the

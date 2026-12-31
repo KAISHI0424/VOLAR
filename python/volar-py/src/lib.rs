@@ -2142,7 +2142,7 @@ fn roll_items(
         {
             let yaw = table.spin_yaw.iter().flatten().map(|sides| -> Vec<f64> {
                 let all = sides.iter().flat_map(|sides| sides[side].iter().skip(1));
-                all.map(|cn| cn + 0.0).collect()
+                all.map(|yaw| yaw.cn + 0.0).collect()
             });
             d.set_item(name, yaw.collect::<Vec<_>>())?;
         }

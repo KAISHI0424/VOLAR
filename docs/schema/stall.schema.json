@@ -509,6 +509,17 @@
             }
           ]
         },
+        "Cnr": {
+          "description": "The change of Cn per r'b/2V of a yaw rate that comes to the roll, the roll rate held (T3724); null without a steady roll or where the strips' equations have no slope",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "faster": {
           "description": "The steady rolls past the rate (T3511), slowest first: a push that takes the wing past a rate, at least to the next one's from, makes it settle there",
           "type": "array",
@@ -539,6 +550,7 @@
         "moment",
         "Clp",
         "Cn",
+        "Cnr",
         "faster",
         "to",
         "message"
@@ -574,6 +586,17 @@
         "Cn": {
           "description": "As in the steady roll",
           "$ref": "#/$defs/number"
+        },
+        "Cnr": {
+          "description": "As in the steady roll",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -581,7 +604,8 @@
         "from",
         "moment",
         "Clp",
-        "Cn"
+        "Cn",
+        "Cnr"
       ],
       "additionalProperties": false
     },
