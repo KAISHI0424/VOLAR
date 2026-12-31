@@ -101,6 +101,22 @@ file's cases, so with an `X_cg` that differs from case to case the first case's
 point stays, unless `--fresh` is given ([dynamics.md](dynamics.md#json)). `LOAD`
 of the same file puts AVL right.
 
+It matters little (T3843). bd2 and bdc are bd with its `X_cg` 0.5 inches farther
+aft in each of seven run cases, 3 inches in the end. The largest change of an
+eigenvalue against `--fresh`:
+
+| `X_cg`, in | bd2 | bdc | Mode |
+|---:|---:|---:|---|
+| 3.5 | 0.00 % | 0.00 % | |
+| 4 | 0.01 % | 0.01 % | spiral |
+| 4.5 | 0.02 % | 0.02 % | spiral |
+| 5 | 0.04 % | 0.04 % | short period |
+| 5.5 | 0.05 % | 0.05 % | short period |
+| 6 | 0.08 % | 0.08 % | short period |
+| 6.5 | 0.27 % | 0.29 % | short period |
+
+(`crates/volar-cli/tests/modes_fresh.rs::the_stale_point_moves_the_modes_little`).
+
 ## Solutions after `CPOM` (T2798)
 
 OPER's `CPOM` solves a small panel system in each strip and keeps its
