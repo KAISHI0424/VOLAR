@@ -826,24 +826,34 @@ export const CONVERGENCE_TABLE = "Mesh convergence";
 /**
  * T2827: the `convergence` object of `volar solve --convergence --json` as
  * the block the text command prints; undefined when the answer has none
- * (not asked for, or refused: the reason is then in its error).
+ * (not asked for, or refused: the reason is then in its error). T3791: below
+ * it the `trim_convergence` object `again` of `volar trim`, the case trimmed
+ * again on the finer mesh, where its targets move anything.
  */
-function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): Table | undefined {
-  const rows = (
-    [
-      ["CLtot", "CL"],
-      ["CDind", "CDind"],
-    ] as const
-  ).flatMap(([label, key]) => {
-    const e = obj(obj(c)[key]);
+function convergenceTable(c: unknown, again: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+  // Rounding leaves a control that isn't needed at -0.0000000.
+  const zero = (v: unknown) => (typeof v === "number" && Math.abs(v) < 5e-8 ? 0 : v);
+  const row = (label: string, of: unknown, percents: boolean): string[][] => {
+    const e = obj(of);
     if (typeof e.error !== "number" || typeof e.extrapolated !== "number") {
       return [];
     }
-    const percent = (100 * e.error) / e.extrapolated;
+    const percent = (100 * Number(zero(e.error))) / e.extrapolated;
     const text = avlNumber(percent, 2);
-    const off = Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
-    return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
-  });
+    const off = percents && Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
+    return [[label, ...[e.mesh, e.twice, e.extrapolated, e.error].map((v) => num(zero(v), 7)), off]];
+  };
+  const totals = [
+    ["CLtot", "CL"],
+    ["CDind", "CDind"],
+  ] as const;
+  const held = totals.flatMap(([label, key]) => row(label, obj(c)[key], true));
+  const moved = Array.isArray(obj(again).moved) ? (obj(again).moved as unknown[]) : [];
+  const trimmed = moved.flatMap((m) => row(`${String(obj(m).name)}, trimmed again`, m, false));
+  if (trimmed.length > 0) {
+    trimmed.push(...totals.flatMap(([label, key]) => row(`${label}, trimmed again`, obj(again)[key], true)));
+  }
+  const rows = [...held, ...trimmed];
   return rows.length === 0
     ? undefined
     : {
@@ -851,7 +861,10 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
         columns: ["", "this mesh", "twice the counts", "extrapolated", "this mesh is off by", "%"],
         rows,
         caption:
-          "Richardson's estimate, first order: what an endlessly fine mesh would give at the same angles and deflections (volar solve --convergence)",
+          "Richardson's estimate, first order: what an endlessly fine mesh would give at the same angles and deflections (volar solve --convergence)" +
+          (trimmed.length === 0
+            ? ""
+            : "\nTrimmed again: what the targets move, when the case is trimmed to them on the finer mesh too; angles and deflections in degrees (volar trim --trim-convergence)"),
       };
 }
 
@@ -1574,7 +1587,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       rows: totals,
       ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
-    const convergence = convergenceTable(a.convergence, num);
+    const convergence = convergenceTable(a.convergence, a.trimConvergence, num);
     if (convergence !== undefined) {
       tables.push(convergence);
     }

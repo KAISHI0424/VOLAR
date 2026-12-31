@@ -168,7 +168,12 @@ suite("commands", () => {
       const table = resultTables(mesh, 1).tables.find((t) => t.title === CONVERGENCE_TABLE);
       assert.deepStrictEqual(
         table?.rows.map((r) => r[0]),
-        ["CLtot", "CDind"],
+        [
+          "CLtot",
+          "CDind",
+          // T3791: what the run case's own target, no pitching moment, moves.
+          ...["alpha", "aileron", "elevator", "rudder", "CLtot", "CDind"].map((n) => `${n}, trimmed again`),
+        ],
       );
     }
     // T3245: Check Large Deflections, the same way.
@@ -268,6 +273,17 @@ suite("commands", () => {
       assert.deepStrictEqual(fine.result, trimmed.result);
       const lift = (fine.convergence as { CL: { mesh: number; twice: number } }).CL;
       assert.ok(Math.abs(lift.mesh - 0.8) < 1e-10 && Math.abs(lift.twice - 0.8) > 1e-6, JSON.stringify(lift));
+      // T3791: the case trimmed again on the finer mesh has the lift there too.
+      const own = fine.trimConvergence as { CL: { twice: number }; moved: { name: string }[] };
+      assert.ok(Math.abs(own.CL.twice - 0.8) < 1e-10, JSON.stringify(own));
+      const { tables } = resultTables(fine, 1);
+      const rows = tables.find((t) => t.title === CONVERGENCE_TABLE)?.rows.map((r) => r[0]) ?? [];
+      assert.ok(own.moved.length > 0 && own.moved[0].name === "alpha", JSON.stringify(own));
+      assert.deepStrictEqual(rows, [
+        "CLtot",
+        "CDind",
+        ...[...own.moved.map((m) => m.name), "CLtot", "CDind"].map((n) => `${n}, trimmed again`),
+      ]);
     }
     // T1648: Trim with run options (given, so no questions) keeps only the
     // targets set: an empty zero-moment list is no target.

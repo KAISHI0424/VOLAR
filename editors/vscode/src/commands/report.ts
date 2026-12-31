@@ -15,6 +15,8 @@ export interface RunAnswer {
   readonly modes?: unknown;
   /** The `convergence` object of `volar solve --convergence --json` (T2827), when asked for. */
   readonly convergence?: unknown;
+  /** T3791: the `trim_convergence` object of `volar trim --trim-convergence --json`, with `convergence`. */
+  readonly trimConvergence?: unknown;
   /** The `whole_angle_trim` object of `volar trim --whole-angles --json` (T3245), when asked for. */
   readonly wholeAngles?: unknown;
   /** The `decambered` object of `volar solve --decamber --json` (T3651), when asked for. */

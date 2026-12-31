@@ -455,7 +455,8 @@ state; the warnings on strips without one are left out of `error`, as their
 `"convergence": true` (default `false`) also runs `volar solve
 --convergence`, a second solve with twice the vortex counts; T3205: with a
 trim, `volar trim --convergence` with its targets, which holds the trimmed
-state on the finer mesh. T2671: `"shear": true` (default `false`)
+state on the finer mesh; T3791: in the same run `--trim-convergence`, which
+trims the case to its targets again there. T2671: `"shear": true` (default `false`)
 also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
 T3298: `"fresh": true` (default `false`; only with `modes`) finds the modes
 with `volar modes --fresh`, the case from a session of its own, for one that
@@ -481,6 +482,7 @@ not an open `.avl` file.
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --by-surface --json --quiet` once the solve succeeded (docs/cli-json.md), with `--trefftz-slopes` too where both symmetry planes are on (T3778), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --cg-margin --closed-forms --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
+| `trimConvergence` | object or `null` | With `convergence` (T3791): the `trim_convergence` object of `volar trim FILE --case N --convergence --trim-convergence --json --quiet` with the trim's targets (without them the run case's own), its `moved` empty when no target moves anything; `null` when the case has no trim on the finer mesh, and `error` then says so as `volar trim --trim-convergence: ...` |
 | `wholeAngles` | object or `null` | Only when the request has `"wholeAngles": true` (T3245, VOLAR: Check Large Deflections): the `whole_angle_trim` object of `volar trim FILE --case N --whole-angles --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output goes to `error` as `volar trim --whole-angles: ...`, and with section polars the warning of strips that leave their tables only in this trim (T3625) |
 | `decambered` | object or `null` | Only when the request has `"decamber": true` (T3643): the `decambered` object of `volar solve FILE --case N --polars=NAME.polars --decamber --json --quiet` (docs/cli-json.md) once the solve succeeded, `null` without a `NAME.polars` or where the program refuses; its own warnings, such as strips past their largest lift, go to `error` |
 | `notDecambered` | string | Only after such a refusal (T3651): why, in the program's words (a strip's angle past its polar's last one; `--decamber` takes neither `"trailing-legs"` nor `"body-velocity"`) |

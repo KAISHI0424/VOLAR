@@ -1579,6 +1579,93 @@ fn convergence_is_volar_solves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3791: with `"convergence": true` comes the `trim_convergence` object of
+/// `volar trim --trim-convergence --json`: of a trim's targets, which is
+/// crates/volar-lsp/tests/run/vanilla-trim-convergence.json, of the run case's
+/// own (vanilla's elevator) and with nothing moved where it has none. A case
+/// that doesn't trim on the finer mesh keeps `convergence` and says why.
+#[test]
+fn trim_convergence_is_volar_trims_and_the_panel_fixture() {
+    let mut fixture = Value::Null;
+    for (name, case, asked, targets, moved) in [
+        (
+            "vanilla",
+            1,
+            json!({"trimCl": 0.4, "zeroMoments": {"cm": ["elevator"]}}),
+            &["--cl=0.4", "--cm-zero=elevator"][..],
+            Some(4),
+        ),
+        ("vanilla", 1, json!({}), &[], Some(4)),
+        ("allegro", 1, json!({}), &[], Some(0)),
+        ("bd", 1, json!({"trimCl": 4.267}), &["--cl=4.267"], None),
+    ] {
+        let (mut s, uri) = server_with(name);
+        let mut ask = |convergence: bool| {
+            let mut p = asked.clone();
+            p["textDocument"] = json!({"uri": uri});
+            p["case"] = json!(case);
+            p["convergence"] = json!(convergence);
+            let id = RequestId::from(6);
+            let r = Request::new(id, volar_lsp::run::METHOD.to_string(), p);
+            s.handle_request(r).response_result.unwrap()
+        };
+        let cli = |more: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+                .current_dir(runs_dir())
+                .arg("trim")
+                .arg(served_path(name))
+                .args(["--case", &case.to_string(), "--json", "--quiet"])
+                .args(targets)
+                .args(more)
+                .output()
+                .unwrap();
+            let said = String::from_utf8(out.stderr).unwrap();
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let why = v["skipped"][0]["message"].as_str().unwrap_or(&said);
+            let why = why.to_string();
+            (out.status.success(), v["cases"][0].clone(), why)
+        };
+        let (got, plain) = (ask(true), ask(false));
+        assert!(plain.get("trimConvergence").is_none(), "{name}");
+        assert_eq!(got["result"], plain["result"], "{name}");
+        let (_, held, _) = cli(&["--convergence"]);
+        assert!(held["convergence"]["CL"]["error"].is_number(), "{name}");
+        assert_eq!(got["convergence"], held["convergence"], "{name}");
+        let (trims, again, said) = cli(&["--trim-convergence"]);
+        assert_eq!(trims, moved.is_some(), "{name}: {said}");
+        let Some(moved) = moved else {
+            assert_eq!(got["trimConvergence"], Value::Null);
+            let e = got["error"].as_str().unwrap();
+            let last = format!("volar trim --trim-convergence: {}", said.trim_end());
+            assert!(e.ends_with(&last), "{e}");
+            assert!(e.contains("with twice the vortices"), "{e}");
+            continue;
+        };
+        assert_eq!(got["trimConvergence"], again["trim_convergence"], "{name}");
+        assert_eq!(got["error"], plain["error"], "{name}");
+        let of = got["trimConvergence"]["moved"].as_array().unwrap();
+        assert_eq!(of.len(), moved, "{name}: {of:?}");
+        if fixture.is_null() {
+            fixture = json!({"convergence": got["convergence"],
+                             "trimConvergence": got["trimConvergence"]});
+        }
+    }
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/vanilla-trim-convergence.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(
+            &snap,
+            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+    let want: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(fixture, want),
+        Some(rel) => assert_close(&fixture, &want, rel * peak(&want), "vanilla trim"),
+    }
+}
+
 /// T3245: `"wholeAngles": true` adds the `whole_angle_trim` object of `volar
 /// trim --whole-angles --json`, with a trim's targets and the force options,
 /// and leaves the rest; without it (or with false) there is no key.
@@ -2581,7 +2668,7 @@ fn force_options_go_to_the_commands_that_take_them() {
         cli(&["shear", "--torsion", "--case=1"], &every)
     );
     assert_ne!(got["shear"], without["shear"]);
-    for same in ["convergence", "error", "stale"] {
+    for same in ["convergence", "trimConvergence", "error", "stale"] {
         assert_eq!(got[same], without[same], "{same}");
     }
     assert!(got["convergence"].is_object());

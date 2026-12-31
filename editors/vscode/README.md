@@ -280,7 +280,9 @@ keeps all of these together:
   far CL and CDind are from an endlessly fine mesh, as `volar solve
   --convergence` prints it. The second solve takes far longer than the first,
   so a re-run on save leaves it out. From the Command Palette with a trimmed
-  run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
+  run shown, it checks that run, at its trimmed angles and deflections. Where the
+  case is trimmed, the table then says how far each angle and deflection of the
+  trim itself is off, as `volar trim --trim-convergence` does. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
 - **VOLAR: Check Large Deflections** trims the case again with its controls
   turned by their whole angles, where AVL takes each deflection as a

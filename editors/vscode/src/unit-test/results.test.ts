@@ -395,6 +395,41 @@ test("modes table shows how far aft the CG can move", () => {
   assert.strictEqual(caption({ cg_margin: null }), "CG margin: no change in stability up to one Cref aft");
 });
 
+// T3791: vanilla trimmed to a lift of 0.4 by its elevator
+// (crates/volar-lsp/tests/run/vanilla-trim-convergence.json); docs/cli-recipes.md has the command.
+test("T3791: the trim's own mesh error stands below the state's", () => {
+  type Fixture = { convergence: unknown; trimConvergence: { moved: { name: string }[] } };
+  const { convergence, trimConvergence } = load("vanilla-trim-convergence") as unknown as Fixture;
+  const table = (again: unknown, state: unknown = convergence) =>
+    resultTables({ ...load("bd"), convergence: state, trimConvergence: again } as RunAnswer, 1).tables.find(
+      (t) => t.title === CONVERGENCE_TABLE,
+    );
+  const today = [
+    ["CLtot", "0.4000000", "0.4049535", "0.4099070", "-0.0099070", "-2.42"],
+    ["CDind", "0.0046269", "0.0044348", "0.0042427", "0.0003842", "+9.06"],
+  ];
+  const zero = "0.0000000";
+  const both = table(trimConvergence);
+  assert.deepStrictEqual(both?.rows, [
+    ...today,
+    ["alpha, trimmed again", "-0.7001035", "-0.6890043", "-0.6779050", "-0.0221985", "-"],
+    ["aileron, trimmed again", zero, zero, zero, zero, "-"],
+    ["elevator, trimmed again", "7.7081634", "6.8881084", "6.0680534", "1.6401100", "-"],
+    ["rudder, trimmed again", zero, zero, zero, zero, "-"],
+    ["CLtot, trimmed again", "0.4000000", "0.4000000", "0.4000000", zero, "0.00"],
+    ["CDind, trimmed again", "0.0046269", "0.0041682", "0.0037094", "0.0009174", "+24.73"],
+  ]);
+  const [state, trim, ...more] = (both?.caption ?? "").split("\n");
+  assert.match(trim, /^Trimmed again: .* \(volar trim --trim-convergence\)$/);
+  assert.strictEqual(more.length, 0);
+  // Nothing moved, no trim on the finer mesh, or an older program: the state's rows alone.
+  for (const none of [{ ...trimConvergence, moved: [] }, null, undefined, {}, { moved: "alpha" }]) {
+    assert.deepStrictEqual(table(none)?.rows, today);
+    assert.strictEqual(table(none)?.caption, state);
+  }
+  assert.strictEqual(table(null, null), undefined);
+});
+
 test("T2827: the mesh convergence table is volar solve --convergence's block", () => {
   const with_ = (convergence: unknown) => resultTables({ ...load("bd"), convergence } as RunAnswer, 1).tables;
   // bd's case 1; docs/cli-recipes.md shows the text command's numbers.
