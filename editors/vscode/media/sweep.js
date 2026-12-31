@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, newerThanCsv, offeredFor, oldSensitivities, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, sensitivityQuestion, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, newerThanCsv, offeredFor, oldSensitivities, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, rowMessage, rowTitle, runState, sensitivityPaths, sensitivityQuestion, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, largestChanges, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
@@ -595,8 +595,8 @@ function showLines(cls, lines, csv, again) {
     ? el("p", {}, l.text)
     : el("p", {}, l.text, " ", el("button", {
       class: "open-reached",
-      title: `Open the CSV at row ${l.row}`,
-      onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
+      title: rowTitle(l.row),
+      onclick: (e) => vscode.postMessage(rowMessage(e, csv, l.row)),
     }, "Open row"))));
   const { asked } = cls === "reached" ? reach : best;
   vscode.postMessage({ type: cls, lines: lines.map((l) => l.text), again, asked });
@@ -636,10 +636,10 @@ function showSummary(reply) {
       parts.push(el("a", {
         class: "failed-row",
         href: "#",
-        title: `Open the CSV at row ${row}`,
+        title: rowTitle(row),
         onclick: (e) => {
           e.preventDefault();
-          vscode.postMessage({ type: "open-row", name: summaryCsv(reply), row });
+          vscode.postMessage(rowMessage(e, summaryCsv(reply), row));
         },
       }, String(row)));
     });
@@ -742,7 +742,7 @@ const notes = new Notes(
 sweepPlot.addEventListener("click", (e) => {
   const row = Number(e.target.getAttribute?.("data-row"));
   if (row > 0) {
-    vscode.postMessage({ type: "open-row", name: results.reply.csv, row });
+    vscode.postMessage(rowMessage(e, results.reply.csv, row));
   }
 });
 
@@ -832,7 +832,7 @@ function showResults(reply, other = null) {
   filterKeeps(minus !== null && where?.length !== 0 ? null : where);
   filterSays.textContent = says;
   const only = says === "" || table === whole ? "" : ` (${filterBox.value.trim().replace(/\s+/g, " ")})`;
-  const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
+  const openRow = (e, row) => vscode.postMessage(rowMessage(e, reply.csv, row));
   // T2987: the numbers' range over every row, whatever their order.
   const ranges = resultRanges(table);
   const markAgain = () => {
@@ -965,10 +965,10 @@ function showResults(reply, other = null) {
       const numbers = largest === null ? ["", "", ""] : [largest.first, largest.second, largest.change].map((x) => cellText(String(x)));
       const link = largest === null ? "" : el("a", {
         href: "#",
-        title: `Open the CSV at row ${largest.row}`,
+        title: rowTitle(largest.row),
         onclick: (e) => {
           e.preventDefault();
-          openRow(largest.row);
+          openRow(e, largest.row);
         },
       }, String(largest.row));
       most.append(el("tr", {}, el("td", {}, output), ...numbers.map((v) => el("td", {}, v)), el("td", {}, link)));
@@ -992,9 +992,9 @@ function showResults(reply, other = null) {
   const t = el("table", { class: "preview results" });
   t.append(el("tr", {}, headCell(-1, "Row"), ...table.header.map((h, k) => headCell(k, h))));
   for (const r of rows.slice(0, MAX_ROWS)) {
-    const link = el("a", { href: "#", title: `Open the CSV at row ${r.row}`, onclick: (e) => {
+    const link = el("a", { href: "#", title: rowTitle(r.row), onclick: (e) => {
       e.preventDefault();
-      openRow(r.row);
+      openRow(e, r.row);
     } }, String(r.row));
     // A cell's title is the value in full.
     t.append(el("tr", { "data-row": String(r.row) }, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
@@ -1185,6 +1185,9 @@ window.addEventListener("message", (e) => {
     if (m.paths !== undefined) {
       document.querySelector(".strongest-of button").click();
     }
+  } else if (m.type === "press-row") {
+    // For the tests.
+    document.querySelector(m.at)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: m.ctrl }));
   } else if (m.type === "press-sweep-this") {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();

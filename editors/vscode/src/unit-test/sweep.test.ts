@@ -122,6 +122,8 @@ interface FormModule {
   };
   sensitivityQuestion(a: unknown): Record<string, unknown> | null;
   oldSensitivities(question: unknown, a: unknown, then?: Saved[], now?: Saved[]): string;
+  rowTitle(row: number): string;
+  rowMessage(e: { ctrlKey: boolean; metaKey: boolean }, name: string, row: number): object;
   newerThanCsv(times: { files: Saved[]; csv: number | null; name: string | null }): string;
   meshLine(r: unknown): string;
   strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
@@ -3038,6 +3040,23 @@ test("T3870: which changes of a sweep file make its sensitivities old", async ()
   assert.strictEqual(f.sensitivityQuestion({ sweep: null, error: "line 1" }), null);
   assert.strictEqual(f.oldSensitivities(question, { sweep: null, error: "line 1" }), "");
   assert.strictEqual(f.oldSensitivities(null, full), "");
+});
+
+test("T3143: a click on a row opens it, with Ctrl or Cmd its point's model", async () => {
+  const f = await form();
+  const click = (ctrlKey: boolean, metaKey: boolean) => f.rowMessage({ ctrlKey, metaKey }, "a.csv", 3);
+  assert.deepStrictEqual(click(false, false), { type: "open-row", name: "a.csv", row: 3 });
+  const model = { type: "open-model", name: "a.csv", row: 3 };
+  assert.deepStrictEqual(click(true, false), model);
+  assert.deepStrictEqual(click(false, true), model);
+  assert.strictEqual(
+    f.rowTitle(3),
+    "Open the CSV at row 3 (Ctrl+click or Cmd+click: the airplane model of that point)",
+  );
+  // Every row of the page goes through the two: no other sender, no other words.
+  const page = fs.readFileSync(path.join(__dirname, "..", "..", "media", "sweep.js"), "utf8");
+  assert.ok(!page.includes('"open-row"') && !page.includes("Open the CSV at row"));
+  assert.strictEqual(page.split("rowMessage(e, ").length - 1, 4);
 });
 
 test("T3881: which files are newer than the CSV, or than the sensitivities", async () => {

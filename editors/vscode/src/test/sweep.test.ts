@@ -1351,6 +1351,80 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await removeFolder(dir);
   });
+  test("T3143: a row clicked with Ctrl opens its point's model beside the sweep's", async () => {
+    const editor = (await api()).sweepEditor;
+    assert.ok(editor, "the server is running");
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-row-model-")));
+    for (const f of ["vanilla.avl", "vanilla.run", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const parameter = '[[parameter]]\npath = "Wing.section2.chord"\nvalues = [0.8, 0.9]\n';
+    const head = '[sweep]\nmodel = "vanilla.avl"\n';
+    fs.writeFileSync(file.fsPath, `${head}\n${parameter}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`);
+    fs.writeFileSync(path.join(dir, "out.csv"), "Wing.section2.chord,CL,error\n0.8,0.5,\n0.9,,singular\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const wait = <T extends SweepReport["type"]>(type: T) =>
+      next(editor.onDidReport, (r) => r.type === type && "uri" in r && r.uri === uri, 60_000, type) as Promise<
+        Extract<SweepReport, { type: T }>
+      >;
+    const drawn = wait("drawn");
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const shown = wait("results-shown");
+    await editor.showResults(doc);
+    await shown;
+    const opened = async (row: number) => {
+      const model = wait("model-shown");
+      editor.pressRow(doc, `table.results tr[data-row="${row}"] a`, true);
+      const got = await model;
+      assert.strictEqual(got.row, row);
+      const active = vscode.window.activeTextEditor?.document;
+      assert.strictEqual(active?.uri.toString(), got.model);
+      return active;
+    };
+    const second = await opened(2);
+    assert.strictEqual(second.uri.scheme, "untitled");
+    assert.strictEqual(
+      vscode.Uri.file(second.uri.fsPath).fsPath,
+      vscode.Uri.file(path.join(dir, "model-2.avl")).fsPath,
+    );
+    assert.strictEqual(second.languageId, "avl");
+    assert.ok(!fs.existsSync(path.join(dir, "model-2.avl")), "nothing is written");
+    assert.ok(second.getText().includes("sd7037.dat"));
+    // Its airfoil file is found: no mark says that it is missing.
+    const marks = () => vscode.languages.getDiagnostics(second.uri).map((d) => d.message);
+    assert.deepStrictEqual(
+      marks().filter((m) => m.includes("sd7037")),
+      [],
+    );
+    // One step from the 3D view, which draws it as the sweep's own model.
+    const geometry = (await api()).geometry;
+    assert.ok(geometry, "the 3D view is there");
+    const seen = new Promise<number>((resolve) => {
+      const listening = geometry.onDidDraw((r) => {
+        if (r.uri === second.uri.toString()) {
+          listening.dispose();
+          resolve(r.summary.surfaces);
+        }
+      });
+    });
+    await vscode.commands.executeCommand("volar.showGeometry");
+    assert.strictEqual(await seen, 5);
+    // Again: the same editor.
+    const again = await opened(2);
+    assert.strictEqual(again, second);
+    // Without Ctrl: the row of the CSV.
+    const row = wait("row-shown");
+    editor.pressRow(doc, 'table.results tr[data-row="1"] a', false);
+    assert.strictEqual((await row).row, 1);
+    await vscode.window.showTextDocument(second);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

@@ -1008,7 +1008,8 @@ Its buttons:
   (`CL > 0.5`, `Mach = 0.3`, `row <= 10`, several with spaces between), or whose
   error holds a word (`error` for every failed row): the table, the plot, the range and the
   copies then have these alone. A dot or a row number opens that row of
-  the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
+  the CSV, and with Ctrl (Cmd on a Mac) the airplane model of that point, in an
+  unsaved editor beside the sweep's own model, ready for the 3D view. **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV, or when the sweep file names another one.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
@@ -1023,7 +1024,8 @@ Its buttons:
   **Rerun failed** writes a sweep file of the failed points (or reruns them
   in place), **Copy failed** copies the CSV's header and failed lines, and
   **Copy as parameters** copies the failed points as `[[parameter]]` tables.
-  The caption's row numbers open those rows of the CSV, and a rerun's notice
+  The caption's row numbers open those rows of the CSV (with Ctrl or Cmd, the
+  point's model, as in the results), and a rerun's notice
   has a **Show rows** button for the rows still failing.
 - **Find**, under the summary, tells where an output reaches a value you type,
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between

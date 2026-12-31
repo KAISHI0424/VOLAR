@@ -230,6 +230,17 @@ lengths of 1 m as AVL takes them without a mass file; `null` when they are made
 up from the model's size, in `unit`. For a model that can't be read the answer
 is `{"error"}`, and `null` for any other document. Nothing is written.
 
+`volar/sweepRowModel` (T3143) takes `textDocument` (a sweep file on disk; its
+saved text counts), `csv` (a CSV that it wrote, as its `csv` key names it) and
+`row` (from 1), and answers `{"path", "text"}`: the `.avl` file that `volar sweep
+--models` writes for that point as `model-N.avl`, with the path it would have in
+the folder of the sweep's own model, where its airfoil files are. The editor
+opens it there as an unsaved document (`untitled:/folder/model-2.avl`), whose
+marks, outline and 3D view find the airfoil files as a saved model's do. `text`
+is `null` where nothing of the model is swept or derived, and `path` the sweep's
+own model. When the sweep file is not the one that wrote the CSV (its points
+differ), or the CSV has no such row, the answer is `{"error"}`.
+
 `volar/renamedNames` (T3507) takes `textDocument` (an `.avl` or `.polars` file,
 open or not), its `text` and `files`, the renames about to be made, of files or
 folders: `[{"from": URI, "to": URI}]`. It answers how the document names its

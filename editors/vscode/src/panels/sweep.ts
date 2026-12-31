@@ -19,6 +19,7 @@ import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
 import { saveFile } from "../save-file";
+import { unsavedText } from "../unsaved";
 import { reason, writeNewFile } from "../whole-files";
 import { pictureCopied, plotOf, shownPlot, writePlot, type CopiedPicture, type ShownPlot } from "./save-plot";
 import {
@@ -61,6 +62,9 @@ export interface LargestChange {
     readonly change: number;
   } | null;
 }
+
+/** volar-lsp's answer to `volar/sweepRowModel`; `text` null: nothing of the model is swept, `path` is the sweep's own. */
+type RowModel = { readonly path: string; readonly text: string | null } | { readonly error: string };
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
@@ -149,7 +153,9 @@ export type SweepReport =
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
-  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
+  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number }
+  /** T3143: `model`: the document with the model of the row's point. */
+  | { readonly type: "model-shown"; readonly uri: string; readonly model: string; readonly row: number };
 
 /** A `volar/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -485,6 +491,21 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           } catch (e) {
             const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
             post({ type: "error", message });
+          }
+        } else if (m.type === "open-model") {
+          // T3143: the model of a row's point, in an unsaved editor.
+          const row = Number(m.row);
+          const asked = { csv: String(m.name), row };
+          const got = (await this.ask(document, "volar/sweepRowModel", asked)) as RowModel | null;
+          if (got === null || "error" in got) {
+            post({ type: "error", message: got?.error ?? `no model for row ${row}` });
+          } else {
+            const file = vscode.Uri.file(got.path);
+            const doc =
+              got.text === null ? await vscode.workspace.openTextDocument(file) : await unsavedText(file, got.text);
+            // Beside the results, for the next row's click.
+            await vscode.window.showTextDocument(doc, { viewColumn: (panel.viewColumn ?? 1) + 1, preview: false });
+            this.reports.fire({ type: "model-shown", uri, model: doc.uri.toString(), row });
           }
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
@@ -1086,6 +1107,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T2888, for tests: work on the notes of the plot in the open sweep editor of `document`; a report "notes" follows a change. */
   note(document: vscode.TextDocument, act: NoteAct): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "note", ...act });
+  }
+
+  /** T3143, for tests: click what the selector `at` finds in the open sweep editor of `document`, with Ctrl or without. */
+  pressRow(document: vscode.TextDocument, at: string, ctrl: boolean): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-row", at, ctrl });
   }
 
   /** T2888, for tests: pick the output `column` to plot in the open sweep editor of `document`. */

@@ -1509,6 +1509,16 @@ export function sensitivityQuestion(answer) {
 /** Names as "a", "a and b" or "a, b and c". */
 const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
+/** The hint on what opens the CSV `name` at one of its rows. */
+export function rowTitle(row) {
+  return `Open the CSV at row ${row} (Ctrl+click or Cmd+click: the airplane model of that point)`;
+}
+
+/** T3143: what a click on such a thing asks for: the row, or with Ctrl (Cmd on a Mac) its point's model. */
+export function rowMessage(event, name, row) {
+  return { type: event.ctrlKey || event.metaKey ? "open-model" : "open-row", name, row };
+}
+
 /**
  * T3881: the line above a summary or results when a file that the sweep reads
  * was written after its CSV; "" when none was. `times` is `{files: [{name,

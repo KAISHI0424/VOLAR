@@ -4758,6 +4758,20 @@ type FailedRows = (Vec<usize>, Vec<Vec<f64>>, Vec<String>);
 /// The failed rows (from 0) of `csv`, the sweep file's points and its
 /// parameter paths, after [`rerun_failed_csv`]'s checks.
 fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, RerunError> {
+    let (table, points, sweep) = rows_of(path, csv)?;
+    let failed: Vec<usize> = (0..points.len())
+        .filter(|&k| table.rows[k].result.is_err())
+        .collect();
+    let paths = sweep.parameters.iter().map(|p| p.path.clone()).collect();
+    Ok((failed, points, paths))
+}
+
+/// A sweep's table, its file's points and the file.
+type SweepRows = (SweepFileTable, Vec<Vec<f64>>, volar_io::sweep::SweepFile);
+
+/// `csv` and the sweep file's points, which are its rows in order: refused
+/// otherwise ([`rerun_failed_csv`]'s checks).
+fn rows_of(path: &std::path::Path, csv: &str) -> Result<SweepRows, RerunError> {
     let table = read_sweep_file_csv(csv).map_err(RerunError::Csv)?;
     let (sweep, ..) = checked_sweep_file(path).map_err(RerunError::Sweep)?;
     let paths = input_columns(&sweep);
@@ -4786,14 +4800,7 @@ fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, Rerun
             k + 1
         )));
     }
-    let failed: Vec<usize> = (0..points.len())
-        .filter(|&k| table.rows[k].result.is_err())
-        .collect();
-    Ok((
-        failed,
-        points,
-        sweep.parameters.iter().map(|p| p.path.clone()).collect(),
-    ))
+    Ok((table, points, sweep))
 }
 
 /// What [`run_sweep_file_to`] produced.
@@ -4841,6 +4848,8 @@ pub struct SweepModels {
     /// use them: a single one, the sweep's own, when nothing of the model
     /// is swept.
     pub files: Vec<volar_io::avl::AvlFile>,
+    /// Whether anything of the model is swept or derived.
+    pub swept: bool,
     /// Whether the sweep's `.avl` file is Latin-1 text.
     pub latin1: bool,
     /// Every point's model (an index of `files`).
@@ -4910,6 +4919,7 @@ pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError
         .collect();
     Ok(SweepModels {
         files,
+        swept: !model.is_empty() || !sweep.derived.is_empty(),
         latin1,
         model_of,
         columns: input_columns(&sweep),
@@ -4917,6 +4927,48 @@ pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError
         model: model_path,
         mass,
         run,
+    })
+}
+
+/// The model of one row of a sweep's CSV ([`row_model`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowModel {
+    /// The edited model.
+    pub file: volar_io::avl::AvlFile,
+    /// Its number among the sweep's models, from 1: `volar sweep --models`
+    /// writes it as `model-N.avl`.
+    pub number: usize,
+    /// Whether anything of the model is swept or derived: without that every
+    /// row has the sweep's own model.
+    pub swept: bool,
+    /// Whether the sweep's `.avl` file is Latin-1 text.
+    pub latin1: bool,
+    /// The sweep's `.avl` file.
+    pub model: std::path::PathBuf,
+}
+
+/// The model of row `row` (from 1) of `csv`, a CSV that the sweep file at
+/// `path` wrote, without solving (T3143).
+///
+/// # Errors
+/// As [`rerun_failed_csv`] before it solves, and a row that the CSV does not
+/// have ([`RerunError::Mismatch`]).
+pub fn row_model(path: &std::path::Path, csv: &str, row: usize) -> Result<RowModel, RerunError> {
+    let (table, ..) = rows_of(path, csv)?;
+    if !(1..=table.rows.len()).contains(&row) {
+        return Err(RerunError::Mismatch(format!(
+            "there is no row {row}: it has {}",
+            table.rows.len()
+        )));
+    }
+    let mut models = sweep_models(path).map_err(RerunError::Sweep)?;
+    let k = models.model_of[row - 1];
+    Ok(RowModel {
+        file: models.files.swap_remove(k),
+        number: k + 1,
+        swept: models.swept,
+        latin1: models.latin1,
+        model: models.model,
     })
 }
 

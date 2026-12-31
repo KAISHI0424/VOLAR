@@ -264,7 +264,10 @@ impl Server {
         let (doc, language) = self.documents.get(uri)?;
         let path = diagnostics::uri_to_path(uri);
         let found = match language.as_str() {
-            AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
+            AVL_LANGUAGE => {
+                let path = diagnostics::saved_path(uri);
+                diagnostics::avl_diagnostics(doc.text(), path.as_deref())
+            }
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
             SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
             // T2424: AVL's reading warnings, with the model's controls.
@@ -1343,7 +1346,7 @@ impl Server {
             };
             return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    let path = diagnostics::uri_to_path(&p.uri);
+                    let path = diagnostics::saved_path(&p.uri);
                     Response::new_ok(r.id, model::avl_model(doc.text(), path.as_deref()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
@@ -1361,7 +1364,7 @@ impl Server {
             };
             return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    let path = diagnostics::uri_to_path(&p.uri);
+                    let path = diagnostics::saved_path(&p.uri);
                     let answer = if r.method == geometry::METHOD {
                         geometry::avl_geometry
                     } else {
@@ -1966,6 +1969,24 @@ impl Server {
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
+        }
+        if r.method == sweep::ROW_MODEL_METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let csv = r.params.get("csv").and_then(|v| v.as_str());
+            let row = r.params.get("row").and_then(serde_json::Value::as_u64);
+            let (Ok(p), Some(csv), Some(row)) = (doc, csv, row) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepRowModel parameters".to_string(),
+                );
+            };
+            let path = diagnostics::uri_to_path(&p.uri);
+            let row = usize::try_from(row).unwrap_or(usize::MAX);
+            let answer = path.map(|path| sweep::sweep_row_model(&path, csv, row));
+            return Response::new_ok(r.id, answer.unwrap_or_default());
         }
         if r.method == sweep::RERUN_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
