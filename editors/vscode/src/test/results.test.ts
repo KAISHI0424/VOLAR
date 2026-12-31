@@ -1162,6 +1162,49 @@ suite("results panel", () => {
     comparedNow = next("drawn");
     results.show({ uri: `${uri}x`, case: 9, answer: shearAnswer, shear: true });
     assert.deepStrictEqual((await comparedNow).charted, []);
+    // T3254: a downwash source's strips along the span (b737-downwash.json):
+    // up to four sources together, and a dot is its strip, in either half.
+    const washRun = JSON.parse(
+      fs.readFileSync(fixture.replace("vanilla-strip-table.json", "b737-downwash.json"), "utf8"),
+    ) as { cases: { downwash: { surface: string }[] }[] };
+    const washAnswer = { schema: 1, ok: true, result: washRun, error: null, stale: false } as RunEvent["answer"];
+    const washDrawn = next("drawn");
+    results.show({ uri, case: 8, answer: washAnswer, downwash: true });
+    await washDrawn;
+    const tail = washRun.cases[0].downwash.findIndex((d) => d.surface === "Stab");
+    const source = async (row: number) => {
+      const c = next("chart");
+      results.clickRow("Downwash by source", row);
+      const { points, lines } = await c;
+      return [points, ...lines];
+    };
+    assert.deepStrictEqual(await source(tail + 2), [30, "Stab from Wing"]);
+    assert.deepStrictEqual(await source(tail + 3), [30, "Stab from Wing", "Stab from Fuselage H"]);
+    const overStrip = next("dot");
+    const outlined = new Promise<unknown>((resolve) => {
+      const d = results.onDidHoverVortex((v) => {
+        d.dispose();
+        resolve(v);
+      });
+    });
+    results.hoverDot(1, 15);
+    assert.deepStrictEqual(await overStrip, { type: "dot", at: { title: "Strips: Stab", row: 0, column: 0 } });
+    assert.deepStrictEqual(await outlined, { uri, surface: 2, strip: 0 });
+    for (const [dot, title, row] of [
+      [0, "Strips: Stab (YDUP)", 14],
+      [29, "Strips: Stab", 14],
+    ] as const) {
+      const opened = next("scrolled");
+      results.clickDot(1, dot);
+      assert.deepStrictEqual(await opened, { type: "scrolled", title, found: true, unfolded: true, row });
+    }
+    const flowFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}-flow.svg`));
+    const savedFlow = next("exported");
+    assert.strictEqual(results.saveChart(flowFile), true);
+    await savedFlow;
+    const flowChart = fs.readFileSync(flowFile.fsPath, "utf8");
+    fs.rmSync(flowFile.fsPath);
+    assert.ok(flowChart.includes("<title>flow deg against 2y/Bref</title>"), flowChart);
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

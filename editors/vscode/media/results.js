@@ -1061,7 +1061,7 @@ function renderChart(table, columns) {
   // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
   const save = el("button", "Save chart");
   save.className = "chart-save";
-  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0].toLowerCase();
+  const kind = { "Delta Cp": "delta-cp", "flow deg": "downwash" }[y] ?? y.split(" ")[0].toLowerCase();
   save.title = `Save the chart as an SVG or PNG file (NAME-case-N.${kind}.svg)`;
   // T2872: with the run's heading, as the plot panels' files have.
   const svg = () =>

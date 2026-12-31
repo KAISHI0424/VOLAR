@@ -609,10 +609,11 @@ test("T3274: what each surface and body adds to the derivatives, and the listing
 
 test("T3250: the downwash table has the averages of the program's numbers at each surface behind another one", () => {
   type Wash = { surfaces: number[][]; bodies: number[]; onset: number[]; controls: number[] };
-  type Strip = { Xle: number; area: number; chord: number; normalwash: Wash };
+  type Strip = { Xle: number; Yle: number; Zle: number; area: number; chord: number; normalwash: Wash };
   type Surface = { name: string; image_of: number | null; chordwise: number; strips: Strip[] };
+  type Run = { surfaces: Surface[]; downwash: Record<string, unknown>[]; reference: { Bref: number } };
   const text = fs.readFileSync(path.join(FIXTURES, "b737-downwash.json"), "utf8");
-  const run = (JSON.parse(text) as { cases: { surfaces: Surface[]; downwash: Record<string, unknown>[] }[] }).cases[0];
+  const run = (JSON.parse(text) as { cases: Run[] }).cases[0];
   const table = (run: unknown) => {
     const answer = { schema: 1, ok: true, result: { cases: [run] }, error: null, stale: false };
     return resultTables(answer as unknown as RunAnswer, 1).tables.find((t) => t.title === DOWNWASH_TABLE);
@@ -626,6 +627,8 @@ test("T3250: the downwash table has the averages of the program's numbers at eac
   assert.deepStrictEqual([...new Set(t.rows.map((r) => r[0].split(" from ")[0]))], ["Wing", "Stab"]);
   // Each row against the plain sums over the surface's vortices.
   const seen: string[] = [];
+  // T3254: each source's average along the chord of every strip, the image's as its original's.
+  const alongSpan = new Map<string, number[]>();
   for (const at of ["Wing", "Stab", "Fin"]) {
     const strips = b737[names.indexOf(at)].strips;
     const pair = (name: string) => names.flatMap((n, k) => (n === name || n === `${name} (YDUP)` ? [k] : []));
@@ -661,6 +664,7 @@ test("T3250: the downwash table has the averages of the program's numbers at eac
         continue;
       }
       seen.push(row[0]);
+      alongSpan.set(row[0], degrees);
       row.slice(1).forEach((cell, k) => {
         assert.match(cell, /^-?\d+\.\d{3}$/);
         assert.ok(Math.abs(Number(cell) - want[k]) < 5.1e-4, `${row.join(" ")}: ${want.join()}`);
@@ -677,13 +681,73 @@ test("T3250: the downwash table has the averages of the program's numbers at eac
     dumpResults({ heading: "b737", tables: [t], error: null, stale: false }) + "\n",
     want("b737-downwash"),
   );
+  // T3254: a click on a row charts both halves' strips from tip to tip, each dot's row its strip's.
+  assert.strictEqual(alongSpan.size, 11);
+  t.rows.forEach(([name], i) => {
+    const at = name.split(" from ")[0];
+    const chart = t.charts?.[i];
+    const { points, dots } = { points: t.points?.[i] ?? [], dots: chart?.dots ?? [] };
+    assert.deepStrictEqual({ ...chart, dots: [] }, { label: name, axes: { x: "2y/Bref", y: "flow deg" }, dots: [] });
+    const degrees = alongSpan.get(name) ?? [];
+    assert.deepStrictEqual([points.length, dots.length], [2 * degrees.length, 2 * degrees.length]);
+    assert.strictEqual(new Set(dots.map((d) => `${d.table} ${d.row}`)).size, dots.length);
+    points.forEach(([x, y], k) => {
+      const { table, row } = dots[k];
+      const half = b737.find((f) => `Strips: ${f.name}` === table);
+      assert.ok(half !== undefined && [at, `${at} (YDUP)`].includes(half.name), table);
+      assert.strictEqual(x, (2 * half.strips[row].Yle) / run.reference.Bref);
+      assert.ok(k === 0 || x > points[k - 1][0], "from the left tip to the right one");
+      // Level flight: the image's strips see what the original's do, in the same order.
+      assert.ok(Math.abs(y - degrees[row]) < 1e-9, `${name} ${table} ${row}: ${y} ${degrees[row]}`);
+    });
+    // The program's own lowest and highest strip.
+    const { lowest, highest } = run.downwash[i];
+    const values = points.map((p) => p[1]);
+    assert.ok(Math.abs(Math.min(...values) - Number(lowest)) < 1e-9);
+    assert.ok(Math.abs(Math.max(...values) - Number(highest)) < 1e-9);
+  });
+  // A half with rows of its own (a sideslip) is charted by itself; a fin along z.
+  const rowOf = (surface: string, from: string) => ({ surface, from, average: 0, lowest: 0, highest: 0 });
+  const apart = table({
+    ...run,
+    downwash: [rowOf("Stab", "Wing"), rowOf("Stab (YDUP)", "Wing"), rowOf("Fin", "Stab")],
+  });
+  const tables = (i: number) => new Set(apart?.charts?.[i].dots?.map((d) => d.table));
+  assert.deepStrictEqual([0, 1, 2].map(tables), [
+    new Set(["Strips: Stab"]),
+    new Set(["Strips: Stab (YDUP)"]),
+    new Set(["Strips: Fin"]),
+  ]);
+  assert.deepStrictEqual(
+    [0, 1, 2].map((i) => [apart?.points?.[i]?.length, apart?.charts?.[i].axes.x]),
+    [
+      [15, "2y/Bref"],
+      [15, "2y/Bref"],
+      [11, "z"],
+    ],
+  );
+  const fin = b737[names.indexOf("Fin")].strips.map((s) => s.Zle);
+  assert.deepStrictEqual(
+    apart?.points?.[2]?.map((p) => p[0]),
+    [...fin].sort((a, b) => a - b),
+  );
+  // Without the strips' numbers, a span or names of their own there is no chart, and no word of one.
+  const bare = b737.map((f) => ({ ...f, strips: f.strips.map(({ area, chord }) => ({ area, chord })) }));
+  const alike = b737.map((f) => ({ ...f, name: "Stab" }));
+  const none = [{ surfaces: bare }, { surfaces: [] }, { surfaces: null }, { reference: {} }, { surfaces: alike }];
+  for (const less of none) {
+    const plain = table({ ...run, ...less });
+    assert.strictEqual(plain?.rows.length, 11);
+    assert.deepStrictEqual([plain.points, plain.charts], [undefined, undefined]);
+    assert.ok(plain.caption?.includes("--elements=normalwash)") && !plain.caption.includes("Click"));
+  }
   // Round-off reads 0, and a number that the JSON can't hold as it does.
   const odd = { surface: "Stab", from: "Wing", average: -4.9e-4, lowest: "NaN", highest: 12.3456 };
   assert.deepStrictEqual(table({ ...run, downwash: [odd] })?.rows, [["Stab from Wing", "0.000", "NaN", "12.346"]]);
   // Nothing to tell, for either reason.
-  const none = [null, []].map((downwash) => table({ ...run, downwash }));
+  const nothing = [null, []].map((downwash) => table({ ...run, downwash }));
   assert.deepStrictEqual(
-    none.map((x) => [x?.rows, x?.caption]),
+    nothing.map((x) => [x?.rows, x?.caption]),
     [
       [[], "Nothing upstream: no surface of this model lies behind another one"],
       [[], "Every source reads 0 at the surfaces that lie behind another one"],

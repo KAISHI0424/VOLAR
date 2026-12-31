@@ -43,7 +43,7 @@ import {
   solveJsonText,
   leastMarginStrip,
   pickedTableTitle,
-  shearTableTitle,
+  dcpTableTitle,
   stallTableTitle,
   stripOfRow,
   trimmedAs,
@@ -70,7 +70,7 @@ import { RunHistory, comparedCases, withPinned } from "./history";
 export const RESULTS_VIEW_TYPE = "volar.results";
 
 /** T2671: what the chart shows, in its file's name. */
-const CHART_KINDS = ["delta-cp", "cp", "shear", "bending", "torsion"] as const;
+const CHART_KINDS = ["delta-cp", "cp", "shear", "bending", "torsion", "downwash"] as const;
 type ChartKind = (typeof CHART_KINDS)[number];
 
 function chartKind(kind: unknown): ChartKind {
@@ -333,8 +333,8 @@ export class ResultsPanel implements vscode.Disposable {
   } | null>();
   /**
    * T1710: fires with the vortex (from 0, front to back) of the Delta Cp
-   * chart's dot under the mouse, T2891: or the strip of a shear curve's (no
-   * vortex); null when it leaves.
+   * chart's dot under the mouse, or the strip of a shear curve's (T2891) or
+   * a downwash's (T3254), without a vortex; null when it leaves.
    */
   readonly onDidHoverVortex = this.hoveredVortex.event;
   private readonly pickedCase = new vscode.EventEmitter<{
@@ -702,7 +702,7 @@ export class ResultsPanel implements vscode.Disposable {
               : {
                   uri: this.last.uri,
                   ...strip,
-                  ...(at.title.startsWith(shearTableTitle("")) ? {} : { vortex: at.column - 1 }),
+                  ...(at.title.startsWith(dcpTableTitle("")) ? { vortex: at.column - 1 } : {}),
                 },
           );
         } else if (m.type === "chart") {
@@ -1432,7 +1432,7 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1736: write the chart to `target`, or to a file the user picks
    * (offered beside the .avl file as NAME-case-N.delta-cp.svg, T2671: or
-   * .shear.svg, .bending.svg, .torsion.svg, T3650: .cp.svg); the file written, if any.
+   * .shear.svg, .bending.svg, .torsion.svg, T3650: .cp.svg, T3254: .downwash.svg); the file written, if any.
    */
   private async writeChart(
     plot: PlotFile,

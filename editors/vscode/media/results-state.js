@@ -106,6 +106,12 @@ export function restoredChart(state) {
       ...(typeof l.stations?.table === "string" && Number.isInteger(l.stations.column) && l.stations.column > 0
         ? { stations: { table: l.stations.table, column: l.stations.column } }
         : {}),
+      // T3254: the row of each of a downwash curve's dots.
+      ...(Array.isArray(l.dots) &&
+      l.dots.length === l.points.length &&
+      l.dots.every((d) => typeof d?.table === "string" && Number.isInteger(d.row) && d.row >= 0)
+        ? { dots: l.dots.map(({ table, row }) => ({ table, row })) }
+        : {}),
       // T2906: the compared run's curve behind it.
       ...(typeof l.was?.name === "string" && Array.isArray(l.was.points) && l.was.points.every(pair)
         ? { was: { name: l.was.name, points: l.was.points } }

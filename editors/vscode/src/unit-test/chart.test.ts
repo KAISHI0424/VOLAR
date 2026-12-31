@@ -451,6 +451,7 @@ test("a line with its own axes", async () => {
     chartTitle(lines: unknown, flip?: boolean): string;
     dotTarget(lines: unknown, k: number, dot?: number): unknown;
     dotTitle(label: string, p: number[], axes?: unknown): string;
+    linesRange(lines: unknown): unknown;
     linesSvg(lines: unknown, title: string): string;
   };
   const shear = (label: string, y = "shear") => ({
@@ -486,6 +487,22 @@ test("a line with its own axes", async () => {
   assert.strictEqual(c.dotTarget(two, 1, 2), null);
   assert.strictEqual(c.dotTarget(two, 1, -1), null);
   assert.strictEqual(c.dotTarget(two, 2, 0), null);
+  // T3254: a downwash curve's dots name their strips' rows, in two tables.
+  const dots = [
+    { table: "Strips: Stab (YDUP)", row: 14 },
+    { table: "Strips: Stab", row: 0 },
+  ];
+  const wash = { label: "Stab from Wing", points: two[0].points, axes: { x: "2y/Bref", y: "flow deg" }, dots };
+  assert.deepStrictEqual(c.dotTarget([wash], 0, 0), { ...dots[0], column: 0 });
+  assert.deepStrictEqual(c.dotTarget([wash], 0, 1), { ...dots[1], column: 0 });
+  assert.strictEqual(c.dotTarget([wash], 0, 2), null);
+  assert.strictEqual(c.dotTarget([wash], 0, -1), null);
+  // Its strips fill the chart's width, wherever they stand; one alone is in the middle.
+  const at = (...xs: number[]) => ({ ...wash, points: xs.map((x) => [x, 2]) });
+  assert.deepStrictEqual(c.linesRange([at(12, 30)]), { xmin: 12, xmax: 30, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([at(-0.4, 0.4), at(-0.6, 0.2)]), { xmin: -0.6, xmax: 0.4, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([at(7)]), { xmin: 6.5, xmax: 7.5, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([two[0]]), { xmin: -1, xmax: 1, ymin: 0, ymax: 0.5 });
 });
 
 // T2671: the ends of the axis up were cut off at the chart's left edge.

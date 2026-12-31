@@ -543,6 +543,12 @@ test("the Delta Cp chart's state round trip", async () => {
     table: "T",
     lines: [{ label: "WING", points: [[-1, 0]] }],
   });
+  // T3254: the row of each dot of a downwash curve, a list as long as the points.
+  const dots = [{ table: "Strips: Stab", row: 3 }];
+  assert.deepStrictEqual(back({ dots }), { table: "T", lines: [{ ...shear, dots }] });
+  for (const broken of ["x", [], [null], [{ table: "T", row: -1 }], [{ table: 1, row: 1 }], [...dots, ...dots]]) {
+    assert.deepStrictEqual(back({ dots: broken }), { table: "T", lines: [shear] });
+  }
   // T2906: the compared run's curve behind it; a broken one is left out.
   const was = { name: "run case 2", points: [[-1, 0.5]] };
   assert.deepStrictEqual(back({ was }), { table: "T", lines: [{ ...shear, was }] });

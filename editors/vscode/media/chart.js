@@ -144,9 +144,21 @@ export function redrawnLines(lines, before, now, other) {
   });
 }
 
-/** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's, T3650: and the lower side's. */
+/**
+ * T1700: the range over every line's points (as `chartRange`), T2906: and the
+ * compared run's, T3650: and the lower side's. T3254: strips along the span
+ * (lines with `dots`) take the width they need: a tail is narrow, and a fin's
+ * heights have no end at 1.
+ */
 export function linesRange(lines) {
-  return chartRange(lines.flatMap((l) => [l.points, l.was?.points, l.lower].filter(Array.isArray).flat()));
+  const points = lines.flatMap((l) => [l.points, l.was?.points, l.lower].filter(Array.isArray).flat());
+  const r = chartRange(points);
+  if (r === null || lines.at(-1).dots === undefined) {
+    return r;
+  }
+  const xs = points.map((p) => p[0]).filter(Number.isFinite);
+  const [xmin, xmax] = [Math.min(...xs), Math.max(...xs)];
+  return xmin < xmax ? { ...r, xmin, xmax } : { ...r, xmin: xmin - 0.5, xmax: xmax + 0.5 };
 }
 
 /** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
@@ -170,10 +182,14 @@ export function dotTitle(label, [x, y], axes = DELTA_CP) {
  * T1704: the table row a dot of line `k` of `lines` came from, `{table,
  * row}` (the Delta Cp table's title and the strip's row), or null when the
  * line has none. T2671: a line whose dots have a row each (its `stations`)
- * gives dot `dot`'s, with the number's `column`.
+ * gives dot `dot`'s, with the number's `column`. T3254: a downwash's
+ * `dots` name each one's row, a strip's, whose first cell stands for it.
  */
 export function dotTarget(lines, k, dot = 0) {
   const l = Array.isArray(lines) ? lines[k] : undefined;
+  if (l?.dots !== undefined) {
+    return dot in l.dots ? { ...l.dots[dot], column: 0 } : null;
+  }
   if (l?.stations !== undefined) {
     return dot >= 0 && dot < l.points.length ? { ...l.stations, row: dot } : null;
   }

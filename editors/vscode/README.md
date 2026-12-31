@@ -314,7 +314,9 @@ keeps all of these together:
   surface behind another one, such as a tail, how many degrees of the flow it
   sees come from the flight speed, the controls, each other surface, the
   bodies and itself, on average and at the lowest and highest strip (`volar
-  solve --elements=normalwash`). From the Command Palette with a trimmed run
+  solve --elements=normalwash`). A click on a row charts that source's strips
+  along the span (up to four sources together), and a click on a dot of the
+  chart opens its strip. From the Command Palette with a trimmed run
   shown, it is that run's.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
