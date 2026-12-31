@@ -3,7 +3,7 @@
 // library's bytes in the .vsix, which leaves node_modules/three out. The page's
 // `import * as THREE from "three"` loads it by its import map.
 import { buildSync } from "esbuild";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,10 +30,11 @@ buildSync({
 
 // T1409: the JSON schemas of the volar program's --json outputs
 // (docs/schema), for package.json's jsonValidation (files named
-// *.volar-COMMAND.json).
+// *.volar-COMMAND.json), without their line breaks and indents (T3840): VS Code
+// alone reads them there.
 const schemas = join(root, "..", "..", "docs", "schema");
 const schemasTo = join(root, "out", "schemas");
 mkdirSync(schemasTo, { recursive: true });
 for (const f of readdirSync(schemas).filter((n) => n.endsWith(".schema.json"))) {
-  copyFileSync(join(schemas, f), join(schemasTo, f));
+  writeFileSync(join(schemasTo, f), JSON.stringify(JSON.parse(readFileSync(join(schemas, f), "utf8"))));
 }
