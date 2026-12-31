@@ -2668,6 +2668,23 @@ test("T2621: the row with an output's least or greatest value, in sentences", as
     { text: "CDff is least at alpha = 1, in row 2: infinite", row: 2 },
   ]);
   // Every row failed or NaN, the program's refusal, and no server.
+  // T3303: the parabola through the row and the two beside it, or why there is none.
+  const beside = (between: object) =>
+    f.bestLines(best({ rows: [{ ...row(4, { alpha: 1 }, { CDff: 0.005 }), between }] }))[0].text;
+  const least = "CDff is least at alpha = 1, in row 4: 0.005";
+  const alone = (why: string) => beside({ parameter: "alpha", at: 1, value: 0.005, beside: null, why });
+  assert.strictEqual(
+    beside({ parameter: "alpha", at: 1.23456789, value: 0.00498, beside: [2, 6], why: null }),
+    `${least}; least between the rows at alpha = 1.23457: 0.00498 (parabola through rows 2, 4, 6)`,
+  );
+  assert.strictEqual(
+    alone("`CDff` is least in row 4, at an end of `alpha`: a wider range may have a lower value"),
+    `${least}, at an end of alpha: a wider range may have a lower value`,
+  );
+  assert.strictEqual(
+    alone("the rows on both sides of row 4 have the same `CDff`"),
+    `${least}; the rows on both sides of row 4 have the same CDff`,
+  );
   assert.deepStrictEqual(f.bestLines(best({})), [{ text: "no solved row has a value of CDff", row: null }]);
   const refused = "volar sweep: out.csv: `CLx` is not an output column (CL, CDff)";
   assert.deepStrictEqual(f.bestLines({ csv: "/w/out.csv", best: null, error: refused }), [

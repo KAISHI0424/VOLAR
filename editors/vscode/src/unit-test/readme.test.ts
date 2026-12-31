@@ -879,6 +879,15 @@ test("T2472: README names the control rename", () => {
   );
 });
 
+// T3303: the README says what the dashed ring in a sweep's plot is.
+test("T3303: README names the ring between the rows", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.match(
+    readme.replace(/\s+/g, " "),
+    /a dashed one where the parabola through that row and the two beside it turns/,
+  );
+});
+
 // T3298: the README names the buttons for cases that another one spoils.
 test("T3298: README names the buttons for a case by itself", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");

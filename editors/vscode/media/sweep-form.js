@@ -1344,11 +1344,35 @@ export function reachLines(reply) {
 }
 
 /**
+ * T3303: where the parabola through the best row `row` turns, from its
+ * `between` (`volar sweep --best --between`): `{parameter, at, value, rows}`
+ * with the three rows it goes through in the parameter's order; null without
+ * one.
+ */
+export function turnOf(row, between) {
+  const { parameter, at, value, beside } = between ?? {};
+  return Array.isArray(beside) && value !== null ? { parameter, at, value, rows: [beside[0], row, beside[1]] } : null;
+}
+
+/** What a best row's `between` adds to its line: where the parabola turns, or why there is none (T3303). */
+function betweenText(row, between, end) {
+  const top = turnOf(row, between);
+  if (top !== null) {
+    const at = `${top.parameter} = ${shortNumber(top.at)}: ${shortNumber(top.value)}`;
+    return `; ${end} between the rows at ${at} (parabola through rows ${top.rows.join(", ")})`;
+  }
+  const why = String(between?.why ?? "").replaceAll("`", "");
+  // Of a row at an end the line has said the first half.
+  return why === "" ? "" : why.includes(", at an end of ") ? why.slice(why.indexOf(", at an end of ")) : `; ${why}`;
+}
+
+/**
  * T2621: a `volar/sweepBest` answer as lines `{text, row}`: the output's
  * least or greatest value with the other parameters (and derived values)
  * there, and the row (from 1) to open. What the program refuses is in its
  * own words; rows that failed or have no value take no part. The parameters
  * stand in the order of the sweep file (`answer`), as the CSV's columns do.
+ * T3303: then where the parabola through the row and its neighbours turns.
  */
 export function bestLines(reply, answer) {
   if (reply === null || reply === undefined) {
@@ -1374,8 +1398,9 @@ export function bestLines(reply, answer) {
     others.sort((a, b) => order(a) - order(b));
     const at = others.length === 0 ? "" : `at ${place(others, r)}, `;
     const where = per === null ? "" : `at ${place([per], r)}, `;
+    const end = greatest ? "greatest" : "least";
     return {
-      text: `${where}${column} is ${greatest ? "greatest" : "least"} ${at}in row ${r.row}: ${value}${word}`,
+      text: `${where}${column} is ${end} ${at}in row ${r.row}: ${value}${word}${betweenText(r.row, r.between, end)}`,
       row: r.row,
     };
   });

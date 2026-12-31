@@ -262,7 +262,10 @@ text) and `per` (a parameter, or `null`). It answers `{"csv", "first",
 least": the same parameters with `column`, `greatest` (`true` for the greatest
 value; `false` when left out) and `per` as above. It answers `{"csv", "best",
 "error"}`: `best` is what `volar sweep --summary CSV --best COLUMN --json`
-prints (with `--greatest` and `--per PARAMETER` as asked).
+prints (with `--greatest` and `--per PARAMETER` as asked), and T3303 with
+`--between` where one parameter varies and the output is no level and no count
+of strips, so each row has the place of the parabola through it and the two
+beside it (`between`), which the plot marks with a dashed ring.
 
 `volar/sweepSensitivities` (T3377) takes the same parameters with `paths`, a
 list of model paths (`all` and `shape` as on the command line; every path

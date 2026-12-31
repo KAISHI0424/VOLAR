@@ -658,6 +658,57 @@ suite("sweep editor", () => {
     await editor.compareResults(doc, null);
     assert.deepStrictEqual(await stopped, kept);
   });
+  test("T3303: a dashed ring where the parabola through the best row turns", async function () {
+    if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-between-")));
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const uri = file.toString();
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`);
+    // CL = 1 - (alpha - 2.5)^2 / 4 at three angles, greatest in row 2.
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,-0.5625,\n2,0.9375,\n4,0.4375,\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the editor");
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const results = next(
+      editor.onDidReport,
+      (r) => r.type === "results-shown" && r.uri === uri && r.rows === 3,
+      30_000,
+      "the results",
+    );
+    assert.strictEqual(await editor.showResults(doc), true);
+    await results;
+    const summary = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === uri, 30_000, "the summary");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    await summary;
+    const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, "the best row");
+    editor.findBest(doc, "CL", "greatest", "");
+    const best = await found;
+    assert.ok(best.type === "best-rows");
+    assert.deepStrictEqual(best.lines, [
+      "CL is greatest at alpha = 2, in row 2: 0.9375; " +
+        "greatest between the rows at alpha = 2.5: 1 (parabola through rows 1, 2, 3)",
+    ]);
+    const saved = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved plot");
+    editor.savePlot(doc, vscode.Uri.file(path.join(dir, "best.svg")));
+    const plot = await saved;
+    assert.ok(plot.type === "plot-saved");
+    assert.strictEqual(plot.svg.match(/ class="reached best" /g)?.length, 1);
+    assert.strictEqual(plot.svg.match(/ class="reached best between" /g)?.length, 1);
+    await assertAsShown(editor, doc);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
   test("T1617: the results appear after a run", async function () {
     if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
       this.skip();
@@ -843,7 +894,9 @@ suite("sweep editor", () => {
       perMach,
       ["0", "0.3"].map((mach) => {
         const k = byCl.filter((i) => lines[i][1] === mach).pop() as number;
-        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}`;
+        // T3303: at the last alpha, where no parabola goes through three rows.
+        const alone = ", at an end of alpha: a wider range may have a greater value";
+        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}${alone}`;
       }),
     );
 

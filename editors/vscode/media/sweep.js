@@ -1054,7 +1054,10 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "ask-best") {
     // For the tests.
     for (const key of ["column", "end", "per"]) {
-      document.querySelector(`#summary .best-${key}`).value = m[key];
+      const field = document.querySelector(`#summary .best-${key}`);
+      if (field !== null) {
+        field.value = m[key];
+      }
     }
     document.querySelector("#summary .bests button").click();
   } else if (m.type === "results") {

@@ -5,6 +5,7 @@
 // numbers.
 
 import { TICK_LETTER, leftMargin, pictureFile, thinned } from "./plot-frame.js";
+import { turnOf } from "./sweep-form.js";
 
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
@@ -402,14 +403,16 @@ export function reachMarks(reply, lines, xName, yName) {
 /**
  * T3163: what a `volar/sweepBest` answer marks on the same plot: the points
  * of its rows as `dots` like reachMarks', with `best`; none for an answer
- * about another output, or none, and for a row that is not drawn.
+ * about another output, or none, and for a row that is not drawn. T3303:
+ * and where the parabola through a row and the two beside it turns, with
+ * `between`, against the parameter that varies.
  */
 export function bestMarks(reply, lines, xName, yName) {
   const found = reply?.best ?? null;
   if (found === null || found.column !== yName) {
     return [];
   }
-  return found.rows.flatMap(({ row }) => {
+  return found.rows.flatMap(({ row, between }) => {
     const line = lines.slice(0, MAX_LINES).findIndex((l) => l.points.some((p) => p[2] === row));
     if (line < 0) {
       return [];
@@ -418,7 +421,24 @@ export function bestMarks(reply, lines, xName, yName) {
     const name = lines[line].label === "" ? "" : `${lines[line].label}: `;
     const end = `${yName} is ${found.greatest ? "greatest" : "least"}`;
     const place = `${cellText(String(y))} at ${xName} = ${cellText(String(x))}`;
-    return [{ x, y, line, row, text: `${name}${end}, ${place}`, best: true }];
+    const top = turnOf(row, between);
+    const turn = top === null ? "" : `${cellText(String(top.value))} at ${xName} = ${cellText(String(top.at))}`;
+    return [
+      { x, y, line, row, text: `${name}${end}, ${place}`, best: true },
+      ...(top === null || top.parameter !== xName
+        ? []
+        : [
+            {
+              x: top.at,
+              y: top.value,
+              line,
+              row,
+              text: `${name}${end} between the rows, ${turn}, on the parabola through rows ${top.rows.join(", ")}`,
+              best: true,
+              between: true,
+            },
+          ]),
+    ];
   });
 }
 
@@ -446,7 +466,9 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
     return "";
   }
   const [x0, x1] = ends(points.map((p) => p[0]));
-  const [y0, y1] = ends(points.map((p) => p[1]));
+  // T3303: a parabola turns past its rows' own values.
+  const turns = (marks?.dots ?? []).filter((d) => d.between === true);
+  const [y0, y1] = ends([...points.map((p) => p[1]), ...turns.map((d) => d.y)]);
   const right = size.width - size.right;
   const bottom = size.height - size.bottom;
   const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
@@ -518,8 +540,8 @@ export function plotSvg(lines, xName, yName, size = PLOT, marks = null, theirs =
       : []),
     ...(marks?.dots ?? []).map(
       (d) =>
-        `<g class="line-${d.line}"><circle class="reached${d.best ? " best" : ""}" cx="${px(d.x)}" cy="${py(d.y)}" r="${d.best ? 7 : 5}" data-row="${d.row}">` +
-        `<title>${escape(d.text)} (row ${d.row})</title></circle></g>`,
+        `<g class="line-${d.line}"><circle class="reached${d.best ? " best" : ""}${d.between ? " between" : ""}" cx="${px(d.x)}" cy="${py(d.y)}" r="${d.best ? 7 : 5}" data-row="${d.row}">` +
+        `<title>${escape(d.text)}${d.between ? "" : ` (row ${d.row})`}</title></circle></g>`,
     ),
   ].join("");
   return (
@@ -586,7 +608,7 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [],
       `.frame { fill: none; stroke: ${colour.border}; }`,
       `.grid { stroke: ${colour.border}; stroke-opacity: 0.5; }`,
       `.reach { stroke: ${colour.text}; stroke-dasharray: 5 4; } .reached { stroke: ${colour.text}; stroke-width: 1.5; }`,
-      "g circle.best { fill: none; }",
+      "g circle.best { fill: none; } g circle.between { stroke-dasharray: 3 2; }",
       ...FILE_LINES.map(
         (c, k) =>
           `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,

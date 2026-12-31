@@ -1078,6 +1078,7 @@ ${SIDEWAYS_STYLE}
   .plot .reach { stroke: var(--vscode-foreground); stroke-dasharray: 5 4; }
   .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }
   .plot g circle.best { fill: none; }
+  .plot g circle.between { stroke-dasharray: 3 2; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
 ${LINE_COLOURS.map((c, k) => `  .plot g.theirs.line-${k} path { stroke: ${c}; } .plot g.theirs.line-${k} circle { fill: var(--vscode-editor-background); stroke: ${c}; }`).join("\n")}
   .reaches, .bests { margin-top: 8px; }

@@ -501,6 +501,32 @@ test("T3163: the least or greatest value found, on the plot", async () => {
   assert.strictEqual(file.match(/class="reached"/g)?.length, 1);
   assert.strictEqual(file.match(/class="reached best"/g)?.length, 2);
   assert.ok(file.includes('class="reach"') && file.includes("g circle.best { fill: none; }"));
+  // T3303: a dashed ring between the rows, on the parabola through the three.
+  const own = lines[0].points.map((p) => [...p]);
+  const [a, b, c] = own;
+  const bend = (k: number) => a[1] + (k - a[0]) * 0.1 + (k - a[0]) * (k - c[0]) * 0.7;
+  const bent = [{ ...lines[0], points: own.map(([k, , row]) => [k, bend(k), row] as unknown as Line["points"][0]) }];
+  const turn = (a[0] + c[0]) / 2 - 0.1 / 1.4;
+  const between = { parameter: "alpha", at: turn, value: bend(turn), beside: [a[2], c[2]], why: null };
+  const found = (more: object) =>
+    r.bestMarks(best([], { rows: [{ row: b[2], between: { ...between, ...more } }] }), bent, "alpha", "CL");
+  const [ring, dashed] = found({});
+  assert.deepStrictEqual([ring.x, dashed.x, dashed.y, dashed.row, dashed.line], [b[0], turn, bend(turn), b[2], 0]);
+  assert.ok(bend(turn) < Math.min(...own.map((p) => bend(p[0]))), "below every dot");
+  assert.match(
+    dashed.text,
+    /^Mach 0: CL is least between the rows, .* at alpha = .*, on the parabola through rows \d+, \d+, \d+$/,
+  );
+  const picture = r.plotSvg(bent, "alpha", "CL", undefined, r.allMarks(null, [ring, dashed]));
+  const [, top] = /class="frame" x="\d+" y="(\d+)"/.exec(picture) ?? [];
+  const height = Number(/class="frame"[^>]* height="([\d.]+)"/.exec(picture)?.[1]);
+  const [, cy] = /class="reached best between" [^>]*cy="([\d.]+)"/.exec(picture) ?? [];
+  assert.strictEqual(Number(cy), Number(top) + height, "the lowest place of the frame");
+  checkXml(r.plotFile(bent, "alpha", "CL", "h", {}, [], r.allMarks(null, [ring, dashed])));
+  // At an end, on a flat top, an infinite value or against another parameter: the row's ring alone.
+  for (const none of [{ beside: null, why: "an end" }, { value: null }, { parameter: "Mach" }]) {
+    assert.deepStrictEqual(found(none), [ring]);
+  }
   // Another output, a row not drawn, no row, a refusal, nothing asked: nothing.
   for (const none of [
     r.bestMarks(best([1]), lines, "alpha", "CD"),
