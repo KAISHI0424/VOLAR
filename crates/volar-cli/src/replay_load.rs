@@ -137,12 +137,14 @@ impl Loads {
         let bytes = std::fs::read(&path).map_err(|e| unlike(e.to_string()))?;
         // AVL names the airfoil and body files from its current folder.
         let load = || volar_geom::input::load_avl_text(&bytes, dir, name);
-        let (avl, load) = volar_io::text::with_latin1_widths(latin1, load)
+        let (mut avl, load) = volar_io::text::with_latin1_widths(latin1, load)
             .map_err(|e| unlike(format!("AVL does not load the file: {e}")))?;
         if let Some(w) = load.more {
             return Err(unlike(format!("line {}: {}", w.line, w.message)));
         }
-        let latin1 = volar_io::text::decode(&bytes).latin1;
+        // T3209: a name AVL cuts inside a character keeps its bytes.
+        let latin1 = volar_io::avl::keep_cut_names(&mut avl, &bytes, dir)
+            || volar_io::text::decode(&bytes).latin1;
         let mesh = Mesh::from_avl(&avl, dir, latin1)
             .map_err(|e| unlike(format!("can't build the vortex lattice: {e}")))?;
         text.extend(load.bytes);

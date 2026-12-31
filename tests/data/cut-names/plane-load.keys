@@ -1,0 +1,27 @@
+oper
+a a 2
+n
+Überführung
+x
+
+load cut.avl
+name
+
+case cut.run
+oper
+x
+ft
+
+fn
+
+fs
+
+hm
+
+vm
+
+
+mode
+n
+
+quit

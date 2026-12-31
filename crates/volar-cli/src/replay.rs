@@ -200,7 +200,10 @@ pub fn run(
     {
         case.mass = Some(crate::startup::mass_file(&bytes, latin1));
     }
-    let mut mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
+    // T3209: so does a title or name of the model.
+    let cut_names = std::fs::read(path)
+        .is_ok_and(|b| volar_io::avl::keep_cut_names(&mut case.avl, &b, avl_dir));
+    let mut mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1 || cut_names) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
@@ -210,11 +213,29 @@ pub fn run(
     };
     // With a mass file or answers of bytes that are not UTF-8 every text is
     // printed a byte per character from here on.
-    if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
-        names_as_bytes(&mut case.avl, &mut mesh);
+    if !latin1 && (keys_latin1 || cut_names || case.mass.as_ref().is_some_and(|m| m.latin1)) {
+        if !cut_names {
+            names_as_bytes(&mut case.avl, &mut mesh);
+        }
         case.mass.iter_mut().for_each(units_as_bytes);
         titles_as_bytes(&mut tables);
         latin1 = true;
+    }
+    // T3209: the titles of a run case file of UTF-8 text, too, with the first
+    // bytes of a character AVL cuts.
+    if latin1
+        && let RunFile::Read {
+            tables: read,
+            report,
+        } = &case.run
+        && read.nrun > 0
+        && !report.latin1
+        && let Ok(bytes) = std::fs::read(&case.run_path)
+    {
+        let controls = case.avl.control_name_bytes();
+        let names = volar_io::run::names::RunNames::new(&controls);
+        tables = volar_io::run::read::RunTables::zeroed(controls.len());
+        volar_io::run::read::read_run_in(&bytes, true, &names, &mut tables);
     }
     // T3192: AVL keeps the bytes of UTF-8 answers beside such texts; T3203:
     // from the line on where a file read midway brings the first of them.

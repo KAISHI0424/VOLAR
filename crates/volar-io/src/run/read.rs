@@ -294,8 +294,22 @@ pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetR
 /// that is not UTF-8 is read as Latin-1 ([`crate::text::decode`]), and every
 /// cut and match is on the file's own bytes.
 pub fn read_run_bytes(bytes: &[u8], names: &RunNames, tables: &mut RunTables) -> RunGetReport {
+    read_run_in(bytes, false, names, tables)
+}
+
+/// [`read_run_bytes`] with every byte a character of its own when
+/// `bytewise`, in UTF-8 text too, and [`RunGetReport::latin1`] set (T3209):
+/// for a session that holds its texts so. A title then holds exactly the
+/// bytes AVL's does, also the first ones of a character that its 40 bytes
+/// cut.
+pub fn read_run_in(
+    bytes: &[u8],
+    bytewise: bool,
+    names: &RunNames,
+    tables: &mut RunTables,
+) -> RunGetReport {
     let decoded = crate::text::decode(bytes);
-    let latin1 = decoded.latin1;
+    let latin1 = decoded.latin1 || bytewise;
     let mut report = read_lines(bytes, latin1, &names.clone().with_latin1(latin1), tables);
     if let Some(mark) = crate::text::mark(&decoded.text) {
         if mark == crate::text::Mark::Utf16 {

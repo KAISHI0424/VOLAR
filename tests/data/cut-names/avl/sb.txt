@@ -1,0 +1,78 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Flügel für 15° Schräglage, größer -------------------�
+     # Surfaces =   5
+     # Strips   =  14
+     # Vortices =  36
+
+  Sref =  12.000       Cref =  1.0000       Bref =  12.000    
+  Xref = 0.25000       Yref =  0.0000       Zref = 0.50000E-01
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: Überführung -----------------------�  
+
+  Alpha =   2.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.100     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =  -0.00208     Cltot =  -0.00309     Cl'tot =  -0.00305
+  CYtot =  -0.00573     Cmtot =  -0.07437
+  CZtot =  -0.29945     Cntot =   0.00123     Cn'tot =   0.00134
+
+  CLtot =   0.29919
+  CDtot =   0.01254
+  CDvis =   0.01000     CDind = 0.0025356
+  CLff  =   0.29921     CDff  = 0.0026375    | Trefftz
+  CYff  =  -0.00540         e =    0.9007    | Plane  
+
+   Klöppe         =   0.00000
+   Querruder_grooo�=   0.00000
+   Höhe           =   0.00000
+   Ruder           =   0.00000
+
+   Verwindung_über=   0.00000
+ ---------------------------------------------------------------
+
+ Geometry-axis derivatives...
+
+                    axial   vel. u     sideslip vel. v      normal  vel. w
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXu =  -0.018319    CXv =   0.006097    CXw =   0.399216
+ y force CY  |    CYu =  -0.005757    CYv =  -0.164280    CYw =   0.000505
+ z force CZ  |    CZu =  -0.397922    CZv =  -0.001703    CZw =  -5.774434
+ x mom.  Cl  |    Clu =  -0.003027    Clv =  -0.088643    Clw =  -0.002002
+ y mom.  Cm  |    Cmu =  -0.067121    Cmv =  -0.007211    Cmw =  -2.335079
+ z mom.  Cn  |    Cnu =   0.001397    Cnv =   0.035273    Cnw =  -0.004698
+
+                      roll rate  p       pitch rate  q         yaw rate  r
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXp =   0.008690    CXq =   0.334683    CXr =  -0.003622
+ y force CY  |    CYp =  -0.160657    CYq =   0.009174    CYr =   0.102572
+ z force CZ  |    CZp =  -0.003500    CZq = -12.327129    CZr =   0.006044
+ x mom.  Cl  |    Clp =  -0.610453    Clq =  -0.001198    Clr =   0.055118
+ y mom.  Cm  |    Cmp =  -0.002890    Cmq = -20.091993    Cmr =   0.005786
+ z mom.  Cn  |    Cnp =  -0.035306    Cnq =  -0.006951    Cnr =  -0.029939
+
+                  Klöppe      d01     Querruder_gr d02     Höhe        d03     Ruder        d04 
+                  ----------------    ----------------    ----------------    ----------------
+ x force CX  |   CXd01 =   0.000448   CXd02 =  -0.000000   CXd03 =   0.000077   CXd04 =   0.000008
+ y force CY  |   CYd01 =  -0.000002   CYd02 =   0.000000   CYd03 =  -0.000002   CYd04 =  -0.001521
+ z force CZ  |   CZd01 =  -0.027706   CZd02 =  -0.000000   CZd03 =  -0.008015   CZd04 =  -0.000001
+ x mom.  Cl  |   Cld01 =  -0.000007   Cld02 =  -0.000000   Cld03 =  -0.000001   Cld04 =  -0.000080
+ y mom.  Cm  |   Cmd01 =  -0.004191   Cmd02 =   0.000000   Cmd03 =  -0.030388   Cmd04 =  -0.000012
+ z mom.  Cn  |   Cnd01 =  -0.000006   Cnd02 =  -0.000000   Cnd03 =   0.000001   Cnd04 =   0.000520
+
+
+
+                  Verwindung_� g01 
+                  ----------------
+ x force CX  |   CXg01 =   0.000062
+ y force CY  |   CYg01 =  -0.000002
+ z force CZ  |   CZg01 =  -0.006352
+ x mom.  Cl  |   Clg01 =  -0.000001
+ y mom.  Cm  |   Cmg01 =  -0.023216
+ z mom.  Cn  |   Cng01 =   0.000001
+
+

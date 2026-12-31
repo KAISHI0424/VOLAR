@@ -102,6 +102,8 @@
 //! - T1550: a unit name cut inside a character, a Latin-1 mass file and the
 //!   derived names of both (`plane-splitunit`, `plane-splitstart`, byte for
 //!   byte, with the run case files saved).
+//! - T3209: names cut inside a letter (`tests/data/cut-names`, byte for
+//!   byte; `accents.rs` has the session started on such a model).
 //! - T3128: `PLOP`, the plot options' menu (`tests/data/plop`, byte for
 //!   byte; volar-aero's `plop_menu.rs` has each command).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
@@ -1859,6 +1861,15 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(midway.join("wing.avl"), files.join("fl\u{fc}gel.avl"));
             files.join("plane.avl")
         }
+        "cut-names/plane-load" => {
+            for f in ["cut.avl", "cut.run", "rumpf.dat"] {
+                copy(data.join("cut-names").join(f), files.join(f));
+            }
+            for f in ["plane.avl", "plane.mass", "plane.run"] {
+                copy(runs_dir().join(f), files.join(f));
+            }
+            files.join("plane.avl")
+        }
         "accents/plane-names-latin1" | "accents/plane-names-utf8" => {
             // `MASS`, `LOAD` and `CASE` read files with accented names.
             let from = data.join("accents/latin1");
@@ -2002,7 +2013,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (203, 171));
+        assert_eq!((sessions.len(), without_avl), (204, 172));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
