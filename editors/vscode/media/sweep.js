@@ -205,11 +205,6 @@ function row(f) {
   // T2834: what the sweep does with the field, which is nothing to fix.
   if (typeof f.info === "string") {
     r.append(el("div", { class: "info", role: "status" }, f.info));
-    // T2771: with the change that does what it says.
-    if (f.fill !== undefined) {
-      const press = () => vscode.postMessage({ type: "change", change: f.fill.change });
-      r.lastChild.append(" ", el("button", { class: "fill", onclick: press }, f.fill.label));
-    }
   }
   // T1740: why volar sweep would stop at this file.
   if (typeof f.note === "string") {
@@ -217,6 +212,11 @@ function row(f) {
   } else if (typeof f.hint === "string" && typeof f.info !== "string") {
     // T1743: a name that leaves the sweep file's folder.
     r.append(el("div", { class: "hint" }, f.hint));
+  }
+  // T2771, T3091: with the change that does what the words say.
+  if (f.fill !== undefined) {
+    const press = () => vscode.postMessage({ type: "change", change: f.fill.change });
+    r.lastChild.append(" ", el("button", { class: "fill", onclick: press }, f.fill.label));
   }
   return r;
 }

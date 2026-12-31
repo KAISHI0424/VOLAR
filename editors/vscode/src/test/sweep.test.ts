@@ -246,9 +246,21 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
     const again = drawn();
-    editor.fillLagPairs(doc);
+    editor.pressFill(doc);
     await again;
-    assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
+    const paired = `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`;
+    assert.strictEqual(doc.getText(), paired);
+    // T3091: a misspelt column has one too, that spells it right.
+    const wrong = new vscode.WorkspaceEdit();
+    const at = doc.positionAt(paired.indexOf("roll.re"));
+    wrong.replace(file, new vscode.Range(at, at.translate(0, "roll.re".length)), "rol.re");
+    const misspelt = drawn();
+    await vscode.workspace.applyEdit(wrong);
+    await misspelt;
+    const right = drawn();
+    editor.pressFill(doc);
+    await right;
+    assert.strictEqual(doc.getText(), paired);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await removeFolder(dir);
   });

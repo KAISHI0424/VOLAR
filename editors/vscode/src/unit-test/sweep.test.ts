@@ -1033,6 +1033,66 @@ test("T1956: a derived path that is not a model path gets a note", async () => {
   assert.strictEqual(note(derived("elevator")), "`elevator` is not a model path of the model");
 });
 
+test("T3091: a note that names one right spelling has a button that takes it", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle", "WING.angle"] };
+  const fill = (id: string, sweep: Record<string, unknown>, of: unknown = withModel) => {
+    const field = f.fieldsOf({ ...(of as object), sweep: { ...full.sweep, ...sweep } }).fields.find((x) => x.id === id);
+    assert.ok(field !== undefined, id);
+    // A button always goes with the words of what is wrong.
+    assert.ok(field.fill === undefined || field.note !== undefined, id);
+    return field.fill;
+  };
+  const named = (names: string[]) => names.map((name) => ({ name, line: 28 }));
+  const columns = (names: string[]) => fill("output.columns", { columns: named(names) });
+  const set = (key: string, value: string[]) => ({ op: "set", table: "output", key, value });
+  assert.deepStrictEqual(columns(["CL", "rol.re", "Cm"]), {
+    label: "Use roll.re",
+    change: set("columns", ["CL", "roll.re", "Cm"]),
+  });
+  // Two of them at once; one without a right name, or with several, is left as it is.
+  assert.deepStrictEqual(columns(["rol.re", "CLtot", "Cmm", "spirl.re"]), {
+    label: "Use roll.re, spiral.re",
+    change: set("columns", ["roll.re", "CLtot", "Cmm", "spiral.re"]),
+  });
+  // Nothing is sure: no name, several names, one that is there already, all right.
+  for (const names of [["CLtot"], ["CL", "Cmm"], ["roll.re", "rol.re"], ["CL"]]) {
+    assert.strictEqual(columns(names), undefined, names.join());
+  }
+  // Two wrong ones of the same name: only one can take it.
+  assert.deepStrictEqual(columns(["rol.re", "rll.re"])?.change, set("columns", ["roll.re", "rll.re"]));
+  assert.deepStrictEqual(fill("output.sensitivities", { sensitivities: named(["Sref", "STAB.angel"]) }), {
+    label: "Use STAB.angle",
+    change: set("sensitivities", ["Sref", "STAB.angle"]),
+  });
+  // The paths of the second parameter and of a derived value.
+  const values = { kind: "list", values: [0] };
+  const swept = (...paths: string[]) => paths.map((path) => ({ path, line: 13, values }));
+  const second = (...paths: string[]) => fill("parameter.1.path", { parameters: swept(...paths), derived: [] });
+  assert.deepStrictEqual(second("beta", "alpah"), {
+    label: "Use alpha",
+    change: { op: "setParameterPath", index: 1, path: "alpha" },
+  });
+  assert.strictEqual(second("alpha", "alpah"), undefined, "the first one has it");
+  assert.strictEqual(second("beta", "nothing.like.it"), undefined);
+  assert.strictEqual(second("beta", "alpha"), undefined);
+  const derived = (path: string, parameters: unknown[]) =>
+    fill("derived.0.path", { parameters, derived: [{ path, expr: "2", line: 23 }] });
+  assert.deepStrictEqual(derived("STAB.angel", swept("alpha")), {
+    label: "Use STAB.angle",
+    change: { op: "setDerived", index: 0, path: "STAB.angle" },
+  });
+  assert.strictEqual(derived("STAB.angel", swept("STAB.angle")), undefined, "a parameter has it");
+  assert.strictEqual(derived("Sref", swept("alpha")), undefined);
+  // No category and class is surer than another for a level column: words alone.
+  const level = f
+    .fieldsOf({ ...withModel, sweep: { ...full.sweep, hq: null, columns: named(["sp_level"]) } })
+    .fields.find((x) => x.id === "output.hq");
+  assert.match(level?.note ?? "", /`hq_category` and `hq_class`/);
+  assert.strictEqual(level?.fill, undefined);
+});
+
 test("T1957: a derived path field suggests the model paths", async () => {
   const f = await form();
   const full = answer("full") as Answer & { paths: string[] };

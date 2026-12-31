@@ -353,15 +353,36 @@ export function unknownNames(answer, id, names) {
   // T1953: the nearest known names of each unknown column, as the editor's
   // quick fix offers them (volar-lsp's sweep_fixes rule).
   // T1955: and of each unknown sensitivity path, among the model paths.
-  const hints =
-    id === "output.columns" || id === "output.sensitivities"
-      ? unknown
-          .map((n) => [n, nearestNames(n, known)])
-          .filter(([, near]) => near.length > 0)
-          .map(([n, near]) => `; for \`${n}\` did you mean ${orList(near.map((x) => `\`${x}\``))}?`)
-          .join("")
-      : "";
-  return { note: [`${list} ${what}${hints}`, ...refused].join("; ") };
+  const nearest =
+    id === "output.columns" || id === "output.sensitivities" ? unknown.map((n) => [n, nearestNames(n, known)]) : [];
+  const hints = nearest
+    .filter(([, near]) => near.length > 0)
+    .map(([n, near]) => `; for \`${n}\` did you mean ${orList(near.map((x) => `\`${x}\``))}?`)
+    .join("");
+  return {
+    note: [`${list} ${what}${hints}`, ...refused].join("; "),
+    ...spellFill(nearest, names, (value) => ({ op: "set", table: "output", key: id.slice("output.".length), value })),
+  };
+}
+
+/**
+ * T3091: the button that spells the misspelt ones of `names` right, as `fill`,
+ * where the note offers one name alone that isn't there yet: `nearest` holds
+ * each with its nearest known names, `change` makes the edit from the new names.
+ * Nothing where no name is sure.
+ */
+function spellFill(nearest, names, change) {
+  const sure = new Map(
+    nearest
+      .filter(([, near], k) => near.length === 1 && nearest.findIndex(([, other]) => other[0] === near[0]) === k)
+      .filter(([, [name]]) => !names.includes(name))
+      .map(([wrong, [name]]) => [wrong, name]),
+  );
+  if (sure.size === 0) {
+    return {};
+  }
+  const label = `Use ${[...sure.values()].join(", ")}`;
+  return { fill: { label, change: change(names.map((n) => sure.get(n) ?? n)) } };
 }
 
 /**
@@ -467,9 +488,10 @@ export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", 
 /**
  * T1752: `{note}` for a parameter path the model does not have, when the
  * answer lists the model's names (its `paths` go past the run-case
- * names); `{}` otherwise.
+ * names); `{}` otherwise. T3091: with the button that spells parameter
+ * `index` right, where the note offers one name alone.
  */
-export function unknownPath(answer, path) {
+export function unknownPath(answer, path, index) {
   const known = pathOptions(answer);
   const held = heldPaths(answer, "path").get(path);
   if (held !== undefined) {
@@ -481,7 +503,10 @@ export function unknownPath(answer, path) {
   // T1954: the nearest known paths, as the quick fix offers them.
   const near = nearestNames(path, known);
   const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
-  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path${hint}` };
+  return {
+    note: `\`${path}\` is not a run-case variable, control, design variable or model path${hint}`,
+    ...pathFill(answer, path, near, (value) => ({ op: "setParameterPath", index, path: value })),
+  };
 }
 
 /**
@@ -490,7 +515,7 @@ export function unknownPath(answer, path) {
  * `{}` otherwise. Run-case, control and design names are not model values
  * (`volar sweep` refuses them as derived paths).
  */
-export function unknownDerived(answer, path) {
+export function unknownDerived(answer, path, index) {
   const model = namesFor(answer, "output.sensitivities");
   const held = heldPaths(answer, "path").get(path);
   if (held !== undefined) {
@@ -501,7 +526,16 @@ export function unknownDerived(answer, path) {
   }
   const near = nearestNames(path, model);
   const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
-  return { note: `\`${path}\` is not a model path of the model${hint}` };
+  return {
+    note: `\`${path}\` is not a model path of the model${hint}`,
+    ...pathFill(answer, path, near, (value) => ({ op: "setDerived", index, path: value })),
+  };
+}
+
+/** T3091: {@link spellFill} for the path of one parameter or derived value, unless another one has that name. */
+function pathFill(answer, path, near, change) {
+  const others = [...answer.sweep.parameters, ...answer.sweep.derived].map((p) => p.path);
+  return spellFill([[path, near]], others, () => change(near[0]));
 }
 
 /**
@@ -810,7 +844,7 @@ export function fieldsOf(answer) {
     const dropped = (Array.isArray(answer.dropped_trims) ? answer.dropped_trims : [])
       .filter((t) => t.path === p.path)
       .map((t) => t.message);
-    const unknown = unknownPath(answer, p.path);
+    const unknown = unknownPath(answer, p.path, k);
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
       hint: PARAMETER_PATH_HINT,
       ...(unknown.note === undefined && dropped.length > 0 ? { info: dropped.join("; ") } : unknown),
@@ -836,7 +870,7 @@ export function fieldsOf(answer) {
   s.derived.forEach((d, k) => {
     add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, {
       hint: FIELD_HINTS.path,
-      ...unknownDerived(answer, d.path),
+      ...unknownDerived(answer, d.path, k),
     });
     // T1931: the server's "divides by zero" refusal on its expression.
     const zero = answer.derived_error;

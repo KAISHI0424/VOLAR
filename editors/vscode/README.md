@@ -841,7 +841,8 @@ parameters that change and the outputs to write.
   value outside 0 <= Mach < 1 with the points that take it (also shown
   under that parameter in the form); an unknown column's or
   parameter's quick fix offers the nearest known names (first the one the
-  message means, whatever its case or everyday word), and the Mach
+  message means, whatever its case or everyday word), and in the sweep editor
+  a "Use NAME" button takes the only near one; the Mach
   warning's removes those values from a `values` list.
 - Every refused parameter and `[[derived]]` table is marked at once, each with
   its own fix, and a misspelt key or table name gets a quick fix to the nearest
