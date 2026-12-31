@@ -288,7 +288,7 @@ fn every_kind_of_file_gets_its_editors_marks() {
     let run = std::fs::read_to_string(dir.join("wing.run")).unwrap();
     let run = run.replace("->  flap ", "->  flup ");
     for (name, text) in [
-        ("plane.MASS", "Lunit = zero ft\n1.0 0 0 nothing\n"),
+        ("bad.MASS", "Lunit = zero ft\n1.0 0 0 nothing\n"),
         ("bad.run", run.as_str()),
         ("bad.polars", "Wing, 1, nowhere.csv\n"),
         ("bad.sweep.toml", "[sweep]\nmodel = \"nowhere.avl\"\n"),
