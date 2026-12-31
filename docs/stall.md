@@ -296,6 +296,8 @@ A sweep down past a stall upside down (`--alpha=0:-28:15`, T3424) ends its summa
 
 The left wing's rates are these with a minus sign, as long as the wing flies without sideslip and with its ailerons at zero. Empty cells (null with `--json`) mean that every roll dies out. With only the rate empty, the roll drives itself but no steady one was found, and a line on stderr says why.
 
+`Cnr` in `--json` (T3724) is how `Cn` goes with a yaw rate that comes to the roll, per r'b/2V with the roll rate held: `-Cn / Cnr` is the first estimate of the yaw rate that the roll turns into. At 18 deg `Cn` is -0.0053 and `Cnr` -0.0314, so a r'b/2V of -0.17, the nose to the left, away from the wing that has dropped. It is a slope at no yaw rate and leaves out the fin's sideslip, so a large estimate, such as the -1.17 at 26 deg, says that the roll turns into a yaw, not how fast.
+
 `--json` also has the damping at the rate, how far each search came and, as `faster`, every steady rate past the first one with what sets it off. In the table a push past 0.07 at 18 deg makes the wing settle at 0.09, one past 0.10 at 20 deg at 0.13 and one past 0.14 there at 0.19, and one past 0.09 at 24 deg at 0.28. With several deflections of one control, or a model with `iYsym`, the option is refused.
 
 - It is quasi-steady: a steady roll about the stability axis at a constant angle of attack. A real section stalls and recovers with a lag, and a spin also yaws.

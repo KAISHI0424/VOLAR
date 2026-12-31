@@ -919,6 +919,19 @@ export function panelOfTriangle(panels, face) {
 }
 
 /**
+ * T3817: why a panel has no value of `quantity`: with the angle past stall its
+ * strip has no section polar, with the pressures its section's outline none
+ * there ({@link stallNotes}, {@link pressureNotes}), and with M - Mcr no
+ * critical Mach number.
+ */
+function noValue(quantity) {
+  if (quantity.startsWith("cp")) {
+    return "no pressure (volar pressures says why)";
+  }
+  return { stall: "no section polar", m_mcr: "no critical Mach number" }[quantity] ?? "no value";
+}
+
+/**
  * T1644: the hover label of panel `panel` of geometry surface `index`:
  * the surface's name and its strip's number (the run's strip `number`
  * when it has one, else the strip's place on the surface from 1), and,
@@ -930,7 +943,8 @@ export function panelOfTriangle(panels, face) {
  * note there; T3649: for `cp`, of the side that the mouse is on (`lower` or
  * not). T3719: with the angle past stall, the strip's stall margin as the
  * results panel's table has it, and whether its polar is made up at its
- * angle. `null` for no such panel.
+ * angle. T3817: a panel without a value says why ({@link noValue}), not
+ * `NaN`. `null` for no such panel.
  */
 export function panelLabel(geometry, result, coloured, index, panel, other = null, lower = false) {
   const quantity = coloured !== "cp" ? coloured : lower ? "cp_lower" : "cp_upper";
@@ -951,10 +965,13 @@ export function panelLabel(geometry, result, coloured, index, panel, other = nul
   }
   const v = values.values[index][panel];
   const where = ofVortices(quantity) ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
-  const text = (x) => (Number.isFinite(x) ? String(Number(x.toPrecision(5))) : String(x));
+  if (!Number.isFinite(v)) {
+    return `${where}: ${QUANTITIES[quantity] ?? quantity}: ${noValue(quantity)}`;
+  }
+  const text = (x) => String(Number(x.toPrecision(5)));
   const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
   const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";
-  const margin = quantity === "stall" && Number.isFinite(v) ? `, stall margin ${text(strip.stall_margin)} deg` : "";
+  const margin = quantity === "stall" ? `, stall margin ${text(strip.stall_margin)} deg` : "";
   const madeUp = quantity === "stall" && strip?.made_up === true ? ", on a made-up polar" : "";
   return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}${margin}${madeUp}`;
 }

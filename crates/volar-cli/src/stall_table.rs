@@ -33,7 +33,7 @@ use crate::decambered::{
 use crate::modes_json::number;
 use crate::stall_at_cl::{AtLift, CarriedAt, between, search};
 use crate::stall_at_speed::AtSpeed;
-use crate::stall_yaw::{YawState, rolling_yaw};
+use crate::stall_yaw::{SpinYaw, YawState, rolling_yaw};
 use crate::strip_polars::strip_runs;
 
 /// The onset angle is found to this many degrees.
@@ -410,7 +410,7 @@ pub struct StallTable {
     /// The yawing moment ([`rolling_yaw`], T3705) in each side's roll of
     /// [`Self::spins`], where it has one, and then in those of
     /// [`Self::faster_rolls`]; with [`Self::spins`].
-    pub spin_yaw: Option<Vec<Option<[Vec<f64>; 2]>>>,
+    pub spin_yaw: Option<Vec<Option<[Vec<SpinYaw>; 2]>>>,
     /// The control that holds [`Self::cm`] at zero, when asked for.
     pub trimmed: Option<Trimmed>,
     /// Where the strips' polars ended before they were carried on
@@ -546,17 +546,19 @@ pub fn roll_derivatives(
 }
 
 /// One side's search for `point.autorotation` in the JSON.
-/// `yaw` has the yawing moment in its steady roll and then in the faster ones.
-fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[f64]) -> Value {
+/// `yaw` has the yawing moment in its steady roll and then in the faster ones,
+/// with their slopes (T3724).
+fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[SpinYaw]) -> Value {
     let found = s.found.as_ref();
     let faster = faster.map(|all| {
-        let one = |(a, yaw): (&Autorotation, &f64)| {
+        let one = |(a, yaw): (&Autorotation, &SpinYaw)| {
             json!({
                 "rate": number(a.rate),
                 "from": number(a.from),
                 "moment": number(a.moment),
                 "Clp": a.damping.map(number),
-                "Cn": number(*yaw),
+                "Cn": number(yaw.cn),
+                "Cnr": yaw.cnr.map(number),
             })
         };
         let all = all.iter().zip(yaw.iter().skip(1));
@@ -568,7 +570,8 @@ fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[
         "from": s.driven_from.map(number),
         "moment": found.map(|a| number(a.moment)),
         "Clp": found.and_then(|a| a.damping).map(number),
-        "Cn": found.and(yaw.first()).map(|yaw| number(*yaw)),
+        "Cn": found.and(yaw.first()).map(|yaw| number(yaw.cn)),
+        "Cnr": found.and(yaw.first()).and_then(|yaw| yaw.cnr).map(number),
         "to": number(s.to),
         "message": s.stopped.as_ref().map(ToString::to_string),
     })
@@ -820,8 +823,16 @@ pub fn stall_table(
             Some([0, 1].map(|side| {
                 let past = past.iter().flat_map(|past| &past[side]);
                 let all = sides[side].found.iter().chain(past);
-                all.map(|a| rolling_yaw((file, mesh), &weights, &states[k], sections_at(k), a))
-                    .collect()
+                all.map(|a| {
+                    rolling_yaw(
+                        ((file, mesh), prep, &camber),
+                        &weights,
+                        &states[k],
+                        sections_at(k),
+                        a,
+                    )
+                })
+                .collect()
             }))
         };
         spins.iter().enumerate().map(of_state).collect()
@@ -1188,7 +1199,7 @@ impl StallTable {
     #[must_use]
     pub fn spin_yaw(&self, k: usize, side: usize) -> Option<f64> {
         let sides = self.spin_yaw.as_ref()?[k].as_ref()?;
-        sides[side].first().copied()
+        sides[side].first().map(|yaw| yaw.cn)
     }
 
     /// The strips (from 1) past their polar's largest lift at state `k`;

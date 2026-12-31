@@ -276,6 +276,19 @@ pub fn image_strips(strips: &[Strip], y_dup: f64) -> Vec<Strip> {
         .collect()
 }
 
+/// Whether two strips, each given by the leading edge and chord of its two
+/// edges, lie at one place to within `tol`, their edges in either order
+/// (T3820). With the same chordwise spacing their vortices then coincide,
+/// whatever the sections' angles and shapes, which turn the normals alone.
+pub fn same_place(a: [(Vec3, f64); 2], b: [(Vec3, f64); 2], tol: f64) -> bool {
+    let near = |(p, c): (Vec3, f64), (q, d): (Vec3, f64)| {
+        [p.x - q.x, p.y - q.y, p.z - q.z, c - d]
+            .iter()
+            .all(|x| x.abs() <= tol)
+    };
+    (near(a[0], b[0]) && near(a[1], b[1])) || (near(a[0], b[1]) && near(a[1], b[0]))
+}
+
 /// One chordwise vortex element of a strip, as `MAKESURF` places it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vortex {

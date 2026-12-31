@@ -1,0 +1,29 @@
+    4 Strips
+   16 Vortices
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Strip without chord                                         
+     # Surfaces =   1
+     # Strips   =   4
+     # Vortices =  16
+
+  Sref =  1.0000       Cref =  1.0000       Bref =  4.0000    
+  Xref =  0.0000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.500     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =       NaN     Cltot =       NaN     Cl'tot =       NaN
+  CYtot =       NaN     Cmtot =       NaN
+  CZtot =       NaN     Cntot =       NaN     Cn'tot =       NaN
+
+  CLtot =       NaN
+  CDtot =       NaN
+  CDvis =   0.00000     CDind =       NaN
+  CLff  =       NaN     CDff  =       NaN    | Trefftz
+  CYff  =       NaN         e =       NaN    | Plane  

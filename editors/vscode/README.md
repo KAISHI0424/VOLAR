@@ -59,6 +59,11 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil that takes the outline an earlier surface left,
   as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
   the forces take there, so that `volar pressures` has numbers on its strips.
+- Two surfaces of one `COMPONENT` at one place, a surface on its own
+  `YDUPLICATE` image, and two sections at one place with strips between them
+  leave AVL without a solution, and get a warning. A quick fix gives the second
+  surface a `COMPONENT` of its own, removes the `YDUPLICATE`, or removes the
+  doubled section.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion
@@ -772,7 +777,8 @@ or a file with x y z on each line (`volar survey` takes the same).
 **M - Mcr:** how far the flight Mach number is above each strip's critical
 Mach number, for a case at a Mach number above 0: red strips are past it (wave
 drag has begun), white is at it and blue below. The `auto` range reaches as far
-either way as the strip furthest past it, at least 0.05.
+either way as the strip furthest past it, at least 0.05. No strip is grey: each
+strip of a solved model has a critical Mach number.
 
 **Angle past stall:** with the section polars on, how many degrees each strip's
 angle is past its section's stall angle: red strips are stalled, white is at

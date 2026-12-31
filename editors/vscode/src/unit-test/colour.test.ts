@@ -226,8 +226,15 @@ test("vanilla coloured by the pressure on either side, exact", async () => {
   bare.upper = bare.upper.map(() => "NaN");
   const now = s.panelValues(g, some, "cp_upper");
   assert.ok(now);
+  const none = "no pressure (volar pressures says why)";
   assert.deepStrictEqual(colour(now.values[0]), [128 / 255, 128 / 255, 128 / 255]);
-  assert.strictEqual(s.panelLabel(g, some, "cp_upper", 0, 0), "Wing, strip 1, vortex 1: Cp upper side NaN");
+  assert.strictEqual(s.panelLabel(g, some, "cp_upper", 0, 0), `Wing, strip 1, vortex 1: Cp upper side: ${none}`);
+  assert.strictEqual(s.panelLabel(g, some, "cp", 0, 0), `Wing, strip 1, vortex 1: Cp upper side: ${none}`);
+  // With a run to compare with, whose strip has them.
+  const was = { label: "case 2", result: r };
+  assert.strictEqual(s.panelLabel(g, some, "cp_upper", 0, 0, was), `Wing, strip 1, vortex 1: Cp upper side: ${none}`);
+  const back = s.panelLabel(g, r, "cp_upper", 0, 0, { label: "case 2", result: some });
+  assert.strictEqual(back, label("cp_upper", 0), "no change from none");
   assert.deepStrictEqual(s.pressureNotes("cp_upper", now), ["Grey: no pressure (volar pressures says why)"]);
   assert.deepStrictEqual(s.pressureNotes("cp_lower", s.panelValues(g, some, "cp_lower")), []);
   assert.deepStrictEqual(s.pressureNotes("dcp", now), []);
@@ -324,6 +331,8 @@ test("b737 coloured by M - Mcr per strip, exact", async () => {
   // Nothing at Mach 0, and nothing where a strip has no critical Mach number.
   c.surfaces[0].strips[0].mcr = null;
   assert.ok(Number.isNaN(s.panelValues(g, r, "m_mcr")?.values[0][0]));
+  const wing = { surfaces: g.surfaces.map((f) => ({ ...f, name: "Wing" })) };
+  assert.strictEqual(s.panelLabel(wing, r, "m_mcr", 0, 0), "Wing, strip 1: M - Mcr: no critical Mach number");
   c.state.Mach = 0;
   assert.strictEqual(s.panelValues(g, r, "m_mcr"), null);
   // The auto range: at least the 0.05 a strip is "near" within.
@@ -407,7 +416,7 @@ test("the strips' angles past stall", async () => {
   const past = "Wing, strip 2: Angle past stall -1.5";
   assert.strictEqual(hover(second, "stall", 0, 3), `${past}, stall margin 1.5 deg, on a made-up polar`);
   assert.strictEqual(hover(madeUp([]), "stall", 0, 3), `${past}, stall margin 1.5 deg`);
-  assert.strictEqual(hover(second, "stall", 1, 1), "Wing, strip 3: Angle past stall NaN");
+  assert.strictEqual(hover(second, "stall", 1, 1), "Wing, strip 3: Angle past stall: no section polar");
   const was = { label: "case 2", result: answer(on([1, 2, null])) };
   const moved = `${past} (+0.5 from case 2), stall margin 1.5 deg, on a made-up polar`;
   assert.strictEqual(hover(second, "stall", 0, 3, was), moved);
