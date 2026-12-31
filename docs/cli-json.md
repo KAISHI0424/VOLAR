@@ -715,6 +715,11 @@ form is from each over the mode's size (the Dutch roll's with the roll, the
 phugoid's with the lag), `nearest`, which of them it is nearest to (from 1), and
 `note`, the line of the table (docs/dynamics.md, "Names in a banked turn").
 
+With `--closed-forms`, a case whose formulas are of little use also holds
+`closed_form_limits` (T3792), an array of the lines that say why: a bank angle of
+10 degrees or more, or a short period and a phugoid that are four real roots
+less than a factor of ten apart (docs/dynamics.md, "When a formula will do").
+
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
 part from the largest), `modes` (T857: the same modes in the same order,

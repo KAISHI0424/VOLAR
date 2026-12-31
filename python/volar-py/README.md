@@ -220,7 +220,8 @@ session for the whole run file, as `volar modes --fresh` does, and
 `shapes=True` adds the size and phase of every state in each mode (`shape`),
 as `volar modes --shapes` does;
 `closed_forms=True` the textbook's formula for each mode beside it (`closed_form`), as
-`volar modes --closed-forms` does; a case with two oscillations of one name, as a
+`volar modes --closed-forms` does (`closed_form_limits` says where they are of little
+use, as in a steep turn); a case with two oscillations of one name, as a
 steady sideslip can have, has `same_name` too, which says which of them that
 formula is nearest to;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a

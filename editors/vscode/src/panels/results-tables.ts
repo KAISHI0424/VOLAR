@@ -1106,6 +1106,15 @@ export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number)
   });
 }
 
+/**
+ * T3792: why a run case's formulas are of little use, as `volar modes
+ * --closed-forms` says below them (`closed_form_limits`, which an older `volar`
+ * lacks).
+ */
+export function formulaLimits(limits: unknown): string[] {
+  return Array.isArray(limits) ? limits.filter((n): n is string => typeof n === "string") : [];
+}
+
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
 const MODE_LABELS: Readonly<Record<string, string>> = {
   short_period: "short period",
@@ -1716,10 +1725,12 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         title: FORMULAS_TABLE,
         columns: ["mode", "real", "imag", "off by"],
         rows: formulas,
-        caption:
+        caption: [
           "Off by: the distance from the mode's own eigenvalue, over that one's size. " +
-          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
-          "With roll: the Dutch roll with the airplane's roll counted.",
+            "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
+            "With roll: the Dutch roll with the airplane's roll counted.",
+          ...formulaLimits(m.closed_form_limits),
+        ].join("\n"),
         folded: true,
       });
     }

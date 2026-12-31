@@ -280,7 +280,10 @@ have one formula (T3787).
   And with the center of gravity 16 % of the chord behind the neutral point, run case 7
   of bd2 and bdc, the short period and the phugoid are four real roots that lie close to each
   other, which the formulas take apart as a fast and a slow pair. Use `volar modes`
-  for both.
+  for both. With `--closed-forms` it says so below the formulas (T3792): from 10
+  degrees of bank, and for four real roots where the short period's slower one is
+  less than ten times as fast as the phugoid's faster one, which it also is in run
+  cases 5 and 6 of bd2 and bdc.
 
 (`how_often_a_formula_will_do` in `crates/volar-dyn/tests/mode_approximations.rs`.)
 

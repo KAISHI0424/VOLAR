@@ -4837,6 +4837,20 @@ def test_modes_of_one_name():
     assert "same_name" not in level
 
 
+def test_modes_where_the_formulas_fail():
+    """T3792: `closed_form_limits` is that of `volar modes --closed-forms` in a
+    turn of 10 degrees or more, and only with `closed_forms=True`."""
+    path = RUNS / "bd.avl"
+    out = subprocess.run(
+        [VOLAR, "modes", "--json", "-q", "--closed-forms", "--case", "1,3", str(path)], check=True, capture_output=True
+    )
+    want = [c.get("closed_form_limits") for c in json.loads(out.stdout)["cases"]]
+    got = volar.modes(path, [1, 3], closed_forms=True)
+    assert [c.get("closed_form_limits") for c in got] == want
+    assert want[0] is None and len(want[1]) == 1 and want[1][0].startswith("banked 20 deg: ")
+    assert "closed_form_limits" not in volar.modes(path, 3)
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"
@@ -4929,7 +4943,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name", "closed_form_limits"}
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
@@ -4948,7 +4962,10 @@ def test_modes_stubs_follow_the_schema():
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
-            assert set(case) == {"case", "state", "parameters", "motion", "eigenvalues", "modes"}, (sample, set(case))
+            # T3792: bd's turns also say where the formulas are of little use.
+            turn = {"closed_form_limits"} if case["parameters"]["bank"] > 9.9 else set()
+            plain = {"case", "state", "parameters", "motion", "eigenvalues", "modes"}
+            assert set(case) == plain | turn, (sample, set(case))
     for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True, "margins": (1, 0)}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")

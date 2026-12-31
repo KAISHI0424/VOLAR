@@ -748,7 +748,8 @@ On this airplane they are within 0.3 percent, but for two modes. The phugoid's
 damping comes out four times too high; the line `with lag` below it is right to
 0.2 percent ([why](dynamics.md#the-phugoid-in-closed-form)). The Dutch roll is 12
 percent off, since the airplane also rolls in it, which the line `with roll`
-counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)).
+counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)). Where
+the formulas are of little use, as in a steep turn, a line below them says so.
 
 ## How far a derivative may be off
 

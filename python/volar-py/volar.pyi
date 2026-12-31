@@ -695,7 +695,12 @@ class _SameName(TypedDict):
 class _SameNameKey(TypedDict, total=False):
     same_name: list[_SameName]
 
-class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey):
+# Only with closed_forms=True, for a run case where the formulas are of little
+# use: a steep turn, or a short period and a phugoid that are four real roots.
+class _ClosedFormLimitsKey(TypedDict, total=False):
+    closed_form_limits: list[str]
+
+class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey, _ClosedFormLimitsKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters

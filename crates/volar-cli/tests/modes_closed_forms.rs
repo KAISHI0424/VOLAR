@@ -9,6 +9,9 @@
 //!   rounded, and a second one for the phugoid and the Dutch roll (T3783); all
 //!   else unchanged.
 //! - With `--approximate` the forms are those of that system.
+//! - Where the forms are of little use, a banked turn or four real roots close
+//!   to each other, a line below them says so, `closed_form_limits` in the JSON
+//!   (T3792).
 //! - It needs `--table` or `--json`.
 
 use assert_cmd::Command;
@@ -167,6 +170,9 @@ fn the_forms_are_the_textbooks_of_the_cases_matrix() {
                     *seen.entry(name).or_default() += 1;
                 }
             }
+            for case in with["cases"].as_array_mut().unwrap() {
+                case.as_object_mut().unwrap().remove("closed_form_limits");
+            }
             assert_eq!(with, plain, "{file}");
         }
     }
@@ -218,11 +224,98 @@ fn the_table_gains_the_same_numbers() {
                     numbers
                 );
             }
+            for limit in case["closed_form_limits"].as_array().into_iter().flatten() {
+                let line = lines.next().unwrap();
+                assert_eq!(line, format!("   {}\n", limit.as_str().unwrap()));
+            }
             let after: String = lines.collect();
             rest += after.strip_suffix(TITLE).unwrap_or(&after);
         }
         assert_eq!(rest, plain, "{file}");
     }
+}
+
+/// T3792: which run cases of AVL's samples say that the forms are of little
+/// use, and that they are: in each of them the textbook's form of some mode is
+/// off by more than a tenth.
+#[test]
+fn it_says_where_they_are_of_little_use() {
+    const TURN: &str = "the closed forms are for straight flight, and those of the spiral and \
+                        the phugoid can be far off";
+    const ROOTS: &str = "the short period and the phugoid are four real roots close to each \
+                         other, which their closed forms take apart as a fast and a slow pair";
+    const PAGE: &str = "(see docs/dynamics.md, \"When a formula will do\")";
+    let mut turns = Vec::new();
+    let mut roots = Vec::new();
+    let mut quiet = 0;
+    for file in [
+        "bd.avl",
+        "bd2.avl",
+        "bdc.avl",
+        "plane.avl",
+        "b737.avl",
+        "supra.avl",
+        "vanilla.avl",
+    ] {
+        // Every run case, with those that don't solve left out.
+        let out = volar(&[
+            "modes",
+            file,
+            "--case",
+            "all",
+            "--json",
+            "--closed-forms",
+            "-q",
+        ]);
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let k = case["case"].as_u64().unwrap();
+            let bank = case["parameters"]["bank"].as_f64().unwrap();
+            let modes = case["modes"].as_array().unwrap();
+            let worst = (modes.iter())
+                .map(|m| m["closed_form"]["off_by"].as_f64().unwrap())
+                .filter(|off| *off > 0.1);
+            let mut want = Vec::new();
+            if bank >= 9.999_999 {
+                want.push(format!("banked {:.0} deg: {TURN} {PAGE}", bank.round()));
+                turns.push(format!("{file} {k}"));
+            }
+            let real = |name: &str| {
+                let those = modes.iter().filter(|m| m["name"] == name && of(m).1 == 0.0);
+                those.map(|m| of(m).0.abs()).collect::<Vec<f64>>()
+            };
+            let (short, phugoid) = (real("short_period"), real("phugoid"));
+            if short.len() == 2 && phugoid.len() == 2 {
+                let slower = short[0].min(short[1]);
+                let faster = phugoid[0].max(phugoid[1]);
+                if slower / faster < 10.0 {
+                    want.push(format!("{ROOTS} {PAGE}"));
+                    roots.push(format!("{file} {k}"));
+                }
+            }
+            match case.get("closed_form_limits") {
+                None => {
+                    assert!(want.is_empty(), "{file} {k}");
+                    quiet += 1;
+                }
+                Some(said) => {
+                    assert!(!want.is_empty(), "{file} {k}");
+                    assert_eq!(*said, serde_json::json!(want), "{file} {k}");
+                    assert!(worst.count() > 0, "{file} {k}");
+                }
+            }
+        }
+        // Without the option no run case says it.
+        let plain = volar(&["modes", file, "--case", "all", "--json", "-q"]);
+        assert!(!String::from_utf8_lossy(&plain.stdout).contains("closed_form_limits"));
+    }
+    let of = |file: &str, cases: std::ops::RangeInclusive<usize>| {
+        cases.map(|k| format!("{file} {k}")).collect::<Vec<_>>()
+    };
+    assert_eq!(turns, of("bd.avl", 2..=7));
+    assert_eq!(roots, [of("bd2.avl", 5..=7), of("bdc.avl", 5..=7)].concat());
+    println!("{quiet} run cases say nothing");
+    assert!(quiet > 15, "{quiet}");
 }
 
 #[test]

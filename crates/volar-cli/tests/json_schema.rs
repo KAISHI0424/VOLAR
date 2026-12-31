@@ -4272,6 +4272,41 @@ fn modes_same_name_output() {
     assert!(check_against(&m, &s).is_some());
 }
 
+/// T3792: `volar modes --json --closed-forms` of a banked turn.
+#[test]
+fn modes_closed_form_limits_output() {
+    let s = schema("modes.schema.json");
+    let args = [
+        "modes",
+        "bd.avl",
+        "--case",
+        "1,2",
+        "--json",
+        "--closed-forms",
+    ];
+    let v = volar(&runs_dir(), &[&args[..], &["-q"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert!(v["cases"][0].get("closed_form_limits").is_none());
+    assert_eq!(
+        v["cases"][1]["closed_form_limits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for wrong in [
+        json!([]),
+        json!([""]),
+        json!([1]),
+        json!("banked"),
+        json!(null),
+    ] {
+        let mut m = v.clone();
+        m["cases"][1]["closed_form_limits"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{wrong}");
+    }
+}
+
 /// T3770: so does their `no_flap_table`, for a stall column and a flap that
 /// the side file has no table for; none with its table.
 #[test]

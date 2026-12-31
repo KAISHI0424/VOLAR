@@ -1369,6 +1369,21 @@ test("T3781: the textbook's formulas of the modes, a pair once", () => {
       assert.ok(Math.abs(off - f.off_by) < 1e-12, name);
     }
   }
+  // T3792: a steep turn's line stands below the caption, and nothing else does.
+  const plain = table(modesOf("bd-modes"))?.caption;
+  assert.ok(plain?.startsWith("Off by: ") && !plain.includes("\n"));
+  const turn = "banked 20 deg: the closed forms are for straight flight";
+  for (const [limits, more] of [
+    [[turn, "four real roots"], `\n${turn}\nfour real roots`],
+    [[], ""],
+    [null, ""],
+    [turn, ""],
+    [[3], ""],
+  ] as const) {
+    const banked = modesOf("bd-modes");
+    (banked.cases[0] as unknown as Record<string, unknown>).closed_form_limits = limits;
+    assert.strictEqual(table(banked)?.caption, `${plain}${more}`);
+  }
   // An older program's answer has none; a mode without a number says "-".
   const old = modesOf("bd-modes");
   old.cases[0].modes.forEach((m) => delete m.closed_form);
