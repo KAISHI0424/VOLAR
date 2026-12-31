@@ -1266,6 +1266,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             keys,
             dir,
+            polars,
             check,
             round_off,
             skip_mode_shapes,
@@ -1275,7 +1276,7 @@ fn run(cli: Cli) -> ExitCode {
         } => replay::run(
             &file,
             &keys,
-            dir.as_deref(),
+            (dir.as_deref(), polars),
             check.as_deref(),
             volar_cli::logcheck::Rules {
                 round_off,

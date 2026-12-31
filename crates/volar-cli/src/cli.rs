@@ -2590,6 +2590,12 @@ pub enum Command {
         /// missing, instead of the current one
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
+        /// Take the section polars of FILE into the forces of OPER's X and
+        /// XX and of MODE from the start, as if the keystrokes had turned the
+        /// O menu's PO switch on (VOLAR's own), and read them from FILE instead
+        /// of NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE", conflicts_with = "check", value_parser = named_file())]
+        polars: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes
         /// (from its first top-level prompt; from its first line with
         /// --start-up) and report the first difference (exit code 1)

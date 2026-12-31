@@ -58,7 +58,8 @@ per section that has a polar
 
 `volar_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
 and per surface and section the table it uses); `case_polars` finds and
-reads the side file of a loaded case, or gives `None` when there is none.
+reads the side file of a loaded case, or gives `None` when there is none, and
+`side_file_polars` reads the one it is given.
 A line may also name an XFOIL polar file instead of a CSV (a file whose
 first line that is not a comment has no comma); it becomes a one-set
 table through `XfoilPolar::to_set`. Several files may be listed for one
@@ -130,7 +131,8 @@ per section, `none` for a section without a polar.
   `trim_with_conditions` and `solve_batch_with_conditions` do the same
   for trims and sweeps.
 - `PolarSession` keeps all of it for one case and run case
-  (`PolarSession::for_case` builds it from files, `PolarSession::new` from
+  (`PolarSession::for_case` builds it from files, `PolarSession::for_case_with`
+  with the side file it is given (T3771), `PolarSession::new` from
   polars and conditions in memory; `PolarSession::setup`,
   `PolarSession::solve`, `PolarSession::trim` and `PolarSession::sweep`
   use it), so a front end holds one object.

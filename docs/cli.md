@@ -916,6 +916,7 @@ Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F, W and listings to files, MODE's D, W and S) from this folder, made if missing, instead of the current one |
+| `--polars` | `<FILE>` |  | Take the section polars of FILE into the forces of OPER's X and XX and of MODE from the start, as if the keystrokes had turned the O menu's PO switch on (VOLAR's own), and read them from FILE instead of NAME.polars beside the .avl file |
 | `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt; from its first line with --start-up) and report the first difference (exit code 1) |
 | `--start-up` |  |  | Print AVL's own start-up text first: its banner, what it says as it loads the .avl, .mass and .run files, and its top-level menu. Where AVL stops at a limit VOLAR does not have, or writes past its arrays, this stops with exit code 2 |
 | `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |

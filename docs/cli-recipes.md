@@ -877,6 +877,13 @@ quit
 $ volar replay plane.avl plane-switches.keys
 ```
 
+`--polars` has the fifth on before the first keystroke, with the polars of the
+file it names, so that recorded keystrokes run with section polars as they are:
+
+```console
+$ volar replay test-polars.avl plane-switches.keys --polars stall.polars
+```
+
 With `LA` on as well (`tests/data/polars/plane-switches-la.keys`), the
 block's heading and MODE's VOLAR line say the lags are along the
 freestream:

@@ -22,6 +22,6 @@ locus --case --run --mass-file --speed --level --mass --cg --control --loop --de
 polars --case --run --mass --polars --trim-with-polars --karman-tsien --wave-drag --critical-mach --kappa --strips --alpha --mach --beta --control --design --timing -o --output --parquet --force --json -q --quiet
 stall --case --run --mass --polars --trim-with-polars --karman-tsien --kappa --alpha --mach --beta --control --design --induced-drag --damping --autorotation --cm-zero --cg --extend-polars --refine --at-cl -o --output --force --json -q --quiet
 sweep --summary --json --failed --best --greatest --first --between --per --fast --exact --progress -o --output --parquet --force --no-summary -q --quiet --dry-run --models --rerun-failed --failed-parameters --sensitivities --tol --columns --sort --top --doubled
-replay --dir --check --start-up --round-off --skip-mode-shapes --json --progress
+replay --dir --polars --check --start-up --round-off --skip-mode-shapes --json --progress
 airfoil --thickness -o --output --points --closed-te --force
 completions
