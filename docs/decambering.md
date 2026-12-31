@@ -50,6 +50,7 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 ## Limits
 
 - A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
+- A polar's own lift slope, where it is less than the lattice's `2 pi / beta`, does not lower the lift below stall: `a0` stands for both, so that a strip on the straight part of its polar needs no decambering, keeps the lattice's lift and meets its largest lift too early (T3827). [How far that is off](#a-polar-less-steep-than-the-lattice) is below.
 - Without a flap table in the side file a flapped strip stalls as the section as drawn does, too early: [how far that is off](stall.md#without-a-flap-table).
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
@@ -60,6 +61,17 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 - With `--json` each case has the same numbers, unrounded, and the airplane's lift, both drags and moment in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 - AVL's force options (`--trailing-legs`, `--no-profile-drag`, `--body-velocity` of `volar solve`) don't apply, and `volar stall` has none. They change which forces on the vortices are summed. The strips' lift here is their circulation's in the Trefftz plane, whatever those are, and the drag is the polars'.
+
+### A polar less steep than the lattice
+
+A very long wing's sections meet the flow at the wing's own angle, so their lift must be the polar's there. With `tests/data/polars/stall.csv`, whose slope is 0.911 of the lattice's and whose lift is 0.888 at 10 degrees and largest at 19, a rectangular wing without twist has:
+
+| Aspect ratio | CL at 10 deg | with the lattice's slope | stall starts at (deg) | with the lattice's slope |
+|----|----|----|----|----|
+| 1000 | 0.940 | 0.885 | 17.9 | 19.0 |
+| 8 | 0.741 | 0.700 | 19.5 | 20.6 |
+
+The method with the lattice's slope in place of `a0` (`StripSection::with_curve` in the library) gives the long wing its polar's lift to 0.4 percent and its stall angle. `volar` has the polar's slope: about 6 percent more lift here at 10 degrees, and a stall one degree early.
 
 ## In the library
 

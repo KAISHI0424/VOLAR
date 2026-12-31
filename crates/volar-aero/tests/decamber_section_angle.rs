@@ -92,3 +92,80 @@ fn a_long_wings_sections_have_the_polars_lift_at_its_angle() {
         }
     }
 }
+
+/// T3827: a polar less steep than the lattice. The method takes the angle of
+/// the lift with the polar's own slope, so that below stall the strips keep the
+/// lattice's lift and stall too early; with the lattice's slope
+/// ([`StripSection::with_curve`]) a long wing's sections have the polar's lift.
+/// docs/decambering.md has these numbers among the limits.
+#[test]
+fn a_less_steep_polar_needs_the_lattices_slope() {
+    use volar_aero::decamber::{LiftCurve, stall_onset};
+    let wing = |span: f64| {
+        let text = format!(
+            "Wing\n0.0\n0 0 0.0\n{span} 1.0 {span}\n0.25 0.0 0.0\n0.0\n\
+             SURFACE\nWing\n8 1.0 20 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 {} 0 1 0\n",
+            span / 2.0
+        );
+        let file = parse_avl(&text).unwrap();
+        Mesh::from_avl(&file, std::path::Path::new("."), false)
+            .map(|mesh| (file, mesh))
+            .unwrap()
+    };
+    let csv =
+        std::fs::read_to_string(workspace_root().join("tests/data/polars/stall.csv")).unwrap();
+    let polar = read_polar_csv(&csv).unwrap()[0].extended(PLATE_CD).unwrap();
+    let own = LiftCurve::from_set(&polar.set).unwrap();
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let mut rows = Vec::new();
+    for span in [1000.0, 8.0] {
+        let (file, mesh) = wing(span);
+        let r = [0.25, 0.0, 0.0];
+        let prep = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+        let camber = prep.strip_camber(&mesh).unwrap();
+        let base = OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: Vec::new(),
+            mach: 0.0,
+            xyz_ref: r,
+            cdref: 0.0,
+        };
+        let alphas: Vec<f64> = (0..=24).map(|k| f64::from(k).to_radians()).collect();
+        let options = DecamberOptions {
+            follow: true,
+            ..DecamberOptions::default()
+        };
+        let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
+        let of = |slope: f64| {
+            let curve = LiftCurve { slope, ..own };
+            let section = StripSection::with_curve(polar.set.clone(), curve).unwrap();
+            let sections = vec![Some(section); mesh.strips.len()];
+            let sweep = stall_sweep(&prep, &mesh, &camber, &base, &alphas, &sections, options);
+            let d = sweep.points[10].solution.as_ref().unwrap();
+            let strips = d.cl.iter().zip(&mesh.strips);
+            let lift = strips.map(|(cl, s)| cl * s.chord * s.width).sum::<f64>() / area;
+            let onset = stall_onset(
+                &prep, &mesh, &camber, &base, &sections, options, &sweep, 1e-5,
+            );
+            [lift, onset.unwrap().unwrap().alpha.to_degrees()]
+        };
+        rows.push((span, of(own.slope), of(std::f64::consts::TAU)));
+    }
+    let at = |alpha: f64| polar.set.at_alpha(alpha).unwrap().cl;
+    let (_, [high, early], [lift, onset]) = rows[0];
+    // The long wing: the polar's lift at 10 deg, and its peak at 19 deg.
+    assert!((own.slope / std::f64::consts::TAU - 0.911).abs() < 1e-3);
+    assert!((lift / at(10.0) - 1.0).abs() < 0.004, "{lift} {}", at(10.0));
+    assert!((onset - 19.0).abs() < 0.03, "{onset}");
+    assert!(
+        (high / at(10.0) - 1.0) > 0.05 && early < 18.0,
+        "{high} {early}"
+    );
+    for (span, [own, first], [lattice, then]) in rows {
+        let row = format!("| {span} | {own:.3} | {lattice:.3} | {first:.1} | {then:.1} |\n");
+        assert!(page.contains(&row), "{row}");
+    }
+}
