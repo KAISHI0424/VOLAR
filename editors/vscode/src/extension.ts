@@ -50,6 +50,7 @@ import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { writeNew } from "./save-file";
+import { SAVE_UTF8_COMMAND, saveAsUtf8 } from "./commands/save-utf8";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
@@ -58,7 +59,7 @@ import { CaseRunner, openForServer } from "./commands/run";
 import { compareOptions, optionsOf } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
-import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
+import { LATIN1, REOPEN, UTF8, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -597,6 +598,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     }),
   );
+  // T3847: volar-lsp's quick fix for a model and a run case file in different encodings.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(SAVE_UTF8_COMMAND, (uri: string) =>
+      saveAsUtf8(
+        vscode.Uri.parse(uri),
+        (u) => openLatin1(u, UTF8),
+        (u) => {
+          const changes = [{ uri: u.toString(), type: 2 }];
+          void client?.sendNotification("workspace/didChangeWatchedFiles", { changes });
+        },
+      ),
+    ),
+  );
   // T2577: volar-lsp's quick fix for a NACA number AVL misreads.
   if (client !== undefined) {
     const c = client;
@@ -753,13 +767,13 @@ function hideNuls(context: vscode.ExtensionContext): (uri: vscode.Uri) => number
   return (uri) => drawn.get(uri.toString()) ?? 0;
 }
 
-/** The file at `uri` read as Latin-1, by VS Code from 1.100 on; the types are those of the oldest version. */
-function openLatin1(uri: vscode.Uri): Thenable<vscode.TextDocument> {
+/** The file at `uri` read as Latin-1, or in another `encoding`, by VS Code from 1.100 on; the types are those of the oldest version. */
+function openLatin1(uri: vscode.Uri, encoding = LATIN1): Thenable<vscode.TextDocument> {
   const open = vscode.workspace.openTextDocument as (
     uri: vscode.Uri,
     options: { encoding: string },
   ) => Thenable<vscode.TextDocument>;
-  return open(uri, { encoding: LATIN1 });
+  return open(uri, { encoding });
 }
 
 /** T3194: says when an AVL file's accented letters are shown wrong, once per file, and offers to read it as Latin-1. */

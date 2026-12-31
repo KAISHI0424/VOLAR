@@ -3484,6 +3484,59 @@ fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnos
     out
 }
 
+/// T3847: the command of [`run_save_as_utf8`]'s action, which the editor
+/// runs: its one argument is the URI of the file to save as UTF-8.
+pub const UTF8_COMMAND: &str = "volar.saveAsUtf8";
+
+/// T3847: the quick fix on the mark of a `.run` editor `text` at `path` whose
+/// file and the `.avl` file beside it are saved in different encodings
+/// (T3846), on lines `first..=last`: save the Latin-1 one of the two as UTF-8.
+pub fn run_save_as_utf8(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    (first, last): (u32, u32),
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, RunWarningKind, read_run_bytes};
+    let path = path?;
+    let model = model_beside(path)?;
+    let controls = model.control_name_bytes();
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(
+        &bytes,
+        &RunNames::new(&controls),
+        &mut RunTables::zeroed(controls.len()),
+    );
+    let latin1 = report.warnings.iter().find_map(|w| match w.kind {
+        RunWarningKind::OtherEncoding { latin1, .. }
+            if (first..=last).contains(&(w.line as u32 - 1)) =>
+        {
+            Some(latin1)
+        }
+        _ => None,
+    })?;
+    let (file, target) = if latin1 {
+        (path.to_path_buf(), uri.clone())
+    } else {
+        let avl = volar_io::case::companion_path(path, "avl");
+        let uri = crate::diagnostics::path_to_uri(&avl)?;
+        (avl, uri)
+    };
+    let title = format!("Save {} as UTF-8", file.file_name()?.to_string_lossy());
+    Some(lsp_types::CodeAction {
+        title: title.clone(),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        is_preferred: Some(true),
+        command: Some(lsp_types::Command {
+            title,
+            command: UTF8_COMMAND.to_string(),
+            arguments: Some(vec![serde_json::json!(target)]),
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2425: quick fixes on lines `first..=last` of a `.run` editor `text`
 /// at `path` that [`run_diagnostics`] marks "Ignoring unrecognized
 /// variable" or "constraint": change the name to the nearest (edit

@@ -171,6 +171,8 @@ Latin-1 `.run` do not match, as in AVL). VOLAR says so at the first such line
 
 - `this file is saved as Latin-1 text and the .avl file as UTF-8, so 'Klöppe' has other bytes in the two and AVL ignores its lines: save both as UTF-8`
 
+In VS Code the mark's quick fix saves the Latin-1 one of the two as UTF-8 (T3847).
+
 Where a cut splits a UTF-8
 character, AVL keeps its first bytes; VOLAR drops them. Checked against the
 reference AVL on `tests/data/run-bytes/` (`run.sh`, `tests/data/run-bytes.txt`).

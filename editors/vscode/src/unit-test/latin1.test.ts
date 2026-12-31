@@ -3,7 +3,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { latin1Note, latin1Unsaved, lostLetters } from "../latin1";
+import { inUtf8, latin1Note, latin1Unsaved, lostLetters, utf8Unsaved } from "../latin1";
 
 const ACCENTS = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "accents");
 
@@ -40,5 +40,26 @@ test("T3194: the words", () => {
   assert.strictEqual(
     latin1Unsaved("plane.avl"),
     "VOLAR: undo the changes of plane.avl first (File: Revert File), then reopen it as Latin-1.",
+  );
+});
+
+test("T3847: a Latin-1 file's text for UTF-8, a letter per byte, and none for one in UTF-8", () => {
+  const every = Uint8Array.from({ length: 256 }, (_, k) => k);
+  const text = inUtf8(every) ?? "";
+  assert.deepStrictEqual(
+    Array.from(text, (c) => c.codePointAt(0)),
+    Array.from(every),
+  );
+  assert.strictEqual(inUtf8(Buffer.from("Kl\u00f6ppe\r\n", "latin1")), "Kl\u00f6ppe\r\n");
+  // Written in UTF-8 it is in UTF-8.
+  assert.strictEqual(inUtf8(Buffer.from(text, "utf8")), undefined);
+  for (const already of ["", "plain\n", "Kl\u00f6ppe\n", "\uFEFFWing\n", "Wing \uFFFD\n"]) {
+    assert.strictEqual(inUtf8(Buffer.from(already, "utf8")), undefined, already);
+  }
+  // One byte that UTF-8 does not have makes the whole file Latin-1.
+  assert.strictEqual(inUtf8(Buffer.from([0xc3, 0xb6, 0xf6])), "\u00c3\u00b6\u00f6");
+  assert.strictEqual(
+    utf8Unsaved("plane.run"),
+    "VOLAR: save or undo the changes of plane.run first, then save it as UTF-8.",
   );
 });

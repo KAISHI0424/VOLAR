@@ -84,6 +84,77 @@ suite("run cases from a .run file", () => {
     }
   });
 
+  test("T3847: a quick fix saves the Latin-1 one of a model and its run case file as UTF-8", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.client, "the server is running");
+    const accents = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "accents");
+    const until = async (what: string, there: () => boolean) => {
+      for (let k = 0; k < 200 && !there(); k++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(there(), what);
+    };
+    for (const wrong of ["plane.run", "plane.avl"]) {
+      const right = wrong === "plane.run" ? "plane.avl" : "plane.run";
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-utf8-"));
+      try {
+        const at = (name: string) => path.join(dir, name);
+        fs.copyFileSync(path.join(accents, "latin1", wrong), at(wrong));
+        fs.copyFileSync(path.join(accents, "utf8", right), at(right));
+        fs.copyFileSync(path.join(accents, "utf8", "rumpf.dat"), at("rumpf.dat"));
+        const letters = fs.readFileSync(at(wrong)).toString("latin1");
+        const kept = fs.readFileSync(at(right));
+        // Both are open; the Latin-1 one reads as such.
+        const lost = await vscode.workspace.openTextDocument(at(wrong));
+        await vscode.window.showTextDocument(lost);
+        assert.strictEqual(await a.latin1.reopen(lost), true);
+        const run = await vscode.workspace.openTextDocument(at("plane.run"));
+        const editor = await vscode.window.showTextDocument(run);
+        const mark = () => vscode.languages.getDiagnostics(run.uri).find((d) => d.message.includes("saved as"));
+        await until(`${wrong}: the mark`, () => mark() !== undefined);
+        const range = mark()?.range ?? editor.selection;
+        const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          run.uri,
+          range,
+          vscode.CodeActionKind.QuickFix.value,
+        );
+        const fixes = actions.filter((c) => c.title.startsWith("Save "));
+        assert.deepStrictEqual(
+          fixes.map((c) => c.title),
+          [`Save ${wrong} as UTF-8`],
+        );
+        const command = fixes[0].command;
+        assert.ok(command);
+        const fix = () => vscode.commands.executeCommand<boolean>(command.command, ...(command.arguments ?? []));
+
+        // With changes in its editor the file stays as it is.
+        const other = await vscode.window.showTextDocument(lost);
+        await other.edit((e) => e.insert(new vscode.Position(0, 0), "x"));
+        assert.strictEqual(await fix(), false);
+        assert.strictEqual(fs.readFileSync(at(wrong)).toString("latin1"), letters);
+        await vscode.commands.executeCommand("workbench.action.files.revert");
+        assert.ok(mark(), "the mark is still there");
+
+        assert.strictEqual(await fix(), true);
+        assert.strictEqual(fs.readFileSync(at(wrong), "utf8"), letters);
+        assert.deepStrictEqual(fs.readFileSync(at(right)), kept);
+        await until(`${wrong}: no mark`, () => mark() === undefined);
+        assert.strictEqual(lost.getText(), letters);
+        // It is saved in UTF-8 from now on, and the command leaves it alone.
+        const again = await vscode.window.showTextDocument(lost);
+        await again.edit((e) => e.insert(new vscode.Position(0, 0), "\u00c4"));
+        assert.ok(await lost.save());
+        assert.strictEqual(fs.readFileSync(at(wrong), "utf8"), `\u00c4${letters}`);
+        assert.strictEqual(await fix(), true);
+        assert.strictEqual(fs.readFileSync(at(wrong), "utf8"), `\u00c4${letters}`);
+      } finally {
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        await removeFolder(dir);
+      }
+    }
+  });
+
   test("bd.run: the cursor's case, and Run All Cases", async () => {
     const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(a?.client, "the server is running");

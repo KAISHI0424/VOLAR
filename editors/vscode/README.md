@@ -110,6 +110,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   accented letters. A note says so once and its button, **Reopen as
   Latin-1**, shows and saves them as they are; on VS Code before 1.100 it
   opens VS Code's own list of encodings.
+- Where a model and its run case file are not in the same encoding, AVL does
+  not know the accented names of the one in the other. The mark on the first
+  such line has a quick fix that saves the Latin-1 file as UTF-8, with the same
+  letters; its editor must have no changes.
 
 **Mass files:**
 
