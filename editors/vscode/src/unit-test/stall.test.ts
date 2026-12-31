@@ -1388,6 +1388,69 @@ test("T3757: several lifts have a dot and lines each, and one label with their a
   assert.strictEqual(alone([]), alone(undefined));
 });
 
+test("T3813: the speeds asked for have their dots, and a label of their own under that of the lifts", async () => {
+  const s = await media("stall.js");
+  type Flown = { speed: number; CL: number; alpha: number | null; Cm?: number };
+  type Several = { at_speed: Flown[]; at_CL?: unknown };
+  const [plain, trimmed] = [
+    read("stall-speeds.json") as Result & Several,
+    read("stall-held-speeds.json") as ReturnType<typeof inTrim> & Several,
+  ];
+  // The third is below the stall speed. The weight is 1, the density 1.225 and the area 8.
+  for (const { at_speed } of [plain, trimmed]) {
+    assert.deepStrictEqual(
+      at_speed.map(({ speed, alpha }) => [speed, alpha !== null]),
+      [
+        [0.48, true],
+        [0.45, true],
+        [0.2, false],
+      ],
+    );
+    at_speed.forEach(({ speed, CL }) => near(CL, 2 / (1.225 * speed ** 2 * 8), 1e-8, `CL at ${speed}`));
+  }
+  const curve = s.stallCurve(plain, trimmed);
+  assert.deepStrictEqual([curve.carried, curve.held.carried], [[], []]);
+  const [a, b] = [plain, trimmed].map((r) => r.at_speed.slice(0, 2));
+  const angles = (of: { alpha: number | null }[]) => of.map((one) => one.alpha);
+  assert.deepStrictEqual([angles(curve.flown), angles(curve.held.flown)], [angles(a), angles(b)]);
+  const words = (svg: string) =>
+    [...svg.matchAll(/<text class="carried-text" [^>]*>([^<]*)</g)].map((m) =>
+      m[1].replace(/[\d.]+(?=, |:| deg)/g, "N"),
+    );
+  const dots = (svg: string) =>
+    [...svg.matchAll(/<circle class="carried" cx="([^"]+)" cy="([^"]+)" r="4"\/>/g)].map((m) => m.slice(1).map(Number));
+  for (const width of [320, 720, 1200]) {
+    const { svg } = s.stallSvg(curve, { width, height: 500 });
+    const at = scales(svg);
+    const marks = dots(svg);
+    assert.strictEqual(marks.length, 4);
+    [...a, ...b].forEach((one, k) => {
+      near(at.x(marks[k][0]), one.alpha as number, 0.03, `${width}: alpha`);
+      near(at.y(marks[k][1]), one.CL, 0.003, `${width}: CL`);
+    });
+    assert.strictEqual(words(svg).length, 2);
+  }
+  const label = (svg: string) => [...svg.matchAll(/<text class="carried-text" [^>]*>([^<]*)</g)].map((m) => m[1]);
+  const four = (x: number | null) => String(Number((x as number).toPrecision(4)));
+  assert.deepStrictEqual(label(s.stallSvg(curve, SIZE).svg), [
+    `speed 0.48, 0.45 at ${a.map((one) => four(one.alpha)).join(", ")} deg`,
+    `held: speed 0.48, 0.45 at ${b.map((one) => four(one.alpha)).join(", ")} deg`,
+  ]);
+  // One alone also has its lift, drag and moment; beside a lift each has its label.
+  const one = plain.at_speed[1];
+  const lift = { CL: 1.2, alpha: 6.703, CDvis: 0.038, Cm: -0.1, message: null };
+  const both = s.stallSvg(s.stallCurve({ ...plain, at_speed: one, at_CL: lift }), { width: 1200, height: 500 }).svg;
+  assert.deepStrictEqual(label(both), [
+    "CL 1.2 at 6.703 deg: CDvis 0.038, Cm -0.1",
+    `speed 0.45: CL 1.008 at ${four(one.alpha)} deg: CDvis 0.0257, Cm 0.0237`,
+  ]);
+  assert.strictEqual(dots(both).length, 2);
+  // A speed that no angle carries leaves the plot as it is.
+  const alone = (at_speed: unknown) => s.stallSvg(s.stallCurve({ ...plain, at_speed }), SIZE).svg;
+  assert.strictEqual(alone(plain.at_speed[2]), alone(undefined));
+  assert.ok(!alone(undefined).includes("carried"));
+});
+
 test("T3493: the largest lift within the stops between the angles has its ring and dot, in both plots", async () => {
   const s = await media("stall.js");
   const refined = read("stall-refined.json") as Result;

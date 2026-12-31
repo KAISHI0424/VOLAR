@@ -1130,7 +1130,7 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// `control` is `--control`'s, a control's name, `=` and its deflections: the
 /// result then has a curve for each of several (T3058). `at_cl` is `--at-cl`'s
 /// text, the lift whose angle is looked for (T3751), or several as `alphas`
-/// takes them (T3757).
+/// takes them (T3757), and `at_speed` `--at-speed`'s in the same way (T3813).
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
@@ -1138,7 +1138,7 @@ pub fn stall(
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
     ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
-    [cm_zero, x_cg, control, at_cl]: [Option<&str>; 4],
+    [cm_zero, x_cg, control, at_cl, at_speed]: [Option<&str>; 5],
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1176,12 +1176,15 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
-    const LIFT: &str = "The lift coefficient";
-    let [x_cg, at_cl] = [x_cg, at_cl].map(|text| text.map(str::trim));
-    for (what, text) in [("The center of gravity's x", x_cg), (LIFT, at_cl)] {
+    let [x_cg, at_cl, at_speed] = [x_cg, at_cl, at_speed].map(|text| text.map(str::trim));
+    for (what, text, list) in [
+        ("The center of gravity's x", x_cg, false),
+        ("The lift coefficient", at_cl, true),
+        ("The speed", at_speed, true),
+    ] {
         // T3757: the program says what is wrong in a list.
         if let Some(x) = text
-            && !(what == LIFT && x.contains([',', ':']))
+            && !(list && x.contains([',', ':']))
             && !x.parse().is_ok_and(f64::is_finite)
         {
             return failure(format!("{what} must be a number, not {x:?}."), stale);
@@ -1210,6 +1213,7 @@ pub fn stall(
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));
     extra.extend(at_cl.map(|cl| format!("--at-cl={}", list(cl))));
+    extra.extend(at_speed.map(|v| format!("--at-speed={}", list(v))));
     extra.extend(control.map(|text| {
         let (name, to) = text.rsplit_once('=').unwrap_or((text, ""));
         format!("--control={name}={}", list(to))

@@ -436,6 +436,29 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual([severalLifts.marks, severalLifts.states], [2, both.states]);
     assert.match(severalLifts.carried.join(";"), /^(CL 0\.9, 1 at )?[\d.]+, [\d.]+ deg$/);
     assert.match(severalLifts.note, /^CL 0\.9000 at alpha .*\nCL 1\.0000 at alpha .*\nCL 9\.0000: no angle given /m);
+    // T3813: speeds beside them, one below the stall speed, also after a reload.
+    const speeds = "0.48, 0.45, 0.2";
+    const flown = drawn("two speeds of three", (d) => d.atSpeed === speeds && d.marks === 4);
+    panel.type("atSpeed", speeds);
+    const level = await flown;
+    assert.deepStrictEqual([level.atCl, level.states], ["0.9, 1,9", both.states]);
+    assert.match(
+      level.note,
+      /^at speed 0\.48: CL 0\.8858 at alpha .*\nat speed 0\.45: CL 1\.0078 at alpha .*\nat speed 0\.2: CL 5\.1020: no angle given /m,
+    );
+    assert.ok(level.carried.length === 2, level.carried.join());
+    const kept3 = drawn("the speeds again", (d) => d.atSpeed === speeds && d.marks === 4);
+    await panel.resolve();
+    await kept3;
+    const slow = drawn("a speed of zero", (d) => d.atSpeed === "0");
+    panel.type("atSpeed", "0");
+    assert.match((await slow).note, /0: a speed must be above zero/);
+    const word = drawn("a speed that is no number", (d) => d.atSpeed === "fast");
+    panel.type("atSpeed", "fast");
+    assert.strictEqual((await word).note, 'The speed must be a number, not "fast".');
+    const still = drawn("no speed", (d) => d.atSpeed === "" && d.marks === 2);
+    panel.type("atSpeed", "");
+    await still;
     const misspelt = drawn("a list with a word in it", (d) => d.atCl === "1, much");
     panel.type("atCl", "1, much");
     assert.match((await misspelt).note, /"much" is neither a finite number nor a range/);

@@ -630,7 +630,9 @@ lines to it from both axes and its profile drag and moment beside it. The curve
 with the elevator holding the moment gets its own. Where no angle solved carries
 the lift, the words above the plot say why. Several, such as `0.4, 0.6, 0.8` for
 several speeds, get a dot each and one label with their angles; the drag and the
-moment of each stand above the plot.
+moment of each stand above the plot. **speed** beside it takes the speeds
+themselves, as `volar stall --at-speed` does: the lift coefficient is then that of
+level flight, from the run case's or the mass file's mass, gravity and density.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
