@@ -56,6 +56,10 @@ export function curvesCsv(curves) {
 /** T3294: the ring where a mode turns unstable or stable. */
 const ring = (x, y, colour) => `<circle class="crossing ${colour}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="6"/>`;
 
+/** T3774: the diamond where an oscillation parts into two real modes, or two join. */
+const joint = (x, y, colour) =>
+  `<path class="joint ${colour}" d="M ${x.toFixed(2)} ${(y - 5).toFixed(2)} l 5 5 l -5 5 l -5 -5 z"/>`;
+
 /**
  * T3335: the mark of a dot below Level 1 at (`x`, `y`): a square at level 2, a
  * triangle at level 3, a cross where it is worse; "" at level 1 or without one.
@@ -225,6 +229,10 @@ export function rootsSvg(
     .map((c) => ({ re: 0, im: c.frequency }))
     .filter(shown)
     .map((p) => ring(...at(p.re, p.im), curveColour));
+  const joints = (curves?.meetings ?? [])
+    .map((m) => ({ re: m.re, im: 0 }))
+    .filter(shown)
+    .map((p) => joint(...at(p.re, p.im), curveColour));
   const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
@@ -281,6 +289,7 @@ export function rootsSvg(
     ...beads,
     ...below,
     ...rings,
+    ...joints,
     ...marks,
     ...(under?.markup ?? []),
   ];
@@ -363,12 +372,18 @@ export function curveText(curves) {
     (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
+  // T3774: and where it parts into two real modes, or two join.
+  const met = curves.meetings.map((m, k) => {
+    const one = `${k === 0 ? "The" : "the"} ${modeName({ name: m.oscillation })}`;
+    return `${one} ${m.does === "parts" ? "parts into" : "forms from"} two real modes at ${short(m.value)}`;
+  });
+  const joined = met.length === 0 ? "" : `. ${met.join(", ")}`;
   const own = [
     ["filter", "the washout filter's own mode"],
     ["servo", "the servo's own mode"],
   ].filter(([name]) => curves.dots.some((p) => p.name === name));
   const open = own.length === 0 ? "" : `; open circles: ${own.map(([, words]) => words).join(" and ")}`;
-  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}`;
+  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}${joined}`;
 }
 
 /** Whether the dot `p` of a sweep's curve is of a mode that is not the airplane's: a washout filter's or a servo's (T3365). */
@@ -388,7 +403,7 @@ export const rootsStyles = (colour) => [
   ".root { fill: none; stroke-width: 2; }",
   ".moved { fill: none; stroke-width: 1; }",
   ".curve { fill: none; stroke-width: 1.5; }",
-  ".crossing { fill: none; stroke-width: 1; }",
+  ".crossing, .joint { fill: none; stroke-width: 1; }",
   ".level { fill: none; stroke-width: 1; }",
   ".filter { stroke-width: 1; }",
   `.selected { stroke: ${colour.text}; }`,

@@ -483,6 +483,7 @@ fn run<'i>(
                     s.rate_terms = o.rate_terms;
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);
+                    s.polars = o.polars;
                 }
                 r.map_err(|_| OperStop::InputEnded)?;
             }

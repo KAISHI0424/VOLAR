@@ -6,7 +6,7 @@
 use crate::exec::{Prepared, TrimError, case_constraints, references, store_converged};
 use crate::modeanim::MODE_ITERATIONS;
 use crate::modeinputs::sys_inputs;
-use crate::operx::{OperSolver, exec_with_text, follow};
+use crate::operx::{OperSolver, exec_with_text, follow, solve_as_last, take_sections};
 use volar_dyn::eigen::{Mode, eigenmodes_rg_order};
 use volar_dyn::listing::sys_text;
 use volar_dyn::modemenu::ModeSolver;
@@ -156,6 +156,7 @@ fn trimmed_system(
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, ir - 1)
         .map_err(|e| e.to_string())?;
     let mut text = Vec::new();
+    take_sections(s, ir, &mut text);
     let r = exec_with_text(s, &run, MODE_ITERATIONS, s.axes, &mut text);
     out.push_str(&volar_io::text::bytes_text(&text));
     // MODE builds the system whether EXEC converged or not.
@@ -173,8 +174,8 @@ fn trimmed_system(
             let p = e.point().expect("a failed trim carries its state");
             let solution = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
                 .map(|f| f.with_force_options(s.session.force_options()))
-                .and_then(|f| f.solve(&s.case.avl, &s.mesh, p, &s.deldes))
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|e| format!("{e:?}"))
+                .and_then(|f| solve_as_last(s, &f, p))?;
             (p.clone(), solution)
         }
         Err(e) => return Err(format!("{e}")),

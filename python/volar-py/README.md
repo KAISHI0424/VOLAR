@@ -216,6 +216,8 @@ does;
 session for the whole run file, as `volar modes --fresh` does, and
 `shapes=True` adds the size and phase of every state in each mode (`shape`),
 as `volar modes --shapes` does;
+`closed_forms=True` the textbook's formula for each mode beside it (`closed_form`), as
+`volar modes --closed-forms` does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets.
@@ -274,7 +276,9 @@ none, and `names`, a list per row of what mode each column is there. `plot(e.rea
 `polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
 Reynolds numbers change with it, and `trims` says what each trim read of them.
 `crossings=True` finds the critical speed, mass, center of gravity or gain: `crossings` has a dict per
-place where a mode turns unstable or stable, with its `value` and the mode's `name`.
+place where a mode turns unstable or stable, with its `value` and the mode's `name`,
+and `meetings` one per place where an oscillation parts into two modes without a
+swing or two such modes join into one, with the root `re` that they share there.
 `levels="B,I"` gives each mode's MIL-F-8785C level at each value, as `names` its name; with
 both, `level_changes` says at which `value` a mode goes `from` one level `to` another.
 `eig="locus.eig"` also writes the rows as AVL's eigenvalue file, a run case per
@@ -286,7 +290,8 @@ from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
 `volar derivs --by-surface` does. `wake_cores=True` adds the neutral point without
 the vortex cores of a wing's wake where they reach the tail: how far a finer mesh can
-still move it. `axes="body"` gives AVL's body axis listing (SB) and
+still move it. `trefftz_slopes=True`, for a half wing above the ground, adds the right
+slopes of `CDff` and `e`, which AVL's listing has wrong there. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
@@ -402,6 +407,8 @@ stall --control flap=0,10,20` writes them, with `refine=True` also `refined` and
 `alpha_refined`, with the stops of `cm_zero` `CLmax_stops` and
 `alpha_CLmax_stops`, and with both `refined_stops` and `alpha_refined_stops`; where the lift climbs again far past
 the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
+A `UserWarning` says when strips turned by a flap without a flap table in the side
+file stall by then: that `CLmax` isn't the flapped wing's.
 Where a row's wing stalls upside down, `CLmin` and `alpha_CLmin` are its least lift,
 and `refined_least` and `alpha_refined_least` with `refine=True`.
 

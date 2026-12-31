@@ -50,6 +50,7 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 ## Limits
 
 - A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
+- Without a flap table in the side file a flapped strip stalls as the section as drawn does, too early: [how far that is off](stall.md#without-a-flap-table).
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis`, `CDind` and `Cm` of the block and of `volar stall` hold past it.

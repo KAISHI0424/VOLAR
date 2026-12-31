@@ -638,6 +638,14 @@ pub enum Command {
         /// them (VOLAR's own; with --json, each case's wake_cores object)
         #[arg(long = "wake-cores", conflicts_with = "body")]
         wake_cores: bool,
+        /// With both symmetry planes on (iYsym and iZsym), also print the
+        /// slopes of CDff and e with each control and design variable as
+        /// CDff and e really change: AVL's listing has them wrong there (the
+        /// note of volar check). Refused for a file with one plane or none,
+        /// whose listed slopes are right (VOLAR's own; with --json, each
+        /// case's trefftz_slopes object)
+        #[arg(long = "trefftz-slopes", conflicts_with = "body")]
+        trefftz_slopes: bool,
         /// Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY,
         /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
         /// from the lagged wake; not in AVL) after the ST listing, as
@@ -859,6 +867,13 @@ pub enum Command {
         /// addition)
         #[arg(long, requires = "listed")]
         shapes: bool,
+        /// With --table or --json: each mode beside its textbook closed form
+        /// (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4), made
+        /// of a few terms of the case's system, and how far off that is; the
+        /// phugoid also beside a form that counts the lag of the angle of
+        /// attack and the pitch rate (a VOLAR addition)
+        #[arg(long = "closed-forms", requires = "listed")]
+        closed_forms: bool,
         /// Take the air's apparent inertia about each case's CG, as its own
         /// inertia is, instead of about the .avl file's origin as AVL does
         /// (a VOLAR addition; on the b737 sample it moves the short period
@@ -2065,9 +2080,10 @@ pub enum Command {
         trim_each: bool,
         /// Under the table, the swept values at which a mode turns unstable,
         /// or stable again, found between the two rows by solving there, with
-        /// the mode's name and frequency (crossings in the JSON); with
-        /// --levels also those at which a mode changes its level
-        /// (level_changes)
+        /// the mode's name and frequency (crossings in the JSON), and those at
+        /// which an oscillation parts into two real modes or two join into
+        /// one, with their root (meetings); with --levels also those at which
+        /// a mode changes its level (level_changes)
         #[arg(long, conflicts_with = "trim_each")]
         crossings: bool,
         /// Under the table, each mode's MIL-F-8785C level along the sweep for

@@ -880,6 +880,54 @@
             "$ref": "#/$defs/float"
           }
         },
+        "closed_form": {
+          "description": "Only with --closed-forms (T3780): the eigenvalue by the textbook's closed form for a mode of this name (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4)",
+          "type": "object",
+          "properties": {
+            "re": {
+              "description": "The real part, 1/s",
+              "$ref": "#/$defs/float"
+            },
+            "im": {
+              "description": "The imaginary part, rad/s",
+              "$ref": "#/$defs/float"
+            },
+            "off_by": {
+              "description": "Its distance from the mode's eigenvalue over that one's size",
+              "$ref": "#/$defs/float"
+            },
+            "with_lag": {
+              "description": "Only on a phugoid: the form that counts the lag of the angle of attack and the pitch rate to first order (T3779)",
+              "type": "object",
+              "properties": {
+                "re": {
+                  "description": "The real part, 1/s",
+                  "$ref": "#/$defs/float"
+                },
+                "im": {
+                  "description": "The imaginary part, rad/s",
+                  "$ref": "#/$defs/float"
+                },
+                "off_by": {
+                  "description": "Its distance from the mode's eigenvalue over that one's size",
+                  "$ref": "#/$defs/float"
+                }
+              },
+              "required": [
+                "re",
+                "im",
+                "off_by"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "re",
+            "im",
+            "off_by"
+          ],
+          "additionalProperties": false
+        },
         "shape": {
           "description": "Only with --shapes (T3095): the size and the phase of every state over those of one angle, or null when that angle does not move in the mode",
           "oneOf": [

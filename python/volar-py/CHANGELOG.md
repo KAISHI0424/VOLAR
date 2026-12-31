@@ -22,7 +22,8 @@ New functions:
 - `volar.locus`: the root locus over the flight speed, the mass, the center of
   gravity (`cg=`, trimmed again at each place) or a damper's gain, a complex column per mode, and each one's name; `trim_each=True` trims
   every speed again with section polars, `crossings=True` finds where a mode
-  turns unstable or stable, such as the most aft center of gravity, `levels="B,I"` gives each mode's
+  turns unstable or stable, such as the most aft center of gravity, and
+  `meetings`, where an oscillation parts into two real modes or two join, `levels="B,I"` gives each mode's
   MIL-F-8785C level along the sweep, with both `level_changes` where a mode
   changes it, `washout=T` puts a damper's washout filter and `servo=S` its control's lag into the loop, and `eig=PATH` also writes AVL's eigenvalue file.
 - `volar.write_eig`: the eigenvalues of answers of `volar.modes`, such as a
@@ -79,7 +80,8 @@ New options:
   `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, `wake_cores=True` gives the neutral point without the
-  vortex cores of a wake that reach a tail, and every answer has the
+  vortex cores of a wake that reach a tail, `trefftz_slopes=True` the right slopes of
+  `CDff` and `e` with both symmetry planes on, and every answer has the
   `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, with the yawing
@@ -101,6 +103,9 @@ New options:
   of a lift that climbs again far past the stall and says in `CLmax_at_end`
   that the largest lift is at an end of the angles given, and the rows of
   `volar.stall_polar` over several deflections or places have it too.
+- `volar.stall_polar` and `Prepared.stall` warn when a flap that has no flap
+  table in the side file turns strips that stall by the largest lift: `CLmax`
+  is then not the flapped wing's.
 - `Prepared.stall`: `CLmin` is the least lift of a wing that stalls upside down,
   and `autorotation_down_from` the angle from which on down it keeps rolling;
   `stalled_down` and `onset_down` tell which strips are past their polar's least
@@ -120,8 +125,9 @@ New options:
   (`controls={"flap": [0, 10, 20]}`).
 - `volar.modes`: how far each derivative can change before a mode turns
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
-  each case from a session of its own (`fresh=`), and with `rate_terms=` each
-  mode before its terms (`without_rate_terms`).
+  the textbook's formula for each mode (`closed_forms=`), each case from a
+  session of its own (`fresh=`), and with `rate_terms=` each mode before its
+  terms (`without_rate_terms`).
 - `volar.grid`: a design variable among the `vary` values, such as
   `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
   `g1` for the file's first. A warning says that the states keep the run
@@ -155,6 +161,8 @@ New options:
   surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`),
   a tail's downwash (`downwash(Stab)`), the `neutral_point` and the
   `static_margin`.
+- Sweep files take `margin(Cm_q)` as a column: how much of this derivative of
+  the modes' system is left where a mode turns unstable as it shrinks.
 
 - `volar.__version__`: the version of the package.
 

@@ -125,6 +125,7 @@ fn a_change_separates_two_levels() {
         let mut plain = v.clone();
         plain.as_object_mut().unwrap().remove("level_changes");
         plain.as_object_mut().unwrap().remove("crossings");
+        plain.as_object_mut().unwrap().remove("meetings");
         assert_eq!(plain, json(from, to, count, &[]), "{what}");
 
         // Just before and just after each value. Where a real root is zero, AVL's
@@ -320,6 +321,7 @@ fn the_text_says_the_same() {
         let kept: Vec<&str> = rest
             .lines()
             .filter(|l| !l.contains(" turns ") && !l.contains("no mode turns"))
+            .filter(|l| !l.contains("two real modes"))
             .collect();
         assert_eq!(kept, spans.lines().collect::<Vec<_>>(), "{file}");
         assert!(rest.contains(crossings));

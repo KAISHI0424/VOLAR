@@ -145,6 +145,9 @@
         }
       ]
     },
+    "no_flap_table": {
+      "$ref": "#/$defs/no_flap_table"
+    },
     "first_peak": {
       "$ref": "#/$defs/first_peak"
     },
@@ -385,6 +388,28 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "no_flap_table": {
+      "description": "Only where strips that stall by the largest CL are turned by a control without a flap table in the side file (T3768): they stall as the section as drawn does, so CLmax isn't the flapped wing's",
+      "type": "object",
+      "properties": {
+        "controls": {
+          "description": "These controls' names",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "description": "The same as a sentence, which volar stall says on stderr",
+          "type": "string"
+        }
+      },
+      "required": [
+        "controls",
+        "note"
+      ],
+      "additionalProperties": false
+    },
     "roll_reversal": {
       "type": "object",
       "properties": {
@@ -1203,6 +1228,9 @@
         "at_CL": {
           "$ref": "#/$defs/at_CL"
         },
+        "no_flap_table": {
+          "$ref": "#/$defs/no_flap_table"
+        },
         "first_peak": {
           "$ref": "#/$defs/first_peak"
         },
@@ -1287,6 +1315,9 @@
         },
         "at_CL": {
           "$ref": "#/$defs/at_CL"
+        },
+        "no_flap_table": {
+          "$ref": "#/$defs/no_flap_table"
         },
         "first_peak": {
           "$ref": "#/$defs/first_peak"

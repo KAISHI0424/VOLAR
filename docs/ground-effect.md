@@ -33,7 +33,23 @@ A half wing with `iYsym = 1` above a ground plane (`iZsym = 1`) or below a free 
 
 On AVL's own sample greff, a wing flying 0.05 over the ground (half span 1) with three flaps, at alpha 2 deg, the listed slopes have not even the right sign: `CDffd01` is -0.000179 where `CDff` rises by 0.0000344 per degree of `flap1`. (`crates/volar-cli/tests/check_planes.rs`, T3129.)
 
-With one plane, whichever it is, the listed slope is the slope. All other derivatives of the listings (`CLa` to `Cng*`) come from the near field and are not touched. `crates/volar-aero/tests/oper_symmetry.rs` checks this against AVL's recorded files (T2779). `volar check` says so for a file with both flags on and controls or design variables, and the editor marks the two flags. Where such a slope matters, model both halves (`YDUPLICATE 0`, `iYsym = 0`) above the plane.
+`volar derivs --trefftz-slopes` prints the right slopes beside the listed ones, under the listing, which stays AVL's (T3151). For greff:
+
+```console
+$ volar derivs greff.avl --alpha 2 --trefftz-slopes
+...
+ Slopes of CDff and e with both symmetry planes of run case 1 (VOLAR's own)
+
+                       CDff    as listed            e    as listed
+  per degree
+  flap1           0.0000344   -0.0001789     0.529597     8.073548
+  flap2           0.0000665   -0.0001077     0.195269     6.354404
+  flap3           0.0000447    0.0000190    -0.724866     0.181986
+```
+
+They equal central differences of `CDff` and `e` to 1e-6, on greff and testdes and with either kind of plane below, and the slopes that the same wing with both halves modeled lists (`crates/volar-cli/tests/derivs_trefftz_slopes.rs`). With `--json` they are each case's `trefftz_slopes`. The option is refused for a file with one plane or none.
+
+With one plane, whichever it is, the listed slope is the slope. All other derivatives of the listings (`CLa` to `Cng*`) come from the near field and are not touched. `crates/volar-aero/tests/oper_symmetry.rs` checks this against AVL's recorded files (T2779). `volar check` says so for a file with both flags on and controls or design variables, and the editor marks the two flags. Without the option, a model of both halves (`YDUPLICATE 0`, `iYsym = 0`) above the plane has them too.
 
 ## A sweep over the height
 

@@ -179,7 +179,20 @@ class _WakeCores(TypedDict):
 class _WithoutCores(TypedDict, total=False):
     wake_cores: _WakeCores
 
-class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores):
+class _TrefftzSlope(TypedDict):
+    name: str
+    CDff: float
+    e: float
+
+class _TrefftzSlopes(TypedDict):
+    controls: list[_TrefftzSlope]
+    designs: list[_TrefftzSlope]
+
+# Only with `trefftz_slopes=True`.
+class _WithTrefftzSlopes(TypedDict, total=False):
+    trefftz_slopes: _TrefftzSlopes
+
+class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores, _WithTrefftzSlopes):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -539,6 +552,15 @@ class _Shape(TypedDict):
     over: Literal["the", "phi"]
     states: list[_StateShape]
 
+class _FormValue(TypedDict):
+    re: float
+    im: float
+    off_by: float
+
+class _ClosedForm(_FormValue, total=False):
+    # Only on a phugoid.
+    with_lag: _FormValue
+
 class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when
     # the system without them has none of this name.
@@ -566,6 +588,8 @@ class _Mode(_ModeBase, total=False):
     mass_sensitivities: _MassSensitivities
     # Only with shapes=True: every state over the pitch or bank angle.
     shape: Optional[_Shape]
+    # Only with closed_forms=True: the textbook's formula for the mode.
+    closed_form: _ClosedForm
 
 class _ModeState(TypedDict):
     alpha: float
@@ -1626,6 +1650,7 @@ def derivatives(
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
     wake_cores: bool = False,
+    trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1653,6 +1678,7 @@ def derivatives(
     axes: Literal["body"],
     by_surface: Literal[False] = False,
     wake_cores: Literal[False] = False,
+    trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1680,6 +1706,7 @@ def derivatives(
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
     wake_cores: bool = False,
+    trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -1708,6 +1735,7 @@ def derivatives(
     axes: Literal["body"],
     by_surface: Literal[False] = False,
     wake_cores: Literal[False] = False,
+    trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -2510,6 +2538,7 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2539,6 +2568,7 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2570,6 +2600,7 @@ def modes(
     apparent_about_cg: bool = False,
     fresh: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2600,6 +2631,7 @@ def modes(
     margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     shapes: bool = False,
+    closed_forms: bool = False,
     trailing_legs: bool = False,
     profile_drag: bool = True,
     body_velocity: bool = False,
@@ -2699,7 +2731,8 @@ def loop_margins(
 ) -> _LoopMargins: ...
 # `velocity`, `mass`, `X_cg` or `gain` is float64, `eigenvalues` complex128, a row per value,
 # and `names` a list per value; with `trim_each`, or `cg` and polars, also `trims`, a dict per value, and
-# with `crossings` a list of `value`, `name`, `frequency` and `turns`; with `levels` the levels, as `names`,
+# with `crossings` a list of `value`, `name`, `frequency` and `turns`, and `meetings`, a list of `value`, `re`,
+# `oscillation`, `reals` (two names) and `does` ("parts" or "joins"); with `levels` the levels, as `names`,
 # and with both `level_changes`, a list of `value`, `name`, `from` and `to`.
 def locus(
     path: _Path,

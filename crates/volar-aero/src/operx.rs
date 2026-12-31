@@ -13,7 +13,9 @@ use crate::exec::{
 use crate::listings::{Listing, SolvedState};
 use crate::offbody::Survey;
 use crate::options::OperOptions;
+use crate::polar::PolarSession;
 use crate::refmenu::References;
+use crate::sfforc::ForceOptions;
 use volar_geom::apparent::ApparentMass;
 use volar_geom::leftover::ControlArrays;
 use volar_geom::mesh::Mesh;
@@ -84,6 +86,14 @@ pub struct OperSolver {
     /// lags of these named surface pairs when not empty; OPER copies
     /// [`OperOptions::lag_pairs`] here.
     pub lag_pairs: Vec<(String, String)>,
+    /// VOLAR's own (T1120): `X` solves with the side file's section polars,
+    /// and MODE trims with them and takes their slopes (T1092); OPER copies [`OperOptions::polars`] here.
+    pub polars: bool,
+    /// What the `O` menu's `T`, `V` and `N` make the forces include: with
+    /// section polars the profile drag is there also with `V` off.
+    forces: ForceOptions,
+    /// The section polars of the last `EXEC`, where it had some.
+    sections: Option<PolarSession>,
     /// The texts of `case` hold a byte per character (T1550): the listings
     /// `X` prints are written so. OPER copies
     /// [`crate::oper::OperContext::latin1`] here.
@@ -116,6 +126,9 @@ impl OperSolver {
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
+            polars: false,
+            forces: ForceOptions::default(),
+            sections: None,
             latin1: false,
         }
     }
@@ -312,9 +325,26 @@ pub fn exec_with_text(
 ) -> Result<Trimmed, TrimError> {
     // `RE`'s X, Y, Z clear LSRD, also when the point stays the same (T3628).
     let bodies_again = s.session.body_reference().is_none();
-    let r = s
-        .session
-        .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
+    let mut clamped = 0;
+    let r = match &s.sections {
+        None => (s.session).exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes),
+        Some(p) => {
+            let session = &mut s.session;
+            let r = p.exec_in(
+                session,
+                &s.case.avl,
+                &s.mesh,
+                run,
+                &s.deldes,
+                iterations,
+                axes,
+            );
+            r.map(|(t, clamps)| {
+                clamped = clamps.len();
+                t
+            })
+        }
+    };
     s.cdref = run.cdref;
     s.survey.executed(
         run.mach,
@@ -357,7 +387,46 @@ pub fn exec_with_text(
     };
     out.push(b'\n');
     out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
+    if clamped > 0 {
+        out.extend_from_slice(
+            format!(
+                " VOLAR note: section polars read past their tables' edges on {clamped} strips\n"
+            )
+            .as_bytes(),
+        );
+    }
     Ok(t)
+}
+
+/// With the `PO` switch on (T1120) the section polars for run case `ir`, from
+/// the case's side file; without any, or with one that can't be used, a VOLAR
+/// line says so and the case is solved as AVL solves it.
+pub(crate) fn take_sections(s: &mut OperSolver, ir: usize, out: &mut Vec<u8>) {
+    s.sections = None;
+    s.session.set_force_options(s.forces);
+    if !s.polars {
+        return;
+    }
+    let why = match PolarSession::for_case(&s.case, &s.mesh, ir - 1) {
+        Ok(Some(sections)) => {
+            s.sections = Some(sections);
+            let viscous = true;
+            (s.session).set_force_options(ForceOptions {
+                viscous,
+                ..s.forces
+            });
+            return;
+        }
+        Ok(None) => {
+            let path = volar_io::case::companion_path(&s.case.avl_path, "polars");
+            let name = path.file_name().unwrap_or_default();
+            format!("there is no {}", name.display())
+        }
+        Err(e) => e.to_string(),
+    };
+    out.extend_from_slice(
+        format!(" VOLAR note: solved without section polars: {why}\n").as_bytes(),
+    );
 }
 
 /// What OPER's `O` menu changes for the solver's next `EXEC`: the symmetry
@@ -391,7 +460,8 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
         s.mesh = mesh;
         s.span_axis = o.span_axis;
     }
-    s.session.set_force_options(o.force_options());
+    s.forces = o.force_options();
+    s.session.set_force_options(s.forces);
 }
 
 /// OPER's `O` menu left with `o`: the solver takes its options for the next
@@ -425,11 +495,13 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
         return;
     };
     *axes = s.axes;
-    if let Some(forces) = again
+    if let Some(mut forces) = again
         && let Some(setup) = &s.last_setup
         && setup.serves(&t.point)
     {
         // AERO takes XYZREF and CDREF as a later `RE` left them (T2785).
+        forces.viscous |= s.sections.is_some();
+        let t = t.clone();
         let mut point = t.point.clone();
         point.xyz_ref = s.survey.xyz_ref;
         point.cdref = s.cdref;
@@ -437,11 +509,30 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
             .clone()
             .with_force_options(forces)
             .summed_about(point.xyz_ref);
-        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &point, &s.deldes) {
-            t.solution = solution;
-            t.point = point;
+        if let Ok(solution) = solve_as_last(s, &setup, &point) {
+            s.last = Some((
+                Trimmed {
+                    solution,
+                    point,
+                    ..t
+                },
+                s.axes,
+            ));
             s.last_setup = Some(Arc::new(setup));
         }
+    }
+}
+
+/// The state at `point` with the section polars of the last `EXEC`, if any.
+pub(crate) fn solve_as_last(
+    s: &OperSolver,
+    setup: &Prepared,
+    point: &crate::exec::OperatingPoint,
+) -> Result<crate::exec::Solution, String> {
+    let (file, mesh, deldes) = (&s.case.avl, &s.mesh, &s.deldes);
+    match &s.sections {
+        None => (setup.solve(file, mesh, point, deldes)).map_err(|e| format!("{e:?}")),
+        Some(p) => (p.solve(setup, file, mesh, point, deldes)).map_err(|e| e.to_string()),
     }
 }
 
@@ -468,6 +559,7 @@ fn execute_case(
         run => case_constraints(run, &s.case.avl.header, n, irun - 1),
     }
     .map_err(TrimError::Constraint)?;
+    take_sections(s, irun, out);
     let t = exec_with_text(s, &run, TRIM_ITERATIONS, axes, out)?;
     let r = references(&s.case.avl.header);
     store_converged(&t, &r, &mut tables.parval[irun - 1]);

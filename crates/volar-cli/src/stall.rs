@@ -439,6 +439,7 @@ fn table(
             volar_cli::tell_line!("volar stall: {}", extended.note());
         }
         let mut notes = all.notes(StallTable::clamp_note);
+        notes.extend(all.bare_flap_note());
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
             volar_cli::tell_line!("volar stall: warning: {note}");
@@ -466,6 +467,9 @@ fn table(
         volar_cli::tell_line!("volar stall: {}", extended.note());
     }
     if let Some(note) = table.clamp_note() {
+        volar_cli::tell_line!("volar stall: warning: {note}");
+    }
+    if let Some(note) = table.bare_flap_note() {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
     if let Some(note) = table.spin_note(state.alphas) {

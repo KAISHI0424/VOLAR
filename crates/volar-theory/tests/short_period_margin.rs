@@ -1,4 +1,4 @@
-//! T468 and T2673: the short period and the phugoid of the wing-tail pair of
+//! T468, T2673 and T3025: the short period and the phugoid of the wing-tail pair of
 //! T416 against its static margin.
 //!
 //! T416's wing (AR 6, span 2 m, chord c = 1/3 m) and tail (chord 0.45 c, AR
@@ -36,6 +36,21 @@
 //!   -0.009 and 0.003 at `CDp` 0 (0.016 by the formula, so the mode grows
 //!   slowly at the two larger margins), 0.031 to 0.057 at 0.02 (0.049) and
 //!   0.094 to 0.138 at 0.05 (0.098).
+//!
+//! Where that damping ratio comes from (T3025), at the 31% margin without
+//! parasite drag, 0.027 under the formula:
+//! - On the curved path the angle of attack is lower where the airplane
+//!   pitches up (`Cm_q` against `Cm_α`), so the path is steeper than the pitch
+//!   angle: +0.036. The drag there is lower too (`CD_α`): -0.018.
+//! - The pitch rate comes after the lift that turns the path: by the time that
+//!   change of alpha takes, -0.023, and by the time the inertia in pitch takes
+//!   (the short period's lag), -0.030.
+//! - The formula's own drag over the slower mode adds 0.005, the drag of the
+//!   pitch rate 0.002. The six leave 0.0007 at any of the margins, 3% to 5.2% of
+//!   the gap; the apparent mass is worth 0.0006 or less.
+//! - The path's part grows fastest as the margin shrinks (+0.071 at 11%), which
+//!   is why that mode damps more. With all of them taken out of SYSMAT's
+//!   inputs the mode is the formula's, to 4e-6.
 
 use std::path::Path;
 
@@ -154,6 +169,7 @@ struct Level {
     op: OperatingPoint,
     s: Solution,
     app: ApparentMass,
+    inputs: SysInputs,
     a: [[f64; NSYS]; NSYS],
 }
 
@@ -216,6 +232,7 @@ fn level(x_nose: f64, cdref: f64) -> Level {
         op,
         s,
         app,
+        inputs,
         a,
     }
 }
@@ -390,5 +407,192 @@ fn phugoid_against_the_static_margin() {
         // which the formula cannot show.
         assert!(two[1] > 0.0);
         assert_eq!(full[1] < 0.0, cdref == 0.0 && x_nose < 0.0, "{got:?}");
+    }
+}
+
+/// What the phugoid's formula leaves out, taken out of SYSMAT's inputs.
+#[derive(Clone, Copy)]
+enum Off {
+    /// The apparent mass and inertia.
+    ApparentMass,
+    /// The inertia in pitch: what makes the short period lag.
+    PitchInertia,
+    /// The moments of a pitch rate, `Cm_q`.
+    PitchDamping,
+    /// The forces of a pitch rate, `CL_q` and `CD_q`.
+    PitchForces,
+    /// `CD_α`.
+    DragSlope,
+}
+
+fn without(level: &Level, off: &[Off]) -> SysInputs {
+    let mut x = level.inputs.clone();
+    let (sin, cos) = level.op.alpha.sin_cos();
+    // The wind's direction and its derivative by alpha.
+    let (v, up) = ([cos, 0.0, sin], [-sin, 0.0, cos]);
+    for off in off {
+        match off {
+            Off::ApparentMass => {
+                x.amass = [[0.0; 3]; 3];
+                x.ainer = [[0.0; 3]; 3];
+            }
+            // Not zero, or SYSMAT has no pitching motion.
+            Off::PitchInertia => {
+                x.parval[ip::IXX + 1] *= 1e-6;
+                x.ainer = [[0.0; 3]; 3];
+            }
+            Off::PitchDamping => x.cmtot_u[4] = [0.0; 3],
+            Off::PitchForces => x.cftot_u[4] = [0.0; 3],
+            Off::DragSlope => {
+                let mut cd_a = 0.0;
+                for k in 0..3 {
+                    cd_a += x.cftot[k] * up[k];
+                    cd_a += (0..3).map(|u| x.cftot_u[u][k] * up[u]).sum::<f64>() * v[k];
+                }
+                for (slope, up) in x.cftot_u.iter_mut().zip(up) {
+                    for (slope, v) in slope.iter_mut().zip(v) {
+                        *slope -= cd_a * up * v;
+                    }
+                }
+            }
+        }
+    }
+    x
+}
+
+/// T3025: where the damping of the same phugoids comes from.
+#[test]
+fn what_the_phugoids_formula_leaves_out() {
+    use Off::{ApparentMass, DragSlope, PitchDamping, PitchForces, PitchInertia};
+    // (CDp, nose weight x, [ζ less the formula's, and the six parts of it])
+    let cases = [
+        (
+            0.0,
+            -0.12,
+            [
+                -0.02666, 0.0045, 0.03642, -0.01785, -0.02276, -0.02978, 0.0021,
+            ],
+        ),
+        (
+            0.0,
+            -0.04,
+            [
+                -0.02539, 0.00629, 0.04685, -0.02314, -0.02487, -0.03308, 0.00189,
+            ],
+        ),
+        (
+            0.0,
+            0.04,
+            [
+                -0.01372, 0.01075, 0.07127, -0.03547, -0.02657, -0.03596, 0.00154,
+            ],
+        ),
+        (
+            0.05,
+            -0.12,
+            [
+                -0.00434, 0.02739, 0.03633, -0.0178, -0.0226, -0.02989, 0.00209,
+            ],
+        ),
+        (
+            0.05,
+            -0.04,
+            [
+                0.00595, 0.03838, 0.04671, -0.02307, -0.02466, -0.03315, 0.00188,
+            ],
+        ),
+        (
+            0.05,
+            0.04,
+            [
+                0.03995, 0.0654, 0.071, -0.03533, -0.02629, -0.03595, 0.00154,
+            ],
+        ),
+    ];
+    println!("CDp    nose x    gap    slower   path    CD_a    late q  inertia  CD_q     left");
+    for (cdref, x_nose, want) in cases {
+        let at = level(x_nose, cdref);
+        // `[ωn, 2 ζ ωn]` of the phugoid with these inputs off.
+        let mode = |off: &[Off]| {
+            let a = sysmat(&without(&at, off)).unwrap().a;
+            let modes = eigenmodes(&a, VEE, at.refs.bref, 1.0).unwrap();
+            let l = modes[phugoid(&modes, VEE).expect("a phugoid")].value;
+            [l.re.hypot(l.im), -2.0 * l.re]
+        };
+        let [wn, damping] = mode(&[]);
+        let (qs, refs, op) = (at.qs, at.refs, &at.op);
+        let t = &at.s.totals;
+        let (cl, cd) = (t.loads.cl, t.loads.cd);
+        let lanchester = 2f64.sqrt() * at.g / VEE;
+        // The drag's own: the formula's `2 ζ ω`.
+        let drag = 2.0 * qs * cd / (at.m * VEE);
+
+        // With everything off the mode is Lanchester's, damped by the drag.
+        let all = [
+            ApparentMass,
+            PitchInertia,
+            PitchDamping,
+            PitchForces,
+            DragSlope,
+        ];
+        let bare = mode(&all);
+        assert!((bare[0] / lanchester - 1.0).abs() < 1e-7, "{bare:?}");
+        assert!((bare[1] / drag - 1.0).abs() < 1e-5, "{bare:?} {drag}");
+
+        let rates = stability_rates(Vec3::ZERO, op.alpha, -1.0);
+        let v = vinfab(op.alpha, 0.0);
+        let fd = force_derivatives(t, &v, &rates, refs);
+        let md = moment_derivatives(t, &v, &rates, op.alpha, -1.0, refs);
+        let half = refs.cref / (2.0 * VEE);
+        let mz = at.m + at.rho * at.app.mass[2][2];
+        let iy = at.inertia[1][1] + at.rho * at.app.inertia[1][1];
+        // In a steady turn of the path at the rate q the angle of attack is
+        // `k q` lower; a pitching acceleration takes `1/ma` of it more.
+        let k = md.cm.q * half / md.cm.alpha;
+        let ma = -qs * refs.cref * md.cm.alpha / iy;
+        // The path's turn per angle of attack and per pitch rate, and with
+        // them how much more the path turns than q of the fixed angle.
+        let la = qs * (fd.cl.alpha + cd) / (mz * VEE);
+        let turn = 1.0 + la * k - qs * fd.cl.q * half / (mz * VEE);
+        let w2 = wn * wn;
+        let parts = [
+            // The formula's drag over a slower mode.
+            drag / wn - drag / lanchester,
+            // The path is steeper than the pitch angle by `k q`: the weight
+            // along it damps.
+            w2 * k / wn,
+            // The drag at that lower angle of attack.
+            -w2 * k * fd.cd.alpha / cl / wn,
+            // The pitch rate comes late by the time of the change of alpha...
+            -w2 * k / turn / wn,
+            // ... and by the time the inertia in pitch takes.
+            -w2 * la / ma / turn / wn,
+            // The drag of the pitch rate.
+            w2 * fd.cd.q * half / cl / wn,
+        ]
+        .map(|p| 0.5 * p);
+        let gap = 0.5 * (damping / wn - drag / lanchester);
+        let sum: f64 = parts.iter().sum();
+        print!("{cdref:.2}   {x_nose:>5}  {gap:.5}");
+        parts.iter().for_each(|p| print!(" {p:.5}"));
+        println!("  {:.5}", gap - sum);
+        let got: Vec<f64> = std::iter::once(gap).chain(parts).collect();
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-5, "{cdref} {x_nose}: {got:?}");
+        }
+        // What is left, of terms of higher order.
+        let sums = format!("{cdref} {x_nose}: {sum} {gap}");
+        assert!((gap - sum).abs() < 8e-4, "{sums}");
+        assert!((sum / gap - 1.0).abs() < 0.053, "{sums}");
+
+        // The two parts that one input alone holds, by taking it out.
+        for (off, part) in [(DragSlope, parts[2]), (PitchInertia, parts[4])] {
+            let change = (damping - mode(&[off])[1]) / (2.0 * wn);
+            assert!((change / part - 1.0).abs() < 0.05, "{change} {part}");
+        }
+        // The apparent mass alone hardly matters.
+        let change = (damping - mode(&[ApparentMass])[1]) / (2.0 * wn);
+        println!("  apparent mass {change:.5}");
+        assert!(change.abs() < 1e-3);
     }
 }

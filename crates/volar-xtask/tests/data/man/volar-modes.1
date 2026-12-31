@@ -4,7 +4,7 @@
 .SH NAME
 volar\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBvolar modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-system\fR] [\fB\-\-table\fR] [\fB\-\-conditions\fR] [\fB\-\-levels\fR] [\fB\-\-mass\-sensitivities\fR] [\fB\-\-cg\-margin\fR] [\fB\-\-margins\fR] [\fB\-\-shapes\fR] [\fB\-\-apparent\-about\-cg\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-fresh\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-system\fR] [\fB\-\-table\fR] [\fB\-\-conditions\fR] [\fB\-\-levels\fR] [\fB\-\-mass\-sensitivities\fR] [\fB\-\-cg\-margin\fR] [\fB\-\-margins\fR] [\fB\-\-shapes\fR] [\fB\-\-closed\-forms\fR] [\fB\-\-apparent\-about\-cg\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-design\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-fresh\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -50,6 +50,9 @@ With \-\-table or \-\-json: how far each of the 36 force and moment derivatives 
 .TP
 \fB\-\-shapes\fR
 With \-\-table or \-\-json: each mode\*(Aqs shape, the amplitude and phase of every state over the pitch angle\*(Aqs (short period, phugoid) or the bank angle\*(Aqs (Dutch roll, roll, spiral), with the velocities over the speed, the rates over the mode\*(Aqs frequency and the positions over the speed by that frequency (a VOLAR addition)
+.TP
+\fB\-\-closed\-forms\fR
+With \-\-table or \-\-json: each mode beside its textbook closed form (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4), made of a few terms of the case\*(Aqs system, and how far off that is; the phugoid also beside a form that counts the lag of the angle of attack and the pitch rate (a VOLAR addition)
 .TP
 \fB\-\-apparent\-about\-cg\fR
 Take the air\*(Aqs apparent inertia about each case\*(Aqs CG, as its own inertia is, instead of about the .avl file\*(Aqs origin as AVL does (a VOLAR addition; on the b737 sample it moves the short period by 6 percent)

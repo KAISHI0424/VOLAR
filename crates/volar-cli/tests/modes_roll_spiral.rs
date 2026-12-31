@@ -249,3 +249,31 @@ fn a_sweep_has_the_two_modes_or_the_pair() {
     }
     assert_eq!(lines.next(), None);
 }
+
+/// T3164: over the speed the two part again, and `volar locus --crossings` says
+/// where: at that speed the pair's two halves, or the two real roots, are one.
+#[test]
+fn the_locus_says_where_they_part() {
+    let locus = |sweep: &str, more: &[&str]| -> serde_json::Value {
+        let args = ["locus", "supra.avl", sweep, "--json", "-q"];
+        let out = volar(0.2622, 120.0, "", &[&args[..], more].concat());
+        serde_json::from_str(&out).unwrap()
+    };
+    let v = locus("--speed=3:60:12", &["--crossings"]);
+    let all = v["meetings"].as_array().unwrap();
+    let found = all.iter().find(|m| m["oscillation"] == "roll_spiral");
+    let found = found.unwrap_or_else(|| panic!("{all:?}"));
+    assert_eq!(found["reals"], serde_json::json!(["roll", "spiral"]));
+    assert_eq!(found["does"], "parts");
+    let (x, re) = (
+        found["value"].as_f64().unwrap(),
+        found["re"].as_f64().unwrap(),
+    );
+    let there = locus(&format!("--speed={x}:{}:2", x + 1.0), &[]);
+    let at = |c: &str| there["series"][c][0].as_f64().unwrap();
+    let mut far: Vec<f64> = (1..=there["names"].as_array().unwrap().len())
+        .map(|k| (at(&format!("re{k}")) - re).hypot(at(&format!("im{k}"))))
+        .collect();
+    far.sort_by(f64::total_cmp);
+    assert!(far[1] < 1e-6 && far[2] > 0.1, "{far:?}");
+}

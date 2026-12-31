@@ -77,6 +77,10 @@ pub struct OperOptions {
     /// surface-name pairs ([`crate::lag::lag_distances_named`]) instead
     /// of the components; with pairs set, `LA` has no effect.
     pub lag_pairs: Vec<(String, String)>,
+    /// VOLAR's own (T1120, item `PO`, off by default): `X`, `XX` and MODE take
+    /// the strips' profile drag and pitching moment from the case's side file
+    /// of section polars ([`crate::polar::PolarSession`]), also with `V` off.
+    pub polars: bool,
     /// The `.avl` file's surface names (trailing blanks dropped), against
     /// which `LP` checks its names.
     pub surface_names: Vec<String>,
@@ -120,6 +124,7 @@ impl OperOptions {
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
+            polars: false,
             surface_names: file
                 .surfaces
                 .iter()
@@ -244,6 +249,9 @@ pub fn options_listing(o: &OperOptions) -> String {
     }
     if !o.lag_pairs.is_empty() {
         volar += &format!("    LP lag pairs (VOLAR):  {}\n", pairs_text(&o.lag_pairs));
+    }
+    if o.polars {
+        volar += "    PO section polars in the forces (VOLAR):  T\n";
     }
     let avl = format!(
         "\n   ======================================\n    P rint default output for...\n        total     :  {}\n        surfaces  :  {}\n        strips    :  {}\n        elements  :  {}\n\n    H inge mom. output:  {}\n    D erivative output:  {}\n\n    T rail.leg forces :  {}\n    V iscous forces   :  {}\n    B ody forces      :  {}\n    N ear-field forces:  {}\n\n    A xis orient. :  {}\n    R ate,mom axes:  {}\n    Z  symmetry   :  {} @ Z ={}\n    S pan axis x/c:  {}\n    CC core vortex radius/chord ratio:  {}\n    CW core radius/stripwidth ratio:  {}\n    CS source-doublet core/radius ratio:  {}\n",
@@ -397,7 +405,7 @@ pub(crate) fn read_one<'i>(
 /// names each only while it is on. `LP` (T1334) sets
 /// [`OperOptions::lag_pairs`] from its argument ([`parse_lag_pairs`]),
 /// clears them without one, and keeps them after a bad argument, saying
-/// why.
+/// why. `PO` (T1120) toggles [`OperOptions::polars`].
 ///
 /// # Errors
 /// [`InputEnded`] when the input ends while AVL waits for a line.
@@ -453,6 +461,18 @@ pub fn options_menu<'i>(
                         "VOLAR: the wake lags will be measured along the freestream"
                     } else {
                         "VOLAR: the wake lags will be measured in x"
+                    },
+                );
+            }
+            // VOLAR's own (T1120).
+            "PO  " => {
+                toggle(&mut o.polars);
+                say(
+                    out,
+                    if o.polars {
+                        "VOLAR: forces will include the section polars"
+                    } else {
+                        "VOLAR: forces will not include the section polars"
                     },
                 );
             }

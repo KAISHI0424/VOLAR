@@ -22,6 +22,11 @@ pub struct Approximations {
     /// Roots of the `u`, `theta` block with `w` and `q` quasi-steady
     /// (`A_ss - A_sf A_ff^-1 A_fs`).
     pub phugoid: [Eigenvalue; 2],
+    /// The same with the fast states' lag to first order (T3779): roots of
+    /// `(I + A_sf A_ff^-2 A_fs)^-1 (A_ss - A_sf A_ff^-1 A_fs)`. The pitch rate
+    /// comes late by the change of alpha on the curved path and by the inertia
+    /// in pitch, which takes much of the phugoid's damping (T3025).
+    pub phugoid_with_lag: [Eigenvalue; 2],
     /// `A(p, p)`: roll damping alone.
     pub roll: Eigenvalue,
     /// `-c0 / c1` of the lateral characteristic polynomial
@@ -108,24 +113,42 @@ pub fn mode_approximations(a: &[[f64; NSYS]; NSYS]) -> Approximations {
     ];
     let slow = [u, th];
     let fast = [w, q];
-    let reduced: [[f64; 2]; 2] = std::array::from_fn(|i| {
-        std::array::from_fn(|j| {
-            let mut x = a[slow[i]][slow[j]];
-            for k in 0..2 {
-                for l in 0..2 {
-                    x -= a[slow[i]][fast[k]] * inv_f[k][l] * a[fast[l]][slow[j]];
+    // `to - A_sf M A_fs` for a 2 by 2 `M` of the fast states.
+    let less = |to: [[f64; 2]; 2], m: &[[f64; 2]; 2]| -> [[f64; 2]; 2] {
+        std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let mut x = to[i][j];
+                for k in 0..2 {
+                    for l in 0..2 {
+                        x -= a[slow[i]][fast[k]] * m[k][l] * a[fast[l]][slow[j]];
+                    }
                 }
-            }
-            x
+                x
+            })
         })
-    });
+    };
+    let reduced = less(slow.map(|i| slow.map(|j| a[i][j])), &inv_f);
     let phugoid = roots2(reduced);
+    // The next term of `A_sf (s I - A_ff)^-1 A_fs` in s: `-s A_sf A_ff^-2 A_fs`
+    // goes to the left side, `s (I + A_sf A_ff^-2 A_fs) x = reduced x`.
+    let inv_f2: [[f64; 2]; 2] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| -(inv_f[i][0] * inv_f[0][j] + inv_f[i][1] * inv_f[1][j]))
+    });
+    let n = less([[1.0, 0.0], [0.0, 1.0]], &inv_f2);
+    let det_n = n[0][0] * n[1][1] - n[0][1] * n[1][0];
+    let phugoid_with_lag = roots2(std::array::from_fn(|j| {
+        [
+            (n[1][1] * reduced[0][j] - n[0][1] * reduced[1][j]) / det_n,
+            (n[0][0] * reduced[1][j] - n[1][0] * reduced[0][j]) / det_n,
+        ]
+    }));
     let lat = [v, p, r, ph];
     let m: [[f64; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| a[lat[i]][lat[j]]));
     let c = char_poly4(&m);
     Approximations {
         short_period,
         phugoid,
+        phugoid_with_lag,
         roll: Eigenvalue {
             re: a[p][p],
             im: 0.0,
@@ -164,6 +187,13 @@ pub fn approximation_of(
     }
 }
 
+/// How far the approximation `a` is from the eigenvalue `full`, over the size
+/// of `full`.
+#[must_use]
+pub fn off_by(a: Eigenvalue, full: Eigenvalue) -> f64 {
+    (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im)
+}
+
 /// A run case's modes next to their approximations, for people: one line
 /// per mode with its name, the full system's eigenvalue, the
 /// approximation ([`approximation_of`]) and their distance relative to
@@ -189,7 +219,7 @@ pub fn approximation_summary(
     for (m, i) in modes.iter().zip(infos) {
         let full = m.value;
         let a = approximation_of(ap, i.name, full);
-        let d = (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im);
+        let d = off_by(a, full);
         out.push_str(&format!(
             "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}\n",
             i.name.label(),

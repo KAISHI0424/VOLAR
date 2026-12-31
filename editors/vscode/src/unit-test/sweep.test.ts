@@ -58,6 +58,7 @@ interface Field {
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
 interface FormModule {
+  isModeColumn(name: string): boolean;
   parseNames(text: string, known?: string[]): string[];
   fieldsOf(a: unknown): { error: { line: number; message: string } | null; fields: Field[] };
   changeOf(a: Answer, id: string, text: string): Result;
@@ -2539,6 +2540,17 @@ test("T3259, T3277: the columns about one surface or body of the model", async (
   assert.strictEqual(note(["downwash"], full.columns)?.startsWith("`downwash` is not a column"), true);
   // It needs no mass file, whatever its surface is called.
   const uses = { uses: { mass: null, run: null } };
+  // T3155: but a margin does, as a mode column, and its derivative is known with the model.
+  assert.strictEqual(
+    note(["margin(Cm_q)"], [...known, "margin(Cm_q)"], uses),
+    "mode column `margin(Cm_q)` needs a mass file (the system's mass and inertia)",
+  );
+  assert.strictEqual(note(["margin(Cm_x)"], full.columns), undefined);
+  assert.strictEqual(note(["margin(Cm_x)"], [...known, "margin(Cm_q)"])?.startsWith("`margin(Cm_x)` is not"), true);
+  assert.deepStrictEqual(
+    ["margin(Cm_q)", "phugoid.re", "Cmq", "stall_margin", "static_margin"].map((c) => f.isModeColumn(c)),
+    [true, true, false, false, false],
+  );
   assert.strictEqual(note(["downwash(Wing.2)"], [...known, "downwash(Wing.2)"], uses), undefined);
   assert.strictEqual(
     note(["downwash(Stab)", "cap"], known, uses),

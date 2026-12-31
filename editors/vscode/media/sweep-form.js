@@ -291,15 +291,15 @@ export function namesFor(answer, id) {
 export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"];
 
 /**
- * T3259, T3277, T3300: a column about one surface, body or control
+ * T3259, T3277, T3300, T3155: a column about one surface, body, control or derivative of the modes' system
  * (volar_io::sweep::part_column): the flow it gets from the others, its part of
  * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|C[LYDlmn][abdpqr])\(.+\)$/;
+const OF_PART = /^(downwash|margin|C[LYDlmn][abdpqr])\(.+\)$/;
 
-/** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
+/** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905, T3155). */
 export function isModeColumn(name) {
-  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral|roll_spiral)_level)$/.test(name);
+  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral|roll_spiral)_level|margin\(.+\))$/.test(name);
 }
 
 /**

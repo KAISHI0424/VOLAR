@@ -326,6 +326,11 @@ suite("Stall curve panel", () => {
       assert.deepStrictEqual(states, volar("0:12:4,8:0:3", `--control=flap=${deg}`));
     }
     assert.match(flaps.note, /^flap 10 deg: largest CL 1\.\d+ at alpha /m);
+    // T3769: without a flap table the flapped strips stall as the section as drawn does: told once, with the page on it.
+    const untold = flaps.note.split("\n").filter((line) => line.includes("no flap table for flap: "));
+    const flapPage = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#without-a-flap-table";
+    assert.deepStrictEqual([untold.length, untold[0].endsWith(flapPage), flaps.links], [1, true, [flapPage]]);
+    assert.deepStrictEqual([both.note.includes("flap table"), both.links], [false, []]);
     const single = drawn("one deflection", (d) => d.deflections === "5" && d.flaps.length === 1);
     panel.type("deflections", " 5 ");
     const five = await single;

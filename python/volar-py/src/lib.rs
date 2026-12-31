@@ -1517,6 +1517,7 @@ fn stall_tables(
         let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
         let notes = [
             table.clamp_note(),
+            table.bare_flap_note(),
             table.spin_note(&degrees),
             table.held_line(),
             table.other_line(),
@@ -1717,6 +1718,7 @@ fn stall_deflections<'py>(
         }),
     });
     let mut notes = all.notes(StallTable::clamp_note);
+    notes.extend(all.bare_flap_note());
     if args.karman_tsien {
         let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
             .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
@@ -2398,7 +2400,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// point in the bodies' rate derivatives, as in AVL (not with `polars`,
 /// which always trims so). `shapes=True` adds each mode's `shape`, the size
 /// and the phase of every state over those of the pitch or the bank angle,
-/// as `volar modes --shapes` gives it.
+/// as `volar modes --shapes` gives it. `closed_forms=True` adds each mode's
+/// `closed_form`, the eigenvalue by the textbook's formula for a mode of its
+/// name (`re`, `im`) and its distance from the mode's over that one's size
+/// (`off_by`); the phugoid's has `with_lag` too, those of a formula that counts
+/// the lag of the angle of attack and the pitch rate, as `volar modes
+/// --closed-forms` gives them.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -2417,7 +2424,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// twice: `volar.derivatives(path, case, wake_cores=True)` has the numbers.
 #[pyfunction]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, closed_forms = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -2447,6 +2454,7 @@ fn modes<'py>(
     apparent_about_cg: bool,
     fresh: bool,
     shapes: bool,
+    closed_forms: bool,
     trailing_legs: bool,
     profile_drag: bool,
     body_velocity: bool,
@@ -2502,6 +2510,7 @@ fn modes<'py>(
         cg_margin,
         margins,
         shapes,
+        closed_forms,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {
@@ -2734,7 +2743,10 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `crossings`, a dict per place along the sweep where a mode turns unstable or
 /// stable (not with `trim_each`): the `value` there, found by solving between
 /// the two rows, the mode's `name`, its `frequency` in rad/s (0 for a real root)
-/// and what it `turns`. `levels` ("A,IIL" and the like, as `volar.modes` takes
+/// and what it `turns`; and `meetings`, a dict per place where an oscillation
+/// parts into two real modes or two real modes join into one: the `value`, the
+/// root `re` that they share there (1/s), the name of the `oscillation` and the
+/// two of the `reals` next to it, and what it `does`. `levels` ("A,IIL" and the like, as `volar.modes` takes
 /// it) adds `levels`, a list per row with each column's MIL-F-8785C level ("one",
 /// "two", "three" or "worse"), None where `names` is and for a filter's own mode; with both, `level_changes`
 /// is a dict per place where a mode changes its level: the `value`, the mode's
@@ -2783,8 +2795,8 @@ fn locus<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
     use volar_cli::locus_rows::{
-        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, row_levels,
-        sweep_crossings, sweep_level_changes, trims_json,
+        GainSweep, Swept, crossings_json, level_changes_json, locus_rows, meetings_json,
+        row_levels, sweep_crossings, sweep_level_changes, sweep_meetings, trims_json,
     };
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass, cg, gain) {
@@ -2861,7 +2873,7 @@ fn locus<'py>(
     let label = swept
         .as_ref()
         .map_or(volar_cli::dynamics::X_CG, Swept::label);
-    let (title, rows, trims, (found, changes)) = match swept.as_mut() {
+    let (title, rows, trims, (found, met, changes)) = match swept.as_mut() {
         None => {
             let setup = args.setup()?;
             let asked = (approximate, crossings, levels);
@@ -2869,7 +2881,7 @@ fn locus<'py>(
             let locus = py.detach(of).map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &locus.case)?;
             let trims = side_file.is_some().then(|| trims_json(&locus.trimmed));
-            let found = (locus.crossings, locus.level_changes);
+            let found = (locus.crossings, locus.meetings, locus.level_changes);
             (locus.case.title, locus.rows, trims, found)
         }
         Some(swept) if trim_each => {
@@ -2878,7 +2890,12 @@ fn locus<'py>(
                 .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, swept))
                 .map_err(PyValueError::new_err)?;
             warn_notes(py, &path, case, &built)?;
-            (built.title, rows, Some(trims_json(&trims)), (None, None))
+            (
+                built.title,
+                rows,
+                Some(trims_json(&trims)),
+                (None, None, None),
+            )
         }
         Some(swept) => {
             let built = args.of_case(py, &path, case)?;
@@ -2894,12 +2911,15 @@ fn locus<'py>(
             let find = || sweep_crossings(&built.case, &built.run_name, swept, approximate);
             let found = crossings.then(|| py.detach(find)).transpose();
             let found = found.map_err(PyValueError::new_err)?;
+            let meet = || sweep_meetings(&built.case, &built.run_name, swept, approximate);
+            let met = crossings.then(|| py.detach(meet)).transpose();
+            let met = met.map_err(PyValueError::new_err)?;
             let changes = levels.filter(|_| crossings).map(|l| {
                 let (case, run) = (&built.case, &built.run_name);
                 py.detach(|| sweep_level_changes(case, run, swept, approximate, l))
             });
             let changes = changes.transpose().map_err(PyValueError::new_err)?;
-            (built.title, rows, None, (found, changes))
+            (built.title, rows, None, (found, met, changes))
         }
     };
     if let Some(eig) = &eig {
@@ -2941,6 +2961,9 @@ fn locus<'py>(
     }
     if let Some(found) = found {
         d.set_item("crossings", json_loads(py, &crossings_json(&found))?)?;
+    }
+    if let Some(met) = met {
+        d.set_item("meetings", json_loads(py, &meetings_json(&met))?)?;
     }
     if let Some(l) = levels {
         d.set_item("levels", json_loads(py, &row_levels(&rows, l))?)?;
@@ -5205,6 +5228,27 @@ struct SolvedRun {
 }
 
 impl SolvedRun {
+    /// `volar derivs --trefftz-slopes`' object (T3777) of run case `case` of `m`.
+    fn trefftz_slopes(
+        &self,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::trefftz_slopes::{json, refused};
+        let (file, name) = (&m.case.avl, path.display());
+        if let Some(why) = refused(file) {
+            let text = format!("trefftz_slopes: {name}: {why}");
+            return Err(PyValueError::new_err(text));
+        }
+        let (setup, point) = (&self.setup.prepared, &self.solved.point);
+        let own = setup.far_field_with_own_slopes(file, &m.mesh, point, &m.deldes);
+        let own = own.map_err(|e| {
+            PyValueError::new_err(format!("run case {case} of {name}: trefftz_slopes: {e}"))
+        })?;
+        Ok(json(file, &own))
+    }
+
     /// `volar derivs --wake-cores`' object (T3754) of run case `case` of `m`:
     /// the case solved again, as this one was, without vortex cores.
     fn wake_cores(
@@ -7185,6 +7229,12 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `downstream`, `height`, `radius`), and the `neutral_point` and
 /// `static_margin` of the case solved without cores, None where there are no
 /// such surfaces, as `volar derivs --wake-cores` does (not with `axes="body"`).
+/// `trefftz_slopes=True`, for a file with both symmetry planes on, adds
+/// `trefftz_slopes`, a dict: `controls` and `designs`, each a list of dicts of
+/// `name`, `CDff` and `e`, the slopes of the two as they change, which AVL's
+/// listing (and so the case's own `controls` and `designs`) has wrong there, as
+/// `volar derivs --trefftz-slopes` does (not with `axes="body"`); a file with one
+/// plane or none, whose own slopes are right, raises ValueError.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -7205,7 +7255,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7214,6 +7264,7 @@ fn derivatives<'py>(
     axes: &str,
     by_surface: bool,
     wake_cores: bool,
+    trefftz_slopes: bool,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -7236,7 +7287,11 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    for (name, given) in [("by_surface", by_surface), ("wake_cores", wake_cores)] {
+    for (name, given) in [
+        ("by_surface", by_surface),
+        ("wake_cores", wake_cores),
+        ("trefftz_slopes", trefftz_slopes),
+    ] {
         if given && kind == volar_cli::derivs_json::Derivs::Body {
             let text = format!("{name} can't go with axes=\"body\"");
             return Err(PyValueError::new_err(text));
@@ -7260,6 +7315,9 @@ fn derivatives<'py>(
         }
         if wake_cores {
             value["wake_cores"] = r.wake_cores(py, &path, m, case)?;
+        }
+        if trefftz_slopes {
+            value["trefftz_slopes"] = r.trefftz_slopes(&path, m, case)?;
         }
         r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)

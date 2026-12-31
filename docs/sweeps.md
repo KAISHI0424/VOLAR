@@ -207,7 +207,8 @@ way too (docs/sweep.md), as do the `PART_COLUMNS` about one surface, body or con
 in one and its `PartValue`, the flow the surface gets from the others (T3259,
 `lag::NormalwashParts::from_others`) or its part of one of the
 `PART_DERIVATIVES` (T3277, `Solution::shares`), the `CONTROL_DERIVATIVES` by one
-control's deflection (T3300), and the `MORE_DERIVATIVES` of the
+control's deflection (T3300), or how much one of the `MARGIN_DERIVATIVES` has left before a mode turns
+unstable (T3155, `is_margin`; from the modes' system), and the `MORE_DERIVATIVES` of the
 whole airplane that `DERIVATIVES` leaves out (T3280) and the `BALANCE_COLUMNS`
 `neutral_point` and `static_margin` (T3312), which `whole_column` tells apart, and so does a sweep with section polars (T2992): its
 `PolarBase` holds the side file's tables and what the strips' Reynolds

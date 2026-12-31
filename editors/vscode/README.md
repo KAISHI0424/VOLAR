@@ -513,9 +513,10 @@ its value and the name of the mode there.
 **Plot under it** draws each mode's damping ratio, natural frequency or sigma
 against the swept value (of a short period or Dutch roll that is two real
 roots, the two as one motion's). Where a mode turns unstable or stable there is
-a ring, and the heading says the value. With section polars
+a ring, and where an oscillation parts into two modes without a swing, or two
+such modes join into one, a diamond; the heading says the values. With section polars
 (`volar.sectionPolars`), **trim each speed** trims the case again at every
-speed (`volar locus --trim-each`), without the rings. **Save eigenvalue file**
+speed (`volar locus --trim-each`), without either. **Save eigenvalue file**
 writes the curves' roots, or without a sweep every run case's, as AVL's own
 file, to lay over another plot, and **Save CSV** the curves as a table, a row
 per value and mode with its damping ratio and natural frequency.
@@ -591,6 +592,9 @@ about: the foremost loading gives the least lift.
 at each of the deflections typed beside it, `0,10,20` or `0:20:3`, as `volar
 stall --control` works them out. The number at the end of a line is its angle,
 and the words above the plot give each one's largest lift and where stall starts.
+They also say when the side file has no flap table for that control: its strips
+then stall as the section as drawn does, and the largest lift is not the flapped
+wing's.
 
 **carry the polars on** goes past the last angle of polars that end past stall,
 to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`

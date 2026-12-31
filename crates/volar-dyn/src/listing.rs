@@ -759,6 +759,17 @@ pub struct MarginRow {
     pub stop: Option<f64>,
 }
 
+/// The scales of `volar modes --margins FROM,TO` (T3126): 41, evenly apart,
+/// in that order, both ends exact.
+#[must_use]
+pub fn margin_scales((from, to): (f64, f64)) -> Vec<f64> {
+    let at = |k: i32| {
+        let t = f64::from(k) / 40.0;
+        from * (1.0 - t) + to * t
+    };
+    (0..=40).map(at).collect()
+}
+
 /// The 36 derivatives' margins ([`crate::eigen::stability_margin_until_drop`]
 /// over `scales`), in the order of [`crate::eigen::Derivative::all`]. A VOLAR
 /// addition.

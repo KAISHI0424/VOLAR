@@ -833,7 +833,7 @@ test("T3294: a ring where a mode turns unstable or stable, and the heading's wor
   assert.deepStrictEqual(rings("sigma", sweepCurves({ ...result, crossings: [] })), []);
   const file = view.rootsFile(cases, size, axes, { curves, lower: "damping" }, "bd") as string;
   assert.strictEqual(file.match(/<circle class="crossing c0"/g)?.length, 2);
-  assert.ok(file.includes(".crossing { fill: none;"));
+  assert.ok(file.includes(".crossing, .joint { fill: none;"));
 });
 
 test("T3335: the levels of a sweep's modes: the marks of what is below Level 1, and the lines on them", async () => {
@@ -1002,6 +1002,133 @@ test("T3285: the range that a sweep begins with", async () => {
   for (const cref of [undefined, null, 0, NaN]) {
     assert.strictEqual(firstRange("cg", at(1), cref), "");
   }
+});
+
+test("T3164: the curves of two modes that join into an oscillation, or that it parts into, meet on the sigma axis", async () => {
+  const { sweepCurves } = await media("roots.js");
+  type Point = { re: number; im: number };
+  // The points of the lines between a real root and an oscillation, as [before, there, after].
+  const joints = (curves: Curves) =>
+    curves.lines.flatMap((line: Point[]) =>
+      line.flatMap((p, k) => {
+        const [before, after] = [line[k - 1], line[k + 1]];
+        return before !== undefined && after !== undefined && p.im === 0 && (before.im === 0) !== (after.im === 0)
+          ? [[before, p, after]]
+          : [];
+      }),
+    );
+  const { result, curves } = await curvesOf("gain");
+  const { meetings } = result as { meetings: { value: number; re: number; does: string }[] };
+  assert.deepStrictEqual(
+    meetings.map((m) => m.does),
+    ["joins", "parts", "parts"],
+  );
+  // Each place on two lines, and no line goes from a real root to an oscillation past one.
+  for (const { re, does } of meetings) {
+    const here = joints(curves).filter(([, p]) => p.re === re);
+    assert.strictEqual(here.length, 2, `${does} at ${re}`);
+    for (const [before, , after] of here) {
+      const [swings, real] = does === "parts" ? [before, after] : [after, before];
+      assert.ok(swings.im > 0 && real.im === 0, `${does} at ${re}`);
+    }
+  }
+  const count = (of: Curves) => of.lines.reduce((n, line) => n + line.length, 0);
+  const plain = sweepCurves({ ...result, meetings: undefined }) as Curves;
+  assert.strictEqual(count(curves), count(plain) + 2 * meetings.length);
+  // Its dots, and the plots under it, are the rows' alone.
+  assert.deepStrictEqual(curves.dots, plain.dots);
+
+  // Of two places between the same rows the nearer; none of another kind, or between other rows.
+  const drawn = (found: object[]) =>
+    (
+      sweepCurves({
+        columns: ["gain", "re1", "im1", "re2", "im2"],
+        parameter: "gain",
+        series: { gain: [0, 1, 2], re1: [-1, -2, -3], im1: [0, 1, 0], re2: [-3, -2, -2], im2: [0, -1, 0] },
+        meetings: found,
+      }) as Curves
+    ).lines.map((line: Point[]) => line.map((p) => [p.re, p.im]));
+  const at = (value: number, re: number, does: string) => ({ value, re, does });
+  const without = [
+    [
+      [-1, 0],
+      [-2, 1],
+      [-3, 0],
+    ],
+    [
+      [-3, 0],
+      [-2, 1],
+    ],
+    [
+      [-2, 1],
+      [-2, 0],
+    ],
+  ];
+  for (const found of [[], [at(0.5, -2.5, "parts")], [at(1.5, -2.5, "joins")], [at(2.5, -2.5, "parts")]]) {
+    assert.deepStrictEqual(drawn(found), without);
+  }
+  assert.deepStrictEqual(drawn([at(0.5, -2.2, "joins"), at(1.5, -40, "parts"), at(1.5, -2.4, "parts")]), [
+    [
+      [-1, 0],
+      [-2.2, 0],
+      [-2, 1],
+      [-2.4, 0],
+      [-3, 0],
+    ],
+    [
+      [-3, 0],
+      [-2.2, 0],
+      [-2, 1],
+    ],
+    [
+      [-2, 1],
+      [-2.4, 0],
+      [-2, 0],
+    ],
+  ]);
+});
+
+test("T3774: a diamond where an oscillation parts into two real modes or two join, and the heading's words", async () => {
+  const { view, cases } = await drawing("bd");
+  const { rootAxes, sweepCurves } = await media("roots.js");
+  const { result, curves } = await curvesOf("gain");
+  const size = { width: 900, height: 400 };
+  const axes = rootAxes([...cases, { roots: curves.dots }]);
+  const joints = (of: Curves) => {
+    const { svg, area } = view.rootsSvg(cases, size, axes, { curves: of }) as Drawn & {
+      area: { box: Record<string, number>; x: Axis; y: Axis };
+    };
+    const { box, x, y } = area;
+    const share = (axis: Axis, v: number) => (v - axis.min) / (axis.max - axis.min);
+    const all = [...svg.matchAll(/<path class="joint c0" d="M ([\d.]+) ([\d.]+) l 5 5 l -5 5 l -5 -5 z"/g)];
+    return all.map((m) => {
+      // Back from its middle to the roots: on the sigma axis.
+      const height = (box.bottom - (Number(m[2]) + 5)) / (box.bottom - box.top);
+      assert.ok(Math.abs(height - share(y, 0)) < 1e-3, `${height}`);
+      return x.min + ((Number(m[1]) - box.left) / (box.right - box.left)) * (x.max - x.min);
+    });
+  };
+  const { meetings } = result as { meetings: { re: number }[] };
+  const at = joints(curves);
+  assert.strictEqual(at.length, 3);
+  for (const [k, sigma] of at.entries()) {
+    assert.ok(Math.abs(sigma - meetings[k].re) < 0.03, `${sigma} not ${meetings[k].re}`);
+  }
+  assert.match(
+    view.curveText(curves),
+    /\. The short period forms from two real modes at -0\.15293, the short period parts into two real modes at 0\.15131, the phugoid parts into two real modes at 0\.27524$/,
+  );
+  // A mode without a name; and none from an older program, or without such a place.
+  const made = sweepCurves({ ...result, crossings: [], meetings: [{ ...meetings[0], oscillation: null }] });
+  assert.match(view.curveText(made), /\(large dots\)\. The mode forms from two real modes at -0\.15293$/);
+  for (const none of [undefined, []]) {
+    const without = sweepCurves({ ...result, crossings: [], meetings: none });
+    assert.deepStrictEqual(joints(without), []);
+    assert.match(view.curveText(without), /\(large dots\)$/);
+  }
+  const file = view.rootsFile(cases, size, axes, { curves }, "bd") as string;
+  assert.strictEqual(file.match(/<path class="joint c0"/g)?.length, 3);
+  assert.ok(file.includes(".joint { fill: none;"));
 });
 
 test("T3365: a servo's own mode too, and a half of an oscillation with the airplane's mode is that mode's", async () => {

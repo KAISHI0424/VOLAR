@@ -397,6 +397,7 @@ function draw() {
     curves: plot.querySelectorAll("path.curve:not(.lower)").length,
     dots: dots.filter((d) => d.low !== true).length,
     rings: plot.querySelectorAll(".crossing").length,
+    joints: plot.querySelectorAll(".joint").length,
     levels: element("levels").textContent,
     below: plot.querySelectorAll(".level").length,
     filter: plot.querySelectorAll(".filter").length,

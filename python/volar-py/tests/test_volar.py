@@ -3068,6 +3068,8 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"fresh": True}, ["--fresh"]),
         ({"fresh": True, "approximate": True, "shapes": True}, ["--fresh", "--approximate", "--shapes"]),
         ({"shapes": True, "levels": "A,I"}, ["--shapes", "--levels", "A,I"]),
+        ({"closed_forms": True}, ["--closed-forms"]),
+        ({"closed_forms": True, "approximate": True, "eispack": True}, ["--closed-forms", "--approximate", "--order", "eispack"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -3087,6 +3089,10 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
         assert ("margins" in got) == ("margins" in kwargs), sample
         assert ("shape" in mode_keys) == ("shapes" in kwargs), (sample, mode_keys)
+        for m in got["modes"]:
+            assert ("closed_form" in m) == ("closed_forms" in kwargs), (sample, mode_keys)
+            if "closed_form" in m:
+                assert ("with_lag" in m["closed_form"]) == (m["name"] == "phugoid"), sample
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
@@ -3867,10 +3873,11 @@ def same_locus(got, path, *args):
     want = json.loads(out)
     label, roots = list(got)[:2]
     assert label == want["parameter"]
-    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "levels", "level_changes") if k in want]
+    assert list(got)[2:] == ["names"] + [k for k in ("trims", "crossings", "meetings", "levels", "level_changes") if k in want]
     if "levels" in got:
         assert [list(column) for column in zip(*got["levels"])] == want["mode_levels"]
     assert got.get("trims") == want.get("trims") and got.get("crossings") == want.get("crossings")
+    assert got.get("meetings") == want.get("meetings") and ("meetings" in got) == ("crossings" in got)
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3994,6 +4001,33 @@ def test_locus_crossings_equal_the_cli(sample, kwargs, args, found):
             assert np.abs(there - 1j * c["frequency"]).min() < 1e-9
         else:  # AVL's size limit drops a root at zero.
             assert len(there) == len(plain["eigenvalues"][0]) - 1
+
+
+@pytest.mark.parametrize(
+    "sample, kwargs, args, found",
+    [
+        ("supra", {"speed": [10.0, 60.0]}, ["--speed=10:60:2"], [("phugoid", "parts")]),
+        ("supra", {"speed": [60.0, 10.0]}, ["--speed=60:10:2"], [("phugoid", "joins")]),
+        ("bd", {"mass": [0.05, 0.3]}, ["--mass=0.05:0.3:2"], [("phugoid", "joins"), ("dutch_roll", "joins")]),
+        ("plane", {"cg": [0.0, 0.6]}, ["--cg=0:0.6:2"], [("short_period", "parts"), ("phugoid", "parts")]),
+        ("plane", {"gain": [-1.0, 0.0], "control": "elevator", "state": "q", "degrees": True}, ["--control=elevator", "--loop=q=-1:0:2", "--degrees"], [("short_period", "joins")]),
+        ("plane", {"cg": [0.0, 0.25]}, ["--cg=0:0.25:2"], []),
+    ],
+)
+def test_locus_meetings_equal_the_cli(sample, kwargs, args, found):
+    """Where an oscillation parts into two real modes or two join, at which
+    two of the roots there are one."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    got = volar.locus(path, crossings=True, **kwargs)
+    same_locus(got, path, "--crossings", *args)
+    assert [(m["oscillation"], m["does"]) for m in got["meetings"]] == found
+    swept = next(k for k in ("speed", "mass", "cg", "gain") if k in kwargs)
+    for m in got["meetings"]:
+        there = volar.locus(path, **{**kwargs, swept: [m["value"]]})["eigenvalues"][0]
+        far = np.sort(np.abs(there - m["re"]))
+        assert far[1] < 1e-4 * abs(m["re"]) and far[2] > 0.01 * abs(m["re"])
 
 
 def test_locus_over_the_center_of_gravity_equals_the_cli(tmp_path):
@@ -4229,6 +4263,47 @@ def test_modes_point_to_the_wake_cores(recwarn):
             readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
             assert words in " ".join(readme.split())
     assert not recwarn.list
+
+
+def test_derivatives_trefftz_slopes(tmp_path):
+    """T3777: `trefftz_slopes=True` is `volar derivs --trefftz-slopes --json`."""
+
+    def cli(name, *args, code=0):
+        line = [VOLAR, "derivs", name, "-q", "--trefftz-slopes", "--json", *args]
+        out = subprocess.run(line, capture_output=True, text=True, cwd=tmp_path)
+        assert out.returncode == code, out.stderr
+        return json.loads(out.stdout)["cases"] if code == 0 else out.stderr.strip()
+
+    greff = (RUNS / "greff.avl").read_text()
+    testdes = (RUNS / "testdes.avl").read_text()
+    flags = {"greff": " 1       1       -0.05", "testdes": " 1       0       0.0"}
+    assert greff.count(flags["greff"]) == testdes.count(flags["testdes"]) == 1
+    (tmp_path / "greff.avl").write_text(greff)
+    (tmp_path / "surface.avl").write_text(greff.replace(flags["greff"], " 1 -1 -0.05"))
+    (tmp_path / "testdes.avl").write_text(testdes.replace(flags["testdes"], " 1 1 -0.5"))
+    (tmp_path / "one.avl").write_text(greff.replace(flags["greff"], " 0 1 -0.05"))
+    for name, args, kwargs in [
+        ("greff.avl", ["--alpha=2"], {"alpha": 2.0}),
+        ("greff.avl", ["--cl=0.4", "--control=flap2=3"], {"cl": 0.4, "controls": {"flap2": 3.0}}),
+        ("surface.avl", ["--alpha=5", "--mixed"], {"alpha": 5.0, "axes": "mixed"}),
+        ("testdes.avl", ["--alpha=4", "--design=Des2=1.5"], {"alpha": 4.0, "designs": {"Des2": 1.5}}),
+    ]:
+        got = volar.derivatives(tmp_path / name, trefftz_slopes=True, **kwargs)
+        assert [got] == cli(name, *args), name
+        own = got.pop("trefftz_slopes")
+        assert got == volar.derivatives(tmp_path / name, **kwargs)
+        for key in ["controls", "designs"]:
+            assert [s["name"] for s in own[key]] == [v["name"] for v in got[key]]
+            assert all(s["CDff"] != v["CDff"] for s, v in zip(own[key], got[key]))
+        assert own["controls"] or own["designs"]
+    # The program's words, with the keyword's name and the path given.
+    words = cli("one.avl", code=1).replace("volar derivs: --trefftz-slopes: one.avl: ", "")
+    one = tmp_path / "one.avl"
+    with pytest.raises(ValueError) as refused:
+        volar.derivatives(one, trefftz_slopes=True)
+    assert str(refused.value) == f"trefftz_slopes: {one}: {words}"
+    with pytest.raises(ValueError, match="^trefftz_slopes can't go with axes=\"body\"$"):
+        volar.derivatives(tmp_path / "greff.avl", axes="body", trefftz_slopes=True)
 
 
 def test_derivatives_wake_cores(tmp_path):
@@ -4784,7 +4859,7 @@ def test_modes_stubs_follow_the_schema():
         req, opt, _ = dicts[stub]
         assert req <= set(value) <= req | opt, (stub, set(value))
 
-    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True}
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True, "shapes": True, "closed_forms": True}
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
@@ -7466,8 +7541,11 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         got = setup.stall([math.radians(a) for a in degrees], **state)
-    note = err.splitlines()[0].removeprefix("volar stall: warning: ")
-    assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
+    head = "volar stall: warning: "
+    notes = [w.removeprefix(head) for w in err.splitlines() if w.startswith(head)]
+    # The flap has no flap table (T3768).
+    assert [flap != 0.0 and "no flap table for flap: " in w for w in notes] == [False] + [True] * (flap != 0.0)
+    assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}" for note in notes]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
     for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
@@ -7872,8 +7950,10 @@ def test_stall_without_a_velocity(tmp_path, monkeypatch):
     with pytest.warns(UserWarning, match="velocity is 0"):
         whole = setup.stall([math.radians(a) for a in degrees], **side)
     assert np.allclose(whole["CL"], got["CL"], rtol=1e-8, atol=0)
-    with pytest.warns(UserWarning, match="velocity is 0"):
+    with pytest.warns(UserWarning) as told:
         flaps = volar.stall_polar("test.avl", degrees, controls={"flap": [0, 10]}, **side)
+    still_air, no_table = [str(w.message) for w in told]
+    assert "velocity is 0" in still_air and "no flap table for flap: " in no_table
     assert flaps["CLmax"][0] == max(got["CL"])
     needs = "polars needs a positive velocity for the strips' Reynolds numbers"
     with pytest.raises(ValueError, match=needs):
@@ -8731,6 +8811,40 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     assert outside in str(e.value)
     with pytest.raises(ValueError, match="wing.polars: line 4: flap tables are only read by"):
         volar.solve("wing.avl", polars="wing.polars")
+
+
+def test_stall_warns_of_a_flap_without_a_table(tmp_path, monkeypatch):
+    """T3768: `volar stall`'s warning where strips behind a flap that has no
+    flap table stall by the largest lift, from `Prepared.stall` and, once over
+    all the rows, from `volar.stall_polar`; with the table, none."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    lines = (tmp_path / "wing.polars").read_text().splitlines()
+    (tmp_path / "bare.polars").write_text("\n".join(w for w in lines if not w.startswith("flap ")) + "\n")
+    setup = volar.load("wing.avl").prepare()
+    degrees = [2.0 * k for k in range(11)]
+    alphas = [math.radians(a) for a in degrees]
+    head = "volar stall: warning: "
+
+    def said(run):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            run()
+        return [str(w.message).removeprefix("run case 1 of wing.avl: ") for w in caught]
+
+    for side, told in [("wing.polars", False), ("bare.polars", True)]:
+        for flaps in [[0.0], [10.0], [0.0, 10.0, 20.0]]:
+            deg = ",".join(f"{f:g}" for f in flaps)
+            args = ["stall", "wing.avl", f"--polars={side}", "--alpha=0:20:11", f"--control=flap={deg}"]
+            err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
+            want = [w.removeprefix(head) for w in err.splitlines() if w.startswith(head)]
+            assert sum("no flap table for flap: " in w for w in want) == (told and flaps != [0.0])
+            if len(flaps) == 1:
+                got = said(lambda f=flaps: setup.stall(alphas, delcon=f, polars=side))
+            else:
+                got = said(lambda f=flaps: volar.stall_polar("wing.avl", degrees, polars=side, controls={"flap": f}))
+            assert got == want
 
 
 def test_stall_from_mach_zero_polars(tmp_path, monkeypatch):

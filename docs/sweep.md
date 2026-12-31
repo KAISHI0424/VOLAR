@@ -728,7 +728,22 @@ and the spiral have joined into one slow oscillation (T3048, `volar modes`
 names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
 are `NaN` and the pair is in the `roll_spiral.*` columns and
 `roll_spiral_level` (T3162), which are `NaN` everywhere else; the
-`dutch_roll.*` columns are the real Dutch roll's. A level column without the two keys is
+`dutch_roll.*` columns are the real Dutch roll's.
+
+`margin(DERIVATIVE)` (T3155) says how near a point is to a mode that turns
+unstable: `margin(Cm_q)` is how many times its value the pitch damping has
+left where that happens as it shrinks to nothing, so that 0.7 means it can lose
+30 % and a number next to 1 means hardly any. The 36 derivatives are those of
+`volar modes --margins`, each force and moment coefficient in body axes by the
+velocities `u`, `v`, `w` and the rates `p`, `q`, `r` (`CX_u` to `Cn_r`), and
+the number is that of `volar modes --cg X --margins 1,0` there. It is `NaN` where no mode
+turns unstable on the way: the airplane doesn't need this derivative, or is
+unstable already. Plane's pitch damping can go to 0.70 times its value with the
+center of gravity at 0, to 0.41 times at 0.4 and to 0.16 times at 0.46, and
+behind the neutral point, at 0.5, the airplane is unstable with all of it. The column can't go with
+`approximate` or `rate_terms`. Tests: `crates/volar-cli/tests/sweep_margins.rs`.
+
+A level column without the two keys is
 refused before any point runs:
 
 ```toml

@@ -735,6 +735,20 @@ $ volar modes plane.avl --table --approximate
 $ volar response plane.avl --control elevator --step 1 --approximate
 ```
 
+Which few derivatives set each mode? `--closed-forms` puts the textbook's
+formula for every mode under the table, made of a few terms of the same system
+(the short period of what the angle of attack and the pitch rate do to each
+other, the roll mode of the roll damping alone), and how far off it is:
+
+```console
+$ volar modes plane.avl --table --closed-forms
+```
+
+On this airplane they are within 0.3 percent, but for the Dutch roll (12 percent,
+since it also rolls) and the phugoid, whose damping the formula puts four times
+too high; the line `with lag` below it is right to 0.2 percent
+([why](dynamics.md#the-phugoid-in-closed-form)).
+
 ## How far a derivative may be off
 
 A vortex-lattice derivative is a few percent off the real one, a damping
@@ -834,7 +848,10 @@ the freestream instead of x (as `--lag along` below does; the block's
 heading and MODE's VOLAR line then say so). A fourth item, `LP`, takes
 named lag pairs, as `--lag-pairs` does (`lp Wing:Stab,Wing:Fin` on b737,
 whose surfaces share one component; `lp` alone clears them; an unknown
-name says so and keeps the old pairs). The `O` menu lists a switch
+name says so and keeps the old pairs). A fifth, `PO`, takes the section polars
+of `NAME.polars` beside the model into the forces of `X`, `XX` and MODE, as
+`volar solve --polars` and `volar modes --polars` do, also with `V` off; without
+such a file a VOLAR line says so. The `O` menu lists a switch
 only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
 print `ST` and the eigenmodes:
@@ -1424,6 +1441,9 @@ and the second, under its table of the modes at 64, 66, 68, 70 and 72 feet,
 ```text
 # the phugoid turns unstable at X_cg 6.809370e1, omega 0.000000e0
 ```
+
+with a line for each place where an oscillation parts into two motions without a
+swing, or two such motions join into one ([dynamics.md](dynamics.md)).
 
 An `omega` of zero is a motion without a swing: the nose leaves its place, and
 nothing brings it back. The center of gravity of the .run file is at 65.27

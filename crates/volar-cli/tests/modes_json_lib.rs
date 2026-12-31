@@ -32,6 +32,7 @@ fn cases_equal_the_cli() {
         cg_margin: true,
         margins: Some((1.0, 0.0)),
         shapes: true,
+        closed_forms: true,
     };
     let rg = CaseOptions {
         eispack: true,
@@ -53,6 +54,7 @@ fn cases_equal_the_cli() {
                     "--margins",
                     "1,0",
                     "--shapes",
+                    "--closed-forms",
                 ][..],
             ),
             (rg, &["--order", "eispack"][..]),

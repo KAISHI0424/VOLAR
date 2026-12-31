@@ -360,6 +360,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "controls",
             "limits",
             "wake_cores",
+            "trefftz_slopes",
             "uses",
             "apparent",
             "no_apparent_mass",
@@ -1693,6 +1694,7 @@ fn modes_option_outputs() {
                 "--mass-sensitivities",
                 "--cg-margin",
                 "--shapes",
+                "--closed-forms",
                 "--margins",
                 "1,0",
                 "-q",
@@ -2287,7 +2289,43 @@ fn derivs_alpha_dot_output() {
     assert!(check_against(&m, &s).is_some());
 }
 
-/// T3272: `volar derivs --json --by-surface` holds a list of parts.
+/// T3151: `volar derivs --json --trefftz-slopes` holds two lists of slopes.
+#[test]
+fn derivs_trefftz_slopes_output() {
+    let s = schema("derivs.schema.json");
+    for flag in [&[][..], &["--mixed"]] {
+        let base = ["derivs", "--json", "--trefftz-slopes", "greff.avl"];
+        let v = volar(&runs_dir(), &[&base[..], flag].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let of = |at: &str| format!("/cases/0/trefftz_slopes{at}");
+        assert_eq!(
+            v.pointer(&of("/controls"))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(v.pointer(&of("/designs")), Some(&json!([])));
+        for (at, key) in [
+            ("", "controls"),
+            ("", "designs"),
+            ("/controls/0", "name"),
+            ("/controls/1", "CDff"),
+            ("/controls/2", "e"),
+        ] {
+            let mut m = v.clone();
+            let object = m.pointer_mut(&of(at)).unwrap().as_object_mut().unwrap();
+            assert!(object.remove(key).is_some());
+            assert!(check_against(&m, &s).is_some(), "without {at}/{key}");
+            let object = m.pointer_mut(&of(at)).unwrap().as_object_mut().unwrap();
+            object.insert(key.into(), json!(true));
+            assert!(check_against(&m, &s).is_some(), "wrong {at}/{key}");
+        }
+    }
+}
+
+/// T3016: `volar derivs --json --wake-cores` holds an object.
 #[test]
 fn derivs_wake_cores_output() {
     let s = schema("derivs.schema.json");
@@ -2318,6 +2356,7 @@ fn derivs_wake_cores_output() {
     }
 }
 
+/// T3272: `volar derivs --json --by-surface` holds a list of parts.
 #[test]
 fn derivs_by_surface_output() {
     let s = schema("derivs.schema.json");
@@ -5060,6 +5099,25 @@ fn locus_outputs() {
                     ]);
                     assert_eq!(check_against(&bad, &s), None);
                     *bad["level_changes"][0].pointer_mut(at).unwrap() = wrong;
+                    assert!(check_against(&bad, &s).is_some(), "{at}");
+                }
+                // T3164: and where an oscillation parts or two modes join.
+                assert!(v["meetings"].is_array());
+                for (at, wrong) in [
+                    ("/value", json!("1")),
+                    ("/re", Value::Null),
+                    ("/oscillation", json!("wave")),
+                    ("/reals", json!(["roll"])),
+                    ("/reals/1", json!(2)),
+                    ("/does", json!("part")),
+                ] {
+                    let mut bad = v.clone();
+                    bad["meetings"] = json!([
+                        {"value": 1.0, "re": -2.0, "oscillation": "roll_spiral",
+                         "reals": ["roll", null], "does": "joins"}
+                    ]);
+                    assert_eq!(check_against(&bad, &s), None);
+                    *bad["meetings"][0].pointer_mut(at).unwrap() = wrong;
                     assert!(check_against(&bad, &s).is_some(), "{at}");
                 }
                 assert!(v.get("polars").is_none() && v.get("clamped").is_none());

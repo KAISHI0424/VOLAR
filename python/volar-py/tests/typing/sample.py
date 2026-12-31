@@ -139,6 +139,8 @@ def main(folder: pathlib.Path) -> None:
     mach_case = volar.solve(folder / "b737.avl", mach=0.78, critical_mach=True, kappa=0.95)
     mcr: float = mach_case["surfaces"][0]["strips"][0]["mcr"]
     print(mcr, mach_case["critical_mach_strips"], mach_case["kappa"])
+    forms = [m["closed_form"] for m in volar.modes(folder / "plane.avl", closed_forms=True)["modes"]]
+    print([(f["re"], f["im"], f["off_by"]) for f in forms], [f["with_lag"]["re"] for f in forms if "with_lag" in f])
     matrices = volar.modes(folder / "plane.avl", 1, matrices=True)["matrices"]
     print(sum(matrices["a"][0]), matrices["b"][2][matrices["controls"].index("elevator")], matrices["states"][0])
     with_polars = volar.modes(folder / "test.avl", polars=folder / "test.polars")
@@ -161,6 +163,8 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     coreless = volar.derivatives(folder / "vanilla.avl", wake_cores=True)["wake_cores"]
     print([pair["downstream"] for pair in coreless["pairs"]], coreless["neutral_point"])
+    near_ground = volar.derivatives(folder / "greff.avl", trefftz_slopes=True)["trefftz_slopes"]
+    print({slope["name"]: slope["CDff"] for slope in near_ground["controls"]})
     margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])
@@ -274,6 +278,8 @@ def main(folder: pathlib.Path) -> None:
     damper = volar.loop_margins(folder / "bd.avl", "elevator", "q", -0.5, frequencies=np.geomspace(0.1, 10, 5), washout=4.0, servo=0.05)
     print(damper["loop"].get("washout", 0.0) + damper["loop"].get("servo", 0.0), damper["closed_loop"]["stable"], [m["factor"] + 1 for m in damper["gain_margins"]], damper["loop"]["state"].upper())
     print(volar.locus("bd.avl", gain=np.linspace(-1, 0, 5), control="elevator", state="q", degrees=True, washout=2, servo=0.2, crossings=True, levels="B,I")["gain"].min())
+    for joint in volar.locus("plane.avl", cg=[0.0, 0.6], crossings=True)["meetings"]:
+        print(joint["value"], joint["re"], joint["oscillation"], joint["reals"], joint["does"])
     print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"], volar.locus("bd.avl", cg=np.linspace(3, 4, 3))["X_cg"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

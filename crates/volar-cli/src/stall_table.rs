@@ -17,7 +17,7 @@ use volar_aero::decamber::{
     DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
     StateDerivative, StateVariable, StripCamber, StripSection, flapped_derivative,
     other_deflections, stall_margins, stall_margins_down, stall_onset, stall_onset_down,
-    stall_sweep, stall_sweep_held, state_derivative,
+    stall_sweep, stall_sweep_held, state_derivative, strip_deflection,
 };
 use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -405,6 +405,37 @@ pub struct StallTable {
     /// Where the strips' polars ended before they were carried on
     /// ([`crate::extend_polars::own_ends`]); `None` for polars as they are.
     pub own_ends: Option<Vec<Option<(f64, f64)>>>,
+    /// The controls without a flap table that turn strips which stall by the
+    /// state after the one of [`Self::clmax`] (T3768).
+    pub bare_flaps: Vec<String>,
+}
+
+/// The least deflection of a strip, degrees, that counts as turned (T3768): a trim
+/// tab's fraction of a degree moves the stall by as little.
+const TURNED: f64 = 1.0;
+
+/// Where docs/stall.md says what a stall without a flap table gets wrong.
+const FLAP_TABLES: &str =
+    "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#without-a-flap-table";
+
+/// The controls, by index, that have no table among `flaps` and turn a strip
+/// by [`TURNED`] or more in a state where it stalls (T3768): `stalled` has the
+/// strips (from 1) of each of these states.
+fn bare_flaps(
+    mesh: &Mesh,
+    flaps: &[SideFlap],
+    stalled: Vec<(Vec<usize>, &OperatingPoint)>,
+) -> Vec<usize> {
+    let mut bare: Vec<usize> = (0..mesh.n_controls)
+        .filter(|k| flaps.iter().all(|f| f.control != *k))
+        .collect();
+    bare.retain(|k| {
+        stalled.iter().any(|(strips, at)| {
+            let turn = |n: &usize| strip_deflection(mesh, n - 1, *k, &at.delcon).abs();
+            strips.iter().any(|n| turn(n) >= TURNED)
+        })
+    });
+    bare
 }
 
 /// The strips' rolling moment, now the library's (T3381).
@@ -809,7 +840,26 @@ pub fn stall_table(
         spin_yaw,
         trimmed,
         own_ends: None,
+        bare_flaps: Vec::new(),
     };
+    // T3768: by the state after the largest lift, where a flapped strip's stall
+    // may have ended the climb, and at the onset itself.
+    let bare = {
+        let most = table.clmax.map(|(cl, _)| Some(cl));
+        let most = table.cl.iter().position(|cl| Some(*cl) == most);
+        let to = most.map_or(0, |k| k + 2);
+        let of = |(k, at): (usize, _)| Some((table.stalled(k)?, at));
+        let by_then = states.iter().enumerate().take(to).filter_map(of);
+        let onset = table.onset.as_ref().ok().and_then(Option::as_ref);
+        let onset = onset.and_then(|o| {
+            let far = |p: &&OperatingPoint| (p.alpha - o.alpha).abs();
+            let nearest = states.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+            Some((vec![o.strip + 1], nearest))
+        });
+        bare_flaps(mesh, polars.1, by_then.chain(onset).collect())
+    };
+    let names = file.control_names();
+    table.bare_flaps = bare.into_iter().map(|k| names[k].to_string()).collect();
     if let Some(held) = held.as_ref().filter(|_| wanted.also_held)
         && let Some((state, cl)) = table.most_held()
         && let Ok(from) = &table.sweep.points[state].solution
@@ -1316,6 +1366,20 @@ impl StallTable {
             format!(
                 "section polars read past their tables' edges (Reynolds or Mach number on {}){why}",
                 strip_runs(&strips)
+            )
+        })
+    }
+
+    /// That the largest lift is that of a wing whose strips behind the flaps
+    /// stall like the section as drawn (T3768), or `None`.
+    #[must_use]
+    pub fn bare_flap_note(&self) -> Option<String> {
+        let names = self.bare_flaps.join(", ");
+        (!names.is_empty()).then(|| {
+            format!(
+                "the side file has no flap table for {names}: the strips it turns stall as the \
+                 section as drawn does, so the largest CL isn't the flapped wing's; see \
+                 {FLAP_TABLES}"
             )
         })
     }
@@ -2159,6 +2223,9 @@ impl StallTable {
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});
+        }
+        if let Some(note) = self.bare_flap_note() {
+            v["no_flap_table"] = json!({"controls": self.bare_flaps, "note": note});
         }
         if let Some(k) = self.clmin() {
             v["CLmin"] = json!({"CL": self.cl[k].map(number), "alpha": number(alphas[k])});

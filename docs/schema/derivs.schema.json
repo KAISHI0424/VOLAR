@@ -261,6 +261,31 @@
           ],
           "additionalProperties": false
         },
+        "trefftz_slopes": {
+          "description": "Only with --trefftz-slopes (T3151), for a file with both symmetry planes on: the slopes of CDff and e as the two change, where controls and designs hold AVL's wrong ones",
+          "type": "object",
+          "properties": {
+            "controls": {
+              "description": "The slopes per degree of each control, in the .avl file's order",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/trefftz_slope"
+              }
+            },
+            "designs": {
+              "description": "The slopes per unit of each design variable, in the .avl file's order",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/trefftz_slope"
+              }
+            }
+          },
+          "required": [
+            "controls",
+            "designs"
+          ],
+          "additionalProperties": false
+        },
         "alpha_dot": {
           "description": "volar derivs --alpha-dot --json (T1115): VOLAR's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
           "type": "object",
@@ -967,6 +992,29 @@
         "Cl",
         "Cm",
         "Cn",
+        "CDff",
+        "e"
+      ],
+      "additionalProperties": false
+    },
+    "trefftz_slope": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The control's or the design variable's name in the .avl file",
+          "type": "string"
+        },
+        "CDff": {
+          "description": "The slope of the induced drag coefficient from the far wake (the Trefftz plane)",
+          "$ref": "#/$defs/float"
+        },
+        "e": {
+          "description": "The slope of the span efficiency from the far wake",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "name",
         "CDff",
         "e"
       ],

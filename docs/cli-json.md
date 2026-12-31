@@ -599,6 +599,11 @@ names:
   check` has them), and `neutral_point` and `static_margin` of the case solved
   without cores, as with a `CORE` line of `0 0`; both are `null` where `pairs` is
   empty;
+- with `--trefftz-slopes` (T3151; a file with both symmetry planes on), `"ST"`
+  and `"SM"` cases also hold `trefftz_slopes`: `controls` and `designs`, each a
+  list of `name`, `CDff` and `e`, the slopes of the two as they change; the
+  case's own `controls` and `designs` keep AVL's
+  ([Both symmetry planes at once](ground-effect.md#both-symmetry-planes-at-once));
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of VOLAR's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
@@ -791,7 +796,12 @@ angle's, u, v and w taken over the speed, p, q and r over the mode's
 `natural_frequency` and x, y and z over the speed by it. A state that only
 rounding moves (below 1e-10 of the mode's largest amplitude, as a symmetric
 airplane's lateral states in its phugoid) has `null` for its `phase` (T3225),
-and `shape` itself is `null` when the angle does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+and `shape` itself is `null` when the angle does not move in the mode. With
+`--closed-forms` (T3780) each mode holds `closed_form`, the textbook's form for a
+mode of its name: `re`, `im` and `off_by`, its distance from the mode's
+eigenvalue over that one's size; a phugoid's also has `with_lag`, the same three
+of the form that counts the lag of the angle of attack and the pitch rate
+([The phugoid in closed form](dynamics.md#the-phugoid-in-closed-form)). In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -909,7 +919,11 @@ named `filter`, that of a `--servo` `servo`; where one of them is
 one oscillation with the other or with a mode of the airplane, each has a half of it. With `--crossings` (T3292),
 `crossings` has an object per place where a mode turns unstable or stable: the
 swept `value`, the mode's `name` and `frequency` there (rad/s, 0 for a real
-root) and what it `turns`. With `--levels` (T3299), `levels` has the `category` and
+root) and what it `turns`; and `meetings` (T3164) an object per place where an
+oscillation parts into two real modes or two real modes join into one: the swept
+`value`, the double root `re` there (1/s), the names next to it of the
+`oscillation` and of the two `reals` (the one of the lesser root first), and what
+it `does` along the sweep, `parts` or `joins`. With `--levels` (T3299), `levels` has the `category` and
 `class` and `mode_levels` an array per mode, as `names` does, with the mode's
 MIL-F-8785C level at each value (`one`, `two`, `three` or `worse`, as `volar modes
 --json --levels` has it; null for a filter's own). With both (T3338), `level_changes` has an object per
@@ -1095,6 +1109,10 @@ roll the other way than below stall. Each is an object of `alpha`, the least suc
 angle, and `except`, at how many larger ones it does not hold. For a wing that
 stalls upside down `roll_reversals_down` (T3712) has the same going down: `alpha`
 is the largest such angle and `except` counts the lower ones.
+Where strips that stall by the largest lift are turned by a control for which the
+side file has no flap table, `no_flap_table` (T3768) has these `controls` and the
+warning as a `note`; with `--control NAME=LIST` or several places each row its
+own ([why it matters](stall.md#without-a-flap-table)).
 `--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
 otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
 angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the
