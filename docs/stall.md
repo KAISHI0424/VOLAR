@@ -264,6 +264,30 @@ At 20 the airplane needs more lift than it has: that speed is below its stall sp
 - A control with a `flap` table also changes its strips' polars, by the table's two rows around the deflection, and its column counts that (T3019). At a deflection of the table, where the polars bend, it is the mean of the two sides'.
 - A model with `iYsym` is refused: it has no roll.
 
+### A wing drops: what do the ailerons do?
+
+The rectangular wing of `tests/data/dropped-wing` stalls from 15.8 deg on. `volar stall wing.avl --alpha=0:18:10 --damping` tells what comes after:
+
+```text
+stall starts at alpha 15.7812 deg, on strip 2 (Wing, y 0.1522)
+a roll drives itself (Clp above 0) from alpha 18.0000 deg on
+aileron rolls the other way than below stall from alpha 18.0000 deg on
+```
+
+| alpha | steps of | `Clp` | `Cl_d(aileron)` | `Cn_d(aileron)` |
+|----|----|----|----|----|
+| 10 | 2 | -0.512 | -0.0171 | 0.0018 |
+| 16 | 2 | -0.287 | -0.0067 | 0.0014 |
+| 18 | 2 | 0.153 | 0.0216 | -0.0003 |
+| 18 | 1 | 0.907 | 0.0436 | -0.0045 |
+| 18 | 0.1 | -0.140 | -0.0064 | 0.0010 |
+
+Say the right wing goes down. Below stall `Clp` is negative: the roll dies out by itself. A deflection above zero, whose `Cl_d` is negative here, brings the left wing down and the airplane level. Its `Cn_d` is positive: the nose goes to the right, against that roll, which a rudder makes good.
+
+- At 16 deg the same deflection still picks the right wing up, with two fifths of the roll that it gives at 10 deg.
+- At 18 deg there is no one answer. Which strips have stalled there goes with the way to that angle: the last three rows are the same wing at the same angle, reached in steps of 2, 1 and 0.1 deg. On two of the three the roll drives itself and the deflection that picked the wing up now pushes it further down, as the aileron that goes down takes its strips deeper into the stall.
+- So past stall the ailerons may do either, and `Cn_d` changes its sign with them. What works on every row is a smaller angle of attack: lower the nose first, then level the wings. A rudder can't be read from this wing, which has none; a model with one has its `Cn_d` beside the others.
+
 From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every strip's lift, decambering and effective angle as numpy arrays (`python/volar-py/README.md`).
 
 ## The rate a dropped wing settles at
