@@ -266,6 +266,14 @@ pub fn run(
                 }) {
                     v["left_out"] = n;
                 }
+                // T3794: and the notes that a run has on stderr.
+                if let Some((sw, model, _, run)) = checked {
+                    add_notes(&mut v, path, sw, fast, (model, run));
+                    if let Some(moved) = volar_cli::wake_cores::in_sweep(path, sw) {
+                        v["moved_by_cores"] = moved.json();
+                        v["moved_by_cores"]["point"] = 1.into();
+                    }
+                }
                 volar_cli::say_line!("{v}");
                 ExitCode::SUCCESS
             }
@@ -495,18 +503,29 @@ pub fn check_json(path: &Path) -> (String, bool) {
     if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
         v["left_out"] = n;
     }
-    if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
+    add_notes(&mut v, path, &sweep, None, (&model, &run));
+    (format!("{v}\n"), true)
+}
+
+/// The notes on a sweep that the files alone tell, a key each: a `fast` key
+/// that it has no use for (T3406), what `extend_polars` makes up (T3679) and the
+/// flaps without a flap table (T3770).
+fn add_notes(
+    v: &mut serde_json::Value,
+    path: &Path,
+    sweep: &volar_io::sweep::SweepFile,
+    fast: Option<bool>,
+    (model, run): (&Path, &Path),
+) {
+    if let Some(n) = volar_cli::sweep_trims::idle_fast(sweep, fast, model, run) {
         v["idle_fast"] = n.into();
     }
-    // T3679: what `extend_polars` makes up.
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
     }
-    // T3770: the flaps without a flap table.
     if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         v["no_flap_table"] = serde_json::json!({"controls": found.controls, "note": found.note()});
     }
-    (format!("{v}\n"), true)
 }
 
 /// The path of a file that reads, else nothing.
@@ -661,18 +680,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(n) = volar_cli::sweep_trims::left_out_json(&sweep, &model, &run) {
             v["left_out"] = n;
         }
-        if let Some(n) = volar_cli::sweep_trims::idle_fast(&sweep, None, &model, &run) {
-            v["idle_fast"] = n.into();
-        }
-        // T3679: what `extend_polars` makes up.
-        if let Some(found) = volar_aero::sweep::extended_polars(path) {
-            v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
-        }
-        // T3770: the flaps without a flap table.
-        if let Some(found) = volar_aero::sweep::bare_flaps(path) {
-            v["no_flap_table"] =
-                serde_json::json!({"controls": found.controls, "note": found.note()});
-        }
+        add_notes(&mut v, path, &sweep, None, (&model, &run));
         volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;
     }

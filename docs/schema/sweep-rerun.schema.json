@@ -105,6 +105,133 @@
       ],
       "additionalProperties": false
     },
+    "idle_fast": {
+      "type": "string",
+      "minLength": 1,
+      "description": "T3406: only when the sweep has fast = true and nothing to use it for (every point is trimmed or solved exactly, and there are no sensitivities): the note the text output gives."
+    },
+    "extended_polars": {
+      "type": "object",
+      "description": "T3679: only when the sweep has extend_polars = true: which parts of the section polars are made up, in degrees.",
+      "properties": {
+        "above": {
+          "description": "The lowest angle above which a polar is made up; null when none is.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "below": {
+          "description": "The highest angle below which a polar is made up; null when none is.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many polars end before their section stalls and stay as they are."
+        }
+      },
+      "required": [
+        "above",
+        "below",
+        "left"
+      ],
+      "additionalProperties": false
+    },
+    "no_flap_table": {
+      "type": "object",
+      "description": "T3770: only when the sweep has stall columns of flaps that the side file has no flap table for: their strips stall as the section as drawn does.",
+      "properties": {
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "These controls, which the sweep or its base run case turns by a degree or more on strips with a polar."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The note the text output gives."
+        }
+      },
+      "required": [
+        "controls",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "moved_by_cores": {
+      "description": "T3794: only where the vortex cores of a surface's wake reach another one and move the neutral point of the sweep's first point by 2 % of Cref or more, and a column rests on it (short_period.*, sp_level, cap): that point solved with cores and without, as volar sweep says on stderr.",
+      "type": "object",
+      "properties": {
+        "point": {
+          "description": "The point, from 1: always the first",
+          "type": "integer",
+          "const": 1
+        },
+        "case": {
+          "description": "The run case, from 1",
+          "type": "integer",
+          "minimum": 1
+        },
+        "pairs": {
+          "description": "The surfaces that the cores of another one's wake reach",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "upstream": {
+                "description": "The surface that sheds the wake",
+                "type": "string"
+              },
+              "downstream": {
+                "description": "The surface its cores reach",
+                "type": "string"
+              }
+            },
+            "required": [
+              "upstream",
+              "downstream"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "neutral_point": {
+          "description": "Xnp as volar derivs lists it, in the file's units",
+          "type": "number"
+        },
+        "without_cores": {
+          "description": "Xnp of the case solved (and trimmed) without cores",
+          "type": "number"
+        },
+        "shift": {
+          "description": "How far the cores move it, over Cref; negative forward",
+          "type": "number"
+        }
+      },
+      "required": [
+        "point",
+        "case",
+        "pairs",
+        "neutral_point",
+        "without_cores",
+        "shift"
+      ],
+      "additionalProperties": false
+    },
     "no_wake_lag": {
       "type": "object",
       "description": "T2766: only when the sweep has rate_terms = true and no lag_pairs, and every surface of its model shares one COMPONENT though one lies behind another: the rate terms find no wake lag.",
@@ -182,6 +309,21 @@
         },
         "greatest": {
           "$ref": "#/$defs/range_end"
+        },
+        "missing": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "T1898: how many solved rows hold NaN in this column (a mode column whose mode the point does not have); left out when none."
+        },
+        "level_counts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "T1915: only for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level, roll_spiral_level): how many solved rows are at MIL-F-8785C level 1, 2 and 3 and worse (the values 1 to 4)."
         }
       },
       "required": [

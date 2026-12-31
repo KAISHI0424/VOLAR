@@ -367,6 +367,9 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "moved_by_cores",
             "force_options",
             "mesh_decides",
+            "idle_fast",
+            "extended_polars",
+            "no_flap_table",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -6415,6 +6418,106 @@ fn sweep_dry_run_output() {
             .any(|l| l == format!("volar sweep: note: {note}")),
         "{stderr}"
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3794: a rerun's JSON has the notes that the run has on stderr, and those of
+/// the dry run are the dry run's own; stderr stays empty.
+#[test]
+fn sweep_rerun_output_has_the_notes() {
+    let s = schema("sweep-rerun.schema.json");
+    // The merged table's summary is the summary, with all of its keys.
+    let own = schema("sweep-summary.schema.json");
+    assert_eq!(s["properties"]["summary"]["properties"], own["properties"]);
+    assert_eq!(s["$defs"], own["$defs"]);
+    let dir = std::env::temp_dir().join(format!("volar-json-notes-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(workspace_root().join("tests/data/flap-tables")).unwrap() {
+        let f = f.unwrap().path();
+        std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+    }
+    for f in ["vanilla.avl", "vanilla.run", "sd7037.dat"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let deep = workspace_root().join("tests/data/polars/deep.csv");
+    std::fs::copy(deep, dir.join("deep.csv")).unwrap();
+    std::fs::write(
+        dir.join("bare.polars"),
+        "Wing, 1, deep.csv\nWing, 2, deep.csv\n",
+    )
+    .unwrap();
+    let mass = "Lunit = 1.0 m\nMunit = 1.0 kg\nTunit = 1.0 s\ng = 9.81\nrho = 1.225\n\
+                10.0 0.65 0.0 0.0 4.0 3.0 6.0\n";
+    std::fs::write(dir.join("vanilla.mass"), mass).unwrap();
+    let volar = |args: &[&str]| {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let notes = [
+        "idle_fast",
+        "extended_polars",
+        "no_flap_table",
+        "moved_by_cores",
+    ];
+    for (file, text, there) in [
+        (
+            "wing.toml",
+            "[sweep]\nmodel = \"wing.avl\"\npolars = \"bare.polars\"\nextend_polars = true\n\
+             fast = true\n[[parameter]]\npath = \"flap\"\nvalues = [0, 5]\n\
+             [output]\ncolumns = [\"stall_margin\"]\n",
+            &notes[..3],
+        ),
+        (
+            "vanilla.toml",
+            "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1, 3]\n\
+             [output]\ncolumns = [\"short_period.wn\"]\n",
+            &notes[3..],
+        ),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+        let (csv, said) = volar(&["sweep", file, "--no-summary"]);
+        std::fs::write(dir.join("f.csv"), csv).unwrap();
+        let rerun = [
+            "sweep",
+            file,
+            "--rerun-failed",
+            "f.csv",
+            "-o",
+            "g.csv",
+            "--force",
+        ];
+        let (json, quiet) = volar(&[&rerun[..], &["--json"]].concat());
+        assert_eq!(quiet, "", "{file}");
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{v}");
+        assert_mutations_fail(&v, &s, file);
+        let dry: Value =
+            serde_json::from_str(&volar(&["sweep", file, "--dry-run", "--json"]).0).unwrap();
+        for key in notes {
+            assert_eq!(
+                v.get(key).is_some(),
+                there.contains(&key),
+                "{file} {key}: {v}"
+            );
+            // The dry run solves nothing, so it has none of the cores.
+            if key != "moved_by_cores" {
+                assert_eq!(v.get(key), dry.get(key), "{file} {key}");
+            } else {
+                assert_eq!(dry.get(key), None);
+            }
+        }
+        // As many as the text output notes.
+        let lines = said
+            .lines()
+            .filter(|l| l.starts_with("volar sweep: note: "));
+        let trims = v["dropped_trims"].as_array().unwrap().len();
+        assert_eq!(lines.count(), there.len() + trims, "{said}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

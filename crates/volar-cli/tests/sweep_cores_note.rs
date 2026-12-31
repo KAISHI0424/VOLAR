@@ -7,13 +7,14 @@
 //!   `cap`;
 //! - for the first point's own geometry: nothing with the tail set out of the
 //!   cores there, though the second point has it back in them;
+//! - the same numbers in the JSON of `--rerun-failed` (T3794);
 //! - nothing with `-q`, without such a column, or for plane, moved by less
 //!   than 2 % of Cref; the CSV is byte for byte the same.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use volar_testdata::{runs_dir, test_id, workspace_root};
 
 /// Stdout, and the lines of stderr about the cores.
@@ -99,6 +100,20 @@ fn the_numbers_are_those_of_derivs() {
         let points = ("alpha", &*format!("{alpha}, 6"));
         let (_, got) = sweep(&dir, ("vanilla", keys), points, WN, &[]);
         assert_eq!(got, std::slice::from_ref(&want), "{alpha} {keys}");
+        // T3794: the same numbers in the JSON of a rerun, and no line for them.
+        let rerun = ["sweep", "s.toml", "--rerun-failed", "o.csv", "--force"];
+        volar(&dir, &["sweep", "s.toml", "-o", "o.csv", "--force", "-q"]);
+        let (json, none) = volar(&dir, &[&rerun[..], &["-o", "o.csv", "--json"]].concat());
+        assert!(none.is_empty(), "{none:?}");
+        let rerun: Value = serde_json::from_str(&json).unwrap();
+        let moved = json!({
+            "point": 1, "case": 1, "neutral_point": with, "without_cores": without,
+            "pairs": [{"upstream": "Wing", "downstream": "H-stab"}],
+            "shift": rerun["moved_by_cores"]["shift"],
+        });
+        assert_eq!(rerun["moved_by_cores"], moved);
+        let got = moved["shift"].as_f64().unwrap();
+        assert!((got + shift).abs() < 1e-12, "{got} {shift}");
         seen.push(want);
     }
     seen.dedup();
