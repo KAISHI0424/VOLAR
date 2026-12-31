@@ -106,14 +106,15 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   design variables gets a note on the two flags: AVL lists wrong slopes of
   `CDff` and `e` then, and VOLAR prints AVL's numbers. The results panel's
   control derivatives have the right ones, with AVL's in the hover.
-- A model, mass or run file that is not in UTF-8 opens with `�` for its
+- A model, mass, run or section polars file that is not in UTF-8 opens with `�` for its
   accented letters. A note says so once and its button, **Reopen as
   Latin-1**, shows and saves them as they are; on VS Code before 1.100 it
   opens VS Code's own list of encodings.
 - Where a model and its run case file are not in the same encoding, AVL does
   not know the accented names of the one in the other. The mark on the first
   such line has a quick fix that saves the Latin-1 file as UTF-8, with the same
-  letters; its editor must have no changes.
+  letters; its editor must have no changes. A name with a `�` gets **Reopen as
+  Latin-1** as its quick fix.
 
 **Mass files:**
 
@@ -131,6 +132,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A unit line whose value is the SI size of the unit it names
   (`Lunit = 0.3048 ft`) gets a note, with quick fixes that write `1 ft`
   or `0.3048 m`.
+- A `.mass` file that names its units and has no `g` or no `rho` line gets a
+  note: AVL then takes 1 of those units, such as 1 m/s^2. Quick fixes write the
+  earth's gravity and the air's density at sea level in the file's units.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.
@@ -198,7 +202,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
   missing lines with those values.
 - A run case with a mass or an inertia that has no line for something else
-  that its modes need, such as the air's density or gravity, gets one too.
+  that its modes need, such as the air's density or gravity, gets one too. Its
+  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does.
+- A run file of which no case has the `.mass` file's mass and inertias, as
+  after an edit of that file, gets one too: AVL goes on with the old ones.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
@@ -994,7 +1001,7 @@ Its buttons:
   copies then have these alone. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
-  CSV.
+  CSV, or when the sweep file names another one.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
   parameters, such as a copied model's: the table and the plot then show this
   sweep's numbers minus that one's, and follow both files. The box **both
@@ -1192,7 +1199,7 @@ The line under each field while it has no note (T1981):
 | `volar.autoRun` | `true` | re-run the case shown when its files are saved |
 | `volar.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
 | `volar.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
-| `volar.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
+| `volar.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits, round-off as 0) |
 | `volar.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `volar.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |

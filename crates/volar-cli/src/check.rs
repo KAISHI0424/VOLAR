@@ -893,7 +893,8 @@ enum SideReport {
 /// Reads `side` for `file`; `Err` when it can't be read.
 fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
     let name = side.display().to_string();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
+    let text =
+        volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let read = volar_aero::side_flaps::read_side_file_with_flaps(&text, file, dir);
     Ok(match read {
@@ -1146,7 +1147,8 @@ pub fn beside_mass(path: &Path) -> Option<(String, volar_io::mass::MassFile)> {
 /// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
 /// <unit>, N items, W warnings` (the numbers in the named units, to six
 /// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
-/// so AVL gets no C.G. (N items, W warnings)`.
+/// so AVL gets no C.G. (N items, W warnings)`, then (T3858) a note for each
+/// of `g` and `rho` that a file with named units doesn't set.
 pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
     let mut out = String::new();
     for w in &m.warnings {
@@ -1190,6 +1192,9 @@ pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
         None => out.push_str(&format!(
             "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
         )),
+    }
+    for (_, message) in m.not_set() {
+        out.push_str(&format!("{mass_name}: note: {message}\n"));
     }
     out
 }
@@ -1273,6 +1278,10 @@ struct RunFile {
     left_out: Vec<volar_io::run::read::LeftOut>,
     /// T3842: the cases with a mass that lack another value of `volar modes`.
     not_for_modes: Vec<volar_io::run::read::NotForModes>,
+    /// T3855: the first case, when none has the mass file's masses.
+    other_mass: Option<volar_io::run::mass::OtherMass>,
+    /// The mass file beside the model, and its name.
+    mass: Option<(String, volar_io::mass::MassFile)>,
 }
 
 /// The warnings of a `.run` file, each with its line, in the order of those
@@ -1309,6 +1318,10 @@ impl RunFile {
         let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
         let names = volar_io::run::names::RunNames::new(&controls);
         let report = volar_io::run::read::read_run_bytes(&bytes, &names, &mut tables);
+        let beside = volar_io::case::companion_path(path, "mass");
+        let name = beside.file_name().unwrap_or_default().to_string_lossy();
+        let mass = volar_io::mass::read_mass_file(&beside).ok();
+        let mass = mass.map(|m| (name.into_owned(), m));
         Some(Self {
             warnings: run_warnings(file, &bytes, &report, &tables),
             name: run.display().to_string(),
@@ -1319,8 +1332,17 @@ impl RunFile {
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
             not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
+            other_mass: mass.as_ref().and_then(|(_, m)| {
+                volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, m)
+            }),
+            mass,
             report,
         })
+    }
+
+    /// The mass file and its name, as the notes take them.
+    fn mass(&self) -> Option<(&str, &volar_io::mass::MassFile)> {
+        self.mass.as_ref().map(|(name, mass)| (name.as_str(), mass))
     }
 
     /// Whether AVL stops with a Fortran error on it.
@@ -1382,7 +1404,11 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
         }
         for c in &run.not_for_modes {
-            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
+            let message = c.message(run.mass());
+            text.push_str(&format!("{name}:{}: note: {message}\n", c.line));
+        }
+        if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message(mass)));
         }
     }
     (text, run.crashes())
@@ -1392,7 +1418,8 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
 /// `warnings`, `left_out` (each case's `line`, `case`, `message` and
 /// `parameters`, the `.avl` file's values by name), an `error` when AVL
 /// reads no run case from it, and `not_for_modes` (each case's `line`, `case`,
-/// `message` and `parameters`, the names; T3842) when there is one.
+/// `message` and `parameters`, the names; T3842) when there is one, and
+/// `other_mass` (T3855) when no case has the `.mass` file's masses.
 fn json_run(run: &RunFile) -> serde_json::Value {
     use serde_json::json;
     let line = |line: usize, message: String| json!({"line": line, "message": message});
@@ -1427,11 +1454,27 @@ fn json_run(run: &RunFile) -> serde_json::Value {
             json!({
                 "line": c.line,
                 "case": c.case,
-                "message": c.message(),
+                "message": c.message(run.mass()),
                 "parameters": names.collect::<Vec<_>>(),
             })
         });
         v["not_for_modes"] = cases.collect::<Vec<_>>().into();
+    }
+    if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
+        let values = |pick: fn(&(_, f64, f64)) -> f64| {
+            let of = c.parameters.iter().map(|p| {
+                let name = String::from_utf8_lossy(&p.0.name()).trim_end().to_string();
+                (name, json!(pick(p)))
+            });
+            of.collect::<serde_json::Map<_, _>>()
+        };
+        v["other_mass"] = json!({
+            "line": c.line,
+            "case": c.case,
+            "message": c.message(mass),
+            "parameters": values(|p| p.1),
+            "mass_file": values(|p| p.2),
+        });
     }
     v
 }

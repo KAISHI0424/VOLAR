@@ -55,11 +55,17 @@ suite("run cases from a .run file", () => {
       };
       // The others are looked at before the Latin-1 model, which is waited for.
       const others = [await open("utf8", "plane.avl"), await open("latin1", "plane.mass")];
+      // T3850: a section polars file gets the note too.
+      const side = path.join(dir, "side.polars");
+      fs.writeFileSync(side, Buffer.from("# gr\u00f6\u00dfte\n", "latin1"));
+      const polars = await vscode.workspace.openTextDocument(side);
+      await vscode.window.showTextDocument(polars);
       const { file, doc } = await open("latin1", "plane.avl");
       for (let k = 0; k < 100 && !a.latin1.noted(doc.uri); k++) {
         await new Promise((r) => setTimeout(r, 50));
       }
       assert.ok(a.latin1.noted(doc.uri), "the note came");
+      assert.ok(a.latin1.noted(polars.uri), "and the one of the polars file");
       for (const o of others) {
         assert.ok(!a.latin1.noted(o.doc.uri), o.file);
       }
@@ -152,6 +158,48 @@ suite("run cases from a .run file", () => {
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
         await removeFolder(dir);
       }
+    }
+  });
+
+  test("T3849: a name with a lost letter gets Reopen as Latin-1", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.client, "the server is running");
+    const latin1 = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "accents", "latin1");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-lost-"));
+    try {
+      for (const name of ["plane.avl", "plane.run", "rumpf.dat"]) {
+        fs.copyFileSync(path.join(latin1, name), path.join(dir, name));
+      }
+      const run = await vscode.workspace.openTextDocument(path.join(dir, "plane.run"));
+      await vscode.window.showTextDocument(run);
+      const marks = () => vscode.languages.getDiagnostics(run.uri).filter((d) => d.message.includes("unrecognized"));
+      const until = async (what: string, there: () => boolean) => {
+        for (let k = 0; k < 200 && !there(); k++) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.ok(there(), what);
+      };
+      await until("the marks", () => marks().length > 0);
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        run.uri,
+        marks()[0].range,
+        vscode.CodeActionKind.QuickFix.value,
+      );
+      const fixes = actions.filter((c) => /^(Change|Reopen|Save) /.test(c.title));
+      assert.deepStrictEqual(
+        fixes.map((c) => c.title),
+        ["Reopen as Latin-1"],
+      );
+      const command = fixes[0].command;
+      assert.ok(command);
+      const done = await vscode.commands.executeCommand(command.command, ...(command.arguments ?? []));
+      assert.strictEqual(done, true);
+      assert.strictEqual(run.getText(), fs.readFileSync(run.fileName).toString("latin1"));
+      await until("no marks", () => marks().length === 0);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await removeFolder(dir);
     }
   });
 

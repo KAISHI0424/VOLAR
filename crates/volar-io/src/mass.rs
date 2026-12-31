@@ -137,6 +137,52 @@ impl Default for MassFile {
     }
 }
 
+impl MassFile {
+    /// T3854: whether a line of the file sets the gravity, not AVL's default
+    /// of 1 in the file's units.
+    pub fn gives_gravity(&self) -> bool {
+        self.gravity != Self::default().gravity
+    }
+
+    /// T3854: whether a line of the file sets the air's density, as
+    /// [`MassFile::gives_gravity`].
+    pub fn gives_density(&self) -> bool {
+        self.density != Self::default().density
+    }
+
+    /// T3858: of `g` and `rho` those that no line sets in a file that names
+    /// its units, each with what AVL then does: it takes 1 of the file's
+    /// units, so an airplane in m and kg flies at 1 m/s^2. Empty for a file
+    /// without a unit's name, whose numbers go by themselves.
+    pub fn not_set(&self) -> Vec<(&'static str, String)> {
+        let plain = Self::default();
+        let named = [
+            (&self.length_unit, &plain.length_unit),
+            (&self.mass_unit, &plain.mass_unit),
+            (&self.time_unit, &plain.time_unit),
+        ]
+        .iter()
+        .any(|(q, p)| !q.unit.is_empty() && q.unit != p.unit);
+        let units = self.derived_units();
+        [
+            ("g", self.gives_gravity(), "a gravity", units.acceleration),
+            ("rho", self.gives_density(), "an air density", units.density),
+        ]
+        .into_iter()
+        .filter(|(_, given, ..)| named && !given)
+        .map(|(name, _, what, unit)| {
+            let unit = unit.unit;
+            (
+                name,
+                format!(
+                    "no `{name}` line: AVL takes {what} of 1 {unit}, and `MSET` writes it into the run cases"
+                ),
+            )
+        })
+        .collect()
+    }
+}
+
 /// Parse the text of a `.mass` file. Never fails: like AVL, it skips the lines it
 /// cannot read and lists them in [`MassFile::warnings`].
 // Ported from AVL 3.52 amass.f: MASGET (reading the file)

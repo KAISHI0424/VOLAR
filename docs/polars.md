@@ -40,6 +40,8 @@ Wing, 3, tip.csv
 ```
 
 - The sections are counted from 1 in the order of the `.avl` file. One that isn't named has no polar: its strips keep the file's `CDCL` drag, or none.
+- A surface's name may hold a comma (`Fin, large, 1, root.csv`), and so may a control's in a flap line; a polar file's name may not.
+- The side file and its tables may be saved as UTF-8 (also as Excel's "CSV UTF-8", with its byte order mark) or as Latin-1, whatever the `.avl` file is ([non-ascii.md](non-ascii.md)).
 - An XFOIL polar file can stand in a CSV's place, and several for one section with `;` between them: `Wing, 1, re3e5.pol; re1e6.pol`.
 - `volar check NAME.avl` prints what each section got, or what is wrong in which line.
 

@@ -670,6 +670,99 @@ suite("sweep editor", () => {
     await editor.compareResults(doc, null);
     assert.deepStrictEqual(await stopped, kept);
   });
+  test("T3865: another output: the summary and the results are of the new CSV alone", async () => {
+    const editor = (await api()).sweepEditor;
+    assert.ok(editor, "the server is running");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-output-")));
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL", "CD"]\ncsv = "old.csv"\n`);
+    const write = (name: string, rows: string[]) => fs.writeFileSync(path.join(dir, name), `${rows.join("\n")}\n`);
+    write("old.csv", ["alpha,CL,CD,error", "0,0.5,0.75,", "2,0.75,0.5,", "4,1,0.25,"]);
+    // The same outputs the other way round.
+    write("new.csv", ["alpha,CD,CL,error", "0,0.05,0.13,", "2,0.07,0.11,", "4,0.06,0.12,"]);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const wait = (what: string, ok: (r: SweepReport) => boolean) =>
+      next(editor.onDidReport, (r) => "uri" in r && r.uri === uri && ok(r), 60_000, what);
+    const results = (caption: string) =>
+      wait(`the results: ${caption}`, (r) => r.type === "results-shown" && r.caption === caption);
+    const summary = (start: string) =>
+      wait(`the summary: ${start}`, (r) => r.type === "summarised" && r.caption.startsWith(start));
+    const copied = async (table: "summary" | "results") => {
+      const done = wait(`the ${table} copied`, (r) => r.type === "copied");
+      editor.copyMarkdown(doc, table);
+      const r = await done;
+      assert.ok(r.type === "copied");
+      return r.text;
+    };
+    const output = async (from: string, to: string) => {
+      const edit = new vscode.WorkspaceEdit();
+      const at = doc.getText().indexOf(from);
+      edit.replace(file, new vscode.Range(doc.positionAt(at), doc.positionAt(at + from.length)), to);
+      assert.strictEqual(await vscode.workspace.applyEdit(edit), true);
+    };
+    const drawn = wait("the form", (r) => r.type === "drawn");
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+
+    const first = [results("old.csv: 3 rows, 0 failed"), summary("old.csv: 3 solved")] as const;
+    await editor.showResults(doc);
+    await editor.showSummary(doc);
+    await Promise.all(first);
+    const old = await copied("summary");
+    assert.ok(old.includes("old.csv") && old.includes("0.75"), old);
+    // Sorted by CL, its ends marked, and the row of its least asked for.
+    const ends = wait("the marks", (r) => r.type === "range-marked");
+    editor.clickRange(doc, 2, 2);
+    const marks = await ends;
+    assert.ok(marks.type === "range-marked" && marks.column === "CL", JSON.stringify(marks));
+    const least = wait("the least CL", (r) => r.type === "best-rows");
+    editor.findBest(doc, "CL", "least", "");
+    const found = await least;
+    assert.ok(found.type === "best-rows" && found.lines[0].includes("in row 1: 0.5,"), JSON.stringify(found));
+
+    // The editor goes on with the new CSV without being asked, and shows nothing more of the old one.
+    const seen: SweepReport[] = [];
+    const listening = editor.onDidReport((r) => seen.push(r));
+    const now = [results("new.csv: 3 rows, 0 failed"), summary("new.csv: 3 solved")] as const;
+    await output("old.csv", "new.csv");
+    await Promise.all(now);
+    const head = "| alpha | CD | CL | error |\n| --- | ---: | ---: | ---: |\n";
+    // Still by CL, which is another column of this one.
+    const table = `### new.csv\n\n${head}| 2 | 0.07 | 0.11 |  |\n| 4 | 0.06 | 0.12 |  |\n| 0 | 0.05 | 0.13 |  |\n`;
+    assert.strictEqual(await copied("results"), table);
+    const own = await copied("summary");
+    assert.ok(own.startsWith("### Summary of new.csv\n") && own.includes("0.13") && !own.includes("0.75"), own);
+    assert.deepStrictEqual(
+      seen.filter((r) => r.type === "best-rows" || (r.type === "results-shown" && !r.caption.startsWith("new.csv"))),
+      [],
+    );
+
+    // One that is not written yet: both say so, and follow it.
+    const waiting = "later.csv is not written yet: run the sweep";
+    const both = [results(`No results: ${waiting}`), summary(`No summary: ${waiting}`)] as const;
+    await output("new.csv", "later.csv");
+    await Promise.all(both);
+    const written = [results("later.csv: 1 row, 0 failed"), summary("later.csv: 1 solved")] as const;
+    // Again until it is seen, as in T1772: the watcher starts on its own time.
+    let done = false;
+    const redrawn = Promise.all(written).finally(() => (done = true));
+    redrawn.catch(() => undefined);
+    for (let k = 0; k < 20 && !done; k++) {
+      write("later.csv", ["alpha,CD,CL,error", `0,0.01,0.0${k + 1},`]);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await redrawn;
+    listening.dispose();
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await removeFolder(dir);
+  });
+
   test("T3303: a dashed ring where the parabola through the best row turns", async function () {
     if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
       this.skip();
@@ -884,7 +977,8 @@ suite("sweep editor", () => {
 
     // T2702: where CL reaches the middle of its first two rows, for each Mach number, from the CSV itself.
     const reached = async (value: string, per?: string) => {
-      const found = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, "where CL reaches");
+      const answer = (r: SweepReport) => r.type === "reached" && r.uri === uri && !r.again;
+      const found = next(editor.onDidReport, answer, 30_000, "where CL reaches");
       editor.findReach(doc, "CL", value, per);
       const r = await found;
       assert.ok(r.type === "reached");
@@ -892,7 +986,21 @@ suite("sweep editor", () => {
     };
     const cl = (k: number) => Number(lines[k][head.indexOf("CL")]);
     const middle = (cl(0) + cl(2)) / 2;
+    // T3857: the summary of a CSV written anew comes while the first question is
+    // still out: it is asked once more, and the first answer is not shown.
+    const firstShown = next(
+      editor.onDidReport,
+      (r) => r.type === "reached" && r.uri === uri && !r.again,
+      30_000,
+      "the first answer shown",
+    );
+    const anew = await editor.sweepSummary(doc);
+    editor.findReach(doc, "CL", String(middle), "Mach");
+    editor.postSummary(doc, anew);
+    const second = await firstShown;
     const answers = await reached(String(middle), "Mach");
+    assert.ok(second.type === "reached" && second.asked >= 2, JSON.stringify(second));
+    assert.deepStrictEqual(second.lines, answers);
     assert.deepStrictEqual([lines[0][1], lines[1][1], lines[2][0]], ["0", "0.3", "2"]);
     assert.strictEqual(answers[0], `at Mach = 0, CL reaches ${middle} at alpha = 1, between rows 1 and 3`);
     assert.match(
@@ -921,7 +1029,8 @@ suite("sweep editor", () => {
 
     // T2621: the least and the greatest CL, from the CSV itself.
     const bestOf = async (end: string, per: string) => {
-      const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `the ${end} CL`);
+      const answer = (r: SweepReport) => r.type === "best-rows" && r.uri === uri && !r.again;
+      const found = next(editor.onDidReport, answer, 30_000, `the ${end} CL`);
       editor.findBest(doc, "CL", end, per);
       const r = await found;
       assert.ok(r.type === "best-rows");
@@ -933,7 +1042,17 @@ suite("sweep editor", () => {
     const place = (k: number) => `at alpha = ${lines[k][0]}, Mach = ${lines[k][1]}, in row ${k + 1}: ${short(cl(k))}`;
     assert.deepStrictEqual(await bestOf("least", ""), [`CL is least ${place(least)}`]);
     assert.deepStrictEqual(await bestOf("greatest", ""), [`CL is greatest ${place(most)}`]);
+    // T3856: of two questions at once only the last one's answer is shown.
+    const shownNow: string[][] = [];
+    const listening = editor.onDidReport((r) => {
+      if (r.type === "best-rows" && r.uri === uri && !r.again) {
+        shownNow.push([...r.lines]);
+      }
+    });
+    editor.findBest(doc, "CL", "least", "");
     const perMach = await bestOf("greatest", "Mach");
+    listening.dispose();
+    assert.deepStrictEqual(shownNow, [perMach]);
     assert.deepStrictEqual(
       perMach,
       ["0", "0.3"].map((mach) => {
@@ -956,8 +1075,7 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(rings, wanted);
 
     // T3825: the filter asks both questions again, of the rows that it keeps.
-    // Until then a redraw of the page shows the answers before once more, which
-    // say so with their own last line.
+    // Until then a redraw of the page shows the answers before once more.
     const ofKept = "Of the rows that the filter keeps.";
     const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
     const askedAgain = async (text: string, of: string | null) => {
@@ -967,6 +1085,7 @@ suite("sweep editor", () => {
           (r) =>
             r.type === type &&
             r.uri === uri &&
+            !r.again &&
             ([ofKept, ofAll].find((line) => line === r.lines[r.lines.length - 1]) ?? null) === of,
           30_000,
           `${type}, ${text}`,

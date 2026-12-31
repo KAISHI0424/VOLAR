@@ -47,7 +47,7 @@ fn files(dir: &Path) -> Vec<String> {
 fn left_over() -> Vec<String> {
     let new = StateFile::new(&json!({})).unwrap();
     let name = new.path().file_name().unwrap().to_string_lossy();
-    let mine = name[..=name.rfind('-').unwrap()].to_string();
+    let mine = name[..=name.rfind('_').unwrap()].to_string();
     assert!(files(&std::env::temp_dir()).contains(&name.into_owned()));
     drop(new);
     let mut all = files(&std::env::temp_dir());

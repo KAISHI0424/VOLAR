@@ -74,7 +74,7 @@ fn apart(a: &[(String, f64, f64)], b: &[(String, f64, f64)]) -> f64 {
 #[test]
 fn the_files_of_the_page_give_the_same_modes() {
     let blocks = doc_blocks(PAGE, "text");
-    let [run, keys, mass, _, _, _] = &blocks[..] else {
+    let [run, keys, mass, _, _, _, _] = &blocks[..] else {
         panic!("a run file, keystrokes, a mass file and three times what `volar check` says")
     };
     let d = plane("same");
@@ -237,6 +237,9 @@ fn each_message_of_the_page_is_printed() {
         .filter(|l| l.starts_with("plane.run:") && l.contains(": note: "))
         .collect();
     assert_eq!(notes, doc_blocks(PAGE, "text")[4]);
+    // T3855: and of AVL's own sample whose mass file is newer.
+    let (_, out, _) = volar(&volar_testdata::runs_dir(), &["check", "supra.avl"]);
+    assert!(out.ends_with(&format!(", 0 warnings\n{}", doc_blocks(PAGE, "text")[5])));
     // Two variables that hold the same thing are the other ill-posed case.
     std::fs::write(d.join("plane.run"), twice).unwrap();
     let (code, out, err) = volar(&d, &["modes", "plane.avl", "--json"]);

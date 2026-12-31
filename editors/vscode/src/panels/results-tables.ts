@@ -163,9 +163,51 @@ export function formatNumber(v: unknown, d: number, format: NumberFormat): strin
 
 const obj = (v: unknown): Json => (typeof v === "object" && v !== null ? (v as Json) : {});
 
+/** T3859: below this share of the greatest number beside it, a number is what the sums left of a zero. */
+const ROUND_OFF = 1e-12;
+
+/**
+ * T3859: the members `keys` of each of `rows`, a number below
+ * {@link ROUND_OFF} of the greatest of all of them as 0. A derivative that is
+ * zero by symmetry comes out as 1e-17 or so, which 6 significant digits would
+ * show like any other. The span efficiency `e` is no measure: it is a ratio,
+ * and grows without limit where the lift goes to zero.
+ */
+function withoutRoundOff(rows: readonly Json[], keys: readonly string[]): Json[] {
+  const size = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.abs(v) : 0);
+  const measures = keys.filter((k) => k !== "e");
+  const least = ROUND_OFF * Math.max(0, ...rows.flatMap((o) => measures.map((k) => size(o[k]))));
+  const kept = (v: unknown) => (v !== 0 && typeof v === "number" && Math.abs(v) < least ? 0 : v);
+  return rows.map((o) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, kept(o[k])])));
+}
+
+/**
+ * T3861: `parts` (surfaces) with the numbers `keys` of each of their lists
+ * `list` (strips, stations) without round-off, each measured by the greatest
+ * of its own key on any of the parts: a fin's whole column is round-off in
+ * straight flight.
+ */
+function listsWithoutRoundOff(parts: readonly Json[], list: string, keys: readonly string[]): Json[] {
+  const of = (f: Json) => (Array.isArray(f[list]) ? (f[list] as Json[]) : []);
+  const columns = keys.map((k) => withoutRoundOff(parts.flatMap(of), [k]));
+  let at = 0;
+  return parts.map((f) => {
+    const rows = of(f).map((s) => {
+      const row = Object.assign({}, s, ...columns.map((c) => c[at])) as Json;
+      at += 1;
+      return row;
+    });
+    return Array.isArray(f[list]) ? { ...f, [list]: rows } : f;
+  });
+}
+
 /** Two-column rows `[name, value]` for `keys` of `o` (`[label, key]` pairs). */
 function pairs(o: Json, keys: readonly (readonly [string, string])[], d: number, format: NumberFormat): string[][] {
-  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(o[k], d, format)]);
+  const [shown] = withoutRoundOff(
+    [o],
+    keys.map(([, k]) => k),
+  );
+  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(shown[k], d, format)]);
 }
 
 /** FT's totals, in its order. */
@@ -253,10 +295,11 @@ function controlRows(
   num: (x: unknown, d: number) => string,
 ): Pick<Table, "rows" | "caption" | "notes"> {
   const right = Array.isArray(own) && own.length === controls.length ? (own as Json[]) : null;
-  const rows = controls.map((k, i) => {
-    const from: Json = { ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) };
-    return [String(k.name), ...CONTROL_COLUMNS.map((s) => num(from[s], 6))];
-  });
+  const shown = withoutRoundOff(
+    controls.map((k, i) => ({ ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) })),
+    CONTROL_COLUMNS,
+  );
+  const rows = controls.map((k, i) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(shown[i][s], 6))]);
   return right === null
     ? { rows }
     : {
@@ -1048,8 +1091,12 @@ const SHEAR_CURVES = [
  */
 function shearTables(answer: unknown, num: (v: unknown, d: number) => string): Table[] {
   const run = obj((obj(answer).cases as unknown[] | undefined)?.[0]);
-  const surfaces = (Array.isArray(run.surfaces) ? (run.surfaces as Json[]) : []).filter(
-    (f) => Array.isArray(f.stations) && f.stations.length > 0,
+  const surfaces = listsWithoutRoundOff(
+    (Array.isArray(run.surfaces) ? (run.surfaces as Json[]) : []).filter(
+      (f) => Array.isArray(f.stations) && f.stations.length > 0,
+    ),
+    "stations",
+    SHEAR_CURVES.map(([key]) => key),
   );
   if (surfaces.length === 0) {
     return [];
@@ -1232,7 +1279,7 @@ export function modeShapeRows(vector: unknown, format: NumberFormat = "avl"): st
     const phase = m > 1e-6 * peak ? (Math.atan2(c.im, c.re) * 180) / Math.PI : null;
     return [
       STATE_LABELS[c.state] ?? c.state,
-      formatNumber(m, 5, format),
+      formatNumber(m < ROUND_OFF * peak ? 0 : m, 5, format),
       phase === null ? "-" : formatNumber(phase, 1, format),
     ];
   });
@@ -1623,7 +1670,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       tables.push({
         title: "Control deflections",
         columns: ["", "deflection"],
-        rows: controls.map((k) => [String(k.name), num(k.deflection, 5)]),
+        rows: withoutRoundOff(controls, ["name", "deflection"]).map((k) => [String(k.name), num(k.deflection, 5)]),
       });
     }
     const totals = pairs(obj(c.totals), TOTALS, 5, format);
@@ -1652,7 +1699,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
   }
   if (Object.keys(d).length > 0) {
-    const der = obj(d.derivatives);
+    const [der] = withoutRoundOff(
+      [obj(d.derivatives)],
+      COEFFICIENTS.flatMap((k) => RATES.map(([, s]) => `${k}${s}`)),
+    );
     tables.push({
       title: "Stability derivatives (ST)",
       columns: ["", ...RATES.map(([l]) => l)],
@@ -1814,7 +1864,14 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   tables.push(...shearTables(a.shear, num));
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
   // 3 for the centre of pressure).
-  const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  const listed = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  const sums = ["CL", "CL_surface"].map((k) => withoutRoundOff(listed, [k]));
+  const surfaces = listsWithoutRoundOff(
+    listed.map((f, i) => ({ ...f, ...sums[0][i], ...sums[1][i] })),
+    "strips",
+    // The center of pressure is a ratio too: on a strip without lift it can be of any size.
+    STRIP_COLUMNS.map(([, key]) => key).filter((key) => key !== "xcp"),
+  );
   const critical = criticalStrips(c);
   // T3003: when the strips' profile drag comes from more than one place.
   const allStrips = surfaces.flatMap((f) => (Array.isArray(f.strips) ? (f.strips as Json[]) : []));
@@ -1862,7 +1919,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ],
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
-        ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+        // T3862: without lift the C.P. is one round-off over another, of any size.
+        ...STRIP_COLUMNS.map(([, key]) =>
+          key === "xcp" && key in t && t.cl === 0 ? "-" : num(t[key], key === "xcp" ? 3 : 4),
+        ),
         ...(mixed ? [dragFrom(t.drag_source)] : []),
         ...(critical === null
           ? []

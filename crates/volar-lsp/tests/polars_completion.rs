@@ -73,7 +73,8 @@ fn labels(text: &str, dir: &Path, model: Option<&AvlFile>) -> Vec<String> {
 /// The line of the cursor with the item called `label` picked.
 fn picked(text: &str, dir: &Path, model: &AvlFile, label: &str) -> String {
     let items = items(text, dir, Some(model));
-    let item = items.iter().find(|i| i.label == label).unwrap();
+    let item = items.iter().find(|i| i.label == label);
+    let item = item.unwrap_or_else(|| panic!("{text}: {items:?}"));
     let Some(CompletionTextEdit::Edit(edit)) = &item.text_edit else {
         panic!("{item:?}")
     };
@@ -88,6 +89,86 @@ fn picked(text: &str, dir: &Path, model: &AvlFile, label: &str) -> String {
     let part = |u: &[u16]| String::from_utf16(u).unwrap();
     let head = part(&units[..start.character as usize]);
     head + &edit.new_text + &part(&units[end.character as usize..])
+}
+
+/// T3851: surfaces with commas in their names are offered at each part of
+/// theirs, and picked in the place of all of it; then their sections and the
+/// files.
+#[test]
+fn a_surface_name_with_commas() {
+    let dir = folder("commas");
+    let mut file = model("test.avl");
+    file.surfaces[1].name = "Fin, large, left".to_string();
+    file.surfaces[2].name = "Fin".to_string();
+    let avl = &file;
+    let file = Some(avl);
+    let name = "Fin, large, left";
+    for line in [
+        "|",
+        "Fi|",
+        "Fin, la|",
+        "Fin, large, le|",
+        "Fin, large, left|",
+        "Fin, l|arge, left",
+    ] {
+        assert!(
+            labels(line, &dir, file).contains(&name.to_string()),
+            "{line}"
+        );
+        assert_eq!(picked(line, &dir, avl, name), name, "{line}");
+    }
+    // In a whole line only the name goes.
+    let rest = ", 1, a.csv";
+    for line in [
+        "F|in, large, left",
+        "Fin, lar|ge, left",
+        "Fin, large, left|",
+    ] {
+        let line = format!("{line}{rest}");
+        let got = picked(&line, &dir, avl, "Wing");
+        assert_eq!(got, format!("Wing{rest}"), "{line}");
+    }
+    let sections = |line: &str| labels(line, &dir, file);
+    assert_eq!(sections("Fin, large, left, |"), ["1", "2"]);
+    assert_eq!(sections("Fin, |"), ["1", "2"]);
+    assert_eq!(
+        sections("Fin, large, left, 1, a.csv\nFin, large, left, |"),
+        ["2"]
+    );
+    // Those of `Fin` are its own, and its own name still stands alone.
+    assert_eq!(
+        sections("Fin, large, left, 1, a.csv\nFin, 1|, a.csv"),
+        ["1", "2"]
+    );
+    assert_eq!(sections("Fin, large, left, 2, |"), sections("Wing, 2, |"),);
+    assert!(sections("Wing, 2, |").contains(&"a.csv".to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3852: the same for a control in a flap line.
+#[test]
+fn a_control_name_with_commas() {
+    let dir = folder("comma-controls");
+    let text = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    let avl = &parse_avl(&text.replace("elevator", "flap,l")).unwrap();
+    for line in [
+        "flap |",
+        "flap fl|",
+        "flap flap,l|",
+        " flap f|lap,l",
+        "flap flap,l|, 0 = a.csv",
+        "flap |flap,l, 0 = a.csv",
+    ] {
+        let got = picked(line, &dir, avl, "flap,l");
+        let rest = line.find(", 0 =").map_or("", |k| &line[k..]);
+        assert_eq!(got.trim_start(), format!("flap flap,l{rest}"), "{line}");
+    }
+    let names = |line: &str| labels(line, &dir, Some(avl));
+    assert_eq!(names("flap flap,l, 0 = |"), names("Wing, 1, |"));
+    assert!(names("flap flap,l, |").is_empty());
+    let left = names("flap flap,l, 0 = a.csv\nflap |");
+    assert!(left.contains(&"flap".to_string()) && !left.contains(&"flap,l".to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// On every sample, lines built from what is offered are read, each section

@@ -92,7 +92,15 @@ export type SweepReport =
       /** How many of the dimensions are listed. */
       readonly listed: number;
     }
-  | { readonly type: "reached" | "best-rows"; readonly uri: string; readonly lines: readonly string[] }
+  | {
+      readonly type: "reached" | "best-rows";
+      readonly uri: string;
+      readonly lines: readonly string[];
+      /** T3856: a redrawn page shows the last answer once more. */
+      readonly again: boolean;
+      /** T3857: how many times the page has asked it. */
+      readonly asked: number;
+    }
   | {
       readonly type: "results-shown";
       readonly uri: string;
@@ -272,6 +280,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (document.uri.scheme === "file") {
         named.follow(namedFolders(answer, path.dirname(document.uri.fsPath)));
       }
+      // T3865: the summary and the results on show go on with the CSV that the file names now. Asked
+      // before the form is sent: an answer still on its way, of the old CSV, is overtaken.
+      const csv = (answer as { sweep?: { csv?: string | null } | null } | null)?.sweep?.csv;
+      if (csv !== undefined) {
+        if (shownCsv !== undefined && shownCsv !== csv) {
+          void (summaries > 0 && sendSummary());
+          void (showResults.shown && sendResults());
+        }
+        shownCsv = csv;
+      }
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
@@ -280,10 +298,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     // writes it (or a later one that replaces it) redraws the table. T1617:
     // so do the results.
     const summaryFollows = new CsvFollower(() => void sendSummary());
+    /** How often the summary was asked for. */
+    let summaries = 0;
+    /** The CSV that the last form's sweep names (undefined: no form yet). */
+    let shownCsv: string | null | undefined;
     const sendSummary = async (): Promise<void> => {
+      const turn = ++summaries;
       const reply = await this.sweepSummary(document);
-      post({ type: "summary", reply });
-      summaryFollows.follow(reply);
+      if (turn === summaries) {
+        post({ type: "summary", reply });
+        summaryFollows.follow(reply);
+      }
     };
     this.summarisers.set(uri, sendSummary);
     const resultsFollow = new CsvFollower(() => void sendResults());
@@ -426,7 +451,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const { column, value, per, where } = m;
           const reply = await this.ask(document, "volar/sweepFirst", { column, value, per, where });
           // With the filter it was asked with, which may be another one by now.
-          post({ type: "first", reply, of: m.of });
+          post({ type: "first", reply, of: m.of, asked: m.asked });
         } else if (m.type === "strongest") {
           stop?.dispose();
           stop = new vscode.CancellationTokenSource();
@@ -450,9 +475,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T2621: which of its rows have an output's least or greatest value.
           const { column, greatest, per, where } = m;
           const reply = await this.ask(document, "volar/sweepBest", { column, greatest, per, where });
-          post({ type: "best", reply, of: m.of });
+          post({ type: "best", reply, of: m.of, asked: m.asked });
         } else if (m.type === "reached" || m.type === "best-rows") {
-          this.reports.fire({ type: m.type, uri, lines: (m.lines as unknown[]).map(String) });
+          this.reports.fire({
+            type: m.type,
+            uri,
+            lines: (m.lines as unknown[]).map(String),
+            again: m.again === true,
+            asked: Number(m.asked),
+          });
         } else if (m.type === "rerun-failed") {
           // T1788: complete the CSV in place, or a new sweep file (T1786).
           const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
@@ -743,6 +774,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T2702: fill in and press "Find" under the summary of `document`'s sweep editor (for the tests). */
   findReach(document: vscode.TextDocument, column: string, value: string, per?: string): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "ask-first", column, value, per });
+  }
+
+  /** T3857: show `reply` (`sweepSummary`'s) as the summary of a CSV written anew (for the tests). */
+  postSummary(document: vscode.TextDocument, reply: unknown): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "summary", reply });
   }
 
   /** T2621: the same for the line after it, "Where is `column` least" (`end` "least" or "greatest"; for the tests). */

@@ -8,7 +8,8 @@
 
 use std::ops::RangeInclusive;
 
-use super::read::RunTables;
+use super::names::RunNames;
+use super::read::{RunGetReport, RunTables, case_headers, listed, parameters_given};
 use super::tables::Parameter;
 use crate::mass::MassFile;
 
@@ -112,6 +113,131 @@ pub fn put_mass(tables: &mut RunTables, cases: RangeInclusive<usize>, m: &MassVa
         set(Parameter::XCg, m.cg[0] / m.length_unit);
         set(Parameter::YCg, m.cg[1] / m.length_unit);
         set(Parameter::ZCg, m.cg[2] / m.length_unit);
+    }
+}
+
+/// T3854: of `wanted` the parameters that `mass` really gives, with the values
+/// `MSET` writes into a run case: the gravity and the density when a line sets
+/// them, the mass, its inertias and `X_cg` to `Z_cg` when it has masses.
+pub fn given_by(mass: &MassFile, wanted: &[Parameter]) -> Vec<(Parameter, f64)> {
+    let mut of_file = RunTables::zeroed(0);
+    put_mass(&mut of_file, 1..=1, &MassValues::from_file(Some(mass)));
+    let masses = mass.properties().is_some();
+    let gives = |p: Parameter| match p {
+        Parameter::Gravity => mass.gives_gravity(),
+        Parameter::Density => mass.gives_density(),
+        Parameter::Mass
+        | Parameter::Ixx
+        | Parameter::Iyy
+        | Parameter::Izz
+        | Parameter::Ixy
+        | Parameter::Iyz
+        | Parameter::Izx
+        | Parameter::XCg
+        | Parameter::YCg
+        | Parameter::ZCg => masses,
+        _ => false,
+    };
+    (wanted.iter().copied())
+        .filter(|p| gives(*p))
+        .map(|p| (p, of_file.parval[0][p as usize]))
+        .filter(|(_, v)| v.is_finite())
+        .collect()
+}
+
+/// T3855: the first run case of a file none of whose cases has the masses of
+/// the `.mass` file beside it, as after an edit of that file: AVL goes on with
+/// the run case's until `MSET`, and says nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherMass {
+    /// The line of the case's header.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// Of the mass, `Ixx`, `Iyy` and `Izz` those that differ: the run case's
+    /// value and the mass file's.
+    pub parameters: Vec<(Parameter, f64, f64)>,
+}
+
+impl OtherMass {
+    /// By what part of the larger one two values must differ: far more than
+    /// the six digits of a run file lose.
+    pub const LEAST: f64 = 1e-3;
+
+    /// The one of the `.run` file `bytes`, of which
+    /// [`read_run_bytes`](super::read::read_run_bytes) with `names` gave
+    /// `report` and `tables`. None when a case that gives any of the four has
+    /// the mass file's values, and for a mass file without masses.
+    pub fn of(
+        bytes: &[u8],
+        names: &RunNames,
+        report: &RunGetReport,
+        tables: &RunTables,
+        mass: &MassFile,
+    ) -> Option<Self> {
+        mass.properties()?;
+        if report.error.is_some() {
+            return None;
+        }
+        let mut of_file = RunTables::zeroed(0);
+        put_mass(&mut of_file, 1..=1, &MassValues::from_file(Some(mass)));
+        let given = parameters_given(bytes, names, report, tables.nrun);
+        let mut first = None;
+        for (k, given) in given.iter().enumerate() {
+            let four = [
+                Parameter::Mass,
+                Parameter::Ixx,
+                Parameter::Iyy,
+                Parameter::Izz,
+            ];
+            let four: Vec<_> = (four.into_iter())
+                .filter(|p| given[p.index() - 1])
+                .map(|p| {
+                    (
+                        p,
+                        tables.parval[k][p as usize],
+                        of_file.parval[0][p as usize],
+                    )
+                })
+                .collect();
+            if four.is_empty() {
+                continue;
+            }
+            let differ = |&(_, a, b): &(Parameter, f64, f64)| {
+                (a - b).abs() > Self::LEAST * a.abs().max(b.abs())
+            };
+            let parameters: Vec<_> = four.into_iter().filter(differ).collect();
+            if parameters.is_empty() {
+                return None;
+            }
+            first.get_or_insert((k + 1, parameters));
+        }
+        let (case, parameters) = first?;
+        let headers = case_headers(bytes, report.latin1);
+        let line = headers.iter().find(|(c, _)| *c == case)?.1;
+        Some(Self {
+            line,
+            case,
+            parameters,
+        })
+    }
+
+    /// The note, without its line number; `mass` is the mass file's name:
+    /// `run case 1 has mass 1.2 and Ixx 0.5, not supra.mass's 1.3 and 0.6;
+    /// AVL 3.52 uses the run case's until `MSET 0``.
+    pub fn message(&self, mass: &str) -> String {
+        let six = |x: f64| format!("{x:.5e}").parse().unwrap_or(x).to_string();
+        let name = |p: Parameter| String::from_utf8_lossy(&p.name()).trim_end().to_string();
+        let parts = self.parameters.iter();
+        let run = parts
+            .clone()
+            .map(|&(p, a, _)| format!("{} {}", name(p), six(a)));
+        format!(
+            "run case {} has {}, not {mass}'s {}; AVL 3.52 uses the run case's until `MSET 0`",
+            self.case,
+            listed(run),
+            listed(parts.map(|&(_, _, b)| six(b))),
+        )
     }
 }
 

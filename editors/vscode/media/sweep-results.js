@@ -49,9 +49,9 @@ export function readResults(text) {
   return { header, rows };
 }
 
-/** A cell's value, or NaN for an empty one or a text. */
+/** A cell's value, or NaN for an empty one or a text; the program writes `inf` and `-inf` (T3866, T3867). */
 function valueOf(cell) {
-  return cell === "" ? NaN : Number(cell);
+  return cell === "" ? NaN : Number(cell.replace(/^(-?)inf$/, "$1Infinity"));
 }
 
 /** A cell as the table shows it: numbers to 6 digits, texts as they are. */
@@ -239,19 +239,27 @@ export function inputColumns(header, answer) {
   return same && paths.length > 0 && inputs < header.length - 1 ? { parameters: paths.length, inputs } : null;
 }
 
-/** T3542: `x` in the fewest digits that read back as it, without an exponent, as the program's CSV files have it. */
+/**
+ * T3542, T3866: `x` in the fewest digits that read back as it, as the program's
+ * CSV files have it (`csv_number`): with an exponent below 1e-5 and from 1e16 on.
+ */
 export function decimal(x) {
-  const [, sign, whole, part = "", power] = /^(-?)(\d)(?:\.(\d+))?e([-+]\d+)$/.exec(String(x)) ?? [];
-  if (whole === undefined) {
-    return Object.is(x, -0) ? "-0" : String(x);
+  const size = Math.abs(x);
+  if (size === Infinity) {
+    return x > 0 ? "inf" : "-inf";
   }
-  const [digits, places] = [whole + part, Number(power)];
-  return places < 0 ? `${sign}0.${"0".repeat(-places - 1)}${digits}` : `${sign}${digits.padEnd(places + 1, "0")}`;
+  if (Object.is(x, -0)) {
+    return "-0";
+  }
+  return size !== 0 && (size < 1e-5 || size >= 1e16) ? x.toExponential().replace("+", "") : String(x);
 }
 
 /** T3542: a table of {@link comparedTable} as the CSV that `volar compare --output` writes. */
-export const differencesCsv = ({ header, rows }) =>
-  [header, ...rows.map((r) => r.cells)].map((cells) => `${cells.join(",")}\n`).join("");
+export const differencesCsv = ({ header, rows }) => {
+  const last = header.length - 1;
+  const cell = (c, k) => (k === last || c === "" ? c : decimal(valueOf(c)));
+  return [header.join(","), ...rows.map((r) => r.cells.map(cell).join(","))].map((l) => `${l}\n`).join("");
+};
 
 /** T3518: two inputs are the same this close, as a share of the column's largest (`volar compare`'s INPUT_TOL). */
 const INPUT_TOL = 1e-9;
@@ -306,7 +314,7 @@ export function comparedTable(table, inputs, csv, other) {
     return refuse(`${name} has none of the same outputs`);
   }
   // T3542: as the program writes them: "NaN" where a number is no number, nothing where there is none.
-  const minus = (x, y) => (x === "" || y === "" ? "" : decimal(Number(x) - Number(y)));
+  const minus = (x, y) => (x === "" || y === "" ? "" : decimal(valueOf(x) - valueOf(y)));
   const rows = table.rows.map((r, i) => {
     const s = b.rows[i].cells;
     const theirs = s[b.header.length - 1];

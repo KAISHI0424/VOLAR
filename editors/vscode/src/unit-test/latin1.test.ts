@@ -37,6 +37,7 @@ test("T3194: the words", () => {
     latin1Note("plane.avl"),
     "VOLAR: plane.avl is not in UTF-8, so its accented letters show as \uFFFD, and saving it now would lose them. AVL and VOLAR read such a file as Latin-1.",
   );
+  assert.match(latin1Note("sub/Plane.POLARS"), /would lose them\. VOLAR reads such a file as Latin-1\.$/);
   assert.strictEqual(
     latin1Unsaved("plane.avl"),
     "VOLAR: undo the changes of plane.avl first (File: Revert File), then reopen it as Latin-1.",

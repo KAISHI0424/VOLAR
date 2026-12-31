@@ -825,6 +825,12 @@ impl Server {
                             uri,
                             (p.range.start.line, p.range.end.line),
                         ))
+                        // T3863: and the gravity and the density that it lacks.
+                        .chain(mass::not_set_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
                         .map(lsp_types::CodeActionOrCommand::CodeAction)
                         .collect()
                 }
@@ -866,6 +872,13 @@ impl Server {
                     ))
                     // T2539: and a unit AVL writes differently.
                     .chain(run::run_fix_unit(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
+                    // T3848: and what its modes need of the .mass file's.
+                    .chain(run::run_fill_from_mass(
                         doc.text(),
                         uri,
                         path.as_deref(),

@@ -1220,8 +1220,8 @@ pub enum SideFileWriteError {
     /// The section counts differ from the `.avl` file's.
     Sections,
     /// A surface with a polar whose name the reader would not find: an
-    /// earlier surface has the same name, or the name is empty, has a
-    /// `,`, starts with `#` or has spaces at either end.
+    /// earlier surface has the same name, or the name is empty, starts with
+    /// `#` or has spaces at either end.
     Surface {
         /// The file surface (from 0).
         surface: usize,
@@ -1296,9 +1296,9 @@ pub fn write_side_file_with_sweep(
             names: names.len(),
         });
     }
-    let plain = |n: &str| !n.is_empty() && n.trim() == n && !n.starts_with('#') && !n.contains(',');
+    let plain = |n: &str| !n.is_empty() && n.trim() == n && !n.starts_with('#');
     for (t, n) in names.iter().enumerate() {
-        if !plain(n) || n.contains(';') || names[..t].contains(n) {
+        if !plain(n) || n.contains([',', ';']) || names[..t].contains(n) {
             return Err(SideFileWriteError::FileName { table: t });
         }
     }
@@ -1433,7 +1433,7 @@ pub fn side_file_polars(
         error,
         message,
     };
-    let text = std::fs::read_to_string(path).map_err(|e| fail(None, e.to_string()))?;
+    let text = volar_io::text::read_polar_text(path).map_err(|e| fail(None, e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
     read_side_file(&text, &case.avl, dir).map_err(|e| fail(Some(e), String::new()))
 }
@@ -1449,7 +1449,7 @@ pub fn case_polars_swept(case: &volar_io::case::Case) -> Result<bool, CasePolars
     if !path.is_file() {
         return Ok(false);
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| CasePolarsError {
+    let text = volar_io::text::read_polar_text(&path).map_err(|e| CasePolarsError {
         path: path.clone(),
         error: None,
         message: e.to_string(),
@@ -2751,7 +2751,7 @@ impl PolarSession {
             sweep_cos: None,
         };
         // The file was read above.
-        let swept = std::fs::read_to_string(side).is_ok_and(|text| side_file_swept(&text));
+        let swept = volar_io::text::read_polar_text(side).is_ok_and(|text| side_file_swept(&text));
         Ok(if swept { session.swept(mesh) } else { session })
     }
 

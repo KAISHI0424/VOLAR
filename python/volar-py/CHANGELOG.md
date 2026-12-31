@@ -5,7 +5,8 @@
 New functions:
 
 - `volar.mass`: a mass file's total mass, center of gravity and inertia, and
-  with `apparent=True` the mass of the air that moves with the wings.
+  with `apparent=True` the mass of the air that moves with the wings. `not_set`
+  names a gravity or an air density that the file leaves out, which AVL takes as 1.
 - `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a
@@ -153,9 +154,12 @@ New options:
 - `volar.sweep_summary`, `volar.sweep_best` and `volar.sweep_first`:
   `where="Mach = 0.3"`, or a list of such conditions, keeps only the rows that
   fit, each with its number in the file.
+- Section polars: the side file and its tables may also be Latin-1, or start with
+  a UTF-8 byte order mark as Excel's "CSV UTF-8" does.
 - `volar.check`: `run` has `not_for_modes` when a run case that gives a mass or
   an inertia has no line for something else that the modes need, such as the
-  density.
+  density, and `other_mass` when no run case has the `.mass` file's mass and
+  inertias.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
@@ -200,7 +204,8 @@ Numbers that change:
 - `volar.sensitivities` by the Mach number, `Xref`, `Yref`, `Zref` or `CDp`
   were 0. They are the derivatives now.
 - The CSVs of a sweep write a number below 1e-5 as `4.14e-17`, not as
-  `0.0000000000000000414`. It is the same number.
+  `0.0000000000000000414`, and one of 1e16 or more as `1e300`, not as a one with
+  300 zeros. It is the same number.
 
 Messages:
 

@@ -102,6 +102,31 @@
             "$ref": "#/$defs/warning"
           }
         },
+        "not_set": {
+          "description": "Only when the file names its units and has no g or no rho line (T3858): AVL then takes 1 of those units",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "description": "The parameter that no line sets",
+                "enum": [
+                  "g",
+                  "rho"
+                ]
+              },
+              "message": {
+                "description": "The text's note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
         "mass": {
           "description": "The total mass, in the named mass unit (Munit times the sum of the file's lines)",
           "type": [

@@ -920,6 +920,75 @@ pub struct UnitMixup {
     pub si: &'static str,
 }
 
+/// T3863: quick fixes for a `g` or `rho` that no line of a file with named
+/// units sets ([`volar_io::mass::MassFile::not_set`]), when their note is
+/// between lines `first` and `last`: a line after the last parameter's with
+/// the earth's gravity or the air's density at sea level in the file's units.
+/// None for a unit whose size isn't known.
+pub fn not_set_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let row = first_parameter(text).saturating_sub(1) as u32;
+    let lines = lsp_lines(text);
+    let is_parameter = |line: &&str| matches!(mass_role(line), MassRole::Parameter(_));
+    let Some(at) = lines.iter().rposition(is_parameter) else {
+        return Vec::new();
+    };
+    if row < first || row > last {
+        return Vec::new();
+    }
+    let file = parsed(text);
+    let length = si_factor(&file.length_unit.unit, "m");
+    let mass = si_factor(&file.mass_unit.unit, "kg");
+    let time = si_factor(&file.time_unit.unit, "s");
+    let end = Position::new(at as u32, utf16_column(lines[at], lines[at].len()));
+    let line_end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let units = file.derived_units();
+    (file.not_set().into_iter())
+        .filter_map(|(name, _)| {
+            let (value, unit, of) = if name == "g" {
+                let one = length? / time?.powi(2);
+                (
+                    9.80665 / one,
+                    &units.acceleration.unit,
+                    "the earth's gravity",
+                )
+            } else {
+                let one = mass? / length?.powi(3);
+                (1.225 / one, &units.density.unit, "air at sea level")
+            };
+            let line = format!("{name} = {} {unit}", short_number(value));
+            Some(lsp_types::CodeAction {
+                title: format!("Write {line} ({of})"),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(
+                        std::iter::once((
+                            uri.clone(),
+                            vec![lsp_types::TextEdit::new(
+                                Range::new(end, end),
+                                format!("{line_end}{line}"),
+                            )],
+                        ))
+                        .collect(),
+                    ),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// T3858: the 1-based line of the file's first `name = value`; 0 for none.
+pub fn first_parameter(text: &str) -> usize {
+    (lsp_lines(text).into_iter())
+        .position(|line| matches!(mass_role(line), MassRole::Parameter(_)))
+        .map_or(0, |row| row + 1)
+}
+
 /// T2536: every [`UnitMixup`] of the file.
 pub fn unit_mixups(text: &str) -> Vec<UnitMixup> {
     let mut out = Vec::new();

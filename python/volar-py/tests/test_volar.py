@@ -413,6 +413,28 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
     assert any(clamped)
 
 
+def test_polars_in_other_encodings(tmp_path):
+    """T3850: a side file or a table in Latin-1, or with a UTF-8 byte order
+    mark, is read as the plain one."""
+    shutil.copy(RUNS / "plane.avl", tmp_path)
+    shutil.copy(RUNS / "plane.run", tmp_path)
+    shutil.copy(RUNS / "plane.mass", tmp_path)
+    side, table = tmp_path / "plane.polars", tmp_path / "p.csv"
+    lines = "WING, 1, p.csv\nWING, 2, p.csv\n"
+    rows = "re,mach,alpha,cl,cd,cm\n"
+    rows += "".join(f"{re},0,-9,-0.9,0.02,0\n{re},0,12,1.2,0.03,0\n" for re in ["1e3", "1e8"])
+    solved = []
+    for encoding, note in [("ascii", ""), ("latin-1", "# gr\u00f6\u00dfte\n"), ("utf-8-sig", "# gr\u00f6\u00dfte\n")]:
+        side.write_bytes((note + lines).encode(encoding))
+        table.write_bytes((note + rows).encode(encoding))
+        solved.append(volar.solve(tmp_path / "plane.avl", polars=side)["totals"])
+    assert solved[0] == solved[1] == solved[2]
+    assert solved[0]["CD"] > volar.solve(tmp_path / "plane.avl")["totals"]["CD"] + 0.005
+    table.write_text(rows, encoding="utf-16")
+    with pytest.raises(ValueError, match="the file is UTF-16 text: save it as UTF-8"):
+        volar.solve(tmp_path / "plane.avl", polars=side)
+
+
 def test_swept_polars_say_so(tmp_path):
     """T2670: `swept` in every dict solved with `polars=` is the program's:
     true with the side file's `swept` line, and the solve is then the
@@ -2619,6 +2641,17 @@ def test_check_reads_the_run_file(tmp_path, monkeypatch):
     }
     cli = subprocess.run([VOLAR, "check", "--json", "bd.avl"], check=True, capture_output=True).stdout
     assert run == json.loads(cli)["run"]
+    # T3855: the mass file has another mass than every run case.
+    path.write_text(text)
+    pathlib.Path("bd.mass").write_text("Munit = 1 kg\n1 0 0 0 9 9 9\n")
+    run = volar.check("bd.avl")["run"]
+    other = run.pop("other_mass")
+    assert run == want and (other["line"], other["case"]) == (header, 1)
+    assert other["parameters"].keys() == {"mass", "Ixx", "Iyy", "Izz"}
+    assert other["mass_file"] == {"mass": 1.0, "Ixx": 9.0, "Iyy": 9.0, "Izz": 9.0}
+    assert other["message"].endswith(
+        "not bd.mass's 1, 9, 9 and 9; AVL 3.52 uses the run case's until `MSET 0`"
+    )
     path.write_text(" Run case  1:  a\n Mach = x\n")
     run = volar.check("bd.avl")["run"]
     assert (run["cases"], run["left_out"], run["error"]["line"]) == (0, [], 2)
@@ -2644,12 +2677,13 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
+        (loaded["properties"]["run"]["properties"]["other_mass"], "_OtherMass"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    some = {"error", "not_for_modes"}
+    some = {"error", "not_for_modes", "other_mass"}
     assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
     assert set(run["properties"]) == set(run["required"]) | some
 
@@ -2769,6 +2803,7 @@ def test_mass_stubs_follow_the_schema():
     loaded = follows(schema["loaded"], "_Mass")
     follows(loaded["warnings"]["items"], "_FileWarning")
     follows(loaded["inertia"], "_MassInertia")
+    follows(loaded["not_set"]["items"], "_NotSet")
     for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
         for q in follows(loaded[key], stub).values():
             follows(q, "_MassQuantity")
@@ -5446,6 +5481,14 @@ def test_read_csv_gives_the_columns_back(tmp_path):
                     assert np.array_equal(column, table[name], equal_nan=True), name
         volar.write_csv(got, tmp_path / "again.csv", force=True)
         assert (tmp_path / "again.csv").read_bytes() == file.read_bytes()
+    # T3579: from 1e16 on with an exponent, as a grid's file has them; the older ones with all digits read too.
+    large = "alpha,e,CL,error\n0,1e300,-1.5e16,\n1,inf,NaN,\n"
+    for text in [large, large.replace("1e300", "1" + "0" * 300)]:
+        table = volar.read_csv(text=text)
+        assert table["e"].tolist() == [1e300, float("inf")] and table["CL"][0] == -1.5e16 and np.isnan(table["CL"][1])
+        volar.write_csv(table, tmp_path / "large.csv", force=True)
+        assert (tmp_path / "large.csv").read_text() == large
+    text = file.read_bytes().decode()
     # A CRLF file, as a spreadsheet saves it, reads the same.
     crlf = volar.read_csv(text=text.replace("\n", "\r\n"))
     assert crlf["error"] == swept["error"] and crlf["CL"].tolist() == swept["CL"].tolist()

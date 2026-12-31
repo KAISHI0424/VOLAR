@@ -664,6 +664,23 @@ fn run_cases_snapshots() {
     }
 }
 
+/// T3860: no test's end removes a state file. A test's thread that ends
+/// removes the temporary files named `volar...PID-THREAD`
+/// ([`volar_testdata::test_id`]), and state file 4 was named as thread 4's.
+#[test]
+fn a_tests_end_leaves_the_state_files() {
+    let files: Vec<_> = (0..100)
+        .map(|_| volar_lsp::run::StateFile::new(&json!({})).unwrap())
+        .collect();
+    let ids: Vec<String> = (0..100)
+        .map(|_| std::thread::spawn(volar_testdata::test_id).join().unwrap())
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+    for f in &files {
+        assert!(f.path().is_file(), "{}", f.path().display());
+    }
+}
+
 /// T1662: the trim's JSON goes to `volar derivs` as `--state-from FILE`:
 /// the file holds the answer exactly, each state file is new, and dropping
 /// it removes the file.

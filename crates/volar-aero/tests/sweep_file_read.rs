@@ -222,3 +222,21 @@ fn bad_texts_are_refused_with_their_line() {
         "line 2: 1 fields, expected 3"
     );
 }
+
+/// T3579: numbers from 1e16 on have an exponent, and these, the infinities and
+/// `NaN` read back; a file with all the digits, as older ones have them, too.
+#[test]
+fn very_large_numbers_read_back() {
+    let text = "alpha,e,CL,error\n0,1e300,-1.5e16,\n1,inf,NaN,\n2,-inf,9999999999999998,\n";
+    let t = round_trip(&text.replace("NaN", "0"));
+    assert_eq!(t.rows[0].result, Ok(vec![1e300, -1.5e16]));
+    let t = read_sweep_file_csv(text).unwrap();
+    assert_eq!(write(&t), text);
+    let nan = t.rows[1].result.as_ref().unwrap();
+    assert!(nan[0] == f64::INFINITY && nan[1].is_nan());
+    let old = text
+        .replace("1e300", &format!("{}", 1e300))
+        .replace("-1.5e16", "-15000000000000000");
+    assert!(old.len() > 300);
+    assert_eq!(write(&read_sweep_file_csv(&old).unwrap()), text);
+}

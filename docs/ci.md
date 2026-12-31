@@ -127,6 +127,43 @@ most of its 288 programs have one long test, so with cargo, one program after
 the other, the processors waited. The same 1778 tests take 9 minutes, not 20.
 Python's tests, which followed `cli`, now run beside it.
 
+## On a processor without FMA
+
+glibc has several versions of `sin`, `atan`, `exp` and `pow`, and takes the one that
+the processor is made for. Those for a processor with FMA (most PCs since 2013,
+and GitHub's) round the last bit differently in places, so a test that holds AVL's
+numbers bit for bit holds that version's. T2946 ran every test once with the plain
+version, on December 31, 2026:
+
+```bash
+GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX python3 tools/run_tests_apart.py --cargo --release --workspace
+```
+
+Of 5159 tests 24 fail, each at the last digits or at what follows from them:
+
+| File | Tests | What it holds |
+|---|---|---|
+| `volar-geom/tests/section_place_port.rs` | `matches_avl_makesurf_placement` | AVL's sections as placed on a surface |
+| `volar-geom/tests/strips_port.rs` | `every_image_strip_matches_avl`, `every_sample_strip_matches_avl` | AVL's strips |
+| `volar-geom/tests/normals_port.rs` | `every_deflected_design_normal_matches_avl`, `every_normal_derivative_matches_avl`, `every_vortex_normal_matches_avl`, `mesh_design_deflections_match_avl` | AVL's normals and their derivatives |
+| `volar-geom/tests/mesh_assembly.rs` | `every_sample_matches_avls_arrays` | AVL's arrays of a whole mesh |
+| `volar-geom/tests/geometry_json.rs` | `every_samples_json_carries_avls_arrays` | the same in the geometry's JSON |
+| `volar-geom/tests/apparent_mass.rs` | `apparent_mass_equals_avls_appget` | AVL's apparent mass |
+| `volar-lsp/tests/geometry.rs` | `every_samples_items_match_avls_arrays` | AVL's arrays in the 3D view's answer |
+| `volar-aero/tests/cpoml_text.rs` | `every_recorded_file_line_by_line` | the 16 digits of AVL's `cpoml.dat` |
+| `volar-aero/tests/mode_nc.rs` | `bodies_follow_the_session_setup` | which run cases have two real modes in the other order |
+| `volar-aero/tests/run_list.rs` | `every_reference_table_byte_for_byte` | how many lines of a table are AVL's byte for byte (60 now, 58 pinned) |
+| `volar-aero/tests/fast_path_bound.rs` | `measured_rows_are_the_pages` | the round-off table of docs/sweeps.md |
+| `volar-cli/tests/modes_order.rs` | `eispack_order_on_the_samples_with_a_body` | which run cases have two real modes in the other order |
+| `volar-cli/tests/replay.rs` | `every_recorded_session_matches_or_is_known`, `swapped_real_modes_stop_the_check` | the same in the recorded sessions |
+| `volar-cli/tests/lsp_run.rs` | `derivatives_are_volar_derivs_json_and_the_panel_fixtures`, `modes_are_volar_modes_json_and_the_panel_fixture`, `modes_at_an_aft_cg_are_the_panel_fixture`, `shear_is_volar_shears_and_the_panel_fixture`, `trim_convergence_is_volar_trims_and_the_panel_fixture` | committed answers with every digit |
+| `volar-cli/tests/plot_inputs.rs` | `the_plots_inputs_are_what_volar_gives` | a center of pressure that is round-off over round-off |
+
+The numbers are as good as the others: with musl's math library, which rounds
+differently too, the same tests allow 1e-12 of an array's peak and pass. So these
+failures on an old computer, or in a virtual machine that hides FMA, are no error of
+VOLAR's. A new test that fails there and not here belongs in the table.
+
 ## What the extension's package weighs
 
 `scripts/check-vsix.mjs` refuses a `.vsix` whose files, the two programs left

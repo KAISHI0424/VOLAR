@@ -689,8 +689,9 @@ impl StateFile {
     pub(crate) fn with_text(text: &str) -> std::io::Result<StateFile> {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // T3860: not `PID-N`, which names the files of the tests' thread N.
         let path =
-            std::env::temp_dir().join(format!("volar-lsp-trim-{}-{n}.json", std::process::id()));
+            std::env::temp_dir().join(format!("volar-lsp-trim-{}_{n}.json", std::process::id()));
         // As in [`Unsaved::of`].
         let file = StateFile { path };
         std::fs::write(&file.path, text)?;
@@ -3291,7 +3292,6 @@ pub(crate) fn fill_left_out(
     (file, mass): (&volar_io::avl::AvlFile, &Path),
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
-    use volar_io::run::lines::{RunLine, RunLines};
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, left_out, read_run_bytes};
     use volar_io::run::tables::UnitNames;
@@ -3302,6 +3302,30 @@ pub(crate) fn fill_left_out(
     let case = left_out(&bytes, &names, &report, &file.header)
         .into_iter()
         .find(|c| c.line == line as usize + 1)?;
+    let units = volar_io::mass::read_mass_file(mass)
+        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    Some(add_parameters(
+        text,
+        uri,
+        line,
+        &case.parameters,
+        &units,
+        "the .avl file",
+    ))
+}
+
+/// The quick fix "Add ... from `source`" that writes `parameters` after the
+/// last parameter line of the run case with its header on `line` (or its last
+/// constraint line, a blank line between).
+fn add_parameters(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+    parameters: &[(volar_io::run::tables::Parameter, f64)],
+    units: &volar_io::run::tables::UnitNames,
+    source: &str,
+) -> lsp_types::CodeAction {
+    use volar_io::run::lines::{RunLine, RunLines};
     // The line to write them after.
     let lines = crate::layout::lsp_lines(text);
     let mut state = RunLines::new();
@@ -3317,31 +3341,29 @@ pub(crate) fn fill_left_out(
     }
     let after = parameter.or(constraint).unwrap_or(line as usize);
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let units = volar_io::mass::read_mass_file(mass)
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     let mut new = String::new();
     if parameter.is_none() {
         new.push_str(eol);
     }
-    for (p, value) in &case.parameters {
+    for (p, value) in parameters {
         let name = p.name();
         let l = format!(
             " {}={:>14} {}",
             String::from_utf8_lossy(&name),
             value.to_string(),
-            p.unit(&units),
+            p.unit(units),
         );
         new.push_str(eol);
         new.push_str(l.trim_end());
     }
     let end = lsp_types::Position::new(after as u32, lines[after].encode_utf16().count() as u32);
-    let title = match &case.parameters[..] {
+    let title = match parameters {
         [(p, value)] => format!(
-            "Add {} = {value} from the .avl file",
+            "Add {} = {value} from {source}",
             String::from_utf8_lossy(&p.name()).trim_end()
         ),
         several => format!(
-            "Add {} from the .avl file",
+            "Add {} from {source}",
             volar_io::run::read::listed(
                 several
                     .iter()
@@ -3349,7 +3371,7 @@ pub(crate) fn fill_left_out(
             )
         ),
     };
-    Some(lsp_types::CodeAction {
+    lsp_types::CodeAction {
         title,
         kind: Some(lsp_types::CodeActionKind::QUICKFIX),
         edit: Some(lsp_types::WorkspaceEdit {
@@ -3366,7 +3388,50 @@ pub(crate) fn fill_left_out(
             ..Default::default()
         }),
         ..Default::default()
-    })
+    }
+}
+
+/// T3848: a quick fix on the header of a run case that lacks a value its
+/// modes need (T3842): write those that the `.mass` file beside it has, with
+/// the numbers `MSET` gives a case: the density, the gravity, the mass, the
+/// inertias and, with one of these, its products of inertia that aren't zero,
+/// each only when that file really gives it. A speed has no source.
+pub fn run_fill_from_mass(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::mass::given_by;
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, not_for_modes, parameters_given, read_run_bytes};
+    use volar_io::run::tables::{Parameter as P, UnitNames};
+    let path = path?;
+    let model = model_beside(path)?;
+    let beside = volar_io::case::companion_path(path, "mass");
+    let mass = volar_io::mass::read_mass_file(&beside).ok()?;
+    let controls = model.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
+    let case = not_for_modes(&bytes, &names, &report)
+        .into_iter()
+        .find(|c| c.line == line as usize + 1)?;
+    let given = parameters_given(&bytes, &names, &report, case.case);
+    let given = given.get(case.case - 1)?;
+    let inertias = [P::Ixx, P::Iyy, P::Izz];
+    let mut parameters = given_by(&mass, &case.parameters);
+    if case.parameters.iter().any(|p| inertias.contains(p)) {
+        let products = given_by(&mass, &[P::Ixy, P::Iyz, P::Izx]).into_iter();
+        parameters.extend(products.filter(|(p, v)| !given[p.index() - 1] && *v != 0.0));
+    }
+    if parameters.is_empty() {
+        return None;
+    }
+    let source = beside.file_name()?.to_string_lossy();
+    let units = UnitNames::from_mass(&mass);
+    let action = add_parameters(text, uri, line, &parameters, &units, &source);
+    Some(action)
 }
 
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check
@@ -3427,11 +3492,25 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             }),
     );
     // T3842: what a case with a mass lacks for `volar modes`.
-    out.extend(
-        not_for_modes(&bytes, &names, &report).iter().map(|c| {
-            crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
-        }),
-    );
+    let beside = volar_io::case::companion_path(path, "mass");
+    let mass = volar_io::mass::read_mass_file(&beside).ok();
+    let mass_name = beside.file_name().unwrap_or_default().to_string_lossy();
+    let mass = mass.as_ref().map(|m| (&*mass_name, m));
+    out.extend(not_for_modes(&bytes, &names, &report).iter().map(|c| {
+        crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
+    }));
+    // T3855: that no case has the masses of the .mass file.
+    if let Some((name, mass)) = mass
+        && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, mass)
+    {
+        let message = c.message(name);
+        out.push(crate::diagnostics::line_diagnostic(
+            text,
+            c.line,
+            S::INFORMATION,
+            &message,
+        ));
+    }
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));
     out
@@ -3483,6 +3562,11 @@ fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnos
     }
     out
 }
+
+/// T3849: the command that has the editor read a file, its one argument the
+/// URI, as Latin-1, and its title.
+pub const REOPEN_COMMAND: &str = "volar.reopenAsLatin1";
+const REOPEN_TITLE: &str = "Reopen as Latin-1";
 
 /// T3847: the command of [`run_save_as_utf8`]'s action, which the editor
 /// runs: its one argument is the URI of the file to save as UTF-8.
@@ -3543,7 +3627,8 @@ pub fn run_save_as_utf8(
 /// distance at most 2, up to 3 of them) of AVL's variables or constraints
 /// and the controls of the `.avl` beside it, padded to the old name's
 /// width so the `->` and `=` stay in their columns. Preferred when only
-/// one is that near.
+/// one is that near. T3849: a name with letters lost, because the editor
+/// shows a Latin-1 file as UTF-8, gets "Reopen as Latin-1" instead.
 pub fn run_name_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -3555,6 +3640,7 @@ pub fn run_name_fixes(
         return Vec::new();
     };
     let marks = run_diagnostics(text, Some(path));
+    let lost = std::fs::read(path).is_ok_and(|disk| volar_io::text::decode(&disk).latin1);
     let controls = run_control_names(&volar_io::case::companion_path(path, "avl"));
     let lines = crate::layout::lsp_lines(text);
     let mut out = Vec::new();
@@ -3585,6 +3671,23 @@ pub fn run_name_fixes(
         let segment = &line[from..to];
         let name = segment.trim();
         if name.is_empty() {
+            continue;
+        }
+        // T3849: letters the editor could not read, not a wrong name. A change
+        // of one would be saved with the others lost.
+        if lost && name.contains('\u{fffd}') {
+            out.push(lsp_types::CodeAction {
+                title: REOPEN_TITLE.to_string(),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![mark.clone()]),
+                is_preferred: Some(true),
+                command: Some(lsp_types::Command {
+                    title: REOPEN_TITLE.to_string(),
+                    command: REOPEN_COMMAND.to_string(),
+                    arguments: Some(vec![serde_json::json!(uri)]),
+                }),
+                ..lsp_types::CodeAction::default()
+            });
             continue;
         }
         let start = from + (segment.len() - segment.trim_start().len());

@@ -439,10 +439,18 @@ function showStrongest() {
 let summary = null;
 
 // T2702: what "Reaches" asked last and the answer, kept across redraws.
-let reach = { column: null, value: "", per: null, reply: null, of: [] };
+// `asked` counts the questions: an answer to an older one is dropped (T3856).
+// `out`, until the last one is answered (T3857).
+let reach = { column: null, value: "", per: null, reply: null, of: [], asked: 0, out: false };
 
 // T2621: what "Where is ... least" asked last and the answer, as `reach`.
-let best = { column: null, greatest: false, per: null, reply: null, of: [] };
+let best = { column: null, greatest: false, per: null, reply: null, of: [], asked: 0, out: false };
+
+/** T3857: whether `asked` has an answer, or one on its way, that a changed CSV or filter makes old. */
+const isAsked = (asked) => asked.out || asked.reply !== null;
+
+/** T3857: the question `asked` of a CSV that is not shown any more: its lists stay, an answer on its way is dropped. */
+const forgotten = (asked) => ({ ...asked, reply: null, out: false, asked: asked.asked + (asked.out ? 1 : 0) });
 
 // T3825: the conditions of the results' filter, among whose rows both look
 // (filteredResults' `where`).
@@ -459,7 +467,7 @@ function filterKeeps(where) {
   // T3825, a second late: the answers are of the rows before until then.
   askAgain = setTimeout(() => {
     for (const [asked, ask] of [[reach, askReach], [best, askBest]]) {
-      if (asked.reply !== null) {
+      if (isAsked(asked)) {
         ask();
       }
     }
@@ -534,16 +542,23 @@ function bestLine(reply) {
 
 function askReach() {
   const asked = { column: reach.column, value: reach.value, per: reach.per || null };
-  vscode.postMessage({ type: "first", ...asked, where: kept ?? [], of: kept });
+  reach.asked += 1;
+  reach.out = true;
+  vscode.postMessage({ type: "first", ...asked, where: kept ?? [], of: kept, asked: reach.asked });
 }
 
 function askBest() {
   const asked = { column: best.column, greatest: best.greatest, per: best.per || null };
-  vscode.postMessage({ type: "best", ...asked, where: kept ?? [], of: kept });
+  best.asked += 1;
+  best.out = true;
+  vscode.postMessage({ type: "best", ...asked, where: kept ?? [], of: kept, asked: best.asked });
 }
 
-/** A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row. */
-function showLines(cls, lines, csv) {
+/**
+ * A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row;
+ * `again` when a redrawn page shows the last one once more.
+ */
+function showLines(cls, lines, csv, again) {
   document.querySelector(`#summary .${cls}`)?.replaceChildren(...lines.map((l) => l.row === null || csv === null
     ? el("p", {}, l.text)
     : el("p", {}, l.text, " ", el("button", {
@@ -551,19 +566,20 @@ function showLines(cls, lines, csv) {
       title: `Open the CSV at row ${l.row}`,
       onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
     }, "Open row"))));
-  vscode.postMessage({ type: cls, lines: lines.map((l) => l.text) });
+  const { asked } = cls === "reached" ? reach : best;
+  vscode.postMessage({ type: cls, lines: lines.map((l) => l.text), again, asked });
 }
 
-function showReach(reply) {
+function showReach(reply, again = false) {
   reach.reply = reply;
   replot();
-  showLines("reached", [...reachLines(reply), ...ofRows(reach)], summaryCsv(reply));
+  showLines("reached", [...reachLines(reply), ...ofRows(reach)], summaryCsv(reply), again);
 }
 
-function showBest(reply) {
+function showBest(reply, again = false) {
   best.reply = reply;
   replot();
-  showLines("best-rows", [...bestLines(reply, answer), ...ofRows(best)], summaryCsv(reply));
+  showLines("best-rows", [...bestLines(reply, answer), ...ofRows(best)], summaryCsv(reply), again);
 }
 
 // T1771: the summary of the CSV the sweep wrote.
@@ -645,10 +661,10 @@ function showSummary(reply) {
     box.append(wide(table), ...reachLine(reply), ...bestLine(reply));
     // An answer on an older CSV: ask again of this one.
     for (const [asked, show, ask] of [[reach, showReach, askReach], [best, showBest, askBest]]) {
-      if (asked.reply !== null && redrawn) {
-        show(asked.reply);
-      } else if (asked.reply !== null) {
+      if (!redrawn && isAsked(asked)) {
         ask();
+      } else if (asked.reply !== null) {
+        show(asked.reply, true);
       }
     }
   }
@@ -672,7 +688,7 @@ function markdownButton(table, what, text) {
 // T1617: the last results answer and the csv key it was taken for, the
 // table's order and the plotted columns' names, kept across redraws.
 let results = null;
-let sort = null;
+let sort = null; // T3865: with the column's `name`, as another CSV may have it elsewhere.
 let plotted = { across: null, up: null };
 /** T3536: whether a compared sweep's plot has both sweeps' own lines instead of their difference. */
 let both = false;
@@ -873,6 +889,10 @@ function showResults(reply, other = null) {
   if (note !== "") {
     box.append(el("p", { class: "plot-note" }, note));
   }
+  if (sort !== null && sort.column >= 0) {
+    const column = table.header.indexOf(sort.name);
+    sort = column < 0 ? null : { ...sort, column };
+  }
   const rows = sortedRows(table.rows, sort);
   const every = { header: table.header, rows: rows.map((r) => r.cells) };
   head.append(" ", el("button", {
@@ -911,7 +931,8 @@ function showResults(reply, other = null) {
       class: "sort",
       title: `Sort by ${k < 0 ? "row" : text}`,
       onclick: () => {
-        sort = nextSort(sort, k);
+        const next = nextSort(sort, k);
+        sort = next === null ? null : { ...next, name: k < 0 ? null : table.header[k] };
         showResults(reply, other);
         document.querySelectorAll("#results button.sort")[k + 1]?.focus();
       },
@@ -1047,7 +1068,8 @@ function draw() {
     showSummary(summary.reply);
   } else {
     summary = null;
-    reach = { ...reach, reply: null };
+    reach = forgotten(reach);
+    best = forgotten(best);
   }
   // T1749: a preview of another sweep is dropped; the same one stays.
   if (preview !== null && keepPreview(preview.key, answer)) {
@@ -1100,8 +1122,11 @@ window.addEventListener("message", (e) => {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();
   } else if (m.type === "first") {
-    reach.of = m.of;
-    showReach(m.reply);
+    if (m.asked === reach.asked) {
+      reach.of = m.of;
+      reach.out = false;
+      showReach(m.reply);
+    }
   } else if (m.type === "ask-first") {
     // For the tests.
     for (const key of ["column", "value", "per"]) {
@@ -1112,8 +1137,11 @@ window.addEventListener("message", (e) => {
     }
     document.querySelector("#summary .reaches button").click();
   } else if (m.type === "best") {
-    best.of = m.of;
-    showBest(m.reply);
+    if (m.asked === best.asked) {
+      best.of = m.of;
+      best.out = false;
+      showBest(m.reply);
+    }
   } else if (m.type === "ask-best") {
     // For the tests.
     for (const key of ["column", "end", "per"]) {

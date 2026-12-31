@@ -59,7 +59,7 @@ import { CaseRunner, openForServer } from "./commands/run";
 import { compareOptions, optionsOf } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
-import { LATIN1, REOPEN, UTF8, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
+import { LATIN1, REOPEN, REOPEN_COMMAND, UTF8, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -598,6 +598,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     }),
   );
+  // T3849: volar-lsp's quick fix for a name whose letters are lost.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(REOPEN_COMMAND, async (uri: string) =>
+      latin1.reopen(await vscode.workspace.openTextDocument(vscode.Uri.parse(uri))),
+    ),
+  );
   // T3847: volar-lsp's quick fix for a model and a run case file in different encodings.
   context.subscriptions.push(
     vscode.commands.registerCommand(SAVE_UTF8_COMMAND, (uri: string) =>
@@ -779,7 +785,8 @@ function openLatin1(uri: vscode.Uri, encoding = LATIN1): Thenable<vscode.TextDoc
 /** T3194: says when an AVL file's accented letters are shown wrong, once per file, and offers to read it as Latin-1. */
 function noteLatin1(context: vscode.ExtensionContext): Latin1Notes {
   const noted = new Set<string>();
-  const languages: readonly string[] = [LANGUAGE_IDS.configuration, LANGUAGE_IDS.mass, LANGUAGE_IDS.run];
+  const ids = LANGUAGE_IDS;
+  const languages: readonly string[] = [ids.configuration, ids.mass, ids.run, ids.polars];
   const reopen = async (document: vscode.TextDocument): Promise<boolean> => {
     if (document.isDirty) {
       void vscode.window.showWarningMessage(latin1Unsaved(vscode.workspace.asRelativePath(document.uri)));

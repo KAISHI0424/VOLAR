@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 use volar_aero::sweep::{SweepFileTable, read_sweep_file_csv};
+use volar_io::text::csv_number;
 
 use crate::compare::{change, list, number, same, text_of};
 
@@ -188,12 +189,12 @@ pub fn differences_csv(
     out.push_str("error\n");
     for (r, s) in a.rows.iter().zip(&b.rows) {
         for x in &r.values {
-            let _ = write!(out, "{x},");
+            out.push_str(&(csv_number(*x) + ","));
         }
         let error = match (&r.result, &s.result) {
             (Ok(x), Ok(y)) => {
                 for &(j, k) in &places {
-                    let _ = write!(out, "{},", x[j] - y[k]);
+                    out.push_str(&(csv_number(x[j] - y[k]) + ","));
                 }
                 String::new()
             }

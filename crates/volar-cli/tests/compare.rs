@@ -34,7 +34,7 @@ use std::process::Output;
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_aero::sweep::read_sweep_file_csv;
-use volar_testdata::runs_dir;
+use volar_testdata::{runs_dir, workspace_root};
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
     Command::cargo_bin("volar")
@@ -921,6 +921,19 @@ fn the_differences_as_a_table() {
         0.02 - 0.0125
     );
     assert_eq!(read("d.csv"), want);
+    // T3866: numbers of any size as `csv_number` has them; the sweep editor
+    // writes the same file (sweep-results.test.ts).
+    let numbers = workspace_root().join("tests/data/compare-numbers");
+    for name in ["a", "b"] {
+        let text = std::fs::read_to_string(numbers.join(format!("{name}.csv"))).unwrap();
+        write(&format!("{name}-numbers.csv"), &text);
+    }
+    compared(
+        &dir,
+        &["a-numbers.csv", "b-numbers.csv", "--output", "numbers.csv"],
+    );
+    let theirs = std::fs::read_to_string(numbers.join("a-minus-b.csv")).unwrap();
+    assert_eq!(read("numbers.csv"), theirs);
     // The programs that read such a table read this one.
     let table = read_sweep_file_csv(&read("d.csv")).unwrap();
     assert_eq!((table.parameters.len(), table.outputs.len()), (2, 3));

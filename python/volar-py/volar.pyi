@@ -870,12 +870,22 @@ class _NotForModes(TypedDict):
     message: str
     parameters: list[str]
 
+# parameters: the run case's values that differ, mass_file: that file's.
+class _OtherMass(TypedDict):
+    line: int
+    case: int
+    message: str
+    parameters: dict[str, float]
+    mass_file: dict[str, float]
+
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
     error: _CheckWarning
     # Only when a case with a mass or an inertia lacks another value that
     # volar modes needs.
     not_for_modes: list[_NotForModes]
+    # Only when no run case has the .mass file's mass and inertias.
+    other_mass: _OtherMass
 
 class _CheckBase(TypedDict):
     file: str
@@ -962,7 +972,13 @@ class _MassBase(TypedDict):
     latin1: bool
     warnings: list[_FileWarning]
 
+class _NotSet(TypedDict):
+    name: Literal["g", "rho"]
+    message: str
+
 class _Mass(_MassBase, total=False):
+    # Only for a file that names its units and leaves one of them out.
+    not_set: list[_NotSet]
     # Only with apparent=True.
     apparent: _Apparent
 

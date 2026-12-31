@@ -623,6 +623,83 @@ fn a_model_in_another_encoding_has_no_name_fix() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3849: a Latin-1 run case file that the editor shows as UTF-8 has lost
+/// its accented letters: each marked name with one gets "Reopen as Latin-1"
+/// and no name, and a really wrong name keeps its fix.
+#[test]
+fn a_name_with_a_lost_letter_is_read_again() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-lost-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/accents/latin1");
+    for name in ["plane.avl", "rumpf.dat"] {
+        std::fs::copy(data.join(name), dir.join(name)).unwrap();
+    }
+    let run = dir.join("plane.run");
+    let uri = volar_lsp::diagnostics::path_to_uri(&run).unwrap();
+    let mut bytes = std::fs::read(data.join("plane.run")).unwrap();
+    let at = bytes.windows(7).position(|w| w == b" Ruder ").unwrap();
+    bytes.splice(at..at + 7, *b" Rudder");
+    std::fs::write(&run, &bytes).unwrap();
+    let fixes = |text: &str| -> Vec<(u32, String, Option<lsp_types::Command>)> {
+        volar_lsp::run::run_name_fixes(text, &uri, Some(&run), (0, 10000))
+            .into_iter()
+            .map(|f| {
+                let row = f.diagnostics.as_ref().unwrap()[0].range.start.line;
+                assert_eq!(f.edit.is_some(), f.command.is_none());
+                (row, f.title, f.command)
+            })
+            .collect()
+    };
+    // As the editor shows it, and with Windows' line ends.
+    let shown = String::from_utf8_lossy(&bytes).into_owned();
+    let row = |text: &str, name: &str| {
+        let row = text.lines().position(|l| l.trim_start().starts_with(name));
+        row.unwrap() as u32
+    };
+    for text in [
+        shown.clone(),
+        shown.replace("\r\n", "\n").replace('\n', "\r\n"),
+    ] {
+        let lost: Vec<u32> = (0..)
+            .zip(text.lines())
+            .filter(|(_, l)| l.split("->").next().unwrap().contains('\u{fffd}') && l.contains("->"))
+            .map(|(k, _)| k)
+            .collect();
+        assert!(!lost.is_empty());
+        let got = fixes(&text);
+        let again: Vec<u32> = got
+            .iter()
+            .filter(|(_, title, _)| title == "Reopen as Latin-1")
+            .map(|(row, _, command)| {
+                let c = command.as_ref().unwrap();
+                assert_eq!(c.command, "volar.reopenAsLatin1");
+                assert_eq!(c.arguments, Some(vec![serde_json::json!(uri)]));
+                *row
+            })
+            .collect();
+        assert_eq!(again, lost);
+        let others: Vec<(u32, &str)> = got
+            .iter()
+            .filter(|(_, _, command)| command.is_none())
+            .map(|(row, title, _)| (*row, title.as_str()))
+            .collect();
+        assert_eq!(others, [(row(&text, "Rudder"), "Change to `Ruder`")]);
+    }
+    // Read as Latin-1, only the wrong name is left.
+    let read = volar_lsp::diagnostics::file_text(&bytes);
+    let titles: Vec<String> = fixes(&read).into_iter().map(|f| f.1).collect();
+    assert_eq!(titles, ["Change to `Ruder`"]);
+    // A file in UTF-8 that holds that very character has a wrong name.
+    std::fs::write(&run, &shown).unwrap();
+    let titles: Vec<String> = fixes(&shown).into_iter().map(|f| f.1).collect();
+    assert!(
+        !titles.is_empty() && titles.iter().all(|t| t.starts_with("Change to ")),
+        "{titles:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3847: that mark's quick fix names the Latin-1 file of the two, the run
 /// case file or the model, on the mark's line alone; none where both are in
 /// one encoding.
@@ -2588,6 +2665,11 @@ fn differing_units_are_listed() {
         run_diagnostics(t, Some(p))
             .into_iter()
             .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+            // Not T3855's, of the supra samples.
+            .filter(|d| {
+                !d.message
+                    .ends_with("; AVL 3.52 uses the run case's until `MSET 0`")
+            })
             .collect()
     };
     for entry in std::fs::read_dir(runs()).unwrap() {
@@ -2865,9 +2947,234 @@ fn what_the_modes_lack_is_marked() {
         assert_eq!(
             d[0].message,
             "run case 2 has a mass or an inertia, but no density line, which `volar modes` needs \
-             too; AVL 3.52 takes 0 there"
+             too; AVL 3.52 takes 0 there; bd.mass gives density, which AVL's `MSET 0` writes into \
+             the run cases"
         );
     }
+}
+
+/// T3855: a run file whose masses are not the mass file's any more has an
+/// information mark on its first case, in `volar check`'s words.
+#[test]
+fn masses_that_are_not_the_mass_files() {
+    let marks = |name: &str, change: &dyn Fn(String) -> String| {
+        let path = runs().join(format!("{name}.run"));
+        let text = change(read(&path));
+        let all = volar_lsp::run::run_diagnostics(&text, Some(&path));
+        all.into_iter()
+            .filter(|d| d.message.contains(".mass's"))
+            .map(|d| (d.range.start.line, d.severity.unwrap(), d.message))
+            .collect::<Vec<_>>()
+    };
+    let end = "; AVL 3.52 uses the run case's until `MSET 0`";
+    let note = lsp_types::DiagnosticSeverity::INFORMATION;
+    assert_eq!(marks("plane", &|t| t), []);
+    assert_eq!(
+        marks("plane", &|t| t.replace("0.177300", "0.187300")),
+        [(
+            2,
+            note,
+            format!("run case 1 has mass 0.1873, not plane.mass's 0.1773{end}")
+        )]
+    );
+    let supra = marks("supra", &|t| t);
+    assert_eq!(supra.len(), 1);
+    assert!(
+        supra[0]
+            .2
+            .starts_with("run case 1 has mass 1.2502, Ixx 0.474178, ")
+    );
+}
+
+/// The text with the one insertion of `action`, and the action's title.
+fn inserted(t: &str, action: lsp_types::CodeAction) -> (String, String) {
+    let mut changes = action.edit.unwrap().changes.unwrap().into_values();
+    let edits = changes.next().unwrap();
+    assert_eq!((edits.len(), changes.next()), (1, None));
+    let (at, new) = (edits[0].range.start, &edits[0].new_text);
+    assert_eq!(edits[0].range.end, at);
+    let lines = t.split_inclusive('\n').take(at.line as usize);
+    let byte = lines.map(str::len).sum::<usize>() + at.character as usize;
+    (format!("{}{new}{}", &t[..byte], &t[byte..]), action.title)
+}
+
+/// T3848: on every sample with a mass file, the quick fix gives a case that
+/// has lost some of its lines the values AVL gave it after `MSET 0`
+/// (tests/data/mset), exactly those of the mass file.
+#[test]
+fn a_case_gets_its_missing_masses_from_the_mass_file() {
+    use volar_io::run::mass::{MassValues, put_mass};
+    use volar_io::run::read::{RunTables, read_run_bytes};
+    use volar_io::run::tables::Parameter as P;
+    use volar_lsp::run::{run_diagnostics, run_fill_from_mass};
+    let uri = "file:///x.run".parse().unwrap();
+    let mut with_products = 0;
+    let names = [
+        "b737", "bd", "bd2", "bdc", "plane", "supergee", "supra", "supra0", "suprad",
+    ];
+    for name in names {
+        let path = runs().join(format!("{name}.run"));
+        let recorded = read(&runs().join(format!("../../../tests/data/mset/runs__{name}__0.run")));
+        let recorded = recorded.replace("\r\n", "\n");
+        let model = volar_io::avl::parse_avl(&read(&path.with_extension("avl"))).unwrap();
+        let controls = model.control_name_bytes();
+        let table = |t: &str| {
+            let mut tables = RunTables::zeroed(controls.len());
+            let names = volar_io::run::names::RunNames::new(&controls);
+            let report = read_run_bytes(t.as_bytes(), &names, &mut tables);
+            assert!(report.error.is_none() && report.warnings.is_empty(), "{t}");
+            tables
+        };
+        let mass = volar_io::mass::read_mass_file(&path.with_extension("mass")).unwrap();
+        let mut exact = RunTables::zeroed(0);
+        put_mass(&mut exact, 1..=1, &MassValues::from_file(Some(&mass)));
+        let exact = exact.parval[0];
+        let avl = table(&recorded);
+        // The parameters that stay, and those that the fix then writes.
+        let products = [P::Ixy, P::Iyz, P::Izx].map(|p| (p, exact[p as usize] != 0.0));
+        for (gone, products) in [
+            (&[P::Density][..], false),
+            (&[P::Mass, P::Gravity], false),
+            (&[P::Iyy, P::Ixy, P::Iyz, P::Izx], true),
+            (
+                &[P::Density, P::Gravity, P::Mass, P::Ixx, P::Izz, P::Izx],
+                false,
+            ),
+        ]
+        .map(|(gone, all)| {
+            let inertia = [P::Ixx, P::Iyy, P::Izz].iter().any(|p| gone.contains(p));
+            let of = products
+                .into_iter()
+                .filter(|(p, there)| *there && gone.contains(p));
+            let of: Vec<P> = of.map(|(p, _)| p).filter(|_| inertia).collect();
+            with_products += usize::from(all && !of.is_empty());
+            (gone, of)
+        }) {
+            let label = |p: &P| String::from_utf8_lossy(&p.name()).trim_end().to_string();
+            let kept = |l: &&str| {
+                let key = l.split('=').next().unwrap().trim();
+                l.contains("->") || !gone.iter().any(|p| label(p) == key)
+            };
+            let cut: String = recorded.split_inclusive('\n').filter(kept).collect();
+            for eol in ["\n", "\r\n"] {
+                let cut = cut.replace('\n', eol);
+                let row = cut.lines().position(|l| l.contains("Run case")).unwrap() as u32;
+                let action = run_fill_from_mass(&cut, &uri, Some(&path), row).unwrap();
+                let (fixed, title) = inserted(&cut, action);
+                assert_eq!(fixed.matches('\n').count(), fixed.matches(eol).count());
+                let mut order: Vec<P> = P::ALL.into_iter().filter(|p| gone.contains(p)).collect();
+                order.retain(|p| !matches!(p, P::Ixy | P::Iyz | P::Izx) || products.contains(p));
+                for p in &order {
+                    assert!(title.contains(&label(p)), "{title}");
+                }
+                assert!(title.ends_with(&format!(" from {name}.mass")), "{title}");
+                let mark = "`volar modes` needs too";
+                let marks = run_diagnostics(&fixed, Some(&path));
+                assert!(
+                    marks
+                        .iter()
+                        .all(|d| d.range.start.line != row || !d.message.contains(mark)),
+                    "{name}: {marks:?}"
+                );
+                assert!(run_fill_from_mass(&fixed, &uri, Some(&path), row).is_none());
+                let got = table(&fixed);
+                for p in P::ALL {
+                    let (got, avl) = (got.parval[0][p as usize], avl.parval[0][p as usize]);
+                    if order.contains(&p) {
+                        assert_eq!(got, exact[p as usize], "{name} {p:?}");
+                    }
+                    // AVL writes six digits.
+                    assert!(
+                        (got - avl).abs() <= 5.001e-6 * avl.abs(),
+                        "{name} {p:?}: {got} {avl}"
+                    );
+                }
+                // The other cases stay as they are.
+                assert_eq!(got.parval[1..got.nrun], table(&cut).parval[1..got.nrun]);
+            }
+        }
+    }
+    assert!(with_products > 0);
+}
+
+/// T3848: what the fix is not offered for, and its text.
+#[test]
+fn what_the_mass_file_cannot_give() {
+    use volar_lsp::run::run_fill_from_mass;
+    let dir = std::env::temp_dir().join(format!("volar-t3848-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (path, uri) = (dir.join("m.run"), "file:///m.run".parse().unwrap());
+    let fix = |t: &str, row: u32| run_fill_from_mass(t, &uri, Some(&path), row);
+    let avl =
+        "t\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n1 1 4 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
+    std::fs::write(dir.join("m.avl"), avl).unwrap();
+    let t = " Run case  1:  a\n\n mass      =   2.00000\n Ixx       =   1.00000\n\n \
+             Run case  2:  b\n\n velocity  =   30.0000\n Ixx       =   1.00000\n Iyy       =   1.00000\n \
+             Izz       =   1.00000\n mass      =   1.00000\n density   =   1.00000\n";
+    // No mass file, one that gives none of these (AVL's defaults of 1 for g
+    // and rho are no values of it), and one without a mass.
+    assert!(fix(t, 0).is_none());
+    std::fs::write(dir.join("m.mass"), "Lunit = 1 m\n").unwrap();
+    assert!(fix(t, 0).is_none());
+    std::fs::write(dir.join("m.mass"), "Lunit = 1 m\ng = 9.81\nrho = 1.225\n").unwrap();
+    assert_eq!(
+        inserted(t, fix(t, 0).unwrap()).1,
+        "Add density and grav.acc. from m.mass"
+    );
+    std::fs::write(dir.join("m.mass"), "1 0 0 0 1 1 1\n").unwrap();
+    assert_eq!(
+        inserted(t, fix(t, 0).unwrap()).1,
+        "Add Iyy and Izz from m.mass"
+    );
+    let mass = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\ng = 9.81\nrho = 1.225\n3 0 0 0 0.5 0.25 0.75 0 0.125\n";
+    std::fs::write(dir.join("m.mass"), mass).unwrap();
+    // The speed stays missing; a product of inertia comes with a moment.
+    let (fixed, title) = inserted(t, fix(t, 0).unwrap());
+    assert_eq!(
+        title,
+        "Add density, grav.acc., Iyy, Izz and Izx from m.mass"
+    );
+    assert_eq!(
+        fixed,
+        t.replacen(
+            "1.00000\n\n",
+            "1.00000\n density   =         1.225 kg/m^3\n grav.acc. =          9.81 m/s^2\n \
+             Iyy       =          0.25 kg-m^2\n Izz       =          0.75 kg-m^2\n \
+             Izx       =        -0.125 kg-m^2\n\n",
+            1
+        )
+    );
+    let left = volar_lsp::run::run_diagnostics(&fixed, Some(&path));
+    assert!(
+        left.iter().any(|d| d.message.contains("no velocity line")),
+        "{left:?}"
+    );
+    assert!(fix(&fixed, 0).is_none());
+    // One value, on the second case's header alone.
+    let (_, title) = inserted(t, fix(t, 5).unwrap());
+    assert_eq!(title, "Add grav.acc. = 9.81 from m.mass");
+    for row in [1, 2, 3, 4, 6, 99] {
+        assert!(fix(t, row).is_none(), "{row}");
+    }
+    // Through the server, on the mark's line.
+    let uri = volar_lsp::diagnostics::path_to_uri(&path).unwrap();
+    let mut server = volar_lsp::Server::new();
+    server.handle_notification(lsp_server::Notification::new(
+        "textDocument/didOpen".to_string(),
+        serde_json::json!({"textDocument":
+            {"uri": uri, "languageId": "avl-run", "version": 1, "text": t}}),
+    ));
+    let at = Position::new(5, 0);
+    let r = server.handle_request(lsp_server::Request::new(
+        1.into(),
+        "textDocument/codeAction".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri}, "range": lsp_types::Range::new(at, at),
+            "context": {"diagnostics": []}}),
+    ));
+    let r = r.response_result.unwrap();
+    let titles = r.as_array().unwrap().iter().map(|a| &a["title"]);
+    assert_eq!(titles.filter(|t| **t == title).count(), 1, "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3320: the quick fix on that mark writes the missing lines where and as

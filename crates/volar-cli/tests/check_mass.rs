@@ -142,10 +142,14 @@ fn scenarios() {
          0.7509  2.095\n 0.5 1.0\n",
     );
     let out = check(&dir, "plane.avl");
-    let tail: Vec<&str> = out.lines().rev().take(4).collect();
+    let tail: Vec<&str> = out.lines().rev().take(6).collect();
     assert_eq!(
         tail,
         [
+            "plane.mass: note: no `rho` line: AVL takes an air density of 1 slug/ft^3, and `MSET` \
+             writes it into the run cases",
+            "plane.mass: note: no `g` line: AVL takes a gravity of 1 ft/s^2, and `MSET` writes it \
+             into the run cases",
             "plane.mass: mass 0.6773 slug, C.G. 0.744673 0 0.0586114 ft, 2 items, 1 warning",
             "plane.mass:5: warning: only 2 of mass, x, y, z given: the rest are 0, as in AVL",
             "plane.avl: note: the wake of WING passes 0.367 from STAB, inside its vortex cores \
@@ -160,7 +164,7 @@ fn scenarios() {
     let dir = scenario("Lunit = 1.0 ft\nMunit = 1.0 slug\n 0 1 0 0\n");
     let out = check(&dir, "plane.avl");
     assert_eq!(
-        out.lines().last().unwrap(),
+        out.lines().nth_back(2).unwrap(),
         "plane.mass: mass 0, so AVL gets no C.G. (1 item, 0 warnings)"
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -178,4 +182,53 @@ fn scenarios() {
     assert!(!runs_dir().join("vanilla.mass").exists());
     let out = check(&runs_dir(), "vanilla.avl");
     assert!(!out.contains("vanilla.mass"), "{out}");
+}
+
+/// T3858: a file that names its units and leaves `g`, `rho` or both out gets
+/// a note for each, in the text and in the JSON's `mass.not_set`.
+#[test]
+fn a_missing_gravity_or_density_is_noted() {
+    let units = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\n";
+    let row = " 2 1 0 0\n";
+    let note = |name: &str| match name {
+        "g" => {
+            "no `g` line: AVL takes a gravity of 1 m/s^2, and `MSET` writes it into the run cases"
+        }
+        _ => {
+            "no `rho` line: AVL takes an air density of 1 kg/m^3, and `MSET` writes it into the run cases"
+        }
+    };
+    for (set, missing) in [
+        ("", &["g", "rho"][..]),
+        ("g = 9.81\n", &["rho"]),
+        ("rho = 1.225\n", &["g"]),
+        ("g = 9.81\nrho = 1.225\n", &[]),
+    ] {
+        for (head, missing) in [(units, missing), ("", &[])] {
+            let dir = scenario(&format!("{head}{set}{row}"));
+            let out = check(&dir, "plane.avl");
+            let notes: Vec<&str> = (out.lines())
+                .filter_map(|l| l.strip_prefix("plane.mass: note: "))
+                .collect();
+            let want: Vec<&str> = missing.iter().map(|n| note(n)).collect();
+            assert_eq!(notes, want, "{head:?} {set:?}");
+            let json = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(["check", "--json", "plane.avl"])
+                .output()
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+            let got = json["mass"].get("not_set");
+            let want: Vec<serde_json::Value> = (missing.iter())
+                .map(|n| serde_json::json!({"name": n, "message": note(n)}))
+                .collect();
+            if want.is_empty() {
+                assert_eq!(got, None, "{head:?} {set:?}");
+            } else {
+                assert_eq!(got, Some(&want.into()), "{head:?} {set:?}");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 }

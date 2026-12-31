@@ -136,6 +136,12 @@ test("cells show 6 digits; texts and empty cells stay", async () => {
     ["-0.00000000000000005551115123125783", "-5.55112e-17"],
     ["0.42000000000000004", "0.42"],
     ["4", "4"],
+    // T3579: from 1e16 on with an exponent, and with all their digits in older files.
+    ["1.2345678e300", "1.23457e+300"],
+    ["12345678" + "0".repeat(293), "1.23457e+300"],
+    ["-1e16", "-10000000000000000"],
+    ["inf", "inf"],
+    ["-inf", "-inf"],
     ["", ""],
     ["NaN", "NaN"],
     ["Mach 1.1 is outside", "Mach 1.1 is outside"],
@@ -848,16 +854,20 @@ test("T3536: another sweep's lines beside this one's", async () => {
 
 test("T3542: the differences as the program's CSV", async () => {
   const r = await results();
-  // Every digit, no exponent, and the same number read back.
+  // The program's `csv_number` (T3866), and the same number read back.
   const texts: [number, string][] = [
     [0, "0"],
     [-0, "-0"],
     [0.5, "0.5"],
-    [1e-7, "0.0000001"],
-    [-1.25e-9, "-0.00000000125"],
-    [-5.551115123125783e-17, "-0.00000000000000005551115123125783"],
-    [1e21, "1000000000000000000000"],
-    [-1.5e22, "-15000000000000000000000"],
+    [0.00001, "0.00001"],
+    [9.999999999999999e-6, "9.999999999999999e-6"],
+    [1e-7, "1e-7"],
+    [-1.25e-9, "-1.25e-9"],
+    [-5.551115123125783e-17, "-5.551115123125783e-17"],
+    [-9999999999999998, "-9999999999999998"],
+    [1e16, "1e16"],
+    [1e300, "1e300"],
+    [-1.5e22, "-1.5e22"],
     [123456789.125, "123456789.125"],
     [NaN, "NaN"],
   ];
@@ -865,6 +875,7 @@ test("T3542: the differences as the program's CSV", async () => {
     assert.strictEqual(r.decimal(x), want);
     assert.ok(Object.is(Number(want), x), want);
   }
+  assert.deepStrictEqual([r.decimal(Infinity), r.decimal(-Infinity)], ["inf", "-inf"]);
   const own = r.readResults("alpha,CL,CD,error\n0,0.3,NaN,\n2,0.0000001,1,\n4,,,no, trim\n6,1,1,\n");
   const copy = "alpha,CL,CD,error\n0,0.1,1,\n2,0.0000003,1,\n4,1,1,\n6,,,bad\n";
   const table = r.comparedTable(own, 1, "out.csv", { csv: "copy.csv", text: copy, error: null });
@@ -872,8 +883,47 @@ test("T3542: the differences as the program's CSV", async () => {
   const small = r.decimal(1e-7 - 3e-7);
   const want = `alpha,CL,CD,error\n0,${0.3 - 0.1},NaN,\n2,${small},0,\n4,,,no, trim\n6,,,copy.csv: bad\n`;
   assert.strictEqual(r.differencesCsv({ header: table.header, rows: table.rows }), want);
+  // T3866: byte for byte the file of `volar compare --output` (crates/volar-cli/tests/compare.rs), with
+  // very small, very large and infinite numbers.
+  const [first, second, program] = ["a", "b", "a-minus-b"].map((name) =>
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "compare-numbers", `${name}.csv`), "utf8"),
+  );
+  const numbers = r.comparedTable(r.readResults(first), 1, "a.csv", { csv: "b.csv", text: second, error: null });
+  assert.ok(numbers.header !== undefined && numbers.rows !== undefined);
+  assert.strictEqual(r.differencesCsv({ header: numbers.header, rows: numbers.rows }), program);
   assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
+});
+
+// T3867: the rows of crates/volar-aero/tests/sweep_where.rs, from the same files.
+test("T3867: infinite cells are filtered, sorted and plotted as the program reads them", async () => {
+  const r = await results();
+  const read = (name: string) =>
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "sweep-where", name), "utf8");
+  const table = r.readResults(read("cells.csv"));
+  const lines = read("rows.txt").trimEnd().split("\n");
+  assert.strictEqual(lines.length, 15);
+  const numbers = (rows: { row: number }[]) => rows.map((row) => row.row);
+  for (const line of lines) {
+    const [condition, rows] = line.split(": ");
+    const kept = numbers(r.filteredResults(table, condition).table.rows);
+    assert.strictEqual(kept.join(" ") || "none", rows, condition);
+  }
+  // Sorted by `e`: -inf first and inf last of the numbers, then the row with NaN and the failed one.
+  assert.deepStrictEqual(
+    numbers(r.sortedRows(table.rows, { column: 2, down: false })),
+    [3, 8, 10, 9, 7, 1, 6, 2, 4, 5],
+  );
+  assert.deepStrictEqual(numbers(r.sortedRows(table.rows, { column: 2, down: true })), [2, 6, 1, 7, 9, 10, 8, 3, 4, 5]);
+  assert.deepStrictEqual(
+    ["inf", "-inf", "NaN"].map((cell) => r.cellText(cell)),
+    ["inf", "-inf", "NaN"],
+  );
+  // The range and the plot are of the finite ones.
+  assert.strictEqual(r.resultRanges(table)[2]?.text, "-5 to 5");
+  const columns = { parameters: 1, inputs: 1 };
+  const drawn = r.plotLines(table, columns, 1, 2).flatMap((l) => l.points.map((point) => point[2]));
+  assert.deepStrictEqual(drawn, [1, 10, 6, 8, 9, 7]);
 });
 
 // T3683: flap-stall.csv is docs/cli-recipes.md's flap table; `at` as

@@ -286,7 +286,14 @@ fn every_sample_loads_with_avls_counts() {
         // The run-case file's lines come last (T628).
         let run = format!("{case}.run");
         let has_run = runs.join(&run).is_file();
-        let last_line = stdout.lines().last().unwrap();
+        let mut lines = stdout.lines();
+        let mut last_line = lines.next_back().unwrap();
+        // T3855: with the one note of a run file that the samples have.
+        if ["supra", "supra0", "suprad"].contains(&&*case) {
+            let note = format!("{run}:3: note: run case 1 has mass 1.2502, Ixx ");
+            assert!(last_line.starts_with(&note), "{name}: {last_line}");
+            last_line = lines.next_back().unwrap();
+        }
         assert_eq!(
             last_line.starts_with(&format!("{run}: ")),
             has_run,

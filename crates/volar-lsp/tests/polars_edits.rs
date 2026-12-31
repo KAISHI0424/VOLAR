@@ -196,10 +196,54 @@ fn no_fix_without_an_answer() {
     // And none without the model.
     let uri = path_to_uri(&dir.join("test.polars")).unwrap();
     assert!(side_fixes(text, &uri, &dir, None, (0, 2)).is_empty());
-    // A name with a comma can't stand in a line.
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3851: a surface's name with a comma, where it is nearly right, where it
+/// leads, and a control's.
+#[test]
+fn names_with_a_comma() {
+    let dir = folder("commas");
     let comma = parse_avl(&sample("test.avl").replacen("Wing \n", "Wing,1\n", 1)).unwrap();
     assert_eq!(comma.surfaces[0].name, "Wing,1");
-    assert!(fixes("Wing1, 1, a.csv", &dir, &comma, (0, 0)).is_empty());
+    for (line, want) in [
+        ("Wing1, 1, a.csv", "Wing,1, 1, a.csv"),
+        (" Wnig,1 , 2, a.csv", " Wing,1 , 2, a.csv"),
+    ] {
+        let got = fixes(line, &dir, &comma, (0, 0));
+        assert_eq!(got.len(), 1, "{line}");
+        assert_eq!(got[0].title, "Change to `Wing,1`");
+        assert_eq!(made(line, &got[0]), want);
+        assert!(refused(want, &dir, &comma).is_empty(), "{want}");
+    }
+    let text = sample("test.avl").replace("elevator", "ele,vator");
+    let control = parse_avl(&text).unwrap();
+    assert!(control.control_names().contains(&"ele,vator"));
+    // T3852: a control's too; the flap line sorts by its deflections as before.
+    let line = "flap elevator, 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1);
+    assert_eq!(made(line, &got[0]), "flap ele,vator, 0 = a.csv");
+    let line = "flap ele,vator, 10 = a.csv; 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(made(line, &got[0]), "flap ele,vator, 0 = a.csv; 10 = a.csv");
+    // T3853: a name that another control's starts.
+    let text = sample("test.avl").replace("elevator", "rudder,l");
+    let control = parse_avl(&text).unwrap();
+    assert!(control.control_names().contains(&"rudder"));
+    let line = "flap rudder,r, 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1);
+    assert_eq!(made(line, &got[0]), "flap rudder,l, 0 = a.csv");
+    let model = sample("test.avl").replacen("Wing \n", "Wing,1\n", 1);
+    let got = side_definition(
+        "Wing,1, 2, a.csv\n",
+        (&dir.join("test.avl"), &model),
+        Position::new(0, 5),
+    );
+    let at = got[0].range.start.line as usize;
+    assert_eq!(model.lines().nth(at), Some("Wing,1"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

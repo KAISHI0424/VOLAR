@@ -317,10 +317,19 @@ pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Ran
     }
     let surfaces = file.map_or(&[][..], |f| &f.surfaces);
     let flap = flap_line(t, surfaces).is_some();
-    let names = if flap { 1 } else { 2 };
-    let mut commas = text.match_indices(',').map(|(k, _)| k);
-    // The files are after the last comma; another one is a refused line.
-    let (Some(last), None) = (commas.nth(names - 1), commas.next()) else {
+    // The files are after the comma that ends the control's name or the
+    // section; another one is a refused line.
+    let ends = match flap {
+        true => {
+            let from = text
+                .find(FLAP_KEYWORD)
+                .map_or(0, |k| k + FLAP_KEYWORD.len());
+            control_comma(&text[from..], &controls_of(file)).map(|k| from + k)
+        }
+        false => name_comma(text, surfaces)
+            .and_then(|k| text[k + 1..].find(',').map(|section| k + 1 + section)),
+    };
+    let Some(last) = ends.filter(|&k| !text[k + 1..].contains(',')) else {
         return Vec::new();
     };
     let mut at = last + 1;
@@ -339,6 +348,10 @@ pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Ran
         at += part.len() + 1;
     }
     out
+}
+
+fn controls_of(file: Option<&AvlFile>) -> Vec<&str> {
+    file.map(AvlFile::control_names).unwrap_or_default()
 }
 
 /// What a side-file line names, as byte ranges in it ([`side_words`]).
@@ -361,7 +374,8 @@ pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
     if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
         return None;
     }
-    let flap = flap_line(t, file.map_or(&[][..], |f| &f.surfaces)).is_some();
+    let surfaces = file.map_or(&[][..], |f| &f.surfaces);
+    let flap = flap_line(t, surfaces).is_some();
     // `from..to` without the blanks around it.
     let word = |from: usize, to: usize| {
         let part = &text[from..to];
@@ -372,7 +386,10 @@ pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
         true => text.find(FLAP_KEYWORD)? + FLAP_KEYWORD.len(),
         false => 0,
     };
-    let comma = text[from..].find(',').map(|k| from + k);
+    let comma = match flap {
+        true => control_comma(&text[from..], &controls_of(file)).map(|k| from + k),
+        false => name_comma(text, surfaces),
+    };
     let name = word(from, comma.unwrap_or(text.len()));
     let section = comma.filter(|_| !flap).map(|k| {
         let rest = &text[k + 1..];
@@ -385,12 +402,69 @@ pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
     })
 }
 
+/// The comma that ends the surface's name in the side-file line `text`, which
+/// is not a flap line (T3851): a surface's name may hold commas too, but its
+/// section and its files can't. So the name of a whole line ends at the last
+/// comma but one, where `surfaces` has that name. Otherwise it is the first
+/// comma, unless a longer name of `surfaces` starts the line (and what is
+/// after the first comma is no section's number), or (for a line with commas
+/// enough) one that is nearly right does.
+#[must_use]
+pub fn name_comma(text: &str, surfaces: &[Surface]) -> Option<usize> {
+    let commas: Vec<usize> = text.match_indices(',').map(|(k, _)| k).collect();
+    let first = *commas.first()?;
+    let known = |k: &usize| surfaces.iter().any(|s| s.name == text[..*k].trim());
+    let whole = (commas.len() > 2).then(|| commas[commas.len() - 2]);
+    let near = |k: &usize| {
+        let names: Vec<&str> = surfaces.iter().map(|s| s.name.as_str()).collect();
+        !crate::sweep::name_hint(text[..*k].trim(), &names).is_empty()
+    };
+    let number = |k: &usize| {
+        let word = text[k + 1..].split(',').next().unwrap_or_default();
+        word.trim().parse::<usize>().is_ok()
+    };
+    whole
+        .filter(known)
+        .or_else(|| Some(first).filter(known).filter(number))
+        .or_else(|| commas.iter().copied().rfind(|k| known(k)))
+        .or_else(|| whole.filter(near))
+        .or(Some(first))
+}
+
+/// The comma that ends the control's name in `rest`, what follows the first
+/// word of a flap line (T3852): the last one that a name of `controls` ends
+/// at, a deflection after it; else the line's last, which its deflections and
+/// files don't hold, where a control with a comma has nearly that name; else
+/// the last one after a name, or the first.
+#[must_use]
+pub fn control_comma(rest: &str, controls: &[&str]) -> Option<usize> {
+    let first = rest.find(',')?;
+    let name = |k: usize| rest[..k].trim();
+    let commas: Vec<&str> = (controls.iter().copied())
+        .filter(|c| c.contains(','))
+        .collect();
+    let near = |k: &usize| !crate::sweep::name_hint(name(*k), &commas).is_empty();
+    let known = (rest.match_indices(',').map(|(k, _)| k)).rfind(|&k| controls.contains(&name(k)));
+    // T3853: `flap,r` is no `flap`: a deflection would follow that with a `=`.
+    let ended = |&k: &usize| {
+        rest[k + 1..]
+            .split(',')
+            .next()
+            .is_some_and(|t| t.contains('='))
+    };
+    known
+        .filter(ended)
+        .or_else(|| rest.rfind(',').filter(near))
+        .or(known)
+        .or(Some(first))
+}
+
 /// The part after `flap` when the side-file line `text` is a flap line: it
-/// starts with that word, and no surface has the name before its first
-/// comma.
+/// starts with that word, and no surface has the name that a surface's line
+/// would name.
 fn flap_line<'a>(text: &'a str, surfaces: &[Surface]) -> Option<&'a str> {
     let text = text.trim();
-    let name = text.split(',').next().unwrap_or_default().trim();
+    let name = text[..name_comma(text, surfaces).unwrap_or(text.len())].trim();
     let rest = text.strip_prefix(FLAP_KEYWORD)?;
     let word = rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ',');
     (word && surfaces.iter().all(|s| s.name != name)).then_some(rest)
@@ -502,9 +576,14 @@ impl<'a> SideReader<'a> {
 
     /// A `surface, section, file` line.
     fn section(&mut self, line: usize, t: &str) -> Result<SideLine, SideFileError> {
-        let parts: Vec<&str> = t.split(',').map(str::trim).collect();
-        let [name, section, csv] = parts[..] else {
-            return Err(SideFileError::Syntax { line });
+        let syntax = SideFileError::Syntax { line };
+        let Some(comma) = name_comma(t, &self.file.surfaces) else {
+            return Err(syntax);
+        };
+        let name = t[..comma].trim();
+        let parts: Vec<&str> = t[comma + 1..].split(',').map(str::trim).collect();
+        let [section, csv] = parts[..] else {
+            return Err(syntax);
         };
         if name.is_empty() || csv.is_empty() {
             return Err(SideFileError::Syntax { line });
@@ -558,7 +637,7 @@ impl<'a> SideReader<'a> {
                         path: path.clone(),
                         message,
                     };
-                    let text = std::fs::read_to_string(path)
+                    let text = crate::text::read_polar_text(path)
                         .map_err(|e| err(crate::text::missing(self.dir, path, &e)))?;
                     for set in read_table_text(&text).map_err(err)? {
                         if sets
@@ -591,8 +670,8 @@ impl<'a> SideReader<'a> {
     fn flap(&mut self, line: usize, rest: &str) -> Result<SideLine, SideFileError> {
         let refuse = |problem| SideFileError::Flap { line, problem };
         let syntax = || refuse(FlapLineProblem::Syntax);
-        let (name, entries) = rest.split_once(',').ok_or_else(syntax)?;
-        let name = name.trim();
+        let comma = control_comma(rest, &self.controls).ok_or_else(syntax)?;
+        let (name, entries) = (rest[..comma].trim(), &rest[comma + 1..]);
         if name.is_empty() || entries.contains(',') {
             return Err(syntax());
         }
@@ -624,7 +703,7 @@ impl<'a> SideReader<'a> {
                 path: path.clone(),
                 message,
             };
-            let text = std::fs::read_to_string(&path)
+            let text = crate::text::read_polar_text(&path)
                 .map_err(|e| unread(crate::text::missing(self.dir, &path, &e)))?;
             let mut sets = read_table_text(&text).map_err(unread)?;
             if sets.len() != 1 {

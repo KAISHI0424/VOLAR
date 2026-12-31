@@ -995,6 +995,24 @@ test("vanilla strip tables, exact", () => {
   });
 });
 
+test("T3862: a strip without lift has no center of pressure", () => {
+  type Strip = Record<string, number>;
+  const run = load("vanilla-strip-table") as unknown as { result: { cases: { surfaces: { strips: Strip[] }[] }[] } };
+  const { surfaces } = run.result.cases[0];
+  const fin = surfaces[surfaces.length - 1].strips;
+  // The fin of case 1, at no sideslip: a lift of 1e-17, and a C.P. that differs from machine to machine.
+  surfaces.forEach((f) => f.strips.forEach((s) => (s.xcp = f.strips === fin ? -3.06 : 0.3125)));
+  const shown = (format: "avl" | "significant") =>
+    resultTables(run as unknown as RunAnswer, 1, format)
+      .tables.filter((t) => t.title.startsWith("Strips: "))
+      .map((t) => [...new Set(t.rows.map((r) => r[t.columns.indexOf("C.P.x/c")]))]);
+  assert.deepStrictEqual(shown("avl"), [["0.313"], ["0.313"], ["0.313"], ["0.313"], ["-"]]);
+  assert.deepStrictEqual(shown("significant"), [["0.312500"], ["0.312500"], ["0.312500"], ["0.312500"], ["-"]]);
+  // With a little lift, as at a sideslip, it has one.
+  fin.forEach((s) => (s.cl = -1e-6));
+  assert.deepStrictEqual(shown("avl")[4], ["-3.060"]);
+});
+
 // T1620: the Copy button's text (tab-separated, as the panel shows the
 // cells) and the Export CSV file.
 test("bd FT and ST tables copied as text, exact", () => {
@@ -1392,6 +1410,92 @@ test("T3786: the design variables' derivatives have a table of their own", () =>
 });
 
 // T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
+test("T3859: 6 significant digits show no round-off, and small numbers that are real", () => {
+  const shown = (a: RunAnswer, title: string) => {
+    const t = resultTables(a, 1, "significant").tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return t.rows;
+  };
+  const titles = [
+    "Flight state",
+    "Control deflections",
+    "Forces and moments (FT)",
+    "Stability derivatives (ST)",
+    "Control derivatives (ST, per degree)",
+  ];
+  let zeros = 0;
+  for (const name of ["b737", "bd", "bd-2"]) {
+    for (const title of titles) {
+      for (const cell of shown(load(name), title).flatMap((r) => r.slice(1))) {
+        const x = Number(cell);
+        assert.ok(cell === "" || x === 0 || Math.abs(x) > 1e-12, `${name}, ${title}: ${cell}`);
+        zeros += x === 0 ? 1 : 0;
+      }
+    }
+  }
+  assert.ok(zeros > 60, `${zeros} zeros`);
+  // The limit is 1e-12 of the table's greatest number, 5 here.
+  const edited = load("bd") as unknown as { derivatives: { cases: { derivatives: Record<string, number> }[] } };
+  const all = edited.derivatives.cases[0].derivatives;
+  for (const k of Object.keys(all)) {
+    all[k] = k.startsWith("C") ? 5 : all[k];
+  }
+  Object.assign(all, { CLa: 5.1e-12, CLb: -4.9e-12, CLp: 5e-9, CLq: -5.1e-12 });
+  assert.deepStrictEqual(shown(edited as unknown as RunAnswer, "Stability derivatives (ST)")[0], [
+    "CL",
+    "5.10000e-12",
+    "0.00000",
+    "5.00000e-9",
+    "-5.10000e-12",
+    "5.00000",
+  ]);
+  // A mode's shape: bd's roll has no pitching in it.
+  const shape = resultTables(load("bd-mode-shapes"), 1, "significant").tables.filter((t) => / shape: /.test(t.title));
+  assert.strictEqual(shape.length, 8);
+  for (const size of shape.flatMap((t) => t.rows.map((r) => Number(r[1])))) {
+    assert.ok(size === 0 || size > 1e-12, String(size));
+  }
+});
+
+test("T3861: nor do the strips' and shear tables, each quantity measured over all surfaces", () => {
+  const cells = (a: RunAnswer, title: RegExp) =>
+    resultTables(a, 1, "significant")
+      .tables.filter((t) => title.test(t.title))
+      .flatMap((t) => t.rows.flatMap((r) => r.map((x, k) => ({ x: Number(x), column: t.columns[k], title: t.title }))));
+  for (const [name, title, zeros] of [
+    ["b737-critical", /^Strips: Fin$/, "cl"],
+    ["vanilla-strip-table", /^Strips: V-stab$/, "cl"],
+    ["vanilla-strip-table", /^Strips: V-stab$/, "cm c/4"],
+    ["bd-shear", /^Shear and bending: Vertical tail$/, "shear Vz/(q Sref)"],
+  ] as const) {
+    const of = cells(load(name), title);
+    const column = of.filter((c) => c.column === zeros);
+    assert.ok(column.length > 4 && column.every((c) => c.x === 0), `${name} ${zeros}`);
+    for (const c of of) {
+      assert.ok(c.column === "C.P.x/c" || !(Math.abs(c.x) < 1e-12) || c.x === 0, `${name} ${c.column}: ${c.x}`);
+    }
+  }
+  // At a sideslip every digit stays, and a C.P. or an `e` of any size is no measure.
+  type Strips = {
+    result: { cases: { totals?: Record<string, number>; surfaces: { strips: Record<string, number>[] }[] }[] };
+  };
+  const slip = load("vanilla-strip-table") as unknown as Strips;
+  const { surfaces } = slip.result.cases[0];
+  const fin = surfaces[surfaces.length - 1].strips;
+  fin.forEach((s, k) => Object.assign(s, { cl: Number(`${k + 1}e-9`), xcp: 1e15 }));
+  surfaces[0].strips[0].xcp = 0.25;
+  slip.result.cases[0].totals = { CL: 1e-3, e: 1e15 };
+  const after = cells(slip as unknown as RunAnswer, /^Strips: /);
+  const last = after.filter((c) => c.title === "Strips: V-stab" && c.column === "cl").map((c) => c.x);
+  assert.deepStrictEqual(
+    last,
+    fin.map((s) => s.cl),
+  );
+  assert.strictEqual(after.find((c) => c.column === "C.P.x/c")?.x, 0.25);
+  const ft = resultTables(slip as unknown as RunAnswer, 1, "significant").tables.find((t) => /\(FT\)/.test(t.title));
+  assert.strictEqual(ft?.rows.find((r) => r[0] === "CLtot")?.[1], "0.00100000");
+});
+
 test("T3781: the textbook's formulas of the modes, a pair once", () => {
   type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };
   const modesOf = (name: string) =>

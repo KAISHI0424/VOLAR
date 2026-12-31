@@ -449,15 +449,30 @@ pub struct NotForModes {
 impl NotForModes {
     /// The note, without its line number: `run case 1 has a mass or
     /// an inertia, but no density line, which `volar modes` needs too; ...`.
-    pub fn message(&self) -> String {
+    /// With the `.mass` file beside it and its name also which of them that
+    /// file gives (T3854): `...; plane.mass gives density, which AVL's
+    /// `MSET 0` writes into the run cases`.
+    pub fn message(&self, mass: Option<(&str, &crate::mass::MassFile)>) -> String {
         let names = self.parameters.iter().map(|p| p.name());
         let several = self.parameters.len() > 1;
+        let there = mass.and_then(|(name, mass)| {
+            let given = super::mass::given_by(mass, &self.parameters);
+            let names = given.iter().map(|(p, _)| p.name());
+            let names = names.map(|n| String::from_utf8_lossy(&n).trim_end().to_string());
+            (!given.is_empty()).then(|| {
+                format!(
+                    "; {name} gives {}, which AVL's `MSET 0` writes into the run cases",
+                    listed(names)
+                )
+            })
+        });
         format!(
             "run case {} has a mass or an inertia, but no {} line{}, which `volar modes` needs too; \
-             AVL 3.52 takes 0 there",
+             AVL 3.52 takes 0 there{}",
             self.case,
             listed(names.map(|n| String::from_utf8_lossy(&n).trim_end().to_string())),
             if several { "s" } else { "" },
+            there.unwrap_or_default(),
         )
     }
 }

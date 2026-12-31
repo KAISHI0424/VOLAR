@@ -206,7 +206,7 @@ fn a_model_without_a_side_file_renames_as_before() {
         let mut more = changes(&with);
         assert!(more.remove("test.polars").is_some());
         assert_eq!(changes(&without), more, "from {name}");
-        // A name that no flap line could hold is fine without one.
+        // A name with a comma, which stays in the one word of the other files.
         let mut s = Server::new();
         let text = std::fs::read_to_string(without.join(name)).unwrap();
         open(&mut s, &without.join(name), language, &text);
@@ -224,7 +224,7 @@ fn a_model_without_a_side_file_renames_as_before() {
 }
 
 #[test]
-fn a_name_the_side_file_cannot_hold_is_refused() {
+fn a_name_that_exists_is_refused() {
     let dir = folder("refused", Some(SIDE));
     for (name, language, at) in starts() {
         let mut s = Server::new();
@@ -232,11 +232,6 @@ fn a_name_the_side_file_cannot_hold_is_refused() {
         open(&mut s, &dir.join(name), language, &text);
         let mut refused =
             |new: &str| ask(&mut s, "textDocument/rename", &dir.join(name), at, new).unwrap_err();
-        assert_eq!(
-            refused("a,b"),
-            "test.polars can't have a flap table for `a,b`: its line would be read as another name",
-            "from {name}"
-        );
         // AVL's own refusals come first.
         assert_eq!(
             refused("rudder"),
@@ -254,6 +249,9 @@ fn flap_edits_of_odd_files() {
     let edits = |text: &str, new: &str| flap_edits((text, path), &model, "elevator", new);
     assert_eq!(edits("", "pitch"), Ok(vec![]));
     assert_eq!(edits("Wing, 1, a.csv\nswept\n", "a,b"), Ok(vec![]));
+    // T3852: a name with a comma, which the changed model reads back.
+    let got = edits("flap elevator, 0 = a.csv; 5 = b.csv\n", "a,b").unwrap();
+    assert_eq!((got.len(), got[0].new_text.as_str()), (1, "a,b"));
     // Capitals count, as in the side file itself.
     assert_eq!(edits("flap Elevator, 0 = a.csv\n", "pitch"), Ok(vec![]));
     // Every line of the control, also one that is still being written, and
