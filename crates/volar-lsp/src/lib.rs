@@ -22,6 +22,7 @@ pub mod completion;
 pub mod cores;
 pub mod diagnostics;
 pub mod document;
+pub mod fix_all;
 pub mod geometry;
 pub mod hints;
 pub mod hover;
@@ -77,7 +78,18 @@ pub fn capabilities() -> ServerCapabilities {
         }),
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
         // T1946: quick fixes for unknown sweep columns.
-        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
+        // T3083: VS Code offers its "Fix All" only to a server that names the kind.
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Options(
+            lsp_types::CodeActionOptions {
+                code_action_kinds: Some(vec![
+                    lsp_types::CodeActionKind::QUICKFIX,
+                    lsp_types::CodeActionKind::REFACTOR,
+                    lsp_types::CodeActionKind::SOURCE,
+                    lsp_types::CodeActionKind::SOURCE_FIX_ALL,
+                ]),
+                ..lsp_types::CodeActionOptions::default()
+            },
+        )),
         // T2471: renaming a control in the .avl and .run files together.
         // T2481: a .run control name's lines highlighted.
         document_highlight_provider: Some(lsp_types::OneOf::Left(true)),
@@ -745,30 +757,41 @@ impl Server {
             let actions: Vec<lsp_types::CodeActionOrCommand> = match self.documents.get(uri) {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(uri);
-                    sweep::sweep_fixes(
+                    let fixes = |text: &str, first, last| {
+                        sweep::sweep_fixes(text, uri, path.as_deref(), first, last)
+                    };
+                    let own = fixes(doc.text(), p.range.start.line, p.range.end.line);
+                    // T3083: and every sure one at once.
+                    let all = fix_all::actions(
                         doc.text(),
                         uri,
-                        path.as_deref(),
-                        p.range.start.line,
-                        p.range.end.line,
-                    )
-                    .into_iter()
-                    // T3330: and what the base run case leaves out.
-                    .chain(sweep::sweep_fill_left_out(
-                        doc.text(),
-                        path.as_deref(),
-                        |run| {
-                            let is = |uri: &Uri| {
-                                diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, run))
-                            };
-                            (self.documents.iter())
-                                .find(|(uri, _)| is(uri))
-                                .map(|(uri, (doc, _))| (uri.clone(), doc.text().to_string()))
+                        (&own, p.context.only.as_deref()),
+                        |text| fixes(text, 0, u32::MAX),
+                        // A name put right that stands there already.
+                        |old, new| {
+                            let reads = |text| volar_io::sweep::parse_sweep(text).is_ok();
+                            reads(old) && !reads(new)
                         },
-                        (p.range.start.line, p.range.end.line),
-                    ))
-                    .map(lsp_types::CodeActionOrCommand::CodeAction)
-                    .collect()
+                    );
+                    own.into_iter()
+                        .chain(all)
+                        // T3330: and what the base run case leaves out.
+                        .chain(sweep::sweep_fill_left_out(
+                            doc.text(),
+                            path.as_deref(),
+                            |run| {
+                                let is = |uri: &Uri| {
+                                    diagnostics::uri_to_path(uri)
+                                        .is_some_and(|p| same_path(&p, run))
+                                };
+                                (self.documents.iter())
+                                    .find(|(uri, _)| is(uri))
+                                    .map(|(uri, (doc, _))| (uri.clone(), doc.text().to_string()))
+                            },
+                            (p.range.start.line, p.range.end.line),
+                        ))
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
                 }
                 // T2446: a short .mass row padded with AVL's zeros.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
@@ -856,7 +879,19 @@ impl Server {
                     let fixes = side.map(|side| {
                         self.with_side_model(&side, |dir, model| {
                             let lines = (p.range.start.line, p.range.end.line);
-                            side_file::side_fixes(doc.text(), uri, dir, model, lines)
+                            let of = |text: &str, lines| {
+                                side_file::side_fixes(text, uri, dir, model, lines)
+                            };
+                            let mut own = of(doc.text(), lines);
+                            // T3083: and every sure one at once.
+                            own.extend(fix_all::actions(
+                                doc.text(),
+                                uri,
+                                (&own, p.context.only.as_deref()),
+                                |text| of(text, (0, u32::MAX)),
+                                |_, _| false,
+                            ));
+                            own
                         })
                     });
                     let fixes = fixes.unwrap_or_default().into_iter();

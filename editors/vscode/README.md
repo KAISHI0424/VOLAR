@@ -826,6 +826,10 @@ parameters that change and the outputs to write.
 
 **Marks and quick fixes:**
 
+- **Make all N sure fixes**, beside a mark's own quick fix, does it for every mark
+  that has one right answer, and leaves the choices. It is VS Code's **Fix All**
+  too: `"editor.codeActionsOnSave": { "source.fixAll": "explicit" }` in the settings
+  does it on every save. `.polars` files have it as well.
 - The text editor also marks, each on its line, what `volar sweep` would
   refuse: an output column or sensitivity it does not know, a parameter
   path the model does not have, more points than max_points, and a derived

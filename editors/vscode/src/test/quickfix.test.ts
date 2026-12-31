@@ -54,6 +54,41 @@ suite("sweep quick fixes", () => {
     await removeFolder(dir);
   });
 
+  // T3083: every mark with one right answer, in one command of VS Code's own.
+  test("Fix All puts five misspelt names right at once", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-fix-all-"));
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "reference", "avl-3.52", "runs");
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(runs, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const right = TEXT.replace('"Cmm"]', '"stall_margin", "neutral_point"]\nsensitivities = ["Sref"]');
+    const names = [
+      ["model =", "modle ="],
+      ['"alpha"', '"alhpa"'],
+      ["stall_margin", "stall_margn"],
+      ["neutral_point", "neutral_poin"],
+      ["sensitivities", "sensitivites"],
+    ];
+    const wrong = names.reduce((text, [to, from]) => text.replace(to, from), right);
+    fs.writeFileSync(uri.fsPath, wrong);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    // The client may still be starting: ask again until the text is another.
+    const end = Date.now() + 20000;
+    while (doc.getText() === wrong && Date.now() < end) {
+      await vscode.commands.executeCommand("editor.action.fixAll");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.strictEqual(doc.getText().replace(/\r\n/g, "\n"), right);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await removeFolder(dir);
+  });
+
   // T2315: a misspelt model name offers the file beside the sweep file (T2313).
   test("a misspelt model name offers vanilla.avl", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
