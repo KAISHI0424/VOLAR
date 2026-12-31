@@ -1982,7 +1982,7 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
     box under it."""
     page = (ROOT / "docs" / "python.md").read_text(encoding="utf-8").replace("\r\n", "\n")
     blocks = re.findall(r"```python\n(.*?)```\n\n```text\n(.*?)```", page, re.DOTALL)
-    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 12
+    assert len(blocks) == page.count("```python\n") == page.count("```text\n") == 13
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     monkeypatch.chdir(tmp_path)
@@ -2020,7 +2020,22 @@ def test_step_by_step_page_prints_what_it_shows(tmp_path, monkeypatch, capsys):
         assert (up[0][split:] > down[0][split:]).all()
     # The functions the page names are there.
     named = set(re.findall(r"volar\.([a-z_]+)\b(?!\.)", page))
-    assert len(named) == 10 and all(hasattr(volar, n) for n in named), named
+    assert len(named) == 11 and all(hasattr(volar, n) for n in named), named
+    # T3793: `volar stall --cg` finds the same largest lifts, and what the page
+    # says under the last box is what they are.
+    curves = scope["curves"]
+    assert len(curves) == len(scope["loadings"]) == 4
+    args = ["stall", "glider.avl", "--polars", "glider.polars", "--alpha", "0:16:17"]
+    for x, curve in zip(scope["loadings"], curves):
+        got, _ = volar_json(*args, "--cm-zero", "elevator=-10:15", "--cg", str(x))
+        for a, b in [(got["CLmax"], curve["CLmax"]), (got["stops"]["CLmax"], curve["stops"]["CLmax"])]:
+            assert math.isclose(a["CL"], b["CL"], rel_tol=1e-9), x
+            assert math.isclose(a["alpha"], math.degrees(b["alpha"]), rel_tol=1e-9), x
+    fore, _, _, aft = curves
+    speed = math.sqrt(2 * 0.5 * 9.81 / (1.225 * 0.32 * fore["CLmax"]["CL"]))
+    assert f"its wing would carry it at {speed:.1f}." in page.replace("\n", " ")
+    up = aft["trim(elevator)"][int(np.argmax(aft["CL"]))]
+    assert f"with the elevator only {-up:.0f} degrees up" in page
 
 
 def test_sweep_mode_condition_columns(tmp_path):
