@@ -72,6 +72,12 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+- **VOLAR: New Mass File** writes a `NAME.mass` for a model without one, which
+  its eigenmodes need: the units, gravity, air density and one line for the
+  whole airplane, with a comment on each number. The numbers are those of the
+  first run case, if that has a mass; otherwise it asks which unit the model's
+  lengths are in and makes them up from its size, for you to replace. It never
+  writes over a file.
 - **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
   for each section with a proposed file name for its airfoil's polar, each
   behind a `#` until you have that file. It never writes over a file.
@@ -749,6 +755,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 In a panel narrower than 480 pixels the view buttons, Save PNG and the like
 are in the **More** menu, so that the drawing keeps its room.
 
+![The 3D view of the Bubble Dancer after a run: each panel in the colour of its strip's lift coefficient, with the colour scale](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/3d-view.png)
+
 Should the graphics card refuse a part of the drawing, the line above it says so and why;
 after a reset of the card (or a laptop's sleep) the view draws itself again. A picture saved
 or copied without that part comes with a warning, and none is made while the whole drawing is gone.
@@ -1004,7 +1012,8 @@ Its buttons:
   CSV, or when the sweep file names another one.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
   parameters, such as a copied model's: the table and the plot then show this
-  sweep's numbers minus that one's, and follow both files. The box **both
+  sweep's numbers minus that one's, and follow both files; above them stands each
+  output's largest change and its row, as `volar compare` prints them. The box **both
   sweeps' lines** plots the two side by side instead, the other one dashed.
   **Save CSV** writes the differences to a file, as `volar compare --output` does.
   **Stop comparing** shows this sweep's own numbers again.
@@ -1040,7 +1049,9 @@ Its buttons:
   too and writes a number that changes by more than a tenth as the first, an
   arrow and the second: it is the mesh's more than the airplane's. A line above
   the table counts those numbers, and the ones that change sign.
-  **Sweep this** adds one as a parameter, one percent either way. It solves the
+  **Sweep this** adds one as a parameter, one percent either way. A line says
+  so when the sweep file's model, run case or section polars changed since: the
+  numbers are the earlier one's until you press **Find**. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with
   hundreds of dimensions, and **Cancel** ends it.
@@ -1245,6 +1256,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Duplicate Model...** | yes | yes |  | yes |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
+| **VOLAR: New Mass File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |

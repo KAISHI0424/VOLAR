@@ -313,6 +313,26 @@ pub fn likely(dir: &Path, path: &Path) -> Option<String> {
     (dir.join("..").join(wanted).is_file()).then(|| format!("../{wanted}"))
 }
 
+/// `x` rounded to six significant digits, a half of the last one away from
+/// zero (T3867, T3869): 1.015625 is 1.01563, as the pages of the VS Code
+/// extension show it, where Rust's own format takes the even digit, 1.01562.
+#[must_use]
+pub fn six_digits(x: f64) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    // The digits of a half end within 17, so 40 tell it from its neighbours.
+    let exact = format!("{:.40e}", x.abs());
+    let half = exact[7..].starts_with('5') && exact[8..41].bytes().all(|d| d == b'0');
+    // The next number away from zero lies above the half.
+    let above = if half {
+        f64::from_bits(x.to_bits() + 1)
+    } else {
+        x
+    };
+    format!("{above:.5e}").parse().unwrap_or(x)
+}
+
 /// A number as VOLAR's CSV files have it: the shortest text that reads back to
 /// the same bits, with an exponent below 1e-5 in size (`4.14e-17`, as JSON
 /// has it, not `0.0000000000000000414`; T3562) and (T3579) from 1e16 on
@@ -346,6 +366,27 @@ pub fn csv_shortened(cell: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn six_digits_round_a_half_away_from_zero() {
+        // The page's side of the same file: sweep-results.test.ts.
+        let rows = include_str!("../../../tests/data/sweep-where/six-digits.txt");
+        let mut read = 0;
+        for line in rows.lines() {
+            let (x, want) = line.split_once(' ').unwrap();
+            let x: f64 = x.parse().unwrap();
+            assert_eq!(six_digits(x).to_string(), want, "{line}");
+            read += 1;
+        }
+        assert_eq!(read, 19);
+        for x in [f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(six_digits(x), x);
+        }
+        assert!(six_digits(f64::NAN).is_nan());
+        assert_eq!(six_digits(-0.0).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(six_digits(f64::MAX), 1.797_69e308);
+        assert_eq!(six_digits(5e-324), 5e-324);
+    }
 
     #[test]
     fn typed_file_names() {

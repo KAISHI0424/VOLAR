@@ -94,9 +94,20 @@ test("T2737: another model, alone or with its items; without a folder the script
   assert.ok(!bare.html.includes("</script><b>"));
   assert.deepStrictEqual(message(bare.html).geometry, odd);
   assert.strictEqual(message(bare.html).items, null);
+  // T2890: with its run, after the model.
+  const run = built(file, "--run");
+  const lines = run.html.split("\n").filter((l) => l.trim().startsWith("window.postMessage("));
+  assert.strictEqual(lines.length, 2);
+  const second = JSON.parse(lines[1].trim().slice("window.postMessage(".length, -");".length)) as {
+    type: string;
+    result: unknown;
+  };
+  const answers = JSON.parse(fs.readFileSync(file, "utf8")) as { case: unknown };
+  assert.deepStrictEqual([second.type, second.result], ["run", { cases: [answers.case] }]);
+  remove(run.dir);
   remove(both.dir);
   remove(bare.dir);
   const none = spawnSync(process.execPath, [SCRIPT, "--light"], { encoding: "utf8" });
   assert.strictEqual(none.status, 2);
-  assert.strictEqual(none.stderr, "usage: node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light]\n");
+  assert.strictEqual(none.stderr, "usage: node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light] [--run]\n");
 });

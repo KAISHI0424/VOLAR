@@ -207,10 +207,17 @@ pub fn compared(a: &Value, b: &Value, strips: bool) -> Value {
     c
 }
 
-/// `x` with 5 decimals, never as `-0.00000`.
+/// The most characters of a number, so that a blank parts it from the column
+/// before it.
+const LONGEST: usize = 11;
+
+/// `x` with 5 decimals, never as `-0.00000`; one too long for its column with
+/// an exponent (T3872).
 fn fixed(x: f64) -> String {
     let s = format!("{x:.5}");
-    if s.trim_start_matches(['-', '0', '.']).is_empty() {
+    if s.len() > LONGEST {
+        format!("{x:.4e}")
+    } else if s.trim_start_matches(['-', '0', '.']).is_empty() {
         s.trim_start_matches('-').to_string()
     } else {
         s

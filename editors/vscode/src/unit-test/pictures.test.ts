@@ -15,6 +15,7 @@ const script = async () =>
   (await import(pathToFileURL(path.join(ROOT, "scripts", "pictures.mjs")).href)) as {
     FOLDER: string;
     PICTURES: Record<string, () => string>;
+    VIEWS_OF: Record<string, () => string>;
     outOfDate: (name: string) => string | null;
     linesOf: (svg: string) => string;
     textsOf: (svg: string) => string;
@@ -26,7 +27,7 @@ const REDRAW =
   "`node scripts/pictures.mjs --check` lists such pictures; draw it again: CHROME=/path/to/chrome node scripts/pictures.mjs";
 
 test("the README shows every picture of docs/pictures, and no other", async () => {
-  const { FOLDER, PICTURES } = await script();
+  const { FOLDER, PICTURES, VIEWS_OF } = await script();
   const shown = [...readme().matchAll(/!\[([^\]]+)\]\(([^)]+)\)/g)].map(([, words, link]) => ({ words, link }));
   const place = "https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/";
   for (const { words, link } of shown) {
@@ -35,7 +36,7 @@ test("the README shows every picture of docs/pictures, and no other", async () =
   }
   const names = shown.map(({ link }) => link.slice(place.length)).sort();
   assert.deepStrictEqual(names, fs.readdirSync(FOLDER).sort());
-  for (const name of Object.keys(PICTURES)) {
+  for (const name of [...Object.keys(PICTURES), ...Object.keys(VIEWS_OF)]) {
     assert.ok(names.includes(`${name}.png`), name);
   }
 });
@@ -55,6 +56,22 @@ test("a drawn picture shows the texts and lines that the panel draws today", asy
     const [, width, height] = /<svg [^>]*?width="(\d+)" height="(\d+)"/.exec(svg()) ?? [];
     assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2 * Number(width), 2 * Number(height)], name);
   }
+});
+
+test("T2890: the 3D view's picture is of today's model, colours and camera", async () => {
+  const { FOLDER, VIEWS_OF, linesOf, outOfDate, textsIn } = await script();
+  assert.deepStrictEqual(Object.keys(VIEWS_OF), ["3d-view"]);
+  assert.strictEqual(outOfDate("3d-view"), null, `3d-view.png: ${REDRAW} (after npm run compile)`);
+  const png = fs.readFileSync(path.join(FOLDER, "3d-view.png"));
+  assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2400, 1120]);
+  const texts = textsIn(png)?.split("\n") ?? [];
+  assert.deepStrictEqual(texts.slice(0, 2), ["3 surfaces, 5 with images, 484 panels, 1 bodies", "Strip cl"]);
+  // Every panel in its own colour: of the wing's strips no two in a row have the same.
+  const panels = linesOf(VIEWS_OF["3d-view"]())
+    .split("\n")
+    .filter((l) => l.startsWith("<path"));
+  assert.strictEqual(panels.length, 484);
+  assert.ok(new Set(panels.map((l) => /fill="([^"]+)"/.exec(l)?.[1])).size > 20);
 });
 
 test("T3468: --check lists the pictures that are out of date, and writes nothing", async () => {
@@ -121,6 +138,16 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
       assert.deepStrictEqual(check("yaw-damper"), fine);
       assert.strictEqual(check("yaw-damper", "stall-curve").status, 1);
     });
+    // T2890: the 3D view: the camera, the colours and the model.
+    const line3d = "3d-view: its texts are the plot's, but a line, a dot or its style is another";
+    changed(
+      "editors/vscode/media/geometry-scene.js",
+      words("iso: { azimuth: Math.PI / 4", "iso: { azimuth: Math.PI / 3"),
+      () => assert.deepStrictEqual(check(), { status: 1, out: [line3d], err: "" }),
+    );
+    changed("editors/vscode/media/geometry-scene.js", words("export const FIT = 0.9", "export const FIT = 0.8"), () => {
+      assert.deepStrictEqual(check("3d-view"), { status: 1, out: [line3d], err: "" });
+    });
     // A number of the program.
     const gain = (bytes: Buffer) => {
       const r = JSON.parse(bytes.toString("utf8")) as { level_changes: { name: string; to: string; value: number }[] };
@@ -180,7 +207,7 @@ test("T3468: --check lists the pictures that are out of date, and writes nothing
 
     const { status, out, err } = check("stall-curve", "other");
     assert.deepStrictEqual([status, out], [2, [""]]);
-    assert.ok(err.includes(`node scripts/pictures.mjs --check [${Object.keys(PICTURES).join(" ")}]`), err);
+    assert.ok(err.includes(`node scripts/pictures.mjs --check [3d-view ${Object.keys(PICTURES).join(" ")}]`), err);
   } finally {
     fs.rmSync(top, { recursive: true, force: true });
   }

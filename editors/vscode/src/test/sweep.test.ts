@@ -596,7 +596,12 @@ suite("sweep editor", () => {
     const caption = "out.csv minus copy.csv: 3 rows, 0 failed";
     const minus = shown("the differences", (c) => c === caption);
     await editor.compareResults(doc, vscode.Uri.file(copy));
-    assert.deepStrictEqual(await minus, { type: "results-shown", uri, rows: 3, lines: 1, caption });
+    // T3160: each output's largest change; CD has none, so its first row.
+    const changes = [
+      { name: "CL", largest: { row: 2, first: 0.75, second: 0.25, change: 0.5 } },
+      { name: "CD", largest: { row: 1, first: 0.25, second: 0.25, change: 0 } },
+    ];
+    assert.deepStrictEqual(await minus, { type: "results-shown", uri, rows: 3, lines: 1, caption, changes });
     const differences = (cl: string) =>
       `### out.csv minus copy.csv\n\n${head}| 0 | 0 | 0 |  |\n| 2 | ${cl} | 0 |  |\n| 4 | 0 | 0 |  |\n`;
     assert.strictEqual(await table(), differences("0.5"));
@@ -1258,6 +1263,34 @@ suite("sweep editor", () => {
     assert.strictEqual(alone.mesh, "");
     const wrong = await press({ column: "CL", paths: "Nose.scale_y" });
     assert.ok(wrong.caption.startsWith("volar sweep: --sensitivities: "), wrong.caption);
+    // T3870: they stay, with a line that says so, when the file names another model.
+    const noted = (old: string) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "strongest-shown" && r.uri === uri && r.old === old,
+        25_000,
+        `the note "${old}"`,
+      );
+    const kept = await press({ column: "CL", paths: "Sref" });
+    assert.deepStrictEqual([kept.old, kept.dimensions[0].sweep], ["", true]);
+    fs.writeFileSync(path.join(dir, "other.avl"), coarse);
+    const edit = async (from: string, to: string) => {
+      const at = doc.getText().indexOf(from);
+      assert.ok(at >= 0, from);
+      const e = new vscode.WorkspaceEdit();
+      e.replace(file, new vscode.Range(doc.positionAt(at), doc.positionAt(at + from.length)), to);
+      assert.ok(await vscode.workspace.applyEdit(e));
+    };
+    const old = "Of the sweep file as it was before its model changed: press Find for new ones.";
+    const stale = noted(old);
+    await edit("vanilla.avl", "other.avl");
+    const after = await stale;
+    assert.ok(after.type === "strongest-shown");
+    assert.strictEqual(after.caption, kept.caption);
+    // Back to the model they are of.
+    const fresh = noted("");
+    await edit("other.avl", "vanilla.avl");
+    await fresh;
     // A run that would take minutes ends at once.
     fs.writeFileSync(path.join(dir, "vanilla.avl"), vanilla);
     editor.pressStrongest(doc, { column: "CL", paths: "all" });

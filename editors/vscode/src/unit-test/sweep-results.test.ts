@@ -48,6 +48,10 @@ interface Results {
     where: string[] | null;
   };
   inputColumns(header: string[], answer: unknown): Columns;
+  largestChanges(
+    table: Partial<Table> & { own?: Table; theirs?: Table },
+    inputs: number,
+  ): { name: string; largest: object | null }[];
   comparedTable(
     table: Table,
     inputs: number,
@@ -150,6 +154,18 @@ test("cells show 6 digits; texts and empty cells stay", async () => {
     cases.map(([c]) => r.cellText(c)),
     cases.map(([, want]) => want),
   );
+});
+
+test("a cell and the programs round to six digits alike", async () => {
+  const r = await results();
+  // The programs' side of the same file: volar-io's text.rs (T3869).
+  const file = path.resolve(ROOT, "..", "..", "tests", "data", "sweep-where", "six-digits.txt");
+  const rows = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.strictEqual(rows.length, 19);
+  for (const row of rows) {
+    const [cell = "", want = ""] = row.split(" ");
+    assert.strictEqual(Number(r.cellText(cell)), Number(want), row);
+  }
 });
 
 test("the table sorts by any column: up, down, then the file's order", async () => {
@@ -891,6 +907,21 @@ test("T3542: the differences as the program's CSV", async () => {
   const numbers = r.comparedTable(r.readResults(first), 1, "a.csv", { csv: "b.csv", text: second, error: null });
   assert.ok(numbers.header !== undefined && numbers.rows !== undefined);
   assert.strictEqual(r.differencesCsv({ header: numbers.header, rows: numbers.rows }), program);
+  // T3160: each output's largest change, as `volar compare --json` gives it.
+  const largest = fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "compare-numbers", "largest.json"));
+  assert.deepStrictEqual(r.largestChanges(numbers, 1), JSON.parse(largest.toString("utf8")));
+  // Of the rows that a filter keeps; the first of equal ones; none where no row has both.
+  const some = r.filteredResults(numbers as Table, "alpha >= 0 alpha < 4").table;
+  assert.deepStrictEqual(r.largestChanges(some, 1), [
+    { name: "e", largest: { row: 3, first: -3e16, second: 1e16, change: -4e16 } },
+    { name: "CL", largest: { row: 2, first: 0.25, second: 0.25, change: 0 } },
+    { name: "Cn", largest: { row: 3, first: -0.00000125, second: 0, change: -0.00000125 } },
+  ]);
+  const none = r.filteredResults(numbers as Table, "alpha = 6").table;
+  assert.deepStrictEqual(
+    r.largestChanges(none, 1).map((c) => c.largest),
+    [null, null, null],
+  );
   assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });

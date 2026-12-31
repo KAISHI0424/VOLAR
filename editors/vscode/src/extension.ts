@@ -48,6 +48,7 @@ import {
 import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
+import { NEW_MASS_COMMAND, newMassFile } from "./commands/mass";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { writeNew } from "./save-file";
 import { SAVE_UTF8_COMMAND, saveAsUtf8 } from "./commands/save-utf8";
@@ -661,6 +662,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return undefined;
       }
       return newPolarsFile(client, avl);
+    }),
+    vscode.commands.registerCommand(NEW_MASS_COMMAND, async (uri?: vscode.Uri, unit?: unknown) => {
+      // T3871: beside the .avl file, never over a file (`unit` skips the QuickPick).
+      const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open an .avl file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return newMassFile(client, avl, typeof unit === "string" ? unit : undefined);
     }),
   );
   context.subscriptions.push(

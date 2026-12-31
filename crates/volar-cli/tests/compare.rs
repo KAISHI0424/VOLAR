@@ -934,6 +934,21 @@ fn the_differences_as_a_table() {
     );
     let theirs = std::fs::read_to_string(numbers.join("a-minus-b.csv")).unwrap();
     assert_eq!(read("numbers.csv"), theirs);
+    // T3160: and its table of the largest changes has the same numbers.
+    let names = ["--json", "a-numbers.csv", "b-numbers.csv"];
+    let got: serde_json::Value = serde_json::from_str(&compared(&dir, &names)).unwrap();
+    let largest = std::fs::read_to_string(numbers.join("largest.json")).unwrap();
+    let largest: serde_json::Value = serde_json::from_str(&largest).unwrap();
+    let outputs = got["outputs"].as_array().unwrap();
+    assert_eq!(largest.as_array().unwrap().len(), outputs.len());
+    for (theirs, ours) in largest.as_array().unwrap().iter().zip(outputs) {
+        assert_eq!(theirs["name"], ours["name"]);
+        for key in ["row", "first", "second", "change"] {
+            let (theirs, ours) = (&theirs["largest"][key], &ours["largest"][key]);
+            assert!(ours.is_number(), "{key}");
+            assert_eq!(theirs.as_f64(), ours.as_f64(), "{key}");
+        }
+    }
     // The programs that read such a table read this one.
     let table = read_sweep_file_csv(&read("d.csv")).unwrap();
     assert_eq!((table.parameters.len(), table.outputs.len()), (2, 3));
@@ -1183,5 +1198,67 @@ fn a_tails_downwash_is_compared_source_by_source() {
     let c = case(&["none.json", "none.json"]);
     assert_eq!(c["downwash"], json!([]));
     assert!(!compared(&dir, &["none.json", "none.json"]).contains("Downwash"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3872: numbers too long for their column and pairs that both would read
+/// 0.00000, with an exponent; every other one with five decimals as before.
+#[test]
+fn very_large_and_very_small_numbers_have_an_exponent() {
+    let dir = folder("sizes");
+    // Each output's two numbers and their texts, with the change's.
+    let pairs = [
+        (
+            "huge",
+            ["1e300", "1"],
+            ["1.0000e300", "1.00000", "+1.0000e300"],
+        ),
+        (
+            "large",
+            ["1", "2e16"],
+            ["1.00000", "2.0000e16", "-2.0000e16"],
+        ),
+        ("seven", ["1e7", "0"], ["1.0000e7", "0.00000", "+1.0000e7"]),
+        (
+            "last",
+            ["99999.5", "-9.5"],
+            ["99999.50000", "-9.50000", "+1.0001e5"],
+        ),
+        (
+            "longer",
+            ["-12345", "0"],
+            ["-1.2345e4", "0.00000", "-1.2345e4"],
+        ),
+        ("small", ["1e-5", "0"], ["0.00001", "0.00000", "+0.00001"]),
+        (
+            "tiny",
+            ["1e-7", "-3e-7"],
+            ["1.0000e-7", "-3.0000e-7", "+4.0000e-7"],
+        ),
+        (
+            "alone",
+            ["0", "4e-6"],
+            ["0.00000", "4.0000e-6", "-4.0000e-6"],
+        ),
+        ("beside", ["1", "1e-7"], ["1.00000", "0.00000", "+1.00000"]),
+        ("equal", ["2e-7", "2e-7"], ["2.0000e-7", "2.0000e-7", ""]),
+        ("round-off", ["3e-9", "-1e-17"], ["0.00000", "0.00000", ""]),
+        ("zero", ["0", "-0"], ["0.00000", "0.00000", ""]),
+    ];
+    let names: Vec<String> = pairs.iter().map(|p| format!("trim({})", p.0)).collect();
+    for (k, file) in ["a.csv", "b.csv"].iter().enumerate() {
+        let cells: Vec<&str> = pairs.iter().map(|p| p.1[k]).collect();
+        let text = format!("alpha,{},error\n0,{},\n", names.join(","), cells.join(","));
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let all = compared(&dir, &["a.csv", "b.csv"]);
+    let changed = compared(&dir, &["a.csv", "b.csv", "--changed"]);
+    for (name, _, [first, second, change]) in pairs {
+        let name = format!("trim({name})");
+        let line = format!("  {name:<16}{first:>12}{second:>12}{change:>12}      1");
+        assert!(all.lines().any(|l| l == line), "{line}\n{all}");
+        let differs = !change.is_empty();
+        assert_eq!(changed.lines().any(|l| l == line), differs, "{changed}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

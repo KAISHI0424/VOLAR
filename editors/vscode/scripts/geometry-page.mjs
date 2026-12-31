@@ -2,7 +2,7 @@
 // at or to drive with Playwright without VS Code:
 //
 //   npm run compile
-//   node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light]
+//   node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light] [--run]
 //   python3 -m http.server --bind 127.0.0.1 --directory DIR 8767
 //
 // The page is the panel's own (out/panels/geometry-page.js) with media/'s
@@ -10,7 +10,8 @@
 // `acquireVsCodeApi` functions and, once the page says `ready`, the message
 // with a model: ANSWERS.json holds the server's `volar/geometry` answer, alone
 // or as `geometry` beside the Show menu's `items` (`volar/geometryItems`); AVL's
-// bd sample without it. `window.sent` holds the messages the page has posted;
+// bd sample without it. With --run the run of its `case` follows (T2890), which
+// colours the panels. `window.sent` holds the messages the page has posted;
 // `window.postMessage(MESSAGE)` sends it one as the extension does.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,9 +21,9 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const light = args.includes("--light");
-const [to, sample] = args.filter((a) => a !== "--light");
+const [to, sample] = args.filter((a) => !["--light", "--run"].includes(a));
 if (to === undefined) {
-  console.error("usage: node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light]");
+  console.error("usage: node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light] [--run]");
   process.exit(2);
 }
 const { geometryPage } = createRequire(import.meta.url)(join(root, "out", "panels", "geometry-page.js"));
@@ -60,6 +61,15 @@ const message = {
   items: answers.items ?? null,
   selection: null,
 };
+const run = {
+  type: "run",
+  uri: message.uri,
+  result: { cases: [answers.case] },
+  map: "rainbow",
+  notes: [],
+  other: null,
+};
+const sent = [message, ...(args.includes("--run") ? [run] : [])];
 
 const nonce = "sample";
 const colours = Object.entries(THEME).map(([name, c]) => `--vscode-${name}: ${c[light ? 1 : 0]};`);
@@ -73,7 +83,7 @@ const stand = `<style>:root { ${colours.join(" ")} }</style>
     postMessage: (m) => {
       window.sent.push(m);
       if (m.type === "ready") {
-        window.postMessage(${JSON.stringify(message).replaceAll("<", "\\u003c")});
+        ${sent.map((m) => `window.postMessage(${JSON.stringify(m).replaceAll("<", "\\u003c")});`).join("\n        ")}
       }
     },
   });
