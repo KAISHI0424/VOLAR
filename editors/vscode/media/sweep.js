@@ -466,7 +466,10 @@ function filterKeeps(where) {
   }, 300);
 }
 
-/** T3825: a last line that says of which rows an answer of `asked` is. */
+/**
+ * T3825: a last line that says of which rows the shown answer of `asked` is: its
+ * `of`, the filter's conditions that the question went out with, not those of now.
+ */
 function ofRows(asked) {
   const text = asked.of === null
     ? "Of all rows: a filter with words, or with a number of any column, is not for this question."
@@ -530,13 +533,13 @@ function bestLine(reply) {
 }
 
 function askReach() {
-  reach.of = kept;
-  vscode.postMessage({ type: "first", column: reach.column, value: reach.value, per: reach.per || null, where: kept ?? [] });
+  const asked = { column: reach.column, value: reach.value, per: reach.per || null };
+  vscode.postMessage({ type: "first", ...asked, where: kept ?? [], of: kept });
 }
 
 function askBest() {
-  best.of = kept;
-  vscode.postMessage({ type: "best", column: best.column, greatest: best.greatest, per: best.per || null, where: kept ?? [] });
+  const asked = { column: best.column, greatest: best.greatest, per: best.per || null };
+  vscode.postMessage({ type: "best", ...asked, where: kept ?? [], of: kept });
 }
 
 /** A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row. */
@@ -1097,6 +1100,7 @@ window.addEventListener("message", (e) => {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();
   } else if (m.type === "first") {
+    reach.of = m.of;
     showReach(m.reply);
   } else if (m.type === "ask-first") {
     // For the tests.
@@ -1108,6 +1112,7 @@ window.addEventListener("message", (e) => {
     }
     document.querySelector("#summary .reaches button").click();
   } else if (m.type === "best") {
+    best.of = m.of;
     showBest(m.reply);
   } else if (m.type === "ask-best") {
     // For the tests.

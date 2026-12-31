@@ -956,25 +956,36 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(rings, wanted);
 
     // T3825: the filter asks both questions again, of the rows that it keeps.
-    const askedAgain = async (text: string) => {
-      const ofReach = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, `CL, ${text}`);
-      const ofBest = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `best, ${text}`);
+    // Until then a redraw of the page shows the answers before once more, which
+    // say so with their own last line.
+    const ofKept = "Of the rows that the filter keeps.";
+    const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
+    const askedAgain = async (text: string, of: string | null) => {
+      const answered = (type: "reached" | "best-rows") =>
+        next(
+          editor.onDidReport,
+          (r) =>
+            r.type === type &&
+            r.uri === uri &&
+            ([ofKept, ofAll].find((line) => line === r.lines[r.lines.length - 1]) ?? null) === of,
+          30_000,
+          `${type}, ${text}`,
+        );
+      const [ofReach, ofBest] = [answered("reached"), answered("best-rows")];
       editor.filterResults(doc, text);
       const [reach, best] = [await ofReach, await ofBest];
       assert.ok(reach.type === "reached" && best.type === "best-rows");
       return [reach.lines, best.lines];
     };
-    const ofKept = "Of the rows that the filter keeps.";
-    assert.deepStrictEqual(await askedAgain("Mach = 0.3"), [
+    assert.deepStrictEqual(await askedAgain("Mach = 0.3", ofKept), [
       [answers[1], ofKept],
       [perMach[1], ofKept],
     ]);
-    const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
-    assert.deepStrictEqual(await askedAgain("> -99"), [
+    assert.deepStrictEqual(await askedAgain("> -99", ofAll), [
       [...answers, ofAll],
       [...perMach, ofAll],
     ]);
-    assert.deepStrictEqual(await askedAgain("row <= 4"), [
+    assert.deepStrictEqual(await askedAgain("row <= 4", ofKept), [
       [...answers, ofKept],
       // Rows 5 and 6 have the greatest lift.
       perMach
@@ -985,7 +996,7 @@ suite("sweep editor", () => {
         })
         .concat(ofKept),
     ]);
-    assert.deepStrictEqual(await askedAgain(""), [answers, perMach]);
+    assert.deepStrictEqual(await askedAgain("", null), [answers, perMach]);
 
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
