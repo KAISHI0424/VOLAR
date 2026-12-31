@@ -245,6 +245,36 @@ than the airplane yaws to and fro. On vanilla the roll mode is only twice as fas
 as the Dutch roll, and the form is 20.5 % off, where the textbook's, which has no
 oscillation at all there, is 101.8 % off.
 
+### When a formula will do
+
+For a hand calculation: in how many of the 39 run cases that the tests hold a
+formula comes within 5 and within 20 % of the mode, frequency and damping
+together (the distance of the eigenvalues over the mode's own size). "Counting more"
+is the phugoid with the lag and the Dutch roll with the roll; the other three modes
+have one formula (T3787).
+
+| mode | run cases with it | textbook within 5 % | within 20 % | counting more within 5 % | within 20 % |
+|---|---|---|---|---|---|
+| short period | 39 | 35 | 37 | 35 | 37 |
+| phugoid | 39 | 14 | 32 | 29 | 32 |
+| roll | 39 | 39 | 39 | 39 | 39 |
+| spiral | 35 | 31 | 33 | 31 | 33 |
+| Dutch roll | 39 | 4 | 17 | 36 | 39 |
+
+- The short period and the roll can be worked out by hand, as well as the spiral
+  in straight flight (within 9 %).
+- The textbook's phugoid gives the period, not the damping. Its Dutch roll is a
+  first guess: 4 cases of 39 are within 5 %, 36 when the roll is counted.
+- What is outside 20 % with every formula is of two kinds. In bd's banked turns the
+  longitudinal and the lateral motion are one: the spiral from 10 degrees of bank,
+  the phugoid from 20 (the short period, the roll and the Dutch roll with the roll stay within 8 %).
+  And with the center of gravity 16 % of the chord behind the neutral point, run case 7
+  of bd2 and bdc, the short period and the phugoid are four real roots that lie close to each
+  other, which the formulas take apart as a fast and a slow pair. Use `volar modes`
+  for both.
+
+(`how_often_a_formula_will_do` in `crates/volar-dyn/tests/mode_approximations.rs`.)
+
 ### Which speed limit to believe
 
 A root locus over the speed says where a mode turns unstable, and the answer

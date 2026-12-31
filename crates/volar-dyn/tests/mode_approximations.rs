@@ -15,7 +15,8 @@
 //!    oscillates), so they are only reported;
 //! 3. the phugoid with the lag of the fast states (T3779): its definition,
 //!    its order, and its gap to the mode beside the reduced form's;
-//! 4. the same of the Dutch roll with the airplane's roll (T3783).
+//! 4. the same of the Dutch roll with the airplane's roll (T3783);
+//! 5. how many of the 39 run cases each form serves (T3787).
 
 mod common;
 
@@ -477,4 +478,68 @@ fn without_the_spiral(mut roots: Vec<Eigenvalue>) -> Vec<Eigenvalue> {
     roots.remove(k);
     roots.sort_by(|x, y| y.re.total_cmp(&x.re).then(y.im.total_cmp(&x.im)));
     roots
+}
+
+/// T3787: docs/dynamics.md, "When a formula will do": over the systems of
+/// `volar modes`, how many of each mode's (the farther of two of its name) a
+/// form gives within 5 and 20 %, and that those outside are the page's.
+#[test]
+fn how_often_a_formula_will_do() {
+    let page = volar_testdata::doc_text("docs/dynamics.md");
+    let own = systems().into_iter().filter(|s| s.0.ends_with(" SYSMAT"));
+    let own: Vec<System> = own.collect();
+    assert_eq!(own.len(), 39);
+    let mut outside = Vec::new();
+    for (name, called) in [
+        (ModeName::ShortPeriod, "short period"),
+        (ModeName::Phugoid, "phugoid"),
+        (ModeName::Roll, "roll"),
+        (ModeName::Spiral, "spiral"),
+        (ModeName::DutchRoll, "Dutch roll"),
+    ] {
+        let mut off: Vec<[f64; 2]> = Vec::new();
+        for (what, a, vee, bref, unitl) in &own {
+            let ap = mode_approximations(a);
+            let of = named(a, *vee, *bref, *unitl).into_iter();
+            let worst = of
+                .filter(|(n, _)| *n == name)
+                .map(|(_, full)| {
+                    let textbook = approximation_of(&ap, name, full);
+                    let nearer = nearer_form_of(&ap, name, full).unwrap_or(textbook);
+                    [rel(textbook, full), rel(nearer, full)]
+                })
+                .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+            let Some(worst) = worst else { continue };
+            if worst[1] > 0.2 {
+                outside.push(format!("{} {called}", what.trim_end_matches(" SYSMAT")));
+            }
+            off.push(worst);
+        }
+        let within = |k: usize, most: f64| off.iter().filter(|o| o[k] <= most).count();
+        let row = format!(
+            "| {called} | {} | {} | {} | {} | {} |",
+            off.len(),
+            within(0, 0.05),
+            within(0, 0.2),
+            within(1, 0.05),
+            within(1, 0.2)
+        );
+        assert!(page.contains(&row), "not in docs/dynamics.md: {row}");
+    }
+    assert_eq!(
+        outside,
+        [
+            "bd2 run 7 short period",
+            "bdc run 7 short period",
+            "bd run 3 phugoid",
+            "bd run 4 phugoid",
+            "bd run 5 phugoid",
+            "bd run 6 phugoid",
+            "bd run 7 phugoid",
+            "bd2 run 7 phugoid",
+            "bdc run 7 phugoid",
+            "bd run 2 spiral",
+            "bd run 3 spiral",
+        ]
+    );
 }
