@@ -183,7 +183,8 @@ the two beside it is least, as `--between` (these three also take the columns `v
 `volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
-the row before, as `--between`),
+the row before, as `--between`); with `where="Mach = 0.3"`, or a list of such
+conditions, the three look only at the rows that fit, as `--where`;
 `volar.write_csv(columns, "out.csv")` writes those columns (or a DataFrame of
 them) as the CSV the programs write, keeping a file that is there unless
 `force=True`, `volar.read_csv("out.csv")` reads such a file's columns back,

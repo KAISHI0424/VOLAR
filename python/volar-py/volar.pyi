@@ -2857,9 +2857,9 @@ def read_csv(path: _Path) -> dict[str, object]: ...
 @overload
 def read_csv(*, text: str) -> dict[str, object]: ...
 @overload
-def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
+def sweep_summary(path: Union[_Path, _Columns], *, where: Union[str, Sequence[str], None] = None) -> _SweepSummary: ...
 @overload
-def sweep_summary(*, text: str) -> _SweepSummary: ...
+def sweep_summary(*, text: str, where: Union[str, Sequence[str], None] = None) -> _SweepSummary: ...
 @overload
 def sweep_best(
     path: Union[_Path, _Columns],
@@ -2868,6 +2868,7 @@ def sweep_best(
     greatest: bool = False,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
@@ -2877,6 +2878,7 @@ def sweep_best(
     greatest: bool = False,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepBest: ...
 @overload
 def sweep_first(
@@ -2886,6 +2888,7 @@ def sweep_first(
     *,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepFirst: ...
 @overload
 def sweep_first(
@@ -2895,4 +2898,5 @@ def sweep_first(
     text: str,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepFirst: ...

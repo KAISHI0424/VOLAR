@@ -5044,18 +5044,20 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
 /// returns) instead of a file; give one of the two (TypeError otherwise).
 /// In place of the path it takes the columns `volar.sweep` or `volar.grid`
-/// returned.
+/// returned. `where` is a condition such as `"Mach = 0.3"` (`--where`: a
+/// column or `row`, one of `<`, `<=`, `=`, `>=`, `>`, and a number) or a list
+/// of them: only the rows that fit all of them count, by their numbers in the
+/// file (ValueError when none does).
 #[pyfunction]
-#[pyo3(signature = (path=None, *, text=None))]
+#[pyo3(signature = (path=None, *, text=None, r#where=None))]
 fn sweep_summary<'py>(
     py: Python<'py>,
     path: Option<TableSource<'py>>,
     text: Option<String>,
+    r#where: Option<Bound<'_, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let (text, name) = table_text(path, text)?;
-    let s = volar_aero::sweep::sweep_summary(&text)
-        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
-    summary_dict(py, s)
+    let (table, _) = csv_table(path, text, r#where)?;
+    summary_dict(py, volar_aero::sweep::table_summary(&table))
 }
 
 /// The rows of a CSV `volar sweep` wrote with the least value of the
@@ -5075,9 +5077,11 @@ fn sweep_summary<'py>(
 /// columns `volar.sweep` or `volar.grid` returned. Raises OSError when the
 /// file can't be read, and ValueError with `volar sweep`'s message for a file that is
 /// not a sweep CSV, a name that is no column of it, or `between` with more
-/// than one varying parameter.
+/// than one varying parameter. `where` as in `sweep_summary`: only the rows
+/// that fit are compared.
 #[pyfunction]
-#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None, between=false))]
+#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None, between=false, r#where=None))]
+#[allow(clippy::too_many_arguments)]
 fn sweep_best<'py>(
     py: Python<'py>,
     path: Option<TableSource<'py>>,
@@ -5086,8 +5090,9 @@ fn sweep_best<'py>(
     greatest: bool,
     per: Option<&str>,
     between: bool,
+    r#where: Option<Bound<'_, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (table, name) = csv_table(path, text)?;
+    let (table, name) = csv_table(path, text, r#where)?;
     let Some(column) = column else {
         return Err(pyo3::exceptions::PyTypeError::new_err(
             "give the output column to compare",
@@ -5123,9 +5128,11 @@ fn sweep_best<'py>(
 /// `volar.grid` returned. Raises OSError when the file can't be read, and ValueError with
 /// `volar sweep`'s message when no row at all reaches the value, for a file
 /// that is not a sweep CSV, a name that is no column of it, or `between`
-/// with more than one varying parameter.
+/// with more than one varying parameter. `where` as in `sweep_summary`: only
+/// the rows that fit are looked at.
 #[pyfunction]
-#[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None, between=false))]
+#[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None, between=false, r#where=None))]
+#[allow(clippy::too_many_arguments)]
 fn sweep_first<'py>(
     py: Python<'py>,
     path: Option<TableSource<'py>>,
@@ -5134,8 +5141,9 @@ fn sweep_first<'py>(
     text: Option<String>,
     per: Option<&str>,
     between: bool,
+    r#where: Option<Bound<'_, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (table, name) = csv_table(path, text)?;
+    let (table, name) = csv_table(path, text, r#where)?;
     let (Some(column), Some(value)) = (column, value) else {
         return Err(pyo3::exceptions::PyTypeError::new_err(
             "give the output column and the value to reach",
@@ -5172,7 +5180,7 @@ fn read_csv<'py>(
     path: Option<std::path::PathBuf>,
     text: Option<String>,
 ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
-    let (table, _) = csv_table(path.map(TableSource::Path), text)?;
+    let (table, _) = csv_table(path.map(TableSource::Path), text, None)?;
     table_columns(py, &table)
 }
 
@@ -5316,14 +5324,43 @@ fn table_text(source: Option<TableSource<'_>>, text: Option<String>) -> PyResult
     }
 }
 
-/// [`table_text`]'s table, and what goes in front of a message about it.
+/// The conditions of `where=` (T3824): one text such as `Mach = 0.3`, or
+/// several. Taken as it comes, since pyo3 would call the argument `r#where`
+/// in its message.
+fn conditions(
+    given: Option<Bound<'_, PyAny>>,
+) -> PyResult<Vec<volar_aero::sweep_where::Condition>> {
+    let Some(given) = given else {
+        return Ok(Vec::new());
+    };
+    let texts = match given.extract::<String>() {
+        Ok(one) => vec![one],
+        Err(_) => given.extract::<Vec<String>>().map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err(
+                "where must be a condition such as \"Mach = 0.3\", or a list of them",
+            )
+        })?,
+    };
+    let read = |c: &String| {
+        c.parse()
+            .map_err(|e| PyValueError::new_err(format!("where {c:?}: {e}")))
+    };
+    texts.iter().map(read).collect()
+}
+
+/// [`table_text`]'s table with the rows that fit `kept`, and what goes in
+/// front of a message about it.
 fn csv_table(
     source: Option<TableSource<'_>>,
     text: Option<String>,
+    kept: Option<Bound<'_, PyAny>>,
 ) -> PyResult<(volar_aero::sweep::SweepFileTable, String)> {
+    let conditions = conditions(kept)?;
     let (text, name) = table_text(source, text)?;
-    let table = volar_aero::sweep::read_sweep_file_csv(&text)
-        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
+    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
+    let table =
+        volar_aero::sweep::read_sweep_file_csv(&text).map_err(|e| refused(e.to_string()))?;
+    let table = volar_aero::sweep_where::rows_where(&table, &conditions).map_err(refused)?;
     Ok((table, name))
 }
 
@@ -6698,8 +6735,8 @@ fn compare_tables<'py>(
     first: TableSource<'py>,
     second: TableSource<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (a, _) = csv_table(Some(first), None)?;
-    let (b, _) = csv_table(Some(second), None)?;
+    let (a, _) = csv_table(Some(first), None, None)?;
+    let (b, _) = csv_table(Some(second), None, None)?;
     let compared = volar_cli::compare_tables::compared(&a, &b).map_err(PyValueError::new_err)?;
     json_loads(py, &compared)
 }

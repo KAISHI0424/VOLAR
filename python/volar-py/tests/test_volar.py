@@ -5496,6 +5496,49 @@ def test_sweep_best_between_equals_the_cli(tmp_path):
     assert "flap, alpha vary together" in str(e.value)
 
 
+def test_where_keeps_the_rows_as_the_cli(tmp_path):
+    csv_file = tmp_path / "w.csv"
+    text = (
+        "Mach,alpha,CL,CD,error\n0.6,0,0.1,0.02,\n0.3,0,0.08,0.018,\n0.6,2,0.4,0.03,\n"
+        "0.3,2,0.3,0.017,\n0.6,4,,,no trim\n0.3,4,0.5,0.028,\n"
+    )
+    csv_file.write_text(text)
+    for conditions, rows in [
+        ("Mach = 0.3", [2, 4, 6]),
+        (["Mach=0.3"], [2, 4, 6]),
+        (("Mach > 0.5", "alpha<4"), [1, 3]),
+        (["row > 1", "CL <= 0.4"], [2, 3, 4]),
+        ([], [1, 2, 3, 4, 5, 6]),
+    ]:
+        flags = [f"--where={c}" for c in ([conditions] if isinstance(conditions, str) else conditions)]
+        summary = volar.sweep_summary(csv_file, where=conditions)
+        assert json.loads(json.dumps(summary)) == cli_best(csv_file, *flags)
+        assert summary["solved"] + summary["failed"] == len(rows)
+        best = volar.sweep_best(csv_file, "CD", per="alpha", where=conditions)
+        assert best == cli_best(csv_file, "--best=CD", "--per=alpha", *flags)
+        assert {row["row"] for row in best["rows"]} <= set(rows)
+        first = volar.sweep_first(csv_file, "CL", 0.2, per="Mach", between=True, where=conditions)
+        assert first == cli_best(csv_file, "--first=CL=0.2", "--per=Mach", "--between", *flags)
+        assert volar.sweep_best(text=text, column="CD", per="alpha", where=conditions) == best
+        assert volar.sweep_best(volar.read_csv(csv_file), "CD", per="alpha", where=conditions) == best
+    # One Mach number leaves one parameter that varies.
+    top = volar.sweep_best(csv_file, "CD", between=True, where="Mach = 0.3")["rows"][0]
+    assert (top["row"], top["between"]["parameter"], top["between"]["beside"]) == (4, "alpha", [2, 6])
+    for f in [
+        lambda **more: volar.sweep_summary(csv_file, **more),
+        lambda **more: volar.sweep_best(csv_file, "CL", **more),
+        lambda **more: volar.sweep_first(csv_file, "CL", 0.2, **more),
+    ]:
+        for condition in ["Mach = 0.45", "mach = 0.3"]:
+            with pytest.raises(ValueError) as e:
+                f(where=condition)
+            assert str(e.value) == cli_best(csv_file, "--best=CL", f"--where={condition}", code=1)
+        with pytest.raises(ValueError, match=r'^where "Mach": expected a column, one of '):
+            f(where=["alpha > 1", "Mach"])
+        with pytest.raises(TypeError, match='^where must be a condition such as "Mach = 0.3", or a list of them$'):
+            f(where=0.3)
+
+
 def test_sweep_best_refusals(tmp_path):
     csv_file = tmp_path / "x.csv"
     csv_file.write_text("a,CL,error\n0,0.1,\n")
