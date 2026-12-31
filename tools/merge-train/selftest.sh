@@ -85,6 +85,22 @@ git merge-base --is-ancestor x1 y1 || fail "y1 does not hold x1"
 want=$({ echo '# Tasks'; row T1 'done x1'; row T2 'done y1'; row T4 todo; row T3 todo; echo 'end'; })
 [ "$(cat TASKS.md)" = "$want" ] || fail "TASKS.md after the cascade:
 $(cat TASKS.md)"
+# The one row of docs/merging.md's step 3 (T3161): main, which has moved on
+# with a done row and a new one, goes into the top branch of a single train.
+git checkout -q main
+{ echo '# Tasks'; row T1 todo; row T2 todo; row T5 'done main'; echo 'end'; } > TASKS.md
+echo m > m.txt
+git add -A && git commit -q -m moved
+git checkout -q -b top y1
+printf '0\tmain\ttop\n' > "$tmp/one.tsv"
+NOFETCH=1 NOREADME=1 NOPUSH=1 LOCAL=1 "$here/cascade.sh" "$tmp/one.tsv" main > "$tmp/one.out" \
+  || fail "one row: cascade.sh exited $?: $(cat "$tmp/one.out")"
+[ "$(cat "$tmp/one.out")" = "0 top $(git rev-parse --short top)" ] || fail "one row: $(cat "$tmp/one.out")"
+git merge-base --is-ancestor main top || fail "top does not hold main"
+[ -f m.txt ] && [ -f x.txt ] && [ -f y.txt ] || fail "top lacks a file"
+want=$({ echo '# Tasks'; row T1 'done x1'; row T2 'done y1'; row T4 todo; row T3 todo; row T5 'done main'; echo 'end'; })
+[ "$(cat TASKS.md)" = "$want" ] || fail "TASKS.md after main went in:
+$(cat TASKS.md)"
 # A conflict outside TASKS.md stops the cascade with exit 2.
 git checkout -q -b z1 main
 echo z > x.txt && git add x.txt && git commit -q -m z1

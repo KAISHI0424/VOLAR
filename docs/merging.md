@@ -15,7 +15,39 @@ base is the head of the one below it. Kaishi's rules (CLAUDE.md,
   requests merged, because their heads are inside the merged top. The top
   pull request's run covers them all.
 
-## A merge train
+## How it goes now
+
+Since pull request 712 (December 20, 2026) there is one stack at a time
+and its tasks have no pull requests of their own: a *train* is a chain of
+task branches, and one pull request from its top branch carries its 5 to
+25 tasks.
+
+1. Each task's branch starts from the one before it, is checked for
+   itself (CLAUDE.md, rule 3) and pushed.
+2. The top one becomes `plan/train-Txxx`. `tools/check_changes.py BASE`,
+   with the last commit it passed on as `BASE`, runs what GitHub's other
+   machines would find there: musl's math library, every test of the
+   programs' crates, the Python package, the extension in a real VS Code,
+   all of them once more with Windows' line ends, and the snapshots. It
+   takes about an hour ([ci.md](ci.md), "Before a pull request"), and its
+   last line names the parts that failed.
+3. When the train before it has merged, `main` goes into the top branch.
+   `NOPUSH=1 LOCAL=1 tools/merge-train/cascade.sh ONE.tsv` does it with a file of
+   one row, `0`, `main` and the branch with tabs between: rows of
+   `TASKS.md` from both sides stay, and `README.md`'s table is written again.
+4. One pull request, base `main`, lists the tasks and what was decided on
+   the way.
+5. It merges with a merge commit once Linux, Windows, macOS and the musl
+   job are green (the coverage report is no gate). A Mac job that GitHub
+   dropped is started again ([ci-mac-jobs.md](ci-mac-jobs.md)).
+6. A pull request's Mac jobs run on Intel Macs, `main`'s on Apple chips:
+   `tools/mac_jobs.py main` says how `main`'s went, before the next merge.
+
+The other scripts of `tools/merge-train/` are not used for this. They stay for the
+day when several people or threads have stacks of pull requests open again,
+as in the first half of December 2026:
+
+## Several stacks in one train
 
 Several stacks (and other threads' stacks) can ride one *train*: their
 tops are chained so that the last branch holds them all and `main`, and
@@ -63,12 +95,14 @@ mechanical part; each answers `--help`.
   workflow run.
 - Windows checks out text files with CRLF; byte-for-byte test data is
   marked `-text` in `.gitattributes`.
-- A macOS job takes about an hour on a big train.
+- The Mac test job is the last to end, on a small train too
+  ([ci-mac-jobs.md](ci-mac-jobs.md) has its minutes).
 
 ## Testing the scripts
 
 `tools/merge-train/selftest.sh` runs every script's `--help`, checks
 `stacks.py` on `fixtures/prs.tsv`, and runs `cascade.sh` on a scratch
-repository whose `TASKS.md` edits conflict (no network, no push, no
+repository whose `TASKS.md` edits conflict, with two branches and with the
+one row of step 3 above (no network, no push, no
 cargo). `crates/volar-xtask/tests/merge_train.rs` runs it (and
 `shellcheck` when installed) on Linux.

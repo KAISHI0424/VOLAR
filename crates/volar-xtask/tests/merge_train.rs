@@ -26,6 +26,32 @@ fn merge_train_selftest_passes() {
     assert!(stdout.contains("merge-train selftest: OK"), "{stdout}");
 }
 
+/// T3161: the page names every script of the folder, and each script it names is there.
+#[test]
+fn the_page_and_the_scripts_agree() {
+    let page = volar_testdata::doc_text("docs/merging.md");
+    let mut scripts = 0;
+    for entry in std::fs::read_dir(dir()).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name.ends_with(".sh") || name.ends_with(".py") {
+            assert!(page.contains(&name), "docs/merging.md lacks {name}");
+            scripts += 1;
+        }
+    }
+    assert_eq!(scripts, 8);
+    let named: Vec<&str> = page
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .flat_map(str::split_whitespace)
+        .filter(|word| word.starts_with("tools/"))
+        .collect();
+    assert_eq!(named.len(), 6, "{named:?}");
+    for path in named {
+        assert!(dir().join("../..").join(path).exists(), "{path} is gone");
+    }
+}
+
 #[test]
 fn merge_train_scripts_pass_shellcheck() {
     let mut scripts: Vec<PathBuf> = std::fs::read_dir(dir())
