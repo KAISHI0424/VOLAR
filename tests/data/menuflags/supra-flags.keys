@@ -1,0 +1,46 @@
+OPER
+X
+ST
+
+2
+X
+ST
+
+
+CINI
+OPER
+X
+ST
+
+
+MASS supra.mass
+OPER
+X
+ST
+
+
+MSET 0
+OPER
+X
+ST
+
+
+NAME renamed glider
+OPER
+X
+ST
+
+
+CASE supra.run
+OPER
+X
+ST
+
+
+LOAD supra.avl
+OPER
+X
+ST
+
+
+QUIT

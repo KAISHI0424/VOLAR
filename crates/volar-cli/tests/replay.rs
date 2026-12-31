@@ -76,6 +76,9 @@
 //! - T1542: the top-level `CINI` (RUNINI's message, one default case
 //!   with the mass file's values, IRUN 1) and `?` (the menu), against a
 //!   recorded plane session byte for byte (`tests/data/cini`).
+//! - T3137: what `CINI`, `MASS`, `MSET`, `NAME`, `CASE` and `LOAD` leave of
+//!   the solution of bd and supra (`tests/data/menuflags`): the bodies keep the
+//!   first `X`'s reference point until `LOAD`.
 //! - T1543: the top-level `NAME s` and `NAME` asked: the listings and
 //!   MODE's W file show the new title, against a recorded plane session
 //!   (`tests/data/name`, with round-off and mode-shape numbers let
@@ -1758,6 +1761,16 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(data.join("loadcmd/late.avl"), files.join("late.avl"));
             runs_dir().join(format!("{sample}.avl"))
         }
+        _ if name.starts_with("menuflags/") => {
+            for f in std::fs::read_dir(runs_dir()).unwrap() {
+                let f = f.unwrap().path();
+                let own = f.file_stem().is_some_and(|s| s == sample);
+                if own || f.extension().is_some_and(|x| x == "dat") {
+                    copy(f.clone(), files.join(f.file_name().unwrap()));
+                }
+            }
+            runs_dir().join(format!("{sample}.avl"))
+        }
         "masscmd/plane-mass" => {
             copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
             runs_dir().join("plane.avl")
@@ -1989,7 +2002,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (201, 169));
+        assert_eq!((sessions.len(), without_avl), (203, 171));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2213,6 +2226,77 @@ fn cini_and_menu_as_avl() {
     assert!(after.contains("      D  air dens. = 0.2378E-02  slug/ft^3"));
     assert!(text.ends_with("   NAME s  Specify new configuration name\n"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3137: what `CINI`, `MASS`, `MSET`, `NAME`, `CASE` and `LOAD` leave of a
+/// solution of a configuration with a body: `LOAD` alone builds the matrices
+/// anew, and until then the bodies' part of the rate derivatives keeps the
+/// reference point of the session's first `X`.
+#[test]
+fn the_main_menu_keeps_the_bodies_reference_as_avl() {
+    let data = workspace_root().join("tests/data/menuflags");
+    for (sample, first, after_mset) in [
+        ("bd", "-12.192474", ["-12.079108", "-12.079592"]),
+        ("supra", "-17.020278", ["-16.941260", "-16.942037"]),
+    ] {
+        let dir = scratch(&format!("menuflags-{sample}"));
+        for ext in ["avl", "run", "mass"] {
+            let file = format!("{sample}.{ext}");
+            std::fs::copy(runs_dir().join(&file), dir.join(&file)).unwrap();
+        }
+        for f in std::fs::read_dir(runs_dir()).unwrap() {
+            let f = f.unwrap();
+            if f.path().extension().is_some_and(|e| e == "dat") {
+                std::fs::copy(f.path(), dir.join(f.file_name())).unwrap();
+            }
+        }
+        let cmq = |text: &str| -> Vec<String> {
+            let lines = text.lines().filter_map(|l| l.split_once("Cmq ="));
+            lines
+                .map(|(_, rest)| rest.split_whitespace().next().unwrap().to_string())
+                .collect()
+        };
+        let avl = dir.join(format!("{sample}.avl"));
+        let session = |keys: &Path, log: &[&std::ffi::OsStr]| -> String {
+            let mut c = Command::cargo_bin("volar").unwrap();
+            c.current_dir(&dir).arg("replay").arg(&avl).arg(keys);
+            let out = c.args(log).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(0), "{sample}: {err}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let log = data.join(format!("{sample}-flags.log"));
+        let options = ["--round-off".as_ref(), "--check".as_ref(), log.as_os_str()];
+        let text = session(&data.join(format!("{sample}-flags.keys")), &options);
+        for built in [
+            "Building normalwash AIC matrix...",
+            "Building source+doublet strength",
+        ] {
+            assert_eq!(text.matches(built).count(), 2, "{sample} {built}");
+        }
+        let load = text.rfind(" Building body: ").unwrap();
+        assert!(load < text.rfind("Building normalwash AIC matrix...").unwrap());
+        // Two cases, then after CINI, MASS, MSET, NAME, CASE and LOAD.
+        let kept = cmq(&text);
+        assert_eq!(kept.len(), 8, "{kept:?}");
+        assert_eq!([&kept[0], &kept[6], &kept[7]], [first; 3]);
+        assert_eq!(kept[2], kept[3]);
+        assert_eq!([&kept[4], &kept[5]], [after_mset[0]; 2]);
+        // Without an `X` before them the point is the mass file's.
+        let keys = format!("CINI\nMASS {sample}.mass\nMSET 0\nOPER\nX\nST\n\n\n\nQUIT\n");
+        std::fs::write(dir.join("fresh.keys"), keys).unwrap();
+        assert_eq!(cmq(&session(Path::new("fresh.keys"), &[])), [after_mset[1]]);
+        // docs/avl-session-state.md's column of the sample.
+        let page = volar_testdata::doc_text("docs/avl-session-state.md");
+        let rows = ["solved once before", "not solved before"];
+        for (row, value) in rows.iter().zip(after_mset) {
+            let start = format!("| {row} |");
+            let line = page.lines().find(|l| l.starts_with(&start)).unwrap();
+            let column = if sample == "bd" { 2 } else { 3 };
+            assert_eq!(line.split('|').nth(column).unwrap().trim(), value);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// T1543: `NAME` against AVL's recorded session and `.eig` file.

@@ -1,0 +1,46 @@
+OPER
+X
+ST
+
+2
+X
+ST
+
+
+CINI
+OPER
+X
+ST
+
+
+MASS bd.mass
+OPER
+X
+ST
+
+
+MSET 0
+OPER
+X
+ST
+
+
+NAME renamed glider
+OPER
+X
+ST
+
+
+CASE bd.run
+OPER
+X
+ST
+
+
+LOAD bd.avl
+OPER
+X
+ST
+
+
+QUIT

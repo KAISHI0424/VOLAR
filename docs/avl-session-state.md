@@ -81,6 +81,26 @@ cores. `volar replay` and VOLAR's OPER do the same
 (`tests/data/offbody/bd-survey`). In AVL, answer `CC` with a blank line after
 `CW`.
 
+## The bodies' reference point after `MSET`, `CASE` and `CINI` (T3137)
+
+AVL sets up a body's sources and doublets once, for the reference point of
+the session's first `X`, and again only at a new Mach number, after `LOAD`, and
+where OPER's `RE` moves the point. `CINI`, `MSET` and `CASE` move it without
+that, and so does going to a run case with another `X_cg`: the body's part of
+the rate derivatives is then about the old point. Recorded in
+`tests/data/menuflags`, run case 1 after `CINI`, `MASS` and `MSET 0`:
+
+| Session | bd `Cmq` | supra `Cmq` |
+|---|---|---|
+| solved once before | -12.079108 | -16.941260 |
+| not solved before | -12.079592 | -16.942037 |
+
+`volar replay` gives both, as AVL does. `volar derivs` sets the bodies up for the
+case's own point, the second row. `volar modes` follows AVL's MODE through a
+file's cases, so with an `X_cg` that differs from case to case the first case's
+point stays, unless `--fresh` is given ([dynamics.md](dynamics.md#json)). `LOAD`
+of the same file puts AVL right.
+
 ## Solutions after `CPOM` (T2798)
 
 OPER's `CPOM` solves a small panel system in each strip and keeps its
