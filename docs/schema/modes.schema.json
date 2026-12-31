@@ -285,6 +285,59 @@
           },
           "description": "Only for a run case whose density or gravity is zero, as it is without its line in the run file (T3568): which of them. Its motion is not that of flight."
         },
+        "same_name": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Only for a run case with two or more oscillations of one name (T3784), as two motions of a banked turn or a steady sideslip can have: one entry per such name",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "enum": [
+                  "short_period",
+                  "phugoid",
+                  "dutch_roll",
+                  "roll_spiral"
+                ],
+                "description": "The name, as in modes"
+              },
+              "frequencies": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "number"
+                },
+                "description": "Their natural frequencies in rad/s, in the order of modes"
+              },
+              "off_by": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "number"
+                },
+                "description": "How far the name's closed form (a Dutch roll's with the roll, a phugoid's with the lag) is from each, over the mode's size"
+              },
+              "nearest": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Which of them it is nearest to, from 1"
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The line that volar modes --table prints under the modes"
+              }
+            },
+            "required": [
+              "name",
+              "frequencies",
+              "off_by",
+              "nearest",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
         "eigenvalues": {
           "description": "The eigenvalues of the modes, by real part, then by imaginary part from the largest; without those AVL's tolerance drops as zero",
           "type": "array",

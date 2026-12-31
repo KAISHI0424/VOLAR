@@ -684,7 +684,18 @@ class _MatricesKey(TypedDict, total=False):
 class _ZeroKey(TypedDict, total=False):
     zero: list[Literal["density", "gravity"]]
 
-class _ModesCase(_MatricesKey, _ZeroKey):
+class _SameName(TypedDict):
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll_spiral"]
+    frequencies: list[float]
+    off_by: list[float]
+    nearest: int
+    note: str
+
+# Only for a run case with two oscillations of one name.
+class _SameNameKey(TypedDict, total=False):
+    same_name: list[_SameName]
+
+class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters

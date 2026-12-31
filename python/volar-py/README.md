@@ -219,7 +219,9 @@ session for the whole run file, as `volar modes --fresh` does, and
 `shapes=True` adds the size and phase of every state in each mode (`shape`),
 as `volar modes --shapes` does;
 `closed_forms=True` the textbook's formula for each mode beside it (`closed_form`), as
-`volar modes --closed-forms` does;
+`volar modes --closed-forms` does; a case with two oscillations of one name, as a
+steady sideslip can have, has `same_name` too, which says which of them that
+formula is nearest to;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets.

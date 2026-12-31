@@ -707,6 +707,13 @@ A case whose density or gravity is zero, as it is without its line in the
 run file, also holds `zero`, an array with `"density"`, `"gravity"` or both
 (T3568): see [run-files.md](run-files.md).
 
+A case with two or more oscillations of one name, as a steady sideslip or a
+banked turn can have, also holds `same_name` (T3784), an array with an object per such name: `name`, their
+natural `frequencies` in the order of `modes`, `off_by`, how far the name's closed
+form is from each over the mode's size (the Dutch roll's with the roll, the
+phugoid's with the lag), `nearest`, which of them it is nearest to (from 1), and
+`note`, the line of the table (docs/dynamics.md, "Names in a banked turn").
+
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
 part from the largest), `modes` (T857: the same modes in the same order,

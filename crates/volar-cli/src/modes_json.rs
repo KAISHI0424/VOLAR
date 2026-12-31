@@ -381,6 +381,106 @@ pub fn closed_forms_text(
     out
 }
 
+/// Two or more oscillations of a run case that go by the same name (T3784), as
+/// two motions of a steady sideslip or a banked turn can.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SameName {
+    /// Their name.
+    pub name: volar_dyn::ModeName,
+    /// Their natural frequencies, rad/s, in the order of the modes.
+    pub frequencies: Vec<f64>,
+    /// How far the name's closed form is from each, over the mode's size: the
+    /// one that counts the lag or the roll where the name has one.
+    pub off_by: Vec<f64>,
+    /// The one it is nearest to, from 0.
+    pub nearest: usize,
+}
+
+/// `x` with three digits.
+fn three_digits(x: f64) -> String {
+    let short = format!("{x:.2e}").parse::<f64>();
+    short.map_or_else(|_| x.to_string(), |x| x.to_string())
+}
+
+impl SameName {
+    /// The note under the modes' table.
+    #[must_use]
+    pub fn note(&self) -> String {
+        let listed = |all: Vec<String>| {
+            let (last, first) = all.split_last().expect("two or more");
+            format!("{} and {last}", first.join(", "))
+        };
+        let at = |x: &f64| three_digits(*x);
+        let with = match self.name {
+            volar_dyn::ModeName::DutchRoll => " with the roll",
+            volar_dyn::ModeName::Phugoid => " with the lag",
+            _ => "",
+        };
+        format!(
+            "{} oscillations named {}, at {} rad/s (see docs/dynamics.md, \"Names in a banked \
+             turn\"): the closed form{with} is {} off, nearest to the one at {}",
+            self.frequencies.len(),
+            self.name.label(),
+            listed(self.frequencies.iter().map(at).collect()),
+            listed((self.off_by.iter().map(|o| format!("{:.0} %", 100.0 * o))).collect()),
+            at(&self.frequencies[self.nearest]),
+        )
+    }
+}
+
+/// The [`SameName`]s among a run case's `modes`, named `infos`, of the system
+/// `a`: the airplane's modes alone, a pair counted once.
+#[must_use]
+pub fn same_names(
+    modes: &[Mode],
+    infos: &[ModeInfo],
+    a: &[[f64; volar_dyn::sysmat::NSYS]; volar_dyn::sysmat::NSYS],
+) -> Vec<SameName> {
+    let ap = volar_dyn::approx::mode_approximations(a);
+    let mut found: Vec<SameName> = Vec::new();
+    let turning = modes.iter().zip(infos).filter(|(m, _)| m.value.im > 0.0);
+    for (m, i) in turning.filter(|(_, i)| i.name.is_airplanes()) {
+        let (own, nearer) = closed_forms(m, i, &ap);
+        let (_, off) = nearer.unwrap_or(own);
+        match found.iter_mut().find(|f| f.name == i.name) {
+            Some(f) => {
+                if off < f.off_by[f.nearest] {
+                    f.nearest = f.off_by.len();
+                }
+                f.frequencies.push(i.natural_frequency);
+                f.off_by.push(off);
+            }
+            None => found.push(SameName {
+                name: i.name,
+                frequencies: vec![i.natural_frequency],
+                off_by: vec![off],
+                nearest: 0,
+            }),
+        }
+    }
+    found.retain(|f| f.frequencies.len() > 1);
+    found
+}
+
+/// The key `same_name` of a run case in `v`; none without two oscillations of
+/// one name (T3784).
+pub fn add_same_names(v: &mut Value, found: &[SameName]) {
+    if found.is_empty() {
+        return;
+    }
+    let one = |f: &SameName| {
+        let all = |x: &[f64]| x.iter().map(|x| number(*x)).collect::<Vec<_>>();
+        serde_json::json!({
+            "name": f.name,
+            "frequencies": all(&f.frequencies),
+            "off_by": all(&f.off_by),
+            "nearest": f.nearest + 1,
+            "note": f.note(),
+        })
+    };
+    v["same_name"] = found.iter().map(one).collect();
+}
+
 /// A mode's `shape` in `volar modes --shapes --json` (T3095):
 /// `volar_dyn::names::mode_shape`'s amplitudes and phases, or null when the
 /// angle they are over does not move.
@@ -778,6 +878,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     } else {
         None
     };
+    let same = same_names(&modes, &mode_infos(&modes, vee), &cs.system.a);
     let modes = modes_value(cs, &modes, kappas.as_deref(), o)?;
     let eig: Vec<Value> = values
         .iter()
@@ -792,6 +893,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "modes": modes,
     });
     add_zero_json(&mut out, &cs.zero());
+    add_same_names(&mut out, &same);
     if o.cg_margin {
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
     }

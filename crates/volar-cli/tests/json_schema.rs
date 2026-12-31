@@ -4207,6 +4207,37 @@ fn sweep_extended_polars_output() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T3784: `volar modes --json` of a case with two oscillations of one name.
+#[test]
+fn modes_same_name_output() {
+    let s = schema("modes.schema.json");
+    let args = ["modes", "vanilla.avl", "--case", "1,3", "--json", "-q"];
+    let v = volar(&runs_dir(), &args);
+    assert_eq!(check_against(&v, &s), None);
+    assert!(v["cases"][0].get("same_name").is_none());
+    for (key, wrong) in [
+        ("name", json!("servo")),
+        ("frequencies", json!([0.24])),
+        ("off_by", json!(["4.5", 0.2])),
+        ("nearest", json!(0)),
+        ("note", json!("")),
+        ("other", json!(1)),
+    ] {
+        let mut m = v.clone();
+        let same = &mut m["cases"][1]["same_name"][0];
+        same[key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        if key != "other" {
+            let same = &mut m["cases"][1]["same_name"][0];
+            same.as_object_mut().unwrap().remove(key);
+            assert!(check_against(&m, &s).is_some(), "without {key}");
+        }
+    }
+    let mut m = v.clone();
+    m["cases"][1]["same_name"] = json!([]);
+    assert!(check_against(&m, &s).is_some());
+}
+
 /// T3770: so does their `no_flap_table`, for a stall column and a flap that
 /// the side file has no table for; none with its table.
 #[test]

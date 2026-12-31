@@ -4806,6 +4806,22 @@ def test_a_run_case_without_gravity(tmp_path):
     assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
+def test_modes_of_one_name():
+    """T3784: `same_name` is that of `volar modes --json` where two oscillations
+    go by one name, as in vanilla's sideslips; no other case has it."""
+    path = RUNS / "vanilla.avl"
+    out = subprocess.run([VOLAR, "modes", "--json", "-q", "--case", "3", str(path)], check=True, capture_output=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got, level = volar.modes(path, 3), volar.modes(path, 1)
+    assert got["same_name"] == json.loads(out.stdout)["cases"][0]["same_name"]
+    [same] = got["same_name"]
+    assert (same["name"], same["nearest"], len(same["frequencies"])) == ("dutch_roll", 2, 2)
+    dicts = _stub_dicts()
+    assert dicts["_SameName"][0] == set(same) and dicts["_SameNameKey"][1] == {"same_name"}
+    assert "same_name" not in level
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"
@@ -4898,7 +4914,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name"}
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])

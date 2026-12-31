@@ -182,6 +182,13 @@ phugoid roots and no spiral; a sweep's `spiral.*` cells are then `NaN`
 and `volar modes --table` ends such a case's table with `no mode named
 spiral` and a pointer here (T1903,
 `crates/volar-cli/tests/modes_coupled_names.rs::table_notes_the_missing_name`).
+A steady sideslip couples them as well, and two oscillations can then have one
+name: vanilla's run cases 3 to 5, at 10, 15 and 20 degrees of sideslip, have two
+Dutch rolls. The table then says so, and which
+of them the closed form with the roll is nearest to (T3784, `same_name` of the
+JSON): in case 3 it is 449 % off the one at 0.24 rad/s and 23 % off the one at 1.07,
+so the faster is the Dutch roll of level flight, and the slower took the
+phugoid's place (`crates/volar-cli/tests/modes_same_name.rs`).
 
 ### The phugoid in closed form
 
