@@ -5481,6 +5481,14 @@ def test_read_csv_gives_the_columns_back(tmp_path):
                     assert np.array_equal(column, table[name], equal_nan=True), name
         volar.write_csv(got, tmp_path / "again.csv", force=True)
         assert (tmp_path / "again.csv").read_bytes() == file.read_bytes()
+    # T3579: from 1e16 on with an exponent, as a grid's file has them; the older ones with all digits read too.
+    large = "alpha,e,CL,error\n0,1e300,-1.5e16,\n1,inf,NaN,\n"
+    for text in [large, large.replace("1e300", "1" + "0" * 300)]:
+        table = volar.read_csv(text=text)
+        assert table["e"].tolist() == [1e300, float("inf")] and table["CL"][0] == -1.5e16 and np.isnan(table["CL"][1])
+        volar.write_csv(table, tmp_path / "large.csv", force=True)
+        assert (tmp_path / "large.csv").read_text() == large
+    text = file.read_bytes().decode()
     # A CRLF file, as a spreadsheet saves it, reads the same.
     crlf = volar.read_csv(text=text.replace("\n", "\r\n"))
     assert crlf["error"] == swept["error"] and crlf["CL"].tolist() == swept["CL"].tolist()

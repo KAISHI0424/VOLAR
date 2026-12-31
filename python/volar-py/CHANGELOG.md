@@ -204,7 +204,8 @@ Numbers that change:
 - `volar.sensitivities` by the Mach number, `Xref`, `Yref`, `Zref` or `CDp`
   were 0. They are the derivatives now.
 - The CSVs of a sweep write a number below 1e-5 as `4.14e-17`, not as
-  `0.0000000000000000414`. It is the same number.
+  `0.0000000000000000414`, and one of 1e16 or more as `1e300`, not as a one with
+  300 zeros. It is the same number.
 
 Messages:
 

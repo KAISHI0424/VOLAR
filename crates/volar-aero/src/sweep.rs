@@ -3650,8 +3650,8 @@ fn solve_bound_by_setup(
     (points, results.collect(), kept)
 }
 
-/// A row of the CSV: numbers below 1e-5 in size with an exponent (T3562), the
-/// error text, its last cell, as it is.
+/// A row of the CSV: numbers below 1e-5 in size (T3562) and from 1e16 on
+/// (T3579) with an exponent, the error text, its last cell, as it is.
 fn csv_row(mut cells: Vec<String>) -> String {
     let error = cells.pop().unwrap_or_default();
     let numbers = cells.into_iter().map(volar_io::text::csv_shortened);

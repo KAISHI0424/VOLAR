@@ -136,6 +136,12 @@ test("cells show 6 digits; texts and empty cells stay", async () => {
     ["-0.00000000000000005551115123125783", "-5.55112e-17"],
     ["0.42000000000000004", "0.42"],
     ["4", "4"],
+    // T3579: from 1e16 on with an exponent, and with all their digits in older files.
+    ["1.2345678e300", "1.23457e+300"],
+    ["12345678" + "0".repeat(293), "1.23457e+300"],
+    ["-1e16", "-10000000000000000"],
+    ["inf", "inf"],
+    ["-inf", "-inf"],
     ["", ""],
     ["NaN", "NaN"],
     ["Mach 1.1 is outside", "Mach 1.1 is outside"],

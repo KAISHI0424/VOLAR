@@ -314,11 +314,14 @@ pub fn likely(dir: &Path, path: &Path) -> Option<String> {
 }
 
 /// A number as VOLAR's CSV files have it: the shortest text that reads back to
-/// the same bits, below 1e-5 in size with an exponent (`4.14e-17`, as JSON
-/// has it, not `0.0000000000000000414`; T3562).
+/// the same bits, with an exponent below 1e-5 in size (`4.14e-17`, as JSON
+/// has it, not `0.0000000000000000414`; T3562) and (T3579) from 1e16 on
+/// (`1e300`, not a one with 300 zeros: a ratio such as the span efficiency
+/// where the lift is round-off). `NaN`, `inf` and `-inf` as they are.
 #[must_use]
 pub fn csv_number(x: f64) -> String {
-    if x != 0.0 && x.abs() < 1e-5 {
+    let size = x.abs();
+    if x != 0.0 && size < 1e-5 || size.is_finite() && size >= 1e16 {
         format!("{x:e}")
     } else {
         x.to_string()
@@ -330,7 +333,8 @@ pub fn csv_number(x: f64) -> String {
 #[must_use]
 pub fn csv_shortened(cell: String) -> String {
     let digits = cell.strip_prefix('-').unwrap_or(&cell);
-    if !digits.starts_with("0.00000") {
+    let whole = |t: &str| t.len() > 16 && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits.starts_with("0.00000") && !whole(digits) {
         return cell;
     }
     match cell.parse::<f64>() {
