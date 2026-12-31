@@ -1840,6 +1840,18 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(plain, files.join("gr\u{f6}\u{df}er.mass"));
             files.join("plane.avl")
         }
+        "accents/plane-run-start" | "accents/plane-run-case" => {
+            // T3845: a run case file whose title is Latin-1.
+            let from = data.join("accents");
+            for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
+                copy(from.join("utf8").join(f), files.join(f));
+            }
+            copy(from.join("latin1/plane.run"), files.join("plain.run"));
+            let start = name.ends_with("start");
+            let to = if start { "plane.run" } else { "title.run" };
+            copy(from.join("midway/title.run"), files.join(to));
+            files.join("plane.avl")
+        }
         "accents/plane-model-names" => {
             // A Latin-1 mass file beside a model with UTF-8 names.
             for f in ["plane.avl", "plane.mass", "plane.run", "rumpf.dat"] {
@@ -2013,7 +2025,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (204, 172));
+        assert_eq!((sessions.len(), without_avl), (206, 174));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

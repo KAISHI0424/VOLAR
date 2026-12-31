@@ -1,0 +1,25 @@
+case plain.run
+oper
+n
+
+
+case title.run
+oper
+x
+st
+
+n
+Überführung
+f
+title.run
+x
+fs
+
+s
+out.run
+
+mode
+n
+
+
+quit

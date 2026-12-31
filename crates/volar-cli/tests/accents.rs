@@ -162,6 +162,54 @@ fn a_session_prints_and_writes_avls_bytes() {
     }
 }
 
+/// T3845: a Latin-1 run case file beside the UTF-8 model, at start-up, by
+/// `CASE` and by OPER's `F`: its titles keep their bytes on the terminal and
+/// in the saved file, and those typed in UTF-8 theirs.
+#[test]
+fn a_latin1_run_case_file_beside_utf8_names() {
+    for (session, commands, typed) in [
+        ("start", 4, "K\u{fc}rze"),
+        ("case", 6, "\u{dc}berf\u{fc}hrung"),
+    ] {
+        let dir = model("utf8", &format!("run-{session}"));
+        std::fs::copy(data().join("latin1/plane.run"), dir.join("plain.run")).unwrap();
+        let to = if session == "start" {
+            "plane.run"
+        } else {
+            "title.run"
+        };
+        std::fs::copy(data().join("midway/title.run"), dir.join(to)).unwrap();
+        let keys = data().join(format!("plane-run-{session}.keys"));
+        let log = data().join(format!("plane-run-{session}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{session}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{session}: {err}");
+        // The program's own words about the files are text.
+        assert!(!err.contains('\u{c3}'), "{session}: {err}");
+        let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+        assert!(has(b":  0\xb0 Schr\xe4ge, gr\xf6\xdfer "), "{session}");
+        assert!(has(typed.as_bytes()), "{session}");
+        let want = std::fs::read(data().join(format!("midway/run-{session}.run"))).unwrap();
+        let got = std::fs::read(dir.join("out.run")).unwrap();
+        same_text(&got, &want, session);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// T3209: UTF-8 names that AVL cuts between the bytes of a letter (title,
 /// surfaces, body, control, design variable and run case) keep the first of
 /// them on the terminal and in the files, at start-up and after `LOAD`.

@@ -643,10 +643,10 @@ pub fn keep_cut_names(file: &mut AvlFile, bytes: &[u8], dir: &std::path::Path) -
     let not_text = |name: &mut String| {
         crate::text::latin1_bytes(name).is_some_and(|b| std::str::from_utf8(&b).is_err())
     };
-    if !names(&mut kept).into_iter().any(not_text) {
+    if !names_mut(&mut kept).into_iter().any(not_text) {
         return false;
     }
-    let (to, from) = (names(file), names(&mut kept));
+    let (to, from) = (names_mut(file), names_mut(&mut kept));
     if to.len() != from.len() {
         return false;
     }
@@ -658,7 +658,7 @@ pub fn keep_cut_names(file: &mut AvlFile, bytes: &[u8], dir: &std::path::Path) -
 
 /// The title of `file` and the names of its surfaces, controls, design
 /// variables and bodies.
-fn names(file: &mut AvlFile) -> Vec<&mut String> {
+pub fn names_mut(file: &mut AvlFile) -> Vec<&mut String> {
     let mut all = vec![&mut file.header.title];
     for s in &mut file.surfaces {
         all.push(&mut s.name);
@@ -2604,7 +2604,7 @@ mod tests {
             assert_eq!(section.designs[0].name, cut(&design, 16), "{k}");
             // Nothing else changed: the names back, it is the file read.
             let mut back = before.clone();
-            for (to, from) in names(&mut back).into_iter().zip(names(&mut f)) {
+            for (to, from) in names_mut(&mut back).into_iter().zip(names_mut(&mut f)) {
                 to.clone_from(from);
             }
             assert_eq!(f, back, "{k}");
