@@ -48,6 +48,10 @@ interface Results {
     where: string[] | null;
   };
   inputColumns(header: string[], answer: unknown): Columns;
+  largestChanges(
+    table: Partial<Table> & { own?: Table; theirs?: Table },
+    inputs: number,
+  ): { name: string; largest: object | null }[];
   comparedTable(
     table: Table,
     inputs: number,
@@ -891,6 +895,21 @@ test("T3542: the differences as the program's CSV", async () => {
   const numbers = r.comparedTable(r.readResults(first), 1, "a.csv", { csv: "b.csv", text: second, error: null });
   assert.ok(numbers.header !== undefined && numbers.rows !== undefined);
   assert.strictEqual(r.differencesCsv({ header: numbers.header, rows: numbers.rows }), program);
+  // T3160: each output's largest change, as `volar compare --json` gives it.
+  const largest = fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "compare-numbers", "largest.json"));
+  assert.deepStrictEqual(r.largestChanges(numbers, 1), JSON.parse(largest.toString("utf8")));
+  // Of the rows that a filter keeps; the first of equal ones; none where no row has both.
+  const some = r.filteredResults(numbers as Table, "alpha >= 0 alpha < 4").table;
+  assert.deepStrictEqual(r.largestChanges(some, 1), [
+    { name: "e", largest: { row: 3, first: -3e16, second: 1e16, change: -4e16 } },
+    { name: "CL", largest: { row: 2, first: 0.25, second: 0.25, change: 0 } },
+    { name: "Cn", largest: { row: 3, first: -0.00000125, second: 0, change: -0.00000125 } },
+  ]);
+  const none = r.filteredResults(numbers as Table, "alpha = 6").table;
+  assert.deepStrictEqual(
+    r.largestChanges(none, 1).map((c) => c.largest),
+    [null, null, null],
+  );
   assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });

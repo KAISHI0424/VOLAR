@@ -596,7 +596,12 @@ suite("sweep editor", () => {
     const caption = "out.csv minus copy.csv: 3 rows, 0 failed";
     const minus = shown("the differences", (c) => c === caption);
     await editor.compareResults(doc, vscode.Uri.file(copy));
-    assert.deepStrictEqual(await minus, { type: "results-shown", uri, rows: 3, lines: 1, caption });
+    // T3160: each output's largest change; CD has none, so its first row.
+    const changes = [
+      { name: "CL", largest: { row: 2, first: 0.75, second: 0.25, change: 0.5 } },
+      { name: "CD", largest: { row: 1, first: 0.25, second: 0.25, change: 0 } },
+    ];
+    assert.deepStrictEqual(await minus, { type: "results-shown", uri, rows: 3, lines: 1, caption, changes });
     const differences = (cl: string) =>
       `### out.csv minus copy.csv\n\n${head}| 0 | 0 | 0 |  |\n| 2 | ${cl} | 0 |  |\n| 4 | 0 | 0 |  |\n`;
     assert.strictEqual(await table(), differences("0.5"));

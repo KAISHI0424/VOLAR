@@ -934,6 +934,21 @@ fn the_differences_as_a_table() {
     );
     let theirs = std::fs::read_to_string(numbers.join("a-minus-b.csv")).unwrap();
     assert_eq!(read("numbers.csv"), theirs);
+    // T3160: and its table of the largest changes has the same numbers.
+    let names = ["--json", "a-numbers.csv", "b-numbers.csv"];
+    let got: serde_json::Value = serde_json::from_str(&compared(&dir, &names)).unwrap();
+    let largest = std::fs::read_to_string(numbers.join("largest.json")).unwrap();
+    let largest: serde_json::Value = serde_json::from_str(&largest).unwrap();
+    let outputs = got["outputs"].as_array().unwrap();
+    assert_eq!(largest.as_array().unwrap().len(), outputs.len());
+    for (theirs, ours) in largest.as_array().unwrap().iter().zip(outputs) {
+        assert_eq!(theirs["name"], ours["name"]);
+        for key in ["row", "first", "second", "change"] {
+            let (theirs, ours) = (&theirs["largest"][key], &ours["largest"][key]);
+            assert!(ours.is_number(), "{key}");
+            assert_eq!(theirs.as_f64(), ours.as_f64(), "{key}");
+        }
+    }
     // The programs that read such a table read this one.
     let table = read_sweep_file_csv(&read("d.csv")).unwrap();
     assert_eq!((table.parameters.len(), table.outputs.len()), (2, 3));

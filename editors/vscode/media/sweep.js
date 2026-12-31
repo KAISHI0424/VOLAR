@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, largestChanges, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
@@ -924,6 +924,25 @@ function showResults(reply, other = null) {
   if (compared?.error !== undefined) {
     head.after(el("p", { class: "not-compared", role: "status" }, compared.error));
   }
+  const changes = minus === null ? null : largestChanges(table, columns.inputs);
+  if (changes !== null) {
+    // T3160: what `volar compare` prints.
+    const most = el("table", { class: "preview changes" });
+    most.append(el("tr", {}, ...["Largest change", fileName(reply.csv), minus, "change", "row"].map((h) => el("th", {}, h))));
+    for (const { name: output, largest } of changes) {
+      const numbers = largest === null ? ["", "", ""] : [largest.first, largest.second, largest.change].map((x) => cellText(String(x)));
+      const link = largest === null ? "" : el("a", {
+        href: "#",
+        title: `Open the CSV at row ${largest.row}`,
+        onclick: (e) => {
+          e.preventDefault();
+          openRow(largest.row);
+        },
+      }, String(largest.row));
+      most.append(el("tr", {}, el("td", {}, output), ...numbers.map((v) => el("td", {}, v)), el("td", {}, link)));
+    }
+    filterLine.after(wide(most));
+  }
   const mark = (k) => (sort === null || sort.column !== k ? "" : sort.down ? " ▼" : " ▲");
   const headCell = (k, text) => {
     const order = sort === null || sort.column !== k ? "none" : sort.down ? "descending" : "ascending";
@@ -966,7 +985,7 @@ function showResults(reply, other = null) {
   }
   box.append(wide(t));
   markAgain();
-  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption, ...(says === "" ? {} : { filter: says }), ...(compared?.error === undefined ? {} : { refused: compared.error }) });
+  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption, ...(says === "" ? {} : { filter: says }), ...(compared?.error === undefined ? {} : { refused: compared.error }), ...(changes === null ? {} : { changes }) });
 }
 
 function draw() {

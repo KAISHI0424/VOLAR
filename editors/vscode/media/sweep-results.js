@@ -332,6 +332,31 @@ export function comparedTable(table, inputs, csv, other) {
 }
 
 /**
+ * T3160: for each output of a compared table (comparedTable's, perhaps
+ * filtered; its first `inputs` columns are none) the row with the greatest difference, the first of equal ones, as
+ * `volar compare` gives it: `{name, largest}` with `{row, first, second,
+ * change}`, or `largest` null where no row has a number in both sweeps.
+ */
+export function largestChanges({ header, rows, own, theirs }, inputs) {
+  const last = header.length - 1;
+  return header.slice(inputs, last).map((name, i) => {
+    let largest = null;
+    rows.forEach((r, k) => {
+      // A row that failed in either sweep has no change.
+      if (r.cells[last] !== "") {
+        return;
+      }
+      const [first, second] = [own, theirs].map((t) => valueOf(t.rows[k].cells[inputs + i]));
+      const change = first - second;
+      if (Number.isFinite(change) && (largest === null || Math.abs(change) > Math.abs(largest.change))) {
+        largest = { row: r.row, first, second, change };
+      }
+    });
+    return { name, largest };
+  });
+}
+
+/**
  * The columns the plot offers: `across`, the parameters and derived values
  * with two values or more, and `up`, the outputs with a number in some row.
  */

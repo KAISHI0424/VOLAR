@@ -51,6 +51,17 @@ export const COPY_FAILED_PARAMETERS_COMMAND = "volar.copyFailedParameters";
 /** T2834: why a sweep has no results to show, and where to name them. */
 const NO_CSV = "the sweep file has no csv key: name a CSV file under Output";
 
+/** T3160: an output's largest difference between two sweeps, as `volar compare` gives it; null: no row has both. */
+export interface LargestChange {
+  readonly name: string;
+  readonly largest: {
+    readonly row: number;
+    readonly first: number;
+    readonly second: number;
+    readonly change: number;
+  } | null;
+}
+
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   /** T3112: `reads`: the line under the model files. */
@@ -109,6 +120,8 @@ export type SweepReport =
       readonly caption: string;
       /** T3518: why the results are not compared with the CSV picked for it. */
       readonly refused?: string;
+      /** T3160: each output's largest difference from the CSV compared with. */
+      readonly changes?: LargestChange[];
       /** T3077: what the filter over them says. */
       readonly filter?: string;
     }
@@ -555,6 +568,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             lines: Number(m.lines),
             caption: String(m.caption),
             ...(typeof m.refused === "string" ? { refused: m.refused } : {}),
+            ...(Array.isArray(m.changes) ? { changes: m.changes as LargestChange[] } : {}),
             ...(typeof m.filter === "string" ? { filter: m.filter } : {}),
           });
         } else if (m.type === "range-marked") {
