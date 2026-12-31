@@ -947,7 +947,8 @@ fn control_names_reference_their_run_lines() {
 /// T2471: renaming a control in the `.avl` and `.run` files together.
 #[test]
 fn renaming_a_control_edits_both_files() {
-    use volar_lsp::run::{control_rename_from_avl, control_rename_from_run};
+    use volar_lsp::run::{Beside, control_rename_from_avl, control_rename_from_run};
+    let beside = Beside::default();
     let avl_path = runs().join("bd.avl");
     let run_path = runs().join("bd.run");
     let (avl, run) = (read(&avl_path), read(&run_path));
@@ -1008,7 +1009,10 @@ fn renaming_a_control_edits_both_files() {
     check(
         control_rename_from_avl(
             (&avl, &avl_path),
-            Some((&run, &run_path)),
+            Beside {
+                run: Some((&run, &run_path)),
+                ..beside
+            },
             Position::new(103, 2),
             "yaw_flap",
         )
@@ -1024,6 +1028,7 @@ fn renaming_a_control_edits_both_files() {
         control_rename_from_run(
             (&avl, &avl_path),
             (&run, &run_path),
+            None,
             Position::new(row, 3),
             "rud",
         )
@@ -1034,7 +1039,10 @@ fn renaming_a_control_edits_both_files() {
     // A name longer than the field: one blank before the `->`.
     let long = control_rename_from_avl(
         (&avl, &avl_path),
-        Some((&run, &run_path)),
+        Beside {
+            run: Some((&run, &run_path)),
+            ..beside
+        },
         Position::new(103, 2),
         "rudder_trim_x",
     )
@@ -1049,7 +1057,10 @@ fn renaming_a_control_edits_both_files() {
     let refuse = |new: &str| {
         control_rename_from_avl(
             (&avl, &avl_path),
-            Some((&run, &run_path)),
+            Beside {
+                run: Some((&run, &run_path)),
+                ..beside
+            },
             Position::new(103, 2),
             new,
         )
@@ -1073,7 +1084,7 @@ fn renaming_a_control_edits_both_files() {
     );
     // Not on a control: nothing to rename.
     assert!(
-        control_rename_from_avl((&avl, &avl_path), None, Position::new(102, 1), "x")
+        control_rename_from_avl((&avl, &avl_path), beside, Position::new(102, 1), "x")
             .unwrap()
             .is_none()
     );
@@ -1085,6 +1096,7 @@ fn renaming_a_control_edits_both_files() {
         control_rename_from_run(
             (&avl, &avl_path),
             (&run, &run_path),
+            None,
             Position::new(alpha, 2),
             "x"
         )
@@ -1092,9 +1104,10 @@ fn renaming_a_control_edits_both_files() {
         .is_none()
     );
     // Without a .run file: the .avl edits alone.
-    let only = control_rename_from_avl((&avl, &avl_path), None, Position::new(103, 2), "yaw_flap")
-        .unwrap()
-        .unwrap();
+    let only =
+        control_rename_from_avl((&avl, &avl_path), beside, Position::new(103, 2), "yaw_flap")
+            .unwrap()
+            .unwrap();
     assert_eq!(only.changes.unwrap().len(), 1);
 }
 

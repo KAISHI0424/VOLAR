@@ -313,3 +313,90 @@ fn kappa_needs_a_critical_mach_option() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T3818: every strip of a solved model has a critical Mach number, so the
+/// 3D view coloured by M - Mcr leaves none grey: on every sample model, flat
+/// strips included; and a model with a strip without chord isn't solved.
+#[test]
+fn every_strip_of_a_solved_model_has_one() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-critical-all-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut models = Vec::new();
+    // Without the run files, whose cases may not trim.
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_str().unwrap().to_string();
+        if name.ends_with(".avl") || name.ends_with(".dat") {
+            std::fs::copy(&p, dir.join(&name)).unwrap();
+            if name.ends_with(".avl") {
+                models.push(name);
+            }
+        }
+    }
+    let at = ["--alpha=2", "--mach=0.3", "--critical-mach", "--json", "-q"];
+    let count = |m: &String| {
+        let mut strips = 0;
+        let out = stdout(&dir, &[&["solve", m.as_str()], &at[..]].concat());
+        let v: Value = serde_json::from_str(&out).unwrap();
+        for s in v["cases"][0]["surfaces"].as_array().unwrap() {
+            for (k, p) in s["strips"].as_array().unwrap().iter().enumerate() {
+                assert!(
+                    p["mcr"].is_f64(),
+                    "{m}, {}, strip {}: {}",
+                    s["name"],
+                    k + 1,
+                    p["mcr"]
+                );
+                strips += 1;
+            }
+        }
+        strips
+    };
+    // A share of the models on each of four threads.
+    let strips: usize = std::thread::scope(|scope| {
+        let shares = models.chunks(models.len().div_ceil(4));
+        let work: Vec<_> = shares
+            .map(|share| scope.spawn(move || share.iter().map(count).sum::<usize>()))
+            .collect();
+        work.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert_eq!((models.len(), strips), (55, 3668));
+
+    let section = |y: f64, chord: f64| format!("SECTION\n0 {y} 0 {chord} 0\n");
+    let model = |tip: f64| {
+        let head = "wing\n0\n0 0 0\n1 1 2\n0 0 0\nSURFACE\nWing\n4 1 4 1\n";
+        [
+            head.to_string(),
+            section(0.0, 1.0),
+            section(1.0, tip),
+            section(2.0, 0.0),
+        ]
+        .concat()
+    };
+    std::fs::write(dir.join("tapered.avl"), model(0.5)).unwrap();
+    std::fs::write(dir.join("bare.avl"), model(0.0)).unwrap();
+    let args = |m: &'static str| [&["solve", m][..], &at[..]].concat();
+    let v: Value = serde_json::from_str(&stdout(&dir, &args("tapered.avl"))).unwrap();
+    assert!(v["cases"][0]["surfaces"][0]["strips"][3]["mcr"].is_f64());
+    let (code, out, err) = run(&dir, &args("bare.avl"));
+    assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+    assert!(err.contains("is not a finite number"), "{err}");
+
+    let words = |page| {
+        volar_testdata::doc_text(page)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert!(
+        words("docs/cli-json.md").contains(
+            "(a number for every strip: a model with a strip without chord is not solved)"
+        )
+    );
+    assert!(
+        words("editors/vscode/README.md")
+            .contains("No strip is grey: each strip of a solved model has a critical Mach number.")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

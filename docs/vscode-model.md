@@ -73,6 +73,7 @@ y right, z up), in the file's length unit.
 | `surfaces[].component`, `chordwise`, `spanwise` | number | `COMPONENT` index, vortices per strip, strips |
 | `surfaces[].strips` | array | Per strip, 4 corners: leading edge left and right, trailing edge right and left (`RLE1`, `RLE2`, `RLE2 + CHORD2 x`, `RLE1 + CHORD1 x`: flat chord lines, as AVL plots them) |
 | `surfaces[].sections` | array | Per `SECTION` of the file, in its order, `[leading edge, trailing edge]` of its placed flat chord line (`SCALE`, `TRANSLATE`; mirrored for an image), a side of a strip: what the 3D view outlines for a section picked in the tree (T2881) |
+| `surfaces[].airfoils` | array | Per section, the short name of its airfoil: `"NACA 2412"`, the airfoil file's name without its folders, `"AIRFOIL points"`, or `null` for a flat section. The label at the leading edge of a picked section (T3206) |
 | `surfaces[].panels` | array | Per vortex element, 4 corners in the same order, at the chord fractions `XPT` of `MAKESURF` (summed from `DXV / CHORDV`; the last edge is the trailing edge). The panels tile each strip exactly |
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
@@ -262,7 +263,10 @@ text) and `per` (a parameter, or `null`). It answers `{"csv", "first",
 least": the same parameters with `column`, `greatest` (`true` for the greatest
 value; `false` when left out) and `per` as above. It answers `{"csv", "best",
 "error"}`: `best` is what `volar sweep --summary CSV --best COLUMN --json`
-prints (with `--greatest` and `--per PARAMETER` as asked).
+prints (with `--greatest` and `--per PARAMETER` as asked), and T3303 with
+`--between` where one parameter varies and the output is no level and no count
+of strips, so each row has the place of the parabola through it and the two
+beside it (`between`), which the plot marks with a dashed ring.
 
 `volar/sweepSensitivities` (T3377) takes the same parameters with `paths`, a
 list of model paths (`all` and `shape` as on the command line; every path
@@ -450,6 +454,10 @@ state; the warnings on strips without one are left out of `error`, as their
 trim, `volar trim --convergence` with its targets, which holds the trimmed
 state on the finer mesh. T2671: `"shear": true` (default `false`)
 also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
+T3298: `"fresh": true` (default `false`; only with `modes`) finds the modes
+with `volar modes --fresh`, the case from a session of its own, for one that
+only a case before it, which has no trim, keeps from trimming; with section
+polars, whose modes are always found so, it changes nothing.
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,
@@ -505,7 +513,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
 and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, and
-T3271 `"eig"`, for every case's roots, as `volar/run` takes them.
+T3271 `"eig"`, for every case's roots, as `volar/run` takes them, and T3298
+`"fresh"` for `--fresh`, every case by itself.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
@@ -590,7 +599,8 @@ on past their last angles (T3466), `"refine": true` for `--refine`, the
 largest lift between the angles (T3489), and `"control": "NAME=LIST"` for
 `--control`, whose result has a curve per deflection where the list has several
 (T3058), and `"atCl": TEXT` for `--at-cl`, the angle that carries a lift
-(T3751), or a list of them, with spaces allowed around its commas (T3757). Without a
+(T3751), or a list of them, with spaces allowed around its commas (T3757), and
+`"atSpeed": TEXT` for `--at-speed`, the same for one or more speeds (T3813). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json

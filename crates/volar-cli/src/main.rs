@@ -551,6 +551,7 @@ fn run(cli: Cli) -> ExitCode {
             extend_polars,
             refine,
             at_cl,
+            at_speed,
             output,
             force,
             json,
@@ -576,6 +577,7 @@ fn run(cli: Cli) -> ExitCode {
                 extend_polars,
                 refine,
                 at_cl: at_cl.as_ref().map_or(&[], |cl| &cl.0),
+                at_speed: at_speed.as_ref().map_or(&[], |v| &v.0),
             },
             (output.as_deref(), force),
             (json, quiet),
@@ -1266,6 +1268,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             keys,
             dir,
+            polars,
             check,
             round_off,
             skip_mode_shapes,
@@ -1275,7 +1278,7 @@ fn run(cli: Cli) -> ExitCode {
         } => replay::run(
             &file,
             &keys,
-            dir.as_deref(),
+            (dir.as_deref(), polars),
             check.as_deref(),
             volar_cli::logcheck::Rules {
                 round_off,

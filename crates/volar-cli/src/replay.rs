@@ -121,6 +121,9 @@ fn unlike(keys: &str, command: &str, why: &str) -> (String, u8) {
 /// With `dir` (task T956) those files are named from `dir` instead, made
 /// first if missing.
 ///
+/// With `polars` (T3771) OPER and MODE solve with that side file's section
+/// polars from the start, as with the `O` menu's `PO` on.
+///
 /// With `check` (task T959), once the replay reaches `quit` (or the end of
 /// the keystrokes) its text is compared with AVL's terminal log there
 /// (`volar_cli::logcheck::check_log`); a difference gives exit code 1.
@@ -135,7 +138,7 @@ fn unlike(keys: &str, command: &str, why: &str) -> (String, u8) {
 pub fn run(
     path: &Path,
     keys_path: &Path,
-    dir: Option<&Path>,
+    (dir, polars): (Option<&Path>, Option<PathBuf>),
     check: Option<&Path>,
     rules: volar_cli::logcheck::Rules,
     (json, start_up, progress): (bool, bool, bool),
@@ -227,6 +230,13 @@ pub fn run(
         .map_or_else(UnitNames::default, UnitNames::from_mass);
     let mut mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
+    // T3771: `PO` is on from the start, with this file.
+    if let Some(side) = &polars {
+        if let Err(e) = volar_aero::polar::side_file_polars(&case, side) {
+            return fail(e.to_string());
+        }
+        options.polars = true;
+    }
     let mut references = References::new(&case.avl);
     // T3200: a file's name as the session's other texts are.
     let as_typed = |name: &std::ffi::OsStr| -> String {
@@ -271,6 +281,8 @@ pub fn run(
         matches!(&case.run, RunFile::Read { tables, .. } if tables.nrun > 0),
     );
     let mut solver = OperSolver::new(case, mesh);
+    solver.polars = options.polars;
+    solver.side_file = polars;
     let mut session = ModeSession::default();
     let mut plots = PlotOptions::default();
     let (mut irun, mut irune) = (1, 0);

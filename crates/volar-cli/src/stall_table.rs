@@ -32,7 +32,8 @@ use crate::decambered::{
 };
 use crate::modes_json::number;
 use crate::stall_at_cl::{AtLift, CarriedAt, between, search};
-use crate::stall_yaw::{YawState, rolling_yaw};
+use crate::stall_at_speed::AtSpeed;
+use crate::stall_yaw::{SpinYaw, YawState, rolling_yaw};
 use crate::strip_polars::strip_runs;
 
 /// The onset angle is found to this many degrees.
@@ -221,6 +222,10 @@ pub struct StallWanted<'a> {
     /// Lift coefficients whose angles are looked for between the angles given
     /// (T3749, T3753).
     pub at_cl: &'a [f64],
+    /// Speeds, each with the lift coefficient of level flight there, whose
+    /// angles are looked for too (T3788), on the polars at its own Reynolds
+    /// numbers (T3808).
+    pub at_speed: &'a [AtSpeed],
 }
 
 /// The control that holds the pitching moment at zero over a sweep (T3448).
@@ -360,6 +365,12 @@ pub struct StallTable {
     /// The state that carries each lift of [`StallWanted::at_cl`] (T3749), in
     /// their order.
     pub at_cl: Vec<AtLift>,
+    /// And the state that carries level flight at each speed of
+    /// [`StallWanted::at_speed`] (T3788).
+    pub at_speed: Vec<AtLift>,
+    /// The speeds among them whose Reynolds numbers lie outside a polar table
+    /// on strips (from 0) that `clamped` hasn't (T3808).
+    pub clamped_at_speed: Vec<(f64, Vec<usize>)>,
     /// The lattice's own lift coefficient at each angle, as `cl`: the
     /// solve's `CLff`. With `trimmed` at its deflection, or at the state's
     /// own where it did not solve.
@@ -399,7 +410,7 @@ pub struct StallTable {
     /// The yawing moment ([`rolling_yaw`], T3705) in each side's roll of
     /// [`Self::spins`], where it has one, and then in those of
     /// [`Self::faster_rolls`]; with [`Self::spins`].
-    pub spin_yaw: Option<Vec<Option<[Vec<f64>; 2]>>>,
+    pub spin_yaw: Option<Vec<Option<[Vec<SpinYaw>; 2]>>>,
     /// The control that holds [`Self::cm`] at zero, when asked for.
     pub trimmed: Option<Trimmed>,
     /// Where the strips' polars ended before they were carried on
@@ -535,17 +546,19 @@ pub fn roll_derivatives(
 }
 
 /// One side's search for `point.autorotation` in the JSON.
-/// `yaw` has the yawing moment in its steady roll and then in the faster ones.
-fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[f64]) -> Value {
+/// `yaw` has the yawing moment in its steady roll and then in the faster ones,
+/// with their slopes (T3724).
+fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[SpinYaw]) -> Value {
     let found = s.found.as_ref();
     let faster = faster.map(|all| {
-        let one = |(a, yaw): (&Autorotation, &f64)| {
+        let one = |(a, yaw): (&Autorotation, &SpinYaw)| {
             json!({
                 "rate": number(a.rate),
                 "from": number(a.from),
                 "moment": number(a.moment),
                 "Clp": a.damping.map(number),
-                "Cn": number(*yaw),
+                "Cn": number(yaw.cn),
+                "Cnr": yaw.cnr.map(number),
             })
         };
         let all = all.iter().zip(yaw.iter().skip(1));
@@ -557,10 +570,20 @@ fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[
         "from": s.driven_from.map(number),
         "moment": found.map(|a| number(a.moment)),
         "Clp": found.and_then(|a| a.damping).map(number),
-        "Cn": found.and(yaw.first()).map(|yaw| number(*yaw)),
+        "Cn": found.and(yaw.first()).map(|yaw| number(yaw.cn)),
+        "Cnr": found.and(yaw.first()).and_then(|yaw| yaw.cnr).map(number),
         "to": number(s.to),
         "message": s.stopped.as_ref().map(ToString::to_string),
     })
+}
+
+/// Whether a table of `polars` has sets at several Reynolds numbers, so that a
+/// strip's polar goes with its own.
+fn reads_reynolds(polars: &SpanPolars) -> bool {
+    let several = |table: &Vec<volar_io::polar::PolarSet>| {
+        table.iter().any(|s| s.reynolds != table[0].reynolds)
+    };
+    polars.tables.iter().any(several)
 }
 
 /// A CSV cell, in quotes when it needs them.
@@ -800,8 +823,16 @@ pub fn stall_table(
             Some([0, 1].map(|side| {
                 let past = past.iter().flat_map(|past| &past[side]);
                 let all = sides[side].found.iter().chain(past);
-                all.map(|a| rolling_yaw((file, mesh), &weights, &states[k], sections_at(k), a))
-                    .collect()
+                all.map(|a| {
+                    rolling_yaw(
+                        ((file, mesh), prep, &camber),
+                        &weights,
+                        &states[k],
+                        sections_at(k),
+                        a,
+                    )
+                })
+                .collect()
             }))
         };
         spins.iter().enumerate().map(of_state).collect()
@@ -819,6 +850,8 @@ pub fn stall_table(
         refined_least: None,
         refined_glide: None,
         at_cl: Vec::new(),
+        at_speed: Vec::new(),
+        clamped_at_speed: Vec::new(),
         lattice,
         strip_cd,
         cdvis,
@@ -884,7 +917,7 @@ pub fn stall_table(
             }
         }
     };
-    let at_cl = wanted.at_cl.iter().map(|&wanted_cl| {
+    let at_lift = |wanted_cl: f64, speed: Option<f64>| {
         let of = (alphas.iter().copied()).zip(table.cl.iter().copied());
         let bracket = between(&of.collect::<Vec<_>>(), wanted_cl);
         let found = bracket.and_then(|bracket| {
@@ -928,11 +961,43 @@ pub fn stall_table(
         });
         AtLift {
             cl: wanted_cl,
+            speed,
             found,
         }
-    });
+    };
+    let at_cl = wanted.at_cl.iter().map(|&cl| at_lift(cl, None));
     let at_cl = at_cl.collect();
-    table.at_cl = at_cl;
+    let at_speed = wanted.at_speed.iter();
+    let at_speed = at_speed.map(|at| {
+        let re: Vec<f64> = reynolds.iter().map(|re| re * at.over).collect();
+        let (there, _) = strips(prep, (file, mesh), polars, &re, (point.mach, &point.delcon))?;
+        let more = there.clamped.into_iter();
+        let more: Vec<usize> = more.filter(|j| !table.clamped.contains(j)).collect();
+        // T3808: the curve of the wing at that speed, where it is another one.
+        let own = if at.over == 1.0 || !reads_reynolds(polars.0) {
+            at_lift(at.cl, Some(at.speed))
+        } else {
+            let wanted = StallWanted {
+                induced: wanted.induced,
+                cm_zero: wanted.cm_zero,
+                at_cl: &[at.cl],
+                ..StallWanted::default()
+            };
+            let there = stall_table(prep, (file, mesh), polars, &re, point, alphas, wanted)?;
+            let found = there.at_cl.into_iter().next();
+            AtLift {
+                speed: Some(at.speed),
+                ..found.expect("one lift has one answer")
+            }
+        };
+        Ok::<_, String>((own, (at.speed, more)))
+    });
+    let at_speed: (Vec<_>, Vec<_>) = (at_speed.collect::<Result<Vec<_>, _>>()?)
+        .into_iter()
+        .unzip();
+    (table.at_cl, table.at_speed) = (at_cl, at_speed.0);
+    table.clamped_at_speed = at_speed.1;
+    table.clamped_at_speed.retain(|(_, more)| !more.is_empty());
     if !wanted.refine {
         return Ok(table);
     }
@@ -1134,7 +1199,7 @@ impl StallTable {
     #[must_use]
     pub fn spin_yaw(&self, k: usize, side: usize) -> Option<f64> {
         let sides = self.spin_yaw.as_ref()?[k].as_ref()?;
-        sides[side].first().copied()
+        sides[side].first().map(|yaw| yaw.cn)
     }
 
     /// The strips (from 1) past their polar's largest lift at state `k`;
@@ -1358,6 +1423,23 @@ impl StallTable {
             format!(
                 "section polars read past their tables' edges (Reynolds or Mach number on {}){why}",
                 strip_runs(&strips)
+            )
+        })
+    }
+
+    /// The strips read outside a polar table at the speeds of `--at-speed`
+    /// alone, by speed (T3808), or `None`.
+    #[must_use]
+    pub fn speed_clamp_note(&self) -> Option<String> {
+        let of = |(speed, strips): &(f64, Vec<usize>)| {
+            let strips: Vec<usize> = strips.iter().map(|j| j + 1).collect();
+            format!("at speed {speed} on {}", strip_runs(&strips))
+        };
+        let speeds: Vec<String> = self.clamped_at_speed.iter().map(of).collect();
+        (!speeds.is_empty()).then(|| {
+            format!(
+                "section polars read past their tables' Reynolds numbers {}",
+                speeds.join(", ")
             )
         })
     }
@@ -1860,10 +1942,12 @@ impl StallTable {
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
     }
 
-    /// With `--at-cl` a line for each of its lifts (T3749), for stderr.
+    /// With `--at-cl` a line for each of its lifts (T3749) and with
+    /// `--at-speed` one for each of its speeds (T3788), for stderr.
     pub fn at_cl_lines(&self) -> impl Iterator<Item = String> {
         let control = self.trimmed.as_ref().map(|t| &t.control[..]);
-        self.at_cl.iter().map(move |at| at.line(control))
+        let all = self.at_cl.iter().chain(&self.at_speed);
+        all.map(move |at| at.line(control))
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
@@ -2208,10 +2292,12 @@ impl StallTable {
             }
         }
         // One lift is an object, several are a list (T3753).
-        match &self.at_cl[..] {
-            [] => {}
-            [at] => v["at_CL"] = at.json(),
-            all => v["at_CL"] = all.iter().map(AtLift::json).collect(),
+        for (key, at) in [("at_CL", &self.at_cl), ("at_speed", &self.at_speed)] {
+            match &at[..] {
+                [] => {}
+                [at] => v[key] = at.json(),
+                all => v[key] = all.iter().map(AtLift::json).collect(),
+            }
         }
         if let Some((cl, a)) = self.first_peak {
             v["first_peak"] = json!({"CL": number(cl), "alpha": number(a.to_degrees())});

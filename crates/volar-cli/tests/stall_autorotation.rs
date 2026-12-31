@@ -5,6 +5,8 @@
 //! with the library's own calls; states without a solution and rolls without
 //! an end; the lines on stderr; the refusals; the page's table. T3705: the
 //! yawing moment in every roll is that of the strips' forces, summed here.
+//! T3724: `Cnr` in every roll is that moment's difference between two states
+//! solved with a small yaw rate to each side.
 
 use std::path::{Path, PathBuf};
 
@@ -195,9 +197,15 @@ fn nose(into: f64) -> String {
 /// Takes the yawing moments out of a side's search in the JSON: its own roll's
 /// and the faster ones'.
 fn without_yaw(side: &mut Value) -> Vec<f64> {
-    let own = side.as_object_mut().unwrap().remove("Cn").unwrap();
+    let take = |v: &mut Value| {
+        let v = v.as_object_mut().unwrap();
+        // T3724's, checked in the_yaw_damping_is_the_differences.
+        assert!(v.remove("Cnr").is_some());
+        v.remove("Cn").unwrap()
+    };
+    let own = take(side);
     let faster = side["faster"].as_array_mut().unwrap().iter_mut();
-    let more = faster.map(|a| a.as_object_mut().unwrap().remove("Cn").unwrap());
+    let more = faster.map(take);
     let more: Vec<f64> = more.map(|x| x.as_f64().unwrap()).collect();
     assert_eq!(own.is_null(), side["rate"].is_null());
     own.as_f64().into_iter().chain(more).collect()
@@ -310,6 +318,135 @@ fn the_rates_are_the_functions() {
         settled >= 20 && none >= 10 && jumps >= 1 && faster >= 10,
         "{settled} {none} {jumps} {faster}"
     );
+}
+
+/// T3724: `Cnr` in every steady roll, slow and fast, is the central difference
+/// of the yawing moment between two states at the same roll rate with a small
+/// yaw rate to each side, each solved again: a strip in a faster wind holds its
+/// circulation to its polar times that speed, its induced drag goes with the
+/// circulation and its profile drag with the square of the speed. Null where
+/// there is no roll.
+#[test]
+fn the_yaw_damping_is_the_differences() {
+    let alphas: Vec<f64> = (0..9).map(|k| f64::from(12 + 2 * k)).collect();
+    let args = ["wing.avl", "--alpha", "12:28:9", "--autorotation"];
+    let v = json_of(&wing(), &args);
+    let found = library(&wing(), &alphas, 0.0);
+    let case = volar_io::case::load(&wing().join("wing.avl")).unwrap();
+    let file = &case.avl;
+    let mesh = Mesh::from_avl(file, &wing(), false).unwrap();
+    let csv = std::fs::read_to_string(wing().join("polar.csv")).unwrap();
+    let polars = SpanPolars {
+        tables: vec![volar_io::polar::read_polar_csv(&csv).unwrap()],
+        sections: vec![vec![Some(0); 2]],
+        karman_tsien: false,
+        wave_drag: None,
+        sweep_cos: None,
+    };
+    let weights = strip_weights(file).unwrap();
+    let re = vec![1e6; mesh.strips.len()];
+    let sections = strip_sections(&polars, &weights, &re, 0.0)
+        .unwrap()
+        .sections;
+    let (xyz, bref) = (file.header.xyz_ref, file.header.bref);
+    let prep = Prepared::new(file, &mesh, 0.0, xyz, xyz).unwrap();
+    let camber = prep.strip_camber(&mesh).unwrap();
+    let tight = DecamberOptions {
+        tolerance: 1e-13,
+        ..DecamberOptions::default()
+    };
+    // The yawing moment, written out for a flat wing in the stability axes x
+    // aft, y right and z up, at the roll rate `p` and the yaw rate `r`.
+    let yaw = |alpha: f64, start: &[f64], p: f64, r: f64| -> f64 {
+        let (sa, ca) = alpha.sin_cos();
+        let (p, r) = (2.0 * p / bref, 2.0 * r / bref);
+        let place = |s: &Strip| {
+            let aft = s.le.x + 0.25 * s.chord - xyz[0];
+            let (y, z) = (s.le.y - xyz[1], s.le.z - xyz[2]);
+            [aft * ca + z * sa, y, z * ca - aft * sa]
+        };
+        // The wind that each strip meets, and its speed along the flight. With
+        // the nose going right the left wing goes ahead.
+        let wind = |[x, y, z]: [f64; 3]| [1.0 - r * y, r * x - p * z, p * y];
+        let u: Vec<f64> = mesh.strips.iter().map(|s| 1.0 - r * place(s)[1]).collect();
+        let point = OperatingPoint {
+            alpha,
+            beta: 0.0,
+            wrot: volar_geom::Vec3::new(-p * ca + r * sa, 0.0, -p * sa - r * ca),
+            delcon: vec![0.0],
+            mach: 0.0,
+            xyz_ref: xyz,
+            cdref: 0.0,
+        };
+        let at_speed = |(s, u): (&Option<StripSection>, &f64)| {
+            let s = s.as_ref()?;
+            let (mut polar, mut curve) = (s.polar.clone(), s.curve);
+            polar.cl.iter_mut().for_each(|cl| *cl *= u);
+            curve.slope *= u;
+            Some(StripSection::with_curve(polar, curve).unwrap())
+        };
+        let own: Vec<_> = sections.iter().zip(&u).map(at_speed).collect();
+        let cl0 = prep.strip_cl0(&mesh, &point, &[]);
+        let s = camber.matrix(&mesh, volar_aero::vinfab(alpha, 0.0).v, point.wrot);
+        let d = volar_aero::decamber::decamber(&cl0, &s, &own, start, tight).unwrap();
+        let profile = volar_cli::decambered::strip_drag(&own, &weights, &d);
+        let induced = strip_induced_drag((file, &mesh), &d.cl, 0.0);
+        let strip = |(i, s): (usize, &Strip)| {
+            let at = place(s);
+            let [wx, wy, wz] = wind(at);
+            let cd = profile[i].unwrap() * u[i] + induced[i] / u[i];
+            // The lift at a right angle to the wind and to the span.
+            let force = [cd * wx - d.cl[i] * wz, cd * wy];
+            s.chord * s.width * (at[1] * force[0] - at[0] * force[1])
+        };
+        let sum: f64 = mesh.strips.iter().enumerate().map(strip).sum();
+        sum / (file.header.sref * bref)
+    };
+    let mut checked = 0;
+    for (k, sides) in found.iter().enumerate() {
+        let alpha = alphas[k].to_radians();
+        for (side, name) in sides.as_ref().unwrap().iter().zip(["right", "left"]) {
+            let got = &v["points"][k]["autorotation"][name];
+            let what = format!("{} deg, {name}", alphas[k]);
+            if side.0.found.is_none() {
+                assert!(got["Cnr"].is_null(), "{what}");
+            }
+            let faster = got["faster"].as_array().unwrap();
+            let all = side.0.found.iter().chain(&side.1);
+            for (a, got) in all.zip(std::iter::once(got).chain(faster)) {
+                let at = |r: f64| yaw(alpha, &a.solution.delta, a.rate, r);
+                assert!(
+                    (at(0.0) - got["Cn"].as_f64().unwrap()).abs() < 1e-10,
+                    "{what}"
+                );
+                let h = 1e-5;
+                let want = (at(h) - at(-h)) / (2.0 * h);
+                let cnr = got["Cnr"].as_f64().unwrap();
+                assert!(
+                    (cnr - want).abs() <= 1e-6 * want.abs(),
+                    "{what}: {cnr} {want}"
+                );
+                // The yaw damps itself in every roll of this wing.
+                assert!(cnr < 0.0, "{what}");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 20);
+    // docs/stall.md's estimate at 18 deg.
+    let of = |k: usize| {
+        let right = &v["points"][k]["autorotation"]["right"];
+        ["Cn", "Cnr"].map(|key| right[key].as_f64().unwrap())
+    };
+    let ([cn, cnr], [fast, slope]) = (of(3), of(7));
+    let line = format!(
+        "At 18 deg `Cn` is {cn:.4} and `Cnr` {cnr:.4}, so a r'b/2V of {:.2}, the nose to the left",
+        -cn / cnr
+    );
+    let page = volar_testdata::doc_text("docs/stall.md");
+    assert!(page.contains(&line), "{line}");
+    let line = format!("such as the {:.2} at 26 deg", -fast / slope);
+    assert!(page.contains(&line), "{line}");
 }
 
 /// The other columns are those without the option, `--damping`'s come first,

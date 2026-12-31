@@ -1392,6 +1392,8 @@ suite("3D geometry panel", () => {
     assert.deepStrictEqual([stays.found, stays.moved, stays.target], [true, false, wing.target]);
     // T2881: the section's chord line is marked, on the wing and on its image; the whole wing's isn't.
     assert.deepStrictEqual([wing.lines, stays.lines], [0, 2]);
+    // T3206: its leading edge has its number and airfoil.
+    assert.deepStrictEqual([wing.label, stays.label], [null, "Section 1: sd7037.dat"]);
     // Out of view, the camera turns to the middle of the tip's own chord line.
     await point(edge);
     part = chosen();
@@ -1401,12 +1403,13 @@ suite("3D geometry panel", () => {
       [tip.selection, tip.found, tip.moved, tip.lines],
       [{ kind: "surface", index: 0, section: 1 }, true, true, 2],
     );
+    assert.strictEqual(tip.label, "Section 2: sd7037.dat");
     assert.ok(tip.target[1] > 1, String(tip.target));
     assert.ok(tip.distance < wing.distance, String(tip.distance));
     part = chosen();
     geometry.select("controls/0");
     const nothing = await part;
-    assert.deepStrictEqual([nothing.selection, nothing.found, nothing.moved], [null, false, false]);
+    assert.deepStrictEqual([nothing.selection, nothing.found, nothing.moved, nothing.label], [null, false, false, null]);
     // T1695: a row of a Delta Cp table picks its strip the same way.
     row = rowReport("Delta Cp: H-stab");
     const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");

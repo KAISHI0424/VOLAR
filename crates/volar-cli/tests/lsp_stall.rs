@@ -329,6 +329,57 @@ fn the_curve_is_volar_stall_json() {
             .collect();
         assert_eq!(carried, [true, true, !cl.contains("-9")]);
     }
+    // T3813: the speeds, beside a lift too.
+    let mut flown = |params: Value| {
+        let mut all = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2"});
+        let more = params.as_object().unwrap().clone();
+        all.as_object_mut().unwrap().extend(more);
+        request(&mut s, all).unwrap()
+    };
+    for (params, args) in [
+        (json!({"atSpeed": " 0.48 "}), &["--at-speed=0.48"][..]),
+        (
+            json!({"atSpeed": "0.48, 0.45 ,0.2", "atCl": "0.9", "cmZero": "elevator"}),
+            &[
+                "--at-speed=0.48,0.45,0.2",
+                "--at-cl=0.9",
+                "--cm-zero=elevator",
+            ],
+        ),
+    ] {
+        let got = flown(params);
+        let want = m.cli(&[&[alphas], args].concat());
+        assert_eq!(named(got["result"].clone()), want.0);
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+        assert!(
+            want.1
+                .contains("volar stall: at speed 0.48: CL 0.8858 at alpha ")
+        );
+        let at = &want.0["at_speed"];
+        let found = |at: &Value| at["alpha"].is_number();
+        match at.as_array() {
+            None => assert!(found(at) && args.len() == 1, "{at}"),
+            Some(all) => {
+                let found: Vec<bool> = all.iter().map(found).collect();
+                assert_eq!(found, [true, true, false]);
+                assert!(want.0["at_CL"].is_object());
+            }
+        }
+    }
+    for (speed, words) in [
+        ("fast", "The speed must be a number, not \"fast\"."),
+        (
+            "0.5,fast",
+            "\"fast\" is neither a finite number nor a range",
+        ),
+        ("0", "0: a speed must be above zero"),
+        ("0.5,-1", "-1: a speed must be above zero"),
+    ] {
+        let got = flown(json!({"atSpeed": speed}));
+        assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+        let said = got["error"].as_str().unwrap();
+        assert!(said.contains(words), "{speed}: {said}");
+    }
     for (cl, words) in [
         (
             "0.9, much",
@@ -569,6 +620,15 @@ fn the_plots_input_is_what_volar_gives() {
     kept(got, "test", "stall-lifts.json", 5);
     let got = rounded(m.cli(&["--alpha", "0:20:5", lifts, "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held-lifts.json", 5);
+    // T3813: three speeds, one of them below the stall speed.
+    let speeds = "--at-speed=0.48,0.45,0.2";
+    let got = rounded(m.cli(&["--alpha", "0:20:5", speeds]).0);
+    kept(got, "test", "stall-speeds.json", 5);
+    let got = rounded(
+        m.cli(&["--alpha", "0:20:5", speeds, "--cm-zero=elevator"])
+            .0,
+    );
+    kept(got, "test", "stall-held-speeds.json", 5);
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);

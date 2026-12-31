@@ -89,6 +89,9 @@ pub struct OperSolver {
     /// VOLAR's own (T1120): `X` solves with the side file's section polars,
     /// and MODE trims with them and takes their slopes (T1092); OPER copies [`OperOptions::polars`] here.
     pub polars: bool,
+    /// The side file that they come from (T3771): `None` for the one beside the
+    /// model.
+    pub side_file: Option<std::path::PathBuf>,
     /// What the `O` menu's `T`, `V` and `N` make the forces include: with
     /// section polars the profile drag is there also with `V` off.
     forces: ForceOptions,
@@ -127,6 +130,7 @@ impl OperSolver {
             lag_along: false,
             lag_pairs: Vec::new(),
             polars: false,
+            side_file: None,
             forces: ForceOptions::default(),
             sections: None,
             latin1: false,
@@ -407,7 +411,11 @@ pub(crate) fn take_sections(s: &mut OperSolver, ir: usize, out: &mut Vec<u8>) {
     if !s.polars {
         return;
     }
-    let why = match PolarSession::for_case(&s.case, &s.mesh, ir - 1) {
+    let sections = match &s.side_file {
+        Some(side) => PolarSession::for_case_with(&s.case, &s.mesh, ir - 1, side).map(Some),
+        None => PolarSession::for_case(&s.case, &s.mesh, ir - 1),
+    };
+    let why = match sections {
         Ok(Some(sections)) => {
             s.sections = Some(sections);
             let viscous = true;

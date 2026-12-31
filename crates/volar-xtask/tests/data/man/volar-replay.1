@@ -4,7 +4,7 @@
 .SH NAME
 volar\-replay \- Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 .SH SYNOPSIS
-\fBvolar replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-\-start\-up\fR] [\fB\-\-round\-off\fR] [\fB\-\-skip\-mode\-shapes\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
+\fBvolar replay\fR [\fB\-\-dir\fR] [\fB\-\-polars\fR] [\fB\-\-check\fR] [\fB\-\-start\-up\fR] [\fB\-\-round\-off\fR] [\fB\-\-skip\-mode\-shapes\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
 .SH DESCRIPTION
 Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 .PP
@@ -13,6 +13,9 @@ The mass file is the one beside the .avl file; the keystrokes\*(Aq MASS command 
 .TP
 \fB\-\-dir\fR \fI<DIR>\fR
 Name the files the menus save and read (OPER\*(Aqs S, F, W and listings to files, MODE\*(Aqs D, W and S) from this folder, made if missing, instead of the current one
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Take the section polars of FILE into the forces of OPER\*(Aqs X and XX and of MODE from the start, as if the keystrokes had turned the O menu\*(Aqs PO switch on (VOLAR\*(Aqs own), and read them from FILE instead of NAME.polars beside the .avl file
 .TP
 \fB\-\-check\fR \fI<LOG>\fR
 Compare the text with AVL\*(Aqs terminal log of the same keystrokes (from its first top\-level prompt; from its first line with \-\-start\-up) and report the first difference (exit code 1)

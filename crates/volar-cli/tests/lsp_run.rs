@@ -2165,6 +2165,91 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
     }
 }
 
+/// T3298: a run case that can't be trimmed leaves a state from which the
+/// session does not trim the cases after it; with `"fresh": true` the modes of
+/// `volar/run` and `volar/roots` are `volar modes --fresh`'s, each case by
+/// itself. With section polars, whose modes are always found so, it changes
+/// nothing.
+#[test]
+fn fresh_takes_each_case_by_itself() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-fresh-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.mass", "bd.run", "fuseBD.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for k in 35..39 {
+        let f = format!("ag{k}.dat");
+        std::fs::copy(runs_dir().join(&f), dir.join(&f)).unwrap();
+    }
+    // Case 1 at a lift that the airplane has at no angle.
+    let run = std::fs::read_to_string(dir.join("bd.run")).unwrap();
+    let edited = run.replacen("CL          =  0.700000", "CL          =   5.00000", 1);
+    assert_ne!(edited, run);
+    std::fs::write(dir.join("bd.run"), edited).unwrap();
+    let text = std::fs::read_to_string(dir.join("bd.avl")).unwrap();
+    let uri = path_to_uri(&dir.join("bd.avl")).unwrap();
+    let mut s = Server::default();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        json!({"textDocument": {"uri": uri, "languageId": "avl", "version": 1, "text": text}}),
+    ));
+    let mut ask = |method: &str, more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let r = Request::new(RequestId::from(8), method.to_string(), p);
+        s.handle_request(r).response_result.unwrap()
+    };
+    // The words that the extension looks for (src/commands/report.ts).
+    const HINT: &str = "volar modes --fresh takes every case by itself";
+    let numbers = |cases: &Value| -> Vec<u64> {
+        let cases = cases.as_array().unwrap().iter();
+        cases.map(|c| c["case"].as_u64().unwrap()).collect()
+    };
+
+    let spoiled = ask(volar_lsp::run::ROOTS_METHOD, json!({}));
+    assert_eq!(spoiled["ok"], json!(false), "{spoiled}");
+    assert_eq!(spoiled["error"].as_str().unwrap().matches(HINT).count(), 6);
+    let alone = ask(volar_lsp::run::ROOTS_METHOD, json!({"fresh": true}));
+    assert_eq!(alone["ok"], json!(true), "{alone}");
+    assert_eq!(numbers(&alone["result"]["cases"]), [2, 3, 4, 5, 6, 7]);
+    assert_eq!(numbers(&alone["result"]["skipped"]), [1]);
+    assert!(!alone["error"].as_str().unwrap().contains(HINT), "{alone}");
+
+    // One case: the solve is right either way.
+    let case = json!({"case": 3, "modes": true});
+    let spoiled = ask("volar/run", case);
+    assert_eq!(spoiled["ok"], json!(true), "{spoiled}");
+    assert_eq!(spoiled["modes"], Value::Null);
+    assert_eq!(spoiled["error"].as_str().unwrap().matches(HINT).count(), 1);
+    let one = ask(
+        "volar/run",
+        json!({"case": 3, "modes": true, "fresh": true}),
+    );
+    assert_eq!(one["error"], Value::Null);
+    assert_eq!(one["result"], spoiled["result"]);
+    let of = &one["modes"]["cases"][0];
+    assert_eq!(of["case"], json!(3));
+    assert_eq!(
+        of["eigenvalues"],
+        alone["result"]["cases"][1]["eigenvalues"]
+    );
+    let eig = json!({"case": 3, "modes": true, "fresh": true, "eig": "x.eig"});
+    assert_eq!(ask("volar/run", eig)["error"], Value::Null);
+    assert!(dir.join("x.eig").exists());
+
+    for bad in [json!(1), json!(null), json!("true")] {
+        let p = json!({"textDocument": {"uri": uri}, "fresh": bad});
+        let method = volar_lsp::run::ROOTS_METHOD.to_string();
+        let r = s.handle_request(Request::new(RequestId::from(9), method, p));
+        let said = r.response_result.unwrap_err().message;
+        assert_eq!(said, "bad volar/roots parameters");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3002: `volar/run` with `"sectionPolars": true` gives every command the
 /// NAME.polars beside the file: the result, the derivatives (at a trim's
 /// state too), the modes and the shear are those commands' JSON with
@@ -2224,6 +2309,9 @@ fn section_polars_go_to_every_command() {
     assert_eq!(with["ok"], json!(true), "{with}");
     assert_eq!(with["result"], all_cases(&["--polars", "test.polars"]));
     assert_eq!(with["result"]["polars"], json!("test.polars"));
+    // T3298: `volar modes` refuses `--fresh` beside `--polars`, which does the same.
+    let fresh = roots(json!({"sectionPolars": true, "fresh": true})).unwrap();
+    assert_eq!(fresh, with);
     for off in [json!({}), json!({"sectionPolars": false})] {
         let without = roots(off).unwrap();
         assert_eq!(without["result"], all_cases(&[]));
@@ -2733,7 +2821,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[]), None);
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, (false, &[], false), None);
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -2745,7 +2833,7 @@ fn roots_are_volar_modes_json() {
         &avl,
         None,
         None,
-        (false, &[]),
+        (false, &[], false),
         None,
     );
     assert_eq!(none["ok"], json!(false));

@@ -143,7 +143,7 @@ fn on_the_full_disk(dir: &Path) {
         &model,
         edited.as_deref(),
         None,
-        (false, &[]),
+        (false, &[], false),
         None,
     );
     refused(&roots, &format!("can't copy the unsaved .run file: {full}"));

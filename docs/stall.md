@@ -6,6 +6,7 @@
 |---|---|
 | the largest lift and where stall starts | [`--alpha`](#reading-the-table), and [`--refine`](#the-largest-lift-by-the-step-of-the-angles) to be free of the step of the angles |
 | the angle that carries a given lift, with its drag and moment | [`--at-cl`](#the-angle-for-a-given-lift) |
+| the angle that carries the airplane at a given speed | [`--at-speed`](#the-angle-for-a-given-lift) |
 | the lift with the elevator holding the moment | [`--cm-zero`](#the-lift-that-the-airplane-can-hold), `--cg` |
 | angles past the end of the polars | [`--extend-polars`](#past-the-end-of-the-polars) |
 | flaps up and down | [`--control flap=0,10,20`](#flaps) |
@@ -230,6 +231,15 @@ It is solved between the two of your angles that have the lift between them, to 
 
 Several lifts, `--at-cl 0.4,0.6,0.8`, or a range as `--alpha` takes it (T3753), give the angles of several speeds in one run: a line for each, in the order given, and with `--json` `at_CL` is then a list of what each has alone.
 
+`--at-speed 30,40` (T3788) takes the speeds themselves, above zero and in the units of the mass file: `CL` is then that of level flight, 2 m g / (ρ V² S), or that over the cosine of the run case's bank angle in a level turn, from the run case's mass, gravity and density as `volar trim --velocity` takes them (a mass or gravity of zero is the mass file's). `volar stall vanilla.avl --polars vanilla.polars --alpha=-6:18:13 --cm-zero elevator --at-speed 36,20`, with a made-up polar that stalls at 14 degrees on both sections of the wing, adds a line for each:
+
+```text
+at speed 36: CL 0.8573 at alpha 5.6148 deg, held by elevator 8.9570 deg: CDvis 0.01840, Cm 0.00000, no strip stalled
+at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1222 at alpha 14.0000 deg
+```
+
+At 20 the airplane needs more lift than it has: that speed is below its stall speed. Each state is solved with the polars at the Reynolds numbers of its own speed (T3808): where the side file's polars are given at several, the angle is that of the curve at that speed, not of the one in the table, which stays the run case's. A warning names the speeds whose Reynolds numbers lie outside the polars. The Mach number stays the run case's. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too; so it is with `volar.stall_polar(..., at_speed=[36, 20])` in Python.
+
 ## Roll damping past stall
 
 `--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`; then `Cnp` and `Cn_d(NAME)`, the yawing moments of the same roll and controls (T3703), positive for the nose to the right as `volar derivs`' `Cn'`, and `Clr` and `Cnr`, both moments of a yaw rate per r'b/2V (T3706). They are the derivatives of the moments of the strips' forces with every strip held to its polar. On `test.avl` as above:
@@ -285,6 +295,8 @@ Past stall a rate belongs to the angles that lead to it, as the lift does: in st
 A sweep down past a stall upside down (`--alpha=0:-28:15`, T3424) ends its summary with that side's numbers: `the wing stalls upside down: least CL` and its angle (`CLmin` in `--json`), and the angle `from` which on `down` every row rolls (`autorotation_down_from`). It takes a polar that stalls at negative angles too, and an angle past the least lift. A line also says where that stall starts and on which strip (`onset_down`, and each point's `stalled_down`, T3552), on a tail that carries a download too. The CSV then has the column `stalled_down` after `stalled`, which stays that of the largest lift, as does the angle where stall starts.
 
 The left wing's rates are these with a minus sign, as long as the wing flies without sideslip and with its ailerons at zero. Empty cells (null with `--json`) mean that every roll dies out. With only the rate empty, the roll drives itself but no steady one was found, and a line on stderr says why.
+
+`Cnr` in `--json` (T3724) is how `Cn` goes with a yaw rate that comes to the roll, per r'b/2V with the roll rate held: `-Cn / Cnr` is the first estimate of the yaw rate that the roll turns into. At 18 deg `Cn` is -0.0053 and `Cnr` -0.0314, so a r'b/2V of -0.17, the nose to the left, away from the wing that has dropped. It is a slope at no yaw rate and leaves out the fin's sideslip, so a large estimate, such as the -1.17 at 26 deg, says that the roll turns into a yaw, not how fast.
 
 `--json` also has the damping at the rate, how far each search came and, as `faster`, every steady rate past the first one with what sets it off. In the table a push past 0.07 at 18 deg makes the wing settle at 0.09, one past 0.10 at 20 deg at 0.13 and one past 0.14 there at 0.19, and one past 0.09 at 24 deg at 0.28. With several deflections of one control, or a model with `iYsym`, the option is refused.
 

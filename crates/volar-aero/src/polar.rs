@@ -1416,16 +1416,26 @@ pub fn case_polars(case: &volar_io::case::Case) -> Result<Option<SpanPolars>, Ca
     if !path.is_file() {
         return Ok(None);
     }
+    side_file_polars(case, &path).map(Some)
+}
+
+/// The section polars of a case from the side file at `path`, relative to its
+/// folder.
+///
+/// # Errors
+/// [`CasePolarsError`], naming the side file, also when there is none.
+pub fn side_file_polars(
+    case: &volar_io::case::Case,
+    path: &std::path::Path,
+) -> Result<SpanPolars, CasePolarsError> {
     let fail = |error: Option<SideFileError>, message: String| CasePolarsError {
-        path: path.clone(),
+        path: path.to_path_buf(),
         error,
         message,
     };
-    let text = std::fs::read_to_string(&path).map_err(|e| fail(None, e.to_string()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| fail(None, e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
-    read_side_file(&text, &case.avl, dir)
-        .map(Some)
-        .map_err(|e| fail(Some(e), String::new()))
+    read_side_file(&text, &case.avl, dir).map_err(|e| fail(Some(e), String::new()))
 }
 
 /// Whether `case`'s side file switches on simple sweep theory
@@ -2700,9 +2710,25 @@ impl PolarSession {
         mesh: &volar_geom::mesh::Mesh,
         irun: usize,
     ) -> Result<Option<Self>, CasePolarSolveError> {
-        let Some(polars) = case_polars(case).map_err(CasePolarSolveError::Polars)? else {
+        let side = volar_io::case::companion_path(&case.avl_path, "polars");
+        if !side.is_file() {
             return Ok(None);
-        };
+        }
+        Self::for_case_with(case, mesh, irun, &side).map(Some)
+    }
+
+    /// [`Self::for_case`] with the side file at `side` in place of the one
+    /// beside the model.
+    ///
+    /// # Errors
+    /// As [`Self::for_case`], also when there is no such file.
+    pub fn for_case_with(
+        case: &volar_io::case::Case,
+        mesh: &volar_geom::mesh::Mesh,
+        irun: usize,
+        side: &std::path::Path,
+    ) -> Result<Self, CasePolarSolveError> {
+        let polars = side_file_polars(case, side).map_err(CasePolarSolveError::Polars)?;
         let volar_io::case::RunFile::Read { tables, .. } = &case.run else {
             return Err(CasePolarSolveError::NoRunFile);
         };
@@ -2724,10 +2750,9 @@ impl PolarSession {
             conditions,
             sweep_cos: None,
         };
-        if case_polars_swept(case).map_err(CasePolarSolveError::Polars)? {
-            return Ok(Some(session.swept(mesh)));
-        }
-        Ok(Some(session))
+        // The file was read above.
+        let swept = std::fs::read_to_string(side).is_ok_and(|text| side_file_swept(&text));
+        Ok(if swept { session.swept(mesh) } else { session })
     }
 
     /// A session from polars and strip conditions held in memory (no

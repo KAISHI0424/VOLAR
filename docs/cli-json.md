@@ -483,7 +483,8 @@ Each case holds:
   with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
-  from Korn's equation at its `cl` with the top-level `kappa`; with
+  from Korn's equation at its `cl` with the top-level `kappa` (a number for
+  every strip: a model with a strip without chord is not solved); with
   `--polars` (T3001) also `drag_source`, where its profile drag comes from:
   `"polar"` (a section polar of either of its two sections), `"cdcl"` (its
   own `CDCL` line, where no section polar covers it) or `null` (neither).
@@ -1106,9 +1107,12 @@ the right wing down, and `from`, the one from which the roll drives itself (both
 null when every roll dies out, `rate` alone when no steady one was found);
 `moment`, the rolling moment there, zero or its value just before it jumps
 through zero; `Clp`, the roll damping there, null at such a jump; `Cn` (T3705),
-the yawing moment there, positive for the nose to the right; `faster`
+the yawing moment there, positive for the nose to the right; `Cnr` (T3724),
+its change per unit r'b/2V with the roll rate held, so that `-Cn / Cnr` is the
+first estimate of the yaw rate the roll turns into, null where the strips have
+no slope; `faster`
 (T3511), the steady rolls past it that a harder push takes the wing to, slowest
-first, each with its own `rate`, `from`, `moment`, `Clp` and `Cn`; `to`, the
+first, each with its own `rate`, `from`, `moment`, `Clp`, `Cn` and `Cnr`; `to`, the
 largest p'b/2V whose state was solved, 0.5 at most; and `message`, why the
 search ended before that, else null. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
@@ -1139,6 +1143,9 @@ lift (or upside down their least), with `--cm-zero` the control's deflection,
 `trim`, and `message`, null. Where no angle carries it there are only `CL`, `alpha`,
 null, and `message`, which says why. With several lifts (T3753) `at_CL` is a list of
 such objects, in the order given.
+`--at-speed` also gives `at_speed` (T3788), in the same places: such an object, or a
+list of them for several speeds, with the `speed` asked for too; its `CL` is that of
+level flight there, and the polars are read at that speed's Reynolds numbers (T3808).
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing
@@ -1367,7 +1374,12 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766) and `left_out` (T3324) when there is one (schema
+run's `no_wake_lag` (T2766), `left_out` (T3324), `idle_fast`, `extended_polars`
+and `no_flap_table` (T3794) when there is one. `moved_by_cores` (T3794) is there
+where `volar sweep` notes on stderr that the vortex cores of a wake move the
+neutral point under a column of the short period: the `point`, always 1, and the
+`case`, `pairs`, `neutral_point`, `without_cores` and `shift` of the same key of
+`volar modes --json` (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -22,6 +22,7 @@ pub mod completion;
 pub mod cores;
 pub mod diagnostics;
 pub mod document;
+pub mod fix_all;
 pub mod geometry;
 pub mod hints;
 pub mod hover;
@@ -33,6 +34,7 @@ pub mod outline;
 pub mod program;
 pub mod renames;
 pub mod run;
+pub mod same_place;
 pub mod sensitivities;
 pub mod side_file;
 pub mod stl;
@@ -77,7 +79,18 @@ pub fn capabilities() -> ServerCapabilities {
         }),
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
         // T1946: quick fixes for unknown sweep columns.
-        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
+        // T3083: VS Code offers its "Fix All" only to a server that names the kind.
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Options(
+            lsp_types::CodeActionOptions {
+                code_action_kinds: Some(vec![
+                    lsp_types::CodeActionKind::QUICKFIX,
+                    lsp_types::CodeActionKind::REFACTOR,
+                    lsp_types::CodeActionKind::SOURCE,
+                    lsp_types::CodeActionKind::SOURCE_FIX_ALL,
+                ]),
+                ..lsp_types::CodeActionOptions::default()
+            },
+        )),
         // T2471: renaming a control in the .avl and .run files together.
         // T2481: a .run control name's lines highlighted.
         document_highlight_provider: Some(lsp_types::OneOf::Left(true)),
@@ -169,6 +182,21 @@ impl Server {
             (lang == language && diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)))
                 .then(|| doc.text())
         })
+    }
+
+    /// The text of the file at `path`: its editor's when it is open, by the
+    /// path and not by the client's spelling of the URI (VS Code on Windows
+    /// writes `file:///c%3A/...`, [`diagnostics::path_to_uri`] `c:`), else
+    /// the file's on disk.
+    fn text_at(&self, path: &std::path::Path) -> Option<String> {
+        let open = self
+            .documents
+            .iter()
+            .find(|(uri, _)| diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)));
+        match open {
+            Some((_, (doc, _))) => Some(doc.text().to_string()),
+            None => std::fs::read(path).ok().map(|b| diagnostics::file_text(&b)),
+        }
     }
 
     /// T2382: note what the client said it supports in `initialize`
@@ -745,30 +773,41 @@ impl Server {
             let actions: Vec<lsp_types::CodeActionOrCommand> = match self.documents.get(uri) {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(uri);
-                    sweep::sweep_fixes(
+                    let fixes = |text: &str, first, last| {
+                        sweep::sweep_fixes(text, uri, path.as_deref(), first, last)
+                    };
+                    let own = fixes(doc.text(), p.range.start.line, p.range.end.line);
+                    // T3083: and every sure one at once.
+                    let all = fix_all::actions(
                         doc.text(),
                         uri,
-                        path.as_deref(),
-                        p.range.start.line,
-                        p.range.end.line,
-                    )
-                    .into_iter()
-                    // T3330: and what the base run case leaves out.
-                    .chain(sweep::sweep_fill_left_out(
-                        doc.text(),
-                        path.as_deref(),
-                        |run| {
-                            let is = |uri: &Uri| {
-                                diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, run))
-                            };
-                            (self.documents.iter())
-                                .find(|(uri, _)| is(uri))
-                                .map(|(uri, (doc, _))| (uri.clone(), doc.text().to_string()))
+                        (&own, p.context.only.as_deref()),
+                        |text| fixes(text, 0, u32::MAX),
+                        // A name put right that stands there already.
+                        |old, new| {
+                            let reads = |text| volar_io::sweep::parse_sweep(text).is_ok();
+                            reads(old) && !reads(new)
                         },
-                        (p.range.start.line, p.range.end.line),
-                    ))
-                    .map(lsp_types::CodeActionOrCommand::CodeAction)
-                    .collect()
+                    );
+                    own.into_iter()
+                        .chain(all)
+                        // T3330: and what the base run case leaves out.
+                        .chain(sweep::sweep_fill_left_out(
+                            doc.text(),
+                            path.as_deref(),
+                            |run| {
+                                let is = |uri: &Uri| {
+                                    diagnostics::uri_to_path(uri)
+                                        .is_some_and(|p| same_path(&p, run))
+                                };
+                                (self.documents.iter())
+                                    .find(|(uri, _)| is(uri))
+                                    .map(|(uri, (doc, _))| (uri.clone(), doc.text().to_string()))
+                            },
+                            (p.range.start.line, p.range.end.line),
+                        ))
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
                 }
                 // T2446: a short .mass row padded with AVL's zeros.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
@@ -856,7 +895,19 @@ impl Server {
                     let fixes = side.map(|side| {
                         self.with_side_model(&side, |dir, model| {
                             let lines = (p.range.start.line, p.range.end.line);
-                            side_file::side_fixes(doc.text(), uri, dir, model, lines)
+                            let of = |text: &str, lines| {
+                                side_file::side_fixes(text, uri, dir, model, lines)
+                            };
+                            let mut own = of(doc.text(), lines);
+                            // T3083: and every sure one at once.
+                            own.extend(fix_all::actions(
+                                doc.text(),
+                                uri,
+                                (&own, p.context.only.as_deref()),
+                                |text| of(text, (0, u32::MAX)),
+                                |_, _| false,
+                            ));
+                            own
                         })
                     });
                     let fixes = fixes.unwrap_or_default().into_iter();
@@ -896,6 +947,14 @@ impl Server {
                             ))
                             // T3646: a flat plate for the leftover points.
                             .chain(bare_sections::leftover_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3821: surfaces and sections at one place.
+                            .chain(same_place::place_fixes(
                                 doc.text(),
                                 uri,
                                 &path,
@@ -1075,11 +1134,14 @@ impl Server {
                 }
                 (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
                     let avl = volar_io::case::companion_path(&path, "avl");
-                    let avl_text = diagnostics::path_to_uri(&avl)
-                        .and_then(|u| self.documents.get(&u).map(|(d, _)| d.text().to_string()))
-                        .or_else(|| std::fs::read(&avl).ok().map(|b| diagnostics::file_text(&b)));
-                    avl_text
+                    self.text_at(&avl)
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
+                }
+                // T3074: a control's name on a flap line of the side file.
+                (Some((doc, language)), Some(path)) if language == SIDE_LANGUAGE => {
+                    self.side_model(&path).and_then(|(_, model)| {
+                        side_file::flap_name_at(doc.text(), &model, tp.position)
+                    })
                 }
                 // T2487: a .mass row label.
                 (Some((doc, language)), _) if language == MASS_LANGUAGE => {
@@ -1087,13 +1149,7 @@ impl Server {
                 }
                 // T2476: a sweep path naming a control or design.
                 (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
-                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| {
-                        let uri = diagnostics::path_to_uri(p)?;
-                        match self.documents.get(&uri) {
-                            Some((d, _)) => Some(d.text().to_string()),
-                            None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
-                        }
-                    })
+                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| self.text_at(p))
                 }
                 _ => None,
             };
@@ -1115,13 +1171,7 @@ impl Server {
                 return Response::new_ok(r.id, serde_json::Value::Null);
             };
             // The other file: its editor text when open, else the file on disk.
-            let text_of = |p: &std::path::Path| -> Option<String> {
-                let uri = diagnostics::path_to_uri(p)?;
-                match self.documents.get(&uri) {
-                    Some((d, _)) => Some(d.text().to_string()),
-                    None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
-                }
-            };
+            let text_of = |p: &std::path::Path| self.text_at(p);
             // T2489: a run case title first.
             let title = (language == RUN_LANGUAGE)
                 .then(|| {
@@ -1139,10 +1189,26 @@ impl Server {
                 Some(t.map(Some))
             } else if language == RUN_LANGUAGE {
                 let avl = volar_io::case::companion_path(&path, "avl");
+                let side = volar_io::case::companion_path(&path, "polars");
                 text_of(&avl).map(|a| {
                     run::control_rename_from_run(
                         (&a, &avl),
                         (doc.text(), &path),
+                        text_of(&side).as_deref().map(|t| (t, side.as_path())),
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+            } else if language == SIDE_LANGUAGE {
+                // T3074: a control's name on a flap line.
+                self.side_model(&path).map(|(avl, text)| {
+                    let run_path = volar_io::case::companion_path(&avl, "run");
+                    side_file::side_rename(
+                        (doc.text(), &path),
+                        (&text, &avl),
+                        text_of(&run_path)
+                            .as_deref()
+                            .map(|t| (t, run_path.as_path())),
                         tp.position,
                         &p.new_name,
                     )
@@ -1167,9 +1233,14 @@ impl Server {
             } else if language == AVL_LANGUAGE {
                 let run_path = volar_io::case::companion_path(&path, "run");
                 let run_text = text_of(&run_path);
+                let side_path = volar_io::case::companion_path(&path, "polars");
+                let side_text = text_of(&side_path);
                 match run::control_rename_from_avl(
                     (doc.text(), &path),
-                    run_text.as_deref().map(|t| (t, run_path.as_path())),
+                    run::Beside {
+                        run: run_text.as_deref().map(|t| (t, run_path.as_path())),
+                        polars: side_text.as_deref().map(|t| (t, side_path.as_path())),
+                    },
                     tp.position,
                     &p.new_name,
                 ) {
@@ -1309,6 +1380,8 @@ impl Server {
                 .params
                 .get("downwash")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3298: `fresh`, optional, the modes with `volar modes --fresh`.
+            let fresh = fresh_param(&r.params);
             // T3647: `pressures`, optional, those on both sides.
             let pressures = r
                 .params
@@ -1405,6 +1478,7 @@ impl Server {
                 Some(cases_of),
                 Some(derivatives),
                 Some(modes),
+                Some(fresh),
                 Some(elements),
                 Some(forces),
                 Some(downwash),
@@ -1430,6 +1504,7 @@ impl Server {
                 cases_of,
                 derivatives,
                 modes,
+                fresh,
                 elements,
                 forces,
                 downwash,
@@ -1460,6 +1535,7 @@ impl Server {
             let mut opts = run::RunOptions {
                 derivatives,
                 modes,
+                fresh,
                 elements,
                 forces,
                 trim_cl,
@@ -1486,7 +1562,7 @@ impl Server {
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || (forces || downwash || pressures) && !elements
-                || opts.eig.is_some() && !modes
+                || (opts.eig.is_some() || fresh) && !modes
                 || technology_factor.is_some() && !critical_mach
                 || decamber && !section_polars
             {
@@ -1547,9 +1623,13 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T3179: and `forceOptions`.
             let force_options = run::force_options(r.params.get("forceOptions"));
-            let (Ok(p), Some(section_polars), Some(force_options), Some(eig)) =
-                (doc_id, section_polars, force_options, eig_file(&r.params))
-            else {
+            let (Ok(p), Some(section_polars), Some(force_options), Some(eig), Some(fresh)) = (
+                doc_id,
+                section_polars,
+                force_options,
+                eig_file(&r.params),
+                fresh_param(&r.params),
+            ) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1569,7 +1649,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
-                            (section_polars, &force_options),
+                            (section_polars, &force_options, fresh),
                             eig,
                         ),
                     )
@@ -1694,13 +1774,13 @@ impl Server {
             let largest = flag("extendPolars").zip(flag("refine"));
             let rolls = lower.zip(largest.map(|(extend, refine)| [extend, refine]));
             // T3451, T3456, T3058, T3751: a control's name, `volar stall
-            // --cg`'s text, `--control`'s and `--at-cl`'s, or none.
+            // --cg`'s text, `--control`'s, `--at-cl`'s and `--at-speed`'s, or none.
             let text = |key| {
                 let given = r.params.get(key);
                 given.map_or(Some(None), |text| text.as_str().map(Some))
             };
-            let texts = match ["cmZero", "cg", "control", "atCl"].map(text) {
-                [Some(a), Some(b), Some(c), Some(d)] => Some([a, b, c, d]),
+            let texts = match ["cmZero", "cg", "control", "atCl", "atSpeed"].map(text) {
+                [Some(a), Some(b), Some(c), Some(d), Some(e)] => Some([a, b, c, d, e]),
                 _ => None,
             };
             let (
@@ -2190,6 +2270,14 @@ fn eig_file(params: &serde_json::Value) -> Option<Option<&str>> {
     params
         .get("eig")
         .map_or(Some(None), |e| e.as_str().map(Some))
+}
+
+/// The optional `fresh` of a request, true or false (T3298): `None` for
+/// anything else that is there.
+fn fresh_param(params: &serde_json::Value) -> Option<bool> {
+    params
+        .get("fresh")
+        .map_or(Some(false), serde_json::Value::as_bool)
 }
 
 /// `volar/run`'s `zeroMoments` (T1648): an object whose optional `cm`,

@@ -146,6 +146,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   with `--trim-with-polars`), as CSV or JSON, and with `--parquet FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
+- `volar replay`: OPER's `X` and `XX` and MODE take them, as with the `O`
+  menu's `PO` on from the start (T3771).
 - `volar stall`: the lift curve past stall, every strip decambered onto its
   polar (see [stall.md](stall.md)); it needs polars with rows
   past their largest lift, such as `stall.polars` below.

@@ -100,6 +100,10 @@ pub struct RunOptions {
     /// Also `volar modes --json` (T1629); with a trim, `volar modes` takes
     /// the same targets (T1663).
     pub modes: bool,
+    /// T3298: the modes with `--fresh`, each case from a session of its own,
+    /// where another case has spoiled the session (T3297); of no use with
+    /// `section_polars`, whose modes are always found so.
+    pub fresh: bool,
     /// T1691: the solve (or trim) with `--elements`, so each strip of the
     /// answer has its vortices' Delta Cp under `"dcp"`.
     pub elements: bool,
@@ -396,6 +400,7 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    modes_args.extend(fresh_arg(opts.fresh, &modes_args));
     modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
     let mut derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
@@ -418,7 +423,11 @@ pub fn run_case_opts(
         {
             match volar_json(cli, command, avl, case, extra) {
                 Ok((true, got, _)) => v = got,
-                Ok((false, _, e)) | Err(e) => errors.push(format!("volar {command}: {e}")),
+                // T3298: `volar modes` says in its JSON why a case has none.
+                Ok((false, got, e)) => {
+                    errors.push(format!("volar {command}: {}", with_skipped(&e, &got)));
+                }
+                Err(e) => errors.push(format!("volar {command}: {e}")),
             }
         }
         answer[key] = v;
@@ -795,6 +804,23 @@ fn eig_args(eig: Option<&str>) -> Vec<String> {
     })
 }
 
+/// What a command printed to its error output, and below it why its JSON
+/// `result` has no answer for the cases that it `skipped`.
+fn with_skipped(stderr: &str, result: &Value) -> String {
+    let skipped = result["skipped"].as_array().into_iter().flatten();
+    let skipped = skipped.filter_map(|s| s["message"].as_str());
+    let lines: Vec<&str> = std::iter::once(stderr).chain(skipped).collect();
+    let said = lines.into_iter().filter(|s| !s.is_empty());
+    said.collect::<Vec<_>>().join("\n")
+}
+
+/// `--fresh` (T3298), unless `args` has the section polars, with which
+/// `volar modes` takes each case by itself anyway and refuses the option.
+fn fresh_arg(fresh: bool, args: &[String]) -> Option<String> {
+    let polars = args.iter().any(|a| a.starts_with("--polars"));
+    (fresh && !polars).then(|| "--fresh".to_string())
+}
+
 /// The request for every run case's eigenvalues (T2845).
 pub const ROOTS_METHOD: &str = "volar/roots";
 
@@ -804,14 +830,14 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
 /// as in [`RunOptions`], and so are `section_polars` (T3005), `force_options`
-/// (T3179) and `eig` (T3271), of every case.
+/// (T3179), `eig` (T3271) and `fresh` (T3298), of every case.
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
-    (section_polars, force_options): (bool, &[String]),
+    (section_polars, force_options, fresh): (bool, &[String], bool),
     eig: Option<&str>,
 ) -> Value {
     let mut stale = std::fs::read(avl)
@@ -830,23 +856,14 @@ pub fn roots(
         extra.extend(polars_args(avl));
     }
     extra.extend(force_args(force_options));
+    extra.extend(fresh_arg(fresh, &extra));
     extra.extend(eig_args(eig));
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
     let solved = result["cases"].as_array().is_some_and(|c| !c.is_empty());
-    let skipped: Vec<&str> = result["skipped"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["message"].as_str())
-        .collect();
-    let error = [stderr.as_str(), &skipped.join("\n")]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let error = with_skipped(&stderr, &result);
     json!({
         "schema": 1,
         "ok": solved,
@@ -1113,7 +1130,7 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// `control` is `--control`'s, a control's name, `=` and its deflections: the
 /// result then has a curve for each of several (T3058). `at_cl` is `--at-cl`'s
 /// text, the lift whose angle is looked for (T3751), or several as `alphas`
-/// takes them (T3757).
+/// takes them (T3757), and `at_speed` `--at-speed`'s in the same way (T3813).
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
@@ -1121,7 +1138,7 @@ pub fn stall(
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
     ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
-    [cm_zero, x_cg, control, at_cl]: [Option<&str>; 4],
+    [cm_zero, x_cg, control, at_cl, at_speed]: [Option<&str>; 5],
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1159,12 +1176,15 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
-    const LIFT: &str = "The lift coefficient";
-    let [x_cg, at_cl] = [x_cg, at_cl].map(|text| text.map(str::trim));
-    for (what, text) in [("The center of gravity's x", x_cg), (LIFT, at_cl)] {
+    let [x_cg, at_cl, at_speed] = [x_cg, at_cl, at_speed].map(|text| text.map(str::trim));
+    for (what, text, list) in [
+        ("The center of gravity's x", x_cg, false),
+        ("The lift coefficient", at_cl, true),
+        ("The speed", at_speed, true),
+    ] {
         // T3757: the program says what is wrong in a list.
         if let Some(x) = text
-            && !(what == LIFT && x.contains([',', ':']))
+            && !(list && x.contains([',', ':']))
             && !x.parse().is_ok_and(f64::is_finite)
         {
             return failure(format!("{what} must be a number, not {x:?}."), stale);
@@ -1193,6 +1213,7 @@ pub fn stall(
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));
     extra.extend(at_cl.map(|cl| format!("--at-cl={}", list(cl))));
+    extra.extend(at_speed.map(|v| format!("--at-speed={}", list(v))));
     extra.extend(control.map(|text| {
         let (name, to) = text.rsplit_once('=').unwrap_or((text, ""));
         format!("--control={name}={}", list(to))
@@ -2133,6 +2154,7 @@ pub fn control_name_range_in_run(
 pub fn control_rename_from_run(
     (avl_text, avl_path): (&str, &Path),
     (run_text, run_path): (&str, &Path),
+    polars: Option<(&str, &Path)>,
     pos: lsp_types::Position,
     new_name: &str,
 ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
@@ -2152,22 +2174,35 @@ pub fn control_rename_from_run(
     };
     control_rename_from_avl(
         (avl_text, avl_path),
-        Some((run_text, run_path)),
+        Beside {
+            run: Some((run_text, run_path)),
+            polars,
+        },
         hit.range.start,
         new_name,
     )
 }
 
+/// The files beside a model that name its controls, each its text and its path.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Beside<'a> {
+    /// The run cases.
+    pub run: Option<(&'a str, &'a Path)>,
+    /// The section polars' side file (T3074).
+    pub polars: Option<(&'a str, &'a Path)>,
+}
+
 /// T2471: rename the CONTROL name at `pos` of the `.avl` file: every
-/// occurrence of that control in the `.avl` file, and every constraint
+/// occurrence of that control in the `.avl` file, every constraint
 /// line of the `.run` file (when given) naming it on either side of the
 /// `->`, padded so the `->` and `=` keep their columns where the new name
-/// fits. Refused (Err) for a name that is empty, holds a blank, has 16
+/// fits, and the flap lines of the side file
+/// ([`crate::side_file::flap_edits`], which may refuse the name). Refused (Err) for a name that is empty, holds a blank, has 16
 /// or more characters (AVL never groups those) or is another control's name. `Ok(None)` when
 /// `pos` is not on a control name.
 pub fn control_rename_from_avl(
     (avl_text, avl_path): (&str, &Path),
-    run: Option<(&str, &Path)>,
+    beside: Beside<'_>,
     pos: lsp_types::Position,
     new_name: &str,
 ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
@@ -2205,7 +2240,7 @@ pub fn control_rename_from_avl(
         .map(|o| lsp_types::TextEdit::new(o.range, new_name.to_string()))
         .collect();
     let mut changes = vec![(avl_uri, avl_edits)];
-    if let Some((run_text, run_path)) = run
+    if let Some((run_text, run_path)) = beside.run
         && let Some(run_uri) = crate::diagnostics::path_to_uri(run_path)
     {
         let mut edits = Vec::new();
@@ -2241,6 +2276,14 @@ pub fn control_rename_from_avl(
         }
         if !edits.is_empty() {
             changes.push((run_uri, edits));
+        }
+    }
+    if let Some((text, path)) = beside.polars
+        && let Some(uri) = crate::diagnostics::path_to_uri(path)
+    {
+        let edits = crate::side_file::flap_edits((text, path), avl_text, &hit.name, new_name)?;
+        if !edits.is_empty() {
+            changes.push((uri, edits));
         }
     }
     Ok(Some(lsp_types::WorkspaceEdit {

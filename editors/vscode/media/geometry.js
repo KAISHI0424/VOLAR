@@ -92,6 +92,7 @@ import {
   stripSize,
   stripOfPanel,
   stripOutline,
+  sectionLabel,
   sectionLines,
   summary,
   toggledParts,
@@ -235,6 +236,7 @@ let surveyError = null;
 let forces = null; // T2694: the run's result with each vortex's force, or null
 let forcesError = null;
 let itemParts = []; // the items' lines in the scene
+let picked = null; // T3206: the picked section's label, {text, at}
 let labels = []; // itemLines' numbers, on points of the model
 const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
 // T131: after a reload, keep the camera and selection this panel last had.
@@ -514,15 +516,18 @@ function placeLabels(w, h) {
   // T1640: a number on the airplane is where the animation has moved it.
   const moved = (at) => project(new THREE.Vector3(...at).applyMatrix4(airplane.matrix).toArray());
   const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, moved, hidden) : [];
+  // T3206: the picked section's label, like its line, shows through surfaces.
+  const colour = getComputedStyle(document.body).color;
+  const all = picked === null ? labels : [...labels, { ...picked, colour, size: 1.2, strip: null, dy: -7 }];
   document.getElementById("labels").replaceChildren(
-    ...labels.flatMap(({ text, at, colour, size, strip, still }) => {
+    ...all.flatMap(({ text, at, colour, size, strip, still, dy = 0 }) => {
       const p = still ? project(at) : moved(at);
       if (Number.isNaN(p[0]) || (strip !== null && !seen(p, strip, triangles))) {
         return [];
       }
       const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
       t.setAttribute("x", String(((p[0] + 1) / 2) * w));
-      t.setAttribute("y", String(((1 - p[1]) / 2) * h));
+      t.setAttribute("y", String(((1 - p[1]) / 2) * h + dy));
       t.setAttribute("fill", colour);
       t.setAttribute("font-size", String(11 * size ** 0.6));
       t.textContent = text;
@@ -1311,6 +1316,7 @@ function outlineSelection() {
   const flat = strip
     ? stripOutline(geometryAnswer, selection.index, selection.strip)
     : sectionLines(geometryAnswer, selection);
+  picked = sectionLabel(geometryAnswer, selection);
   outlined = flat.length / 6;
   if (flat.length === 0) {
     return;
@@ -1613,6 +1619,7 @@ function showSelection() {
       target: [...view.target],
       distance: view.distance,
       lines: outlined,
+      label: picked?.text ?? null,
     });
   endTurn();
   if (box === null) {

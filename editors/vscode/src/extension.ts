@@ -55,7 +55,7 @@ import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
 import { CaseRunner, openForServer } from "./commands/run";
-import { compareOptions } from "./commands/report";
+import { compareOptions, optionsOf } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
 import { LATIN1, REOPEN, latin1Note, latin1Unsaved, lostLetters } from "./latin1";
@@ -287,17 +287,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
     );
     // T3271: the modes of the run shown as AVL's eigenvalue file, with its trim's targets.
-    rp.modesFile = ({ uri, case: n, trimCl, trimVelocity, trimCg, zeroMoments }, eig) =>
+    rp.modesFile = ({ uri, case: n, fresh, trimCl, trimVelocity, trimCg, zeroMoments }, eig) =>
       r.answer(
         vscode.Uri.parse(uri),
         n,
-        { modes: true, trimCl, trimVelocity, trimCg, zeroMoments, eig },
+        { modes: true, fresh, trimCl, trimVelocity, trimCg, zeroMoments, eig },
         " for its eigenvalue file",
       );
     // T1733: the All cases table's Columns... button picks its quantities.
     context.subscriptions.push(rp.onDidAskColumns(() => void vscode.commands.executeCommand(COMMANDS.allCasesColumns)));
     context.subscriptions.push(
       rp.onDidAskModesOptions(() => void vscode.commands.executeCommand(COMMANDS.modesOptions)),
+    );
+    // T3298: the modes of a run case that another one keeps from trimming, by itself.
+    context.subscriptions.push(
+      rp.onDidAskAlone((e) => void r.run(vscode.Uri.parse(e.uri), e.case, { ...optionsOf(e), fresh: true })),
     );
     // T1723: a click on a row of the All cases table runs that case and shows its results.
     context.subscriptions.push(
@@ -844,6 +848,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     if (last !== undefined && panel.isOpen) {
       void runner.run(vscode.Uri.parse(last.uri), last.case, {
         modes: last.modes,
+        fresh: last.fresh,
         downwash: last.downwash,
         shear: last.shear,
         trimCl: last.trimCl,

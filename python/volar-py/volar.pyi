@@ -1317,8 +1317,15 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _AtCl):
     onset: Optional[_StallOnset]
     onset_down: Optional[_StallOnset]
 
+# With at_speed=: the same at the lift of level flight at this speed.
+class _AtSpeedLift(_AtLift):
+    speed: float
+
+class _AtSpeed(TypedDict, total=False):
+    at_speed: Union[_AtSpeedLift, list[_AtSpeedLift]]
+
 # `volar.stall_polar`'s columns, one entry per angle.
-class _StallPolar(_MadeUpCount, _Refined, _AtCl):
+class _StallPolar(_MadeUpCount, _Refined, _AtCl, _AtSpeed):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -2443,6 +2450,7 @@ def stall_polar(
     extend_polars: bool = False,
     refine: bool = False,
     at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
 ) -> _StallPolar: ...
 @overload
 def stall_polar(
@@ -2466,6 +2474,7 @@ def stall_polar(
     extend_polars: bool = False,
     refine: bool = False,
     at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2489,6 +2498,7 @@ def stall_polar(
     extend_polars: bool = False,
     refine: bool = False,
     at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2512,6 +2522,7 @@ def stall_polar(
     extend_polars: bool = False,
     refine: bool = False,
     at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 @overload
 def stall_polar(
@@ -2535,6 +2546,7 @@ def stall_polar(
     extend_polars: bool = False,
     refine: bool = False,
     at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
 ) -> dict[str, Any]: ...
 # With several deflections of one control: a row for each, under its name.
 @overload

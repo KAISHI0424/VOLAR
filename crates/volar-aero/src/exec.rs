@@ -1357,6 +1357,28 @@ pub enum SolveError {
     Mach(MachError),
     /// The influence matrix is singular.
     Singular(LuError),
+    /// A strip without area, which makes entries of the influence matrix NaN
+    /// (T3819).
+    NoArea {
+        /// The strip's surface.
+        surface: String,
+        /// The strip's number on it, from 1.
+        strip: usize,
+        /// What it is without: `"chord"` or `"width"`.
+        without: &'static str,
+        /// What the factoring said.
+        error: LuError,
+    },
+    /// Two strips of one component at one place, which make the influence
+    /// matrix singular (T3820).
+    SamePlace {
+        /// The surface and the strip on it (from 1) of the zero pivot.
+        strip: (String, usize),
+        /// Those of the strip that it lies on.
+        on: (String, usize),
+        /// What the factoring said.
+        error: LuError,
+    },
     /// A strip's drag polar is out of order.
     Polar(PolarOrderError),
     /// The numbers of deflections do not fit the mesh.
@@ -1381,6 +1403,21 @@ impl std::fmt::Display for SolveError {
         match self {
             Self::Mach(e) => write!(f, "{e}"),
             Self::Singular(e) => write!(f, "{e}"),
+            Self::NoArea {
+                surface,
+                strip,
+                without,
+                error,
+            } => write!(
+                f,
+                "strip {strip} of surface `{surface}` has no {without}: {error}"
+            ),
+            Self::SamePlace { strip, on, error } => write!(
+                f,
+                "strip {} of surface `{}` lies on strip {} of surface `{}` in the same COMPONENT: \
+                 {error}",
+                strip.1, strip.0, on.1, on.0
+            ),
             Self::Polar(e) => write!(f, "{e}"),
             Self::Deflections { controls, designs } => write!(
                 f,
@@ -1396,6 +1433,74 @@ impl std::fmt::Display for SolveError {
 }
 
 impl std::error::Error for SolveError {}
+
+impl SolveError {
+    /// The error of factoring or solving with `mesh`'s influence matrix, with
+    /// the strips that cause it where they are known: [`SolveError::NoArea`]
+    /// for a NaN in the row of a strip without chord or width,
+    /// [`SolveError::SamePlace`] for a zero pivot in the column of a strip on
+    /// top of another one, else [`SolveError::Singular`].
+    fn of_matrix(error: LuError, mesh: &Mesh) -> Self {
+        let named = match error {
+            LuError::NonFinite { row, .. } => Self::no_area(error, mesh, row),
+            LuError::Singular { column } => Self::on_another(error, mesh, column),
+            _ => None,
+        };
+        named.unwrap_or(Self::Singular(error))
+    }
+
+    fn no_area(error: LuError, mesh: &Mesh, row: usize) -> Option<Self> {
+        let j = strip_of(mesh, row)?;
+        let t = &mesh.strips[j];
+        let without = if t.chord == 0.0 {
+            "chord"
+        } else if t.width > 0.0 {
+            return None;
+        } else {
+            "width"
+        };
+        let (surface, strip) = named_strip(mesh, j);
+        Some(Self::NoArea {
+            surface,
+            strip,
+            without,
+            error,
+        })
+    }
+
+    fn on_another(error: LuError, mesh: &Mesh, column: usize) -> Option<Self> {
+        let j = strip_of(mesh, column)?;
+        let edges =
+            |t: &volar_geom::mesh::Strip| [(t.le_left, t.chord_left), (t.le_right, t.chord_right)];
+        let component = |t: &volar_geom::mesh::Strip| mesh.surfaces[t.surface].component;
+        let t = &mesh.strips[j];
+        let tol = 1e-9 * (t.chord.abs() + t.width);
+        let on = mesh.strips.iter().enumerate().position(|(k, u)| {
+            k != j
+                && component(u) == component(t)
+                && u.n_vortices == t.n_vortices
+                && volar_geom::strips::same_place(edges(u), edges(t), tol)
+        })?;
+        Some(Self::SamePlace {
+            strip: named_strip(mesh, j),
+            on: named_strip(mesh, on),
+            error,
+        })
+    }
+}
+
+/// The strip that holds vortex `i` of `mesh`.
+fn strip_of(mesh: &Mesh, i: usize) -> Option<usize> {
+    let holds =
+        |s: &volar_geom::mesh::Strip| (s.first_vortex..s.first_vortex + s.n_vortices).contains(&i);
+    mesh.strips.iter().position(holds)
+}
+
+/// Strip `j`'s surface and its number on it, from 1.
+fn named_strip(mesh: &Mesh, j: usize) -> (String, usize) {
+    let s = &mesh.surfaces[mesh.strips[j].surface];
+    (s.name.clone(), j - s.first_strip + 1)
+}
 
 /// What `EXEC` leaves for the `FT` output.
 #[derive(Debug, Clone, PartialEq)]
@@ -2676,18 +2781,18 @@ impl Prepared {
         ) = match factors {
             Factors::New => {
                 let (s, lu) = all_unit_solutions_with_lu(mesh, &aic, r, at_control)
-                    .map_err(SolveError::Singular)?;
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?;
                 (s, std::sync::Arc::new(std::sync::OnceLock::from(lu)))
             }
             Factors::Kept(kept) => {
                 let lu = kept.get().expect("factored");
                 let s = crate::unit::all_unit_solutions_from_lu(mesh, &aic, lu, r, at_control)
-                    .map_err(SolveError::Singular)?;
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?;
                 (s, kept)
             }
             Factors::Bordered(b) => (
                 crate::unit::all_unit_solutions_bordered(mesh, &aic, b, r, at_control)
-                    .map_err(SolveError::Singular)?,
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?,
                 std::sync::Arc::default(),
             ),
         };

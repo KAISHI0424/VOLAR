@@ -104,6 +104,14 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
+// T3298: for the cases that only another one keeps from trimming.
+add(
+  "options",
+  "alone",
+  "Take each case by itself",
+  "Find each run case's roots from a session of its own, as volar modes --fresh does, so that a case without a trim spoils no other; again for one session of all, as AVL's",
+  () => vscode.postMessage({ type: "alone" }),
+);
 /** The heading, with (T2902) the runs that the thin lines join. */
 const headingText = () =>
   `${message.heading}${message.moved ? `. Thin lines: case ${message.moved.case} from ${message.moved.label} (small circles)` : ""}${curveText(curves)}`;
@@ -343,6 +351,12 @@ function draw() {
   buttons.get("options/svg").hidden = !ready;
   buttons.get("options/eig").hidden = !ready;
   buttons.get("options/csv").hidden = curves === null;
+  buttons.get("options/alone").hidden = (message?.alone ?? "") === "";
+  if (message?.alone === "on") {
+    buttons.get("options/alone").setAttribute("aria-pressed", "true");
+  } else {
+    buttons.get("options/alone").removeAttribute("aria-pressed");
+  }
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
@@ -394,6 +408,7 @@ function draw() {
     crosses: plot.querySelectorAll(".over").length,
     selected: plot.querySelectorAll(".selected").length,
     moved: plot.querySelectorAll("path.moved").length,
+    alone: message?.alone ?? "",
     curves: plot.querySelectorAll("path.curve:not(.lower)").length,
     dots: dots.filter((d) => d.low !== true).length,
     rings: plot.querySelectorAll(".crossing").length,

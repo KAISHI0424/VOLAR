@@ -196,7 +196,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 187);
+    assert_eq!(list.len(), 188);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(

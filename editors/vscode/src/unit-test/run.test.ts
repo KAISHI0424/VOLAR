@@ -22,6 +22,7 @@ import {
   runShown,
   type RunEvent,
   trimOptions,
+  trimsAlone,
   trimTarget,
   trimmedRun,
   withoutForces,
@@ -186,6 +187,13 @@ test("volar/run parameters for each kind of run", () => {
     eig: "/a/b.eig",
   });
   assert.deepStrictEqual(runParams(u, 2, { eig: "/a/b.eig" }), runParams(u, 2));
+  // T3298: the case by itself, without modes nothing to take so.
+  assert.deepStrictEqual(runParams(u, 2, { modes: true, fresh: true }), {
+    ...runParams(u, 2, { modes: true }),
+    fresh: true,
+  });
+  assert.deepStrictEqual(runParams(u, 2, { fresh: true }), runParams(u, 2));
+  assert.deepStrictEqual(runParams(u, 2, { modes: true, fresh: false }), runParams(u, 2, { modes: true }));
   // T1890: so does the condition-number setting.
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "C,IV", conditionNumbers: true }), {
     textDocument: { uri: u },
@@ -392,6 +400,19 @@ test("Trim's center of gravity", () => {
   assert.deepStrictEqual(trimOptions({ trimCg: -1, convergence: true }), { trimCg: -1 });
   assert.deepStrictEqual(compareOptions({ trimCg: 67, trimCl: 0.5 }), { trimCl: 0.5, trimCg: 67 });
   assert.deepStrictEqual(optionsOf({ trimCg: 67, shear: true }), { trimCg: 67, shear: true });
+  // T3298: a re-run and a comparison take the case by itself again.
+  for (const f of [trimOptions, compareOptions, optionsOf]) {
+    assert.deepStrictEqual(f({ modes: true, fresh: true }), { modes: true, fresh: true });
+    assert.deepStrictEqual(f({ fresh: true }), {});
+  }
+  assert.ok(
+    trimsAlone(
+      "volar modes: run case 2 ... (as in one session of AVL: volar modes --fresh takes every case by itself)",
+    ),
+  );
+  for (const none of ["volar modes: run case 1 of bd.run: Cannot trim.", "", null, undefined]) {
+    assert.ok(!trimsAlone(none));
+  }
   assert.strictEqual(runDescription({ trimCg: 0 }), "trimming with the center of gravity at x 0");
   assert.strictEqual(
     runDescription({ trimCg: 67, trimCl: 0.5, zeroMoments: { cm: ["elevator"] } }),

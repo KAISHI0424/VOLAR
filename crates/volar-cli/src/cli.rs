@@ -2385,6 +2385,15 @@ pub enum Command {
         /// a list in --json
         #[arg(long = "at-cl", value_name = "LIST", value_parser = angles_arg, allow_hyphen_values = true)]
         at_cl: Option<AngleList>,
+        /// Also look for the angle of attack that carries the airplane in
+        /// level flight at this speed (in the .mass file's units), as --at-cl
+        /// does for the lift coefficient there: it comes from the run case's
+        /// mass, gravity, density and bank angle, as volar trim --velocity
+        /// takes them. The polars are read at the speed's own Reynolds
+        /// numbers. Several, as --alpha takes them, such as 20:40:5: a line
+        /// for each, and a list in --json
+        #[arg(long = "at-speed", value_name = "LIST", value_parser = speeds_arg, allow_hyphen_values = true)]
+        at_speed: Option<AngleList>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
@@ -2590,6 +2599,12 @@ pub enum Command {
         /// missing, instead of the current one
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
+        /// Take the section polars of FILE into the forces of OPER's X and
+        /// XX and of MODE from the start, as if the keystrokes had turned the
+        /// O menu's PO switch on (VOLAR's own), and read them from FILE instead
+        /// of NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE", conflicts_with = "check", value_parser = named_file())]
+        polars: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes
         /// (from its first top-level prompt; from its first line with
         /// --start-up) and report the first difference (exit code 1)
@@ -2789,6 +2804,16 @@ fn angles_arg(s: &str) -> Result<AngleList, String> {
         }
     }
     Ok(AngleList(out))
+}
+
+/// Speeds above zero, as [`angles_arg`] takes its numbers, for `volar stall
+/// --at-speed` (T3788).
+fn speeds_arg(s: &str) -> Result<AngleList, String> {
+    let speeds = angles_arg(s)?;
+    match speeds.0.iter().find(|v| **v <= 0.0) {
+        Some(v) => Err(format!("{v}: a speed must be above zero")),
+        None => Ok(speeds),
+    }
 }
 
 /// `volar bode --frequency`'s frequencies (rad/s), in the order given.
@@ -3553,7 +3578,9 @@ mod tests {
                         assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_STALL_HELP));
                         continue;
                     }
-                    // `volar check --polars` only checks the side file.
+                    // `volar check --polars` only checks the side file, and
+                    // `volar replay --polars` (T3771) takes it as OPER's PO
+                    // does, which has no such options.
                     if help(c, "karman-tsien").is_none() {
                         side_file_only.push(name.to_string());
                         continue;
@@ -3577,7 +3604,7 @@ mod tests {
                         "{name}"
                     );
                 }
-                assert_eq!(side_file_only, ["check"]);
+                assert_eq!(side_file_only, ["check", "replay"]);
                 with.sort();
                 assert_eq!(
                     with,

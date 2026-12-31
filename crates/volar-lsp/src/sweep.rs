@@ -7,8 +7,8 @@ use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
 use volar_io::polar_extend::{Extended, NONE_PAST_STALL};
 use volar_io::sweep::{
-    LEVEL_COLUMNS, STALL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep,
-    stall_needs_polars, wrong_parameter,
+    LEVEL_COLUMNS, PAST_MCR, STALL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq,
+    parse_sweep, stall_needs_polars, wrong_parameter,
 };
 
 use crate::diagnostics;
@@ -3439,11 +3439,15 @@ pub fn sweep_rename(
         return Ok(None);
     };
     let found = if hit.kind == Kind::Control {
-        let run_path = volar_io::case::companion_path(&avl_path, "run");
-        let run_text = text_of(&run_path);
+        let beside = ["run", "polars"].map(|ext| volar_io::case::companion_path(&avl_path, ext));
+        let texts = [text_of(&beside[0]), text_of(&beside[1])];
+        let of = |k: usize| texts[k].as_deref().map(|t| (t, beside[k].as_path()));
         crate::run::control_rename_from_avl(
             (&avl_text, &avl_path),
-            run_text.as_deref().map(|t| (t, run_path.as_path())),
+            crate::run::Beside {
+                run: of(0),
+                polars: of(1),
+            },
             hit.range.start,
             new_name,
         )?
@@ -4062,7 +4066,9 @@ pub const BEST_METHOD: &str = "volar/sweepBest";
 /// the greatest, in the CSV of [`sweep_summary`]: `{"csv", "best",
 /// "error"}`, with `best` what `volar sweep --summary CSV --best COLUMN
 /// --json` prints (docs/schema/sweep-best.schema.json), a row for each value
-/// of the parameter `per` when it is given.
+/// of the parameter `per` when it is given. T3303: with `--between`, where the
+/// parabola through each row and the two beside it turns, unless several
+/// parameters vary or the output counts something.
 pub fn sweep_best(
     cli: Option<&std::path::Path>,
     text: &str,
@@ -4072,6 +4078,15 @@ pub fn sweep_best(
     let mut more = vec![format!("--best={column}")];
     more.extend(greatest.then(|| "--greatest".into()));
     more.extend(per.map(|p| format!("--per={p}")));
+    let counts = [PAST_MCR, STALL_COLUMNS[1], STALL_COLUMNS[2]];
+    if !LEVEL_COLUMNS.contains(&column) && !counts.contains(&column) {
+        let between = [&more[..], &["--between".into()]].concat();
+        let answer = summary_answer(cli, text, path, "best", &between);
+        if !answer["best"].is_null() {
+            return answer;
+        }
+        // Refused, perhaps for the option alone.
+    }
     summary_answer(cli, text, path, "best", &more)
 }
 

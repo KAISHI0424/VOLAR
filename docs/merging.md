@@ -24,16 +24,15 @@ task branches, and one pull request from its top branch carries its 5 to
 
 1. Each task's branch starts from the one before it, is checked for
    itself (CLAUDE.md, rule 3) and pushed.
-2. The top one becomes `plan/train-Txxx`. `tools/check_changes.py BASE`,
-   with the last commit it passed on as `BASE`, runs what GitHub's other
+2. The top one becomes `plan/train-Txxx`. `tools/check_changes.py` goes on
+   from the last commit it passed on (or from `BASE`, when one is named) and runs what GitHub's other
    machines would find there: musl's math library, every test of the
    programs' crates, the Python package, the extension in a real VS Code,
    all of them once more with Windows' line ends, and the snapshots. It
    takes about an hour ([ci.md](ci.md), "Before a pull request"), and its
    last line names the parts that failed.
 3. When the train before it has merged, `main` goes into the top branch.
-   `NOPUSH=1 LOCAL=1 tools/merge-train/cascade.sh ONE.tsv` does it with a file of
-   one row, `0`, `main` and the branch with tabs between: rows of
+   `tools/merge-train/cascade.sh BRANCH` does it and pushes nothing: rows of
    `TASKS.md` from both sides stay, and `README.md`'s table is written again.
 4. One pull request, base `main`, lists the tasks and what was decided on
    the way.
@@ -103,6 +102,6 @@ mechanical part; each answers `--help`.
 `tools/merge-train/selftest.sh` runs every script's `--help`, checks
 `stacks.py` on `fixtures/prs.tsv`, and runs `cascade.sh` on a scratch
 repository whose `TASKS.md` edits conflict, with two branches and with the
-one row of step 3 above (no network, no push, no
+one branch of step 3 above, as a file's row and by its name (no network, no push, no
 cargo). `crates/volar-xtask/tests/merge_train.rs` runs it (and
 `shellcheck` when installed) on Linux.

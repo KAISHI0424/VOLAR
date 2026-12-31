@@ -70,6 +70,9 @@ pub struct State<'a> {
     /// `--at-cl LIST` (T3749, T3753): the angle that carries each of these
     /// lifts too; empty without the option.
     pub at_cl: &'a [f64],
+    /// `--at-speed LIST` (T3788): the angle that carries level flight at each
+    /// of these speeds too; empty without the option.
+    pub at_speed: &'a [f64],
 }
 
 /// A control's least and largest deflection, degrees.
@@ -328,6 +331,9 @@ fn table(
     } else {
         ((polars.span.clone(), polars.flaps.clone()), None)
     };
+    // T3788: a place of the center of gravity changes no weight.
+    let speeds = state.at_speed;
+    let at_speed = volar_cli::stall_at_speed::case_lifts(speeds, &case, k, &loaded.run_name)?;
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -347,6 +353,7 @@ fn table(
                 also_held: varied.is_none() && places.is_none(),
                 refine: state.refine,
                 at_cl: state.at_cl,
+                at_speed: &at_speed,
             },
         )?;
         if extended.is_some() {
@@ -439,6 +446,7 @@ fn table(
             volar_cli::tell_line!("volar stall: {}", extended.note());
         }
         let mut notes = all.notes(StallTable::clamp_note);
+        notes.extend(all.notes(StallTable::speed_clamp_note));
         notes.extend(all.bare_flap_note());
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
@@ -467,6 +475,9 @@ fn table(
         volar_cli::tell_line!("volar stall: {}", extended.note());
     }
     if let Some(note) = table.clamp_note() {
+        volar_cli::tell_line!("volar stall: warning: {note}");
+    }
+    if let Some(note) = table.speed_clamp_note() {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
     if let Some(note) = table.bare_flap_note() {
