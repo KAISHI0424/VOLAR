@@ -220,6 +220,16 @@ section with a proposed polar file, one per airfoil, and `text` `null` when
 there is such a file already. For a model that can't be read or has no surface the
 answer is `{"error"}`, and `null` for any other document. Nothing is written.
 
+`volar/massFile` (T3871) takes `textDocument` (an open `.avl` document of a
+file on disk) and `unit` (`"m"`, `"ft"`, `"in"`, `"cm"` or `"mm"`, the model's length
+unit; metres without it) and answers `{"file", "path", "text", "run"}`, the
+`NAME.mass` that "New Mass File" writes beside the model, `text` `null` when
+there is such a file already. `run` is the name of the run file (its editor's
+text counts) whose first case has the mass and inertias that `text` has, with
+lengths of 1 m as AVL takes them without a mass file; `null` when they are made
+up from the model's size, in `unit`. For a model that can't be read the answer
+is `{"error"}`, and `null` for any other document. Nothing is written.
+
 `volar/renamedNames` (T3507) takes `textDocument` (an `.avl` or `.polars` file,
 open or not), its `text` and `files`, the renames about to be made, of files or
 folders: `[{"from": URI, "to": URI}]`. It answers how the document names its

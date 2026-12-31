@@ -72,6 +72,12 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+- **VOLAR: New Mass File** writes a `NAME.mass` for a model without one, which
+  its eigenmodes need: the units, gravity, air density and one line for the
+  whole airplane, with a comment on each number. The numbers are those of the
+  first run case, if that has a mass; otherwise it asks which unit the model's
+  lengths are in and makes them up from its size, for you to replace. It never
+  writes over a file.
 - **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
   for each section with a proposed file name for its airfoil's polar, each
   behind a `#` until you have that file. It never writes over a file.
@@ -1250,6 +1256,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Duplicate Model...** | yes | yes |  | yes |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
+| **VOLAR: New Mass File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |

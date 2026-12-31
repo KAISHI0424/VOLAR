@@ -60,6 +60,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
     // T3059: the model's NAME.polars with a line per section to fill in.
     { command: "volar.newPolarsFile", title: "VOLAR: New Section Polars File", icon: "$(new-file)" },
+    // T3871: a mass file for a model without one.
+    { command: "volar.newMassFile", title: "VOLAR: New Mass File", icon: "$(new-file)" },
     // T2581: a NACA section's coordinates beside the .avl file.
     { command: "volar.newAirfoilFile", title: "VOLAR: New Airfoil File...", icon: "$(new-file)" },
     { command: "volar.runCase", title: "VOLAR: Run Case", icon: "$(play)" },
@@ -166,6 +168,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.newMassFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
     { command: "volar.writeModels", when: "resourceLangId == volar-sweep", group: "1_volar" },
   ]);
@@ -226,6 +229,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.newSweepFile", when: "editorLangId == avl" },
     { command: "volar.newAirfoilFile", when: "editorLangId == avl" },
     { command: "volar.newPolarsFile", when: "editorLangId == avl" },
+    { command: "volar.newMassFile", when: "editorLangId == avl" },
     {
       command: "volar.showGeometry",
       when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",

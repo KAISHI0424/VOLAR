@@ -30,6 +30,7 @@ pub mod layout;
 pub mod links;
 pub mod mass;
 pub mod model;
+pub mod new_mass;
 pub mod outline;
 pub mod program;
 pub mod renames;
@@ -2138,6 +2139,27 @@ impl Server {
             let answer = match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     side_file::polars_file(&path, doc.text())
+                }
+                _ => serde_json::Value::Null,
+            };
+            return Response::new_ok(r.id, answer);
+        }
+        // T3871: the NAME.mass started for a model.
+        if r.method == new_mass::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/massFile parameters".to_string(),
+                );
+            };
+            let answer = match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let run = self.text_at(&volar_io::case::companion_path(&path, "run"));
+                    let unit = r.params.get("unit").and_then(|u| u.as_str());
+                    new_mass::mass_file(&path, doc.text(), run.as_deref(), unit.unwrap_or("m"))
                 }
                 _ => serde_json::Value::Null,
             };
