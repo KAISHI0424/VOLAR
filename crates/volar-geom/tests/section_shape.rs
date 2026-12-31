@@ -107,3 +107,19 @@ proptest! {
         prop_assert!(same(&s.x_upper, &n.x_upper) && same(&s.z_upper, &n.z_upper));
     }
 }
+
+/// T3206: the short names of a section's airfoil, for labels.
+#[test]
+fn airfoil_names() {
+    use volar_geom::section::airfoil_name;
+    use volar_io::avl::Airfoil;
+    let file = |name: &str| airfoil_name(&Airfoil::File(name.into()));
+    assert_eq!(file("sd7037.dat"), "sd7037.dat");
+    assert_eq!(file("foils/ag 35.dat"), "ag 35.dat");
+    assert_eq!(file(r"..\foils\ag35.dat "), "ag35.dat");
+    assert_eq!(file(""), "");
+    assert_eq!(airfoil_name(&Airfoil::Naca(12)), "NACA 0012");
+    assert_eq!(airfoil_name(&Airfoil::Naca(2412)), "NACA 2412");
+    let points = Airfoil::Coordinates(vec![[1.0, 0.0], [0.0, 0.0]]);
+    assert_eq!(airfoil_name(&points), "AIRFOIL points");
+}

@@ -117,6 +117,17 @@ fn plus_x(p: [f64; 3], dx: f64) -> [f64; 3] {
     [p[0] + dx, p[1], p[2]]
 }
 
+/// The airfoil of a section as its label names it.
+fn named(s: &volar_io::avl::Section) -> Option<String> {
+    use volar_io::avl::Airfoil;
+    Some(match &s.airfoil.as_ref()?.shape {
+        Airfoil::Naca(d) => format!("NACA {d:04}"),
+        Airfoil::Coordinates(_) => "AIRFOIL points".into(),
+        // AVL's samples keep their airfoils beside the model.
+        Airfoil::File(name) => name.clone(),
+    })
+}
+
 /// Compare one sample with AVL's dump; returns the number of values checked.
 fn check(case: &str) -> usize {
     let d = reference_geom(case).unwrap();
@@ -134,8 +145,7 @@ fn check(case: &str) -> usize {
     let bytes = std::fs::read(runs_dir().join(format!("{case}.avl"))).unwrap();
     let file_surfaces = volar_geom::input::load_avl_bytes(&bytes, &runs_dir())
         .unwrap()
-        .surfaces
-        .len();
+        .surfaces;
     let mut last_source: Option<u64> = None;
     for (n, (s, w)) in surfaces.iter().zip(&d.surfaces).enumerate() {
         let at = format!("surface {}", n + 1);
@@ -171,6 +181,11 @@ fn check(case: &str) -> usize {
             let apart = |k: usize, i: usize| (a[k][i] - b[k][i]).abs();
             (0..2).all(|k| (0..3).all(|i| apart(k, i) <= 1e-10 * size(&d)))
         };
+        // T3206: each has its airfoil's name.
+        let own = &file_surfaces[usize::try_from(src).unwrap()].sections;
+        let names: Vec<Value> = own.iter().map(|s| json!(named(s))).collect();
+        assert_eq!(s["airfoils"], json!(names), "{case}: {at}");
+        assert_eq!(names.len(), sections.len(), "{case}: {at}");
         for (k, sec) in sections.iter().enumerate() {
             let line = [xyz(&sec[0]), xyz(&sec[1])];
             let at_side = |q: &Value| near(line, side(q, 0, 3)) || near(line, side(q, 1, 2));
@@ -271,7 +286,7 @@ fn check(case: &str) -> usize {
         );
     }
     if let Some(prev) = last_source {
-        assert_eq!(prev + 1, file_surfaces as u64, "{case}: last source");
+        assert_eq!(prev + 1, file_surfaces.len() as u64, "{case}: last source");
     }
     let bodies = arr(&g["bodies"]);
     assert_eq!(bodies.len(), d.bodies.len(), "{case}: bodies");

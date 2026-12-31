@@ -845,6 +845,23 @@ export function sectionLines(geometry, selection) {
     .flatMap(([le, te]) => [...le.slice(0, 3), ...te.slice(0, 3)]);
 }
 
+/**
+ * T3206: what stands at the leading edge of the section that `selection`
+ * picks, and where: `{text, at}` with its number as in the tree and its
+ * airfoil's name, on the file's own surface; null where nothing is marked.
+ */
+export function sectionLabel(geometry, selection) {
+  const line = sectionLines(geometry, selection);
+  if (line.length === 0) {
+    return null;
+  }
+  const own = geometry.surfaces.find((s) => s.source === selection.index);
+  // An older server names no airfoils.
+  const airfoil = own.airfoils?.[selection.section];
+  const what = airfoil === undefined ? "" : `: ${airfoil ?? "no airfoil"}`;
+  return { text: `Section ${selection.section + 1}${what}`, at: line.slice(0, 3) };
+}
+
 /** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];

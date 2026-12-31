@@ -35,7 +35,8 @@ and [the others](https://github.com/KAISHI0424/VOLAR/blob/main/docs/README.md).
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image), and turns the view to it when it is out
-of sight; a section's chord line is also marked on its surface; clicking a surface jumps to its
+of sight; a section's chord line is also marked on its surface, with its number and
+airfoil at the leading edge; clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk. A surface
 without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.

@@ -256,6 +256,15 @@ fn section_lines(surface: &volar_io::avl::Surface, image: bool) -> Vec<Value> {
         .collect()
 }
 
+/// T3206: the short name of each section's airfoil, `null` for a flat one.
+fn section_airfoils(surface: &volar_io::avl::Surface) -> Vec<Option<String>> {
+    let name = |s: &volar_io::avl::Section| {
+        let spec = s.airfoil.as_ref()?;
+        Some(volar_geom::section::airfoil_name(&spec.shape))
+    };
+    surface.sections.iter().map(name).collect()
+}
+
 /// The geometry JSON of a mesh built from `file`.
 pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
     let mut lo = Vec3::splat(f64::INFINITY);
@@ -298,6 +307,7 @@ pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
             "spanwise": s.n_span,
             "strips": quads,
             "sections": src.map_or_else(Vec::new, |a| section_lines(&file.surfaces[a.surface], a.image)),
+            "airfoils": src.map_or_else(Vec::new, |a| section_airfoils(&file.surfaces[a.surface])),
             "panels": panels,
             "boundLegs": legs,
             "controlPoints": controls,

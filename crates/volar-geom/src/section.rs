@@ -348,6 +348,20 @@ pub fn solid_shape(
     section_shape(section, dir)
 }
 
+/// The short name of an airfoil, for a label (T3206): "NACA 2412", the name
+/// of its file without the folders, or "AIRFOIL points".
+pub fn airfoil_name(airfoil: &volar_io::avl::Airfoil) -> String {
+    use volar_io::avl::Airfoil;
+    match airfoil {
+        Airfoil::Naca(d) => format!("NACA {d:04}"),
+        Airfoil::Coordinates(_) => "AIRFOIL points".to_string(),
+        Airfoil::File(name) => {
+            let last = name.trim().rsplit(['/', '\\']).next();
+            last.unwrap_or_default().to_string()
+        }
+    }
+}
+
 /// The airfoil of `section`, whose shape is `shape`, in words (T2582):
 /// where it comes from, the part of it that is used and
 /// [`SectionShape::size_words`], such as "NACA 2412: thickness 12.00 % at
@@ -360,9 +374,8 @@ pub fn airfoil_words(section: &volar_io::avl::Section, shape: &SectionShape) -> 
         return format!("no airfoil: {size}");
     };
     let source = match &spec.shape {
-        Airfoil::Naca(d) => format!("NACA {d:04}"),
-        Airfoil::Coordinates(_) => "AIRFOIL points".to_string(),
         Airfoil::File(name) => format!("AFILE {name}"),
+        shape => airfoil_name(shape),
     };
     match spec.x_range_used() {
         [0.0, 1.0] => format!("{source}: {size}"),

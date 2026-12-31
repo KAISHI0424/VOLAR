@@ -404,6 +404,47 @@ test("the chord lines of a section, and the box the camera turns to", async () =
   assert.deepStrictEqual(m.sectionLines(null, { ...surface, section: 0 }), []);
 });
 
+// T3206: a picked section's number and airfoil, at its leading edge.
+test("the label of a picked section", async () => {
+  const m = (await scene()) as unknown as {
+    sectionLabel(g: unknown, sel: unknown): { text: string; at: number[] } | null;
+  };
+  const g = vanilla() as { surfaces: { source: number; image: boolean; sections: number[][][]; airfoils: unknown }[] };
+  // The tail's surfaces are flat plates; the fin has no image.
+  assert.deepStrictEqual(
+    g.surfaces.map((s) => [s.source, s.image, s.airfoils]),
+    [
+      [0, false, ["sd7037.dat", "sd7037.dat"]],
+      [0, true, ["sd7037.dat", "sd7037.dat"]],
+      [1, false, [null, null]],
+      [1, true, [null, null]],
+      [2, false, [null, null]],
+    ],
+  );
+  let labels = 0;
+  g.surfaces.forEach(({ source, image, sections, airfoils }) => {
+    sections.forEach(([le], section) => {
+      const label = m.sectionLabel(g, { kind: "surface", index: source, section });
+      const name = (airfoils as (string | null)[])[section] ?? "no airfoil";
+      assert.strictEqual(label?.text, `Section ${section + 1}: ${name}`);
+      // On the file's own surface, not on its image.
+      assert.strictEqual(JSON.stringify(label.at) === JSON.stringify(le), !image || le[1] === 0);
+      labels += 1;
+    });
+  });
+  assert.strictEqual(labels, 10);
+  // An older server's answer names no airfoils: the number alone.
+  const first = { kind: "surface", index: 0, section: 0 };
+  const old = { surfaces: g.surfaces.map((s) => ({ ...s, airfoils: undefined })) };
+  assert.strictEqual(m.sectionLabel(old, first)?.text, "Section 1");
+  // Nothing marked, no label.
+  const whole = { kind: "surface", index: 0 };
+  for (const none of [null, undefined, whole, { ...whole, section: 2 }, { kind: "strip", index: 0, strip: 1 }]) {
+    assert.strictEqual(m.sectionLabel(g, none), null);
+  }
+  assert.strictEqual(m.sectionLabel(null, first), null);
+});
+
 // T1687: a redrawn geometry keeps a strip selection only while it has that strip.
 test("the selection kept across a redraw", async () => {
   const m = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as unknown as {
