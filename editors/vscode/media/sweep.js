@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
 
@@ -663,6 +663,18 @@ sweepPlot.addEventListener("click", (e) => {
   }
 });
 
+/** T3077: the filter over the results and what it says; the page's own, so that it keeps its text and the cursor. */
+const filterBox = el("input", {
+  type: "search",
+  class: "results-filter",
+  placeholder: "Filter: CL > 0.5, Mach = 0.3, error",
+  "aria-label": "Filter the rows of the results",
+  title: "Keep the rows with these numbers, or a word of their error, in the table, the plot and the copies",
+  oninput: () => showResults(results.reply, results.other),
+});
+const filterSays = el("span", { class: "filter-says", role: "status" });
+const filterLine = el("p", {}, filterBox, " ", filterSays);
+
 /** One of the plot's two column lists. */
 function columnPicker(label, key, names, chosen) {
   const s = el("select", { class: `plot-${key}`, "aria-label": label, onchange: (e) => {
@@ -715,15 +727,26 @@ function showResults(reply, other = null) {
   // T3518: with another CSV to compare with, the table and the plot show the differences.
   const compared = other === null || columns === null ? null : comparedTable(own, columns.inputs, reply.csv, other);
   const minus = compared === null || compared.error !== undefined ? null : compared.name;
-  const table = minus === null ? own : compared;
-  const caption = resultsCaption(reply, table, minus);
+  const whole = minus === null ? own : compared;
+  const caption = resultsCaption(reply, whole, minus);
   const head = el("p", {}, caption);
-  box.replaceChildren(head);
-  if (!Array.isArray(table.rows) || table.rows.length === 0) {
+  if (!Array.isArray(whole.rows) || whole.rows.length === 0) {
+    box.replaceChildren(head);
     notes.show(null);
     vscode.postMessage({ type: "results-shown", rows: 0, lines: 0, caption });
     return;
   }
+  // T3077: the box stays in the page while its text is typed.
+  for (const e of [...box.children]) {
+    if (e !== filterLine) {
+      e.remove();
+    }
+  }
+  box.append(filterLine);
+  filterLine.before(head);
+  const { table, note: says } = filteredResults(whole, filterBox.value);
+  filterSays.textContent = says;
+  const only = says === "" || table === whole ? "" : ` (${filterBox.value.trim().replace(/\s+/g, " ")})`;
   const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
   // T2987: the numbers' range over every row, whatever their order.
   const ranges = resultRanges(table);
@@ -752,7 +775,7 @@ function showResults(reply, other = null) {
     };
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
-      const heading = `${minus === null ? name : `${name} ${drawBoth ? "and" : "minus"} ${minus}`}: ${table.header[y]} against ${table.header[x]}`;
+      const heading = `${minus === null ? name : `${name} ${drawBoth ? "and" : "minus"} ${minus}`}: ${table.header[y]} against ${table.header[x]}${only}`;
       return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks(), theirs);
     };
     box.append(el("p", { class: "plot-columns" },
@@ -817,9 +840,9 @@ function showResults(reply, other = null) {
   const every = { header: table.header, rows: rows.map((r) => r.cells) };
   head.append(" ", el("button", {
     class: "copy-results",
-    title: "Copy every row as tab-separated text, in the table's order",
+    title: `Copy every row${only === "" ? "" : " that fits the filter"} as tab-separated text, in the table's order`,
     onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(every) }),
-  }, "Copy"), " ", markdownButton("results", "every row, in the table's order,", () => previewMarkdown(minus === null ? fileName(results.csv) : `${fileName(results.csv)} minus ${minus}`, every)));
+  }, "Copy"), " ", markdownButton("results", `every row${only === "" ? "" : " that fits the filter"}, in the table's order,`, () => previewMarkdown(`${fileName(results.csv)}${minus === null ? "" : ` minus ${minus}`}${only}`, every)));
   if (columns !== null) {
     head.append(" ", el("button", {
       class: "compare-results",
@@ -831,7 +854,7 @@ function showResults(reply, other = null) {
     head.append(" ", el("button", {
       class: "save-differences",
       title: "Save every row of the differences as a CSV file, as volar compare --output does",
-      onclick: () => vscode.postMessage({ type: "save-differences", csv: reply.csv, other: other.csv, text: differencesCsv(table) }),
+      onclick: () => vscode.postMessage({ type: "save-differences", csv: reply.csv, other: other.csv, text: differencesCsv(whole) }),
     }, "Save CSV"));
   }
   if (other !== null) {
@@ -885,7 +908,7 @@ function showResults(reply, other = null) {
   }
   box.append(wide(t));
   markAgain();
-  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption, ...(compared?.error === undefined ? {} : { refused: compared.error }) });
+  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption, ...(says === "" ? {} : { filter: says }), ...(compared?.error === undefined ? {} : { refused: compared.error }) });
 }
 
 function draw() {
@@ -1068,6 +1091,11 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-save-differences") {
     // For the tests.
     document.querySelector("#results .save-differences")?.click();
+  } else if (m.type === "filter-results") {
+    // For the tests.
+    filterBox.value = m.text;
+    filterBox.focus();
+    filterBox.dispatchEvent(new Event("input"));
   } else if (m.type === "press-both-lines") {
     // For the tests.
     document.querySelector("#results .both-lines")?.click();

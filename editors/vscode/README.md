@@ -958,7 +958,10 @@ Its buttons:
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). The **range** row under it gives each
   column's lowest and highest number, and a click there marks their rows (▼ and
-  ▲) and their dots in the plot. A dot or a row number opens that row of
+  ▲) and their dots in the plot. The filter box keeps the rows whose numbers fit
+  (`CL > 0.5`, `Mach = 0.3`, `row <= 10`, several with spaces between), or whose
+  error holds a word (`error` for every failed row): the table, the plot, the range and the
+  copies then have these alone. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.

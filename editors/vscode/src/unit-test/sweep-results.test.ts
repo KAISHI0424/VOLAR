@@ -39,6 +39,7 @@ interface Results {
   nextSort(sort: Sort, column: number): Sort;
   sortedRows(rows: Row[], sort: Sort): Row[];
   resultRanges(table: Table): ({ text: string; low: number[]; high: number[]; note: string | null } | null)[];
+  filteredResults(table: Table, filter: string): { table: Table & { own?: Table; theirs?: Table }; note: string };
   inputColumns(header: string[], answer: unknown): Columns;
   comparedTable(
     table: Table,
@@ -574,6 +575,108 @@ test("T2987: each column's range over the rows with a number, and the rows of it
   // Every row counts, also those past the ones shown.
   assert.deepStrictEqual(r.resultRanges(many(r.MAX_ROWS))[1]?.high, [r.MAX_ROWS + 1]);
   assert.deepStrictEqual(r.resultRanges(r.readResults("alpha,CL,error\n")), [null, null, null]);
+});
+
+test("T3077: the filter keeps the rows with the numbers, or the error, asked for", async () => {
+  const r = await results();
+  const table = r.readResults(
+    [
+      "alpha,Mach,CL,CLa,trim(flap a),error",
+      "0,0.3,0.5,5.1,1,",
+      "2,0.3,0.7,5,-2,",
+      "4,0.3,,,,Trim did not converge",
+      "0,0.6,0.55,NaN,3,",
+      "2,0.6,0.30000001,6,-1e-3,",
+      "4,0.6,,,,no polar, at 0.6",
+      "",
+    ].join("\n"),
+  );
+  for (const [filter, rows] of [
+    ["CL > 0.5", [2, 4]],
+    ["cl>=0.5", [1, 2, 4]],
+    ["CL = 0.3", [5]],
+    ["Mach=.3", [1, 2, 3]],
+    ["CLa<6", [1, 2]],
+    ["CLa <= 6.", [1, 2, 5]],
+    // Every condition fits, whatever stands between them.
+    ["Mach = 0.6 CL > 0.4", [4]],
+    ["Mach = 0.6, CL > 0.4", [4]],
+    ["Mach=0.6,CL>0.4 and alpha<1", [4]],
+    ["alpha > 0 alpha < 4", [2, 5]],
+    // A column with a space in its name, a power, the row numbers and any number of a row.
+    ["trim(flap a) > -2e-3", [1, 4, 5]],
+    ["row >= 5", [5, 6]],
+    ["> 5", [1, 5]],
+    ["=3", [4]],
+    // The errors: all, a word, two words, with a condition; the texts of the columns do not count.
+    ["error", [3, 6]],
+    [" ERROR ", [3, 6]],
+    ["trim", [3]],
+    ["no polar, at", [6]],
+    ["Mach = 0.6 error", [6]],
+    ["Mach = 0.6, error", [6]],
+    ["alpha = 4 converge", [3]],
+    ["alpha", []],
+    ["and", []],
+    ["CL > 9", []],
+  ] as [string, number[]][]) {
+    const got = r.filteredResults(table, filter);
+    assert.deepStrictEqual(
+      got.table.rows.map((row) => row.row),
+      rows,
+      filter,
+    );
+    assert.deepStrictEqual(
+      got.table.rows,
+      table.rows.filter((row) => rows.includes(row.row)),
+    );
+    assert.strictEqual(got.table.header, table.header);
+    assert.strictEqual(got.note, `${rows.length} of 6 rows fit the filter.`);
+  }
+  // Nothing typed, and what is no filter, keep every row; the latter is told.
+  for (const [filter, note] of [
+    ["", ""],
+    ["  ", ""],
+    ["CD > 1", 'Not filtered: the results have no column "CD".'],
+    ["CL > 0.5 cd<1", 'Not filtered: the results have no column "cd".'],
+    ["error > 1", 'Not filtered: the results have no column "error".'],
+    ["CL >", 'Not filtered: "cl >" is no condition such as CL > 0.5.'],
+    ["CL > x", 'Not filtered: "cl > x" is no condition such as CL > 0.5.'],
+    ["Mach = 0.3 CL == 1", 'Not filtered: "cl == 1" is no condition such as CL > 0.5.'],
+    ["CL > 0.5x", 'Not filtered: "cl > 0.5x" is no condition such as CL > 0.5.'],
+  ]) {
+    assert.deepStrictEqual(r.filteredResults(table, filter), { table, note }, filter);
+  }
+  // Compared with another CSV, both sweeps' own rows go with the differences.
+  const copy = table.rows.map((row) => row.cells.map((c, k) => (k === 2 && c !== "" ? "0.25" : c)).join(",") + "\n");
+  const compared = r.comparedTable(table, 2, "/a/out.csv", {
+    csv: "/a/copy.csv",
+    text: `${table.header.join(",")}\n${copy.join("")}`,
+    error: null,
+  });
+  const got = r.filteredResults(compared as Table, "CL > 0.26").table;
+  const kept = [2, 4];
+  const rowsOf = (t: Table | undefined) => t?.rows.map((row) => row.row);
+  assert.deepStrictEqual([got, got.own, got.theirs].map(rowsOf), [kept, kept, kept]);
+  assert.deepStrictEqual(
+    got.theirs?.rows.map((row) => row.cells[2]),
+    ["0.25", "0.25"],
+  );
+  // The range and the plot are of the rows left.
+  const left = r.filteredResults(table, "Mach = 0.3").table;
+  assert.strictEqual(r.resultRanges(left)[2]?.text, "0.5 to 0.7");
+  const columns = { parameters: 2, inputs: 2 };
+  assert.deepStrictEqual(r.plotColumns(left, columns).across, [0]);
+  assert.deepStrictEqual(r.plotLines(left, columns, 0, 2), [
+    {
+      label: "",
+      points: [
+        [0, 0.5, 1],
+        [2, 0.7, 2],
+      ],
+      joined: true,
+    },
+  ]);
 });
 
 test("T3518: a sweep's numbers minus another CSV's, at the same inputs", async () => {

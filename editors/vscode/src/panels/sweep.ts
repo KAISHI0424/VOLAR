@@ -101,6 +101,8 @@ export type SweepReport =
       readonly caption: string;
       /** T3518: why the results are not compared with the CSV picked for it. */
       readonly refused?: string;
+      /** T3077: what the filter over them says. */
+      readonly filter?: string;
     }
   /** T2987: after a click in the results' range row: its column (null: the marks are gone), the CSV rows marked in the table and in the plot. */
   | {
@@ -521,6 +523,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             lines: Number(m.lines),
             caption: String(m.caption),
             ...(typeof m.refused === "string" ? { refused: m.refused } : {}),
+            ...(typeof m.filter === "string" ? { filter: m.filter } : {}),
           });
         } else if (m.type === "range-marked") {
           this.reports.fire({
@@ -928,6 +931,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.saveDifferences(target);
   }
 
+  /** T3077, for tests: type `text` into the filter over the results in the open sweep editor of `document`. */
+  filterResults(document: vscode.TextDocument, text: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "filter-results", text });
+  }
+
   /** T3536, for tests: press the box "both sweeps' lines" of the compared results in the open sweep editor of `document`. */
   bothLines(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-both-lines" });
@@ -1060,6 +1068,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
   button.sort.range { font-weight: inherit; }
+  .results-filter { width: min(24em, 60%); }
+  .filter-says { color: var(--vscode-descriptionForeground); }
   /* T2987: the rows of a column's lowest and highest number, as in the results panel. */
   tr.picked td { background-color: var(--vscode-list-inactiveSelectionBackground); }
   td.lowest::before { content: "\\25BC"; }

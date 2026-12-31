@@ -822,6 +822,38 @@ suite("sweep editor", () => {
       await markdown("results"),
       `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`,
     );
+    // T3077: the rows, the dots, the lines and the copy of a filter; all are back without it.
+    const filtered = async (text: string) => {
+      const done = shown("the filtered results", () => true);
+      editor.filterResults(doc, text);
+      const report = await done;
+      const saving = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the filtered plot");
+      const target = path.join(dir, `filtered-${text.length}.svg`);
+      assert.strictEqual(editor.savePlot(doc, vscode.Uri.file(target)), true);
+      await saving;
+      const svg = fs.readFileSync(target, "utf8");
+      const dots = [...svg.matchAll(/data-row="(\d+)"/g)].map((m) => Number(m[1]));
+      return { report, svg, dots, copied: await markdown("results") };
+    };
+    const before = { type: "results-shown", uri, rows: 6, lines: 2, caption };
+    const some = await filtered("Mach = 0.3  alpha > -99");
+    assert.deepStrictEqual(some.report, { ...before, rows: 3, lines: 1, filter: "3 of 6 rows fit the filter." });
+    assert.deepStrictEqual(some.dots, [2, 4, 6]);
+    assert.ok(some.svg.includes("out.csv: CL against alpha (Mach = 0.3 alpha &gt; -99)"), some.svg);
+    const theirs = lines.filter((_, k) => k % 2 === 1).map(row);
+    const heading = "### out.csv (Mach = 0.3 alpha > -99)\n\n";
+    assert.strictEqual(some.copied, `${heading}${row(head)}${rule(head.length)}${theirs.join("")}`);
+    const bad = await filtered("Mach >");
+    const why = 'Not filtered: "mach >" is no condition such as CL > 0.5.';
+    assert.deepStrictEqual(bad.report, { ...before, filter: why });
+    const back = await filtered("");
+    assert.deepStrictEqual(back.report, before);
+    for (const all of [bad, back]) {
+      assert.deepStrictEqual([...all.dots].sort(), [1, 2, 3, 4, 5, 6]);
+      assert.ok(all.svg.includes(">out.csv: CL against alpha</text>"), all.svg);
+      assert.strictEqual(all.copied, `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`);
+    }
+
     const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === uri, 30_000, "the points");
     assert.strictEqual(await editor.showPoints(doc), true);
     await previewed;

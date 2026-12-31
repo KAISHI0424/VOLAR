@@ -89,6 +89,89 @@ export function resultRanges(table) {
   });
 }
 
+/** T3077: a number of a condition. */
+const BOUND = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
+
+/** T3077: whether the CSV's cell `cell` fits a condition; "=" as the table shows both, to 6 digits. */
+function fits(cell, { op, bound }) {
+  const v = valueOf(cell);
+  if (Number.isNaN(v)) {
+    return false;
+  }
+  switch (op) {
+    case ">":
+      return v > bound;
+    case ">=":
+      return v >= bound;
+    case "<":
+      return v < bound;
+    case "<=":
+      return v <= bound;
+    default:
+      return v === bound || cellText(cell) === cellText(String(bound));
+  }
+}
+
+/**
+ * T3077: `table` with the rows that `filter` keeps, and those of its `own` and
+ * `theirs` (comparedTable's), as `{table, note}`: conditions on a column
+ * (`CL > 0.5`, `row <= 10`, `Mach = 0.3`), or on any of a row's numbers
+ * (`> 100`), which must all fit, and words that the row's error must hold, or
+ * `error` for every failed row. A filter that names no column of the table, or
+ * that holds a sign without its number, keeps every row and `note` says why.
+ */
+export function filteredResults(table, filter) {
+  const last = table.header.length - 1;
+  // The longest name first: "CL" is the start of "CLa", and `trim(a b) > 1` has a space.
+  const names = [...new Set([...table.header.slice(0, last), "row"])].sort((a, b) => b.length - a.length);
+  const literal = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const conditions = [];
+  const pattern = new RegExp(
+    `(?:^|(?<=[\\s,]))(${literal}|[^\\s,<>=]*)\\s*(>=|<=|>|<|=)\\s*(${BOUND})(?=[\\s,]|$)`,
+    "gi",
+  );
+  const rest = String(filter ?? "").replace(pattern, (_, name, op, bound) => {
+    conditions.push({ name, op, bound: Number(bound) });
+    return " ";
+  });
+  const words = rest
+    .toLowerCase()
+    .split(/\s+/)
+    // What stands between two conditions.
+    .map((w) => (conditions.length === 0 ? w : w.replace(/^,+|^and$/, "")))
+    .filter((w) => w !== "")
+    .join(" ");
+  if (conditions.length === 0 && words === "") {
+    return { table, note: "" };
+  }
+  if (/[<>=]/.test(words)) {
+    return { table, note: `Not filtered: "${words}" is no condition such as CL > 0.5.` };
+  }
+  const places = conditions.map(({ name }) => {
+    const same = table.header.findIndex((h, k) => k < last && h === name);
+    const alike = table.header.findIndex((h, k) => k < last && h.toLowerCase() === name.toLowerCase());
+    return same >= 0 ? same : alike >= 0 ? alike : name.toLowerCase() === "row" ? "row" : name === "" ? "any" : null;
+  });
+  const unknown = places.indexOf(null);
+  if (unknown >= 0) {
+    return { table, note: `Not filtered: the results have no column "${conditions[unknown].name}".` };
+  }
+  const keeps = (r) =>
+    conditions.every((c, i) => {
+      const at = places[i];
+      const cells = at === "row" ? [String(r.row)] : at === "any" ? r.cells.slice(0, last) : [r.cells[at]];
+      return cells.some((cell) => fits(cell, c));
+    }) &&
+    (words === "" || (words === "error" ? r.cells[last] !== "" : r.cells[last].toLowerCase().includes(words)));
+  const kept = new Set(table.rows.filter(keeps).map((r) => r.row));
+  const only = (t) => ({ ...t, rows: t.rows.filter((r) => kept.has(r.row)) });
+  const parts = Object.fromEntries(["own", "theirs"].filter((k) => table[k]).map((k) => [k, only(table[k])]));
+  return {
+    table: { ...only(table), ...parts },
+    note: `${kept.size} of ${table.rows.length} rows fit the filter.`,
+  };
+}
+
 /**
  * The order after a click on column `column` (its index; -1 for the row
  * numbers) while the table is sorted by `sort`: smallest first, then largest
