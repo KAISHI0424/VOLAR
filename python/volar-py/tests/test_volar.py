@@ -2601,6 +2601,24 @@ def test_check_reads_the_run_file(tmp_path, monkeypatch):
         "message": "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4",
         "parameters": {"X_cg": 3.4},
     }
+    # T3842: the first case has a mass, so its density is missed too.
+    place = next(k for k, line in enumerate(lines) if line.startswith(" density"))
+    path.write_text("\n".join(lines[:place] + lines[place + 1 :]) + "\n")
+    run = volar.check("bd.avl")["run"]
+    assert run == {
+        **want,
+        "not_for_modes": [
+            {
+                "line": header,
+                "case": 1,
+                "message": "run case 1 has a mass or an inertia, but no density line, "
+                "which `volar modes` needs too; AVL 3.52 takes 0 there",
+                "parameters": ["density"],
+            }
+        ],
+    }
+    cli = subprocess.run([VOLAR, "check", "--json", "bd.avl"], check=True, capture_output=True).stdout
+    assert run == json.loads(cli)["run"]
     path.write_text(" Run case  1:  a\n Mach = x\n")
     run = volar.check("bd.avl")["run"]
     assert (run["cases"], run["left_out"], run["error"]["line"]) == (0, [], 2)
@@ -2625,13 +2643,15 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
+        (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    assert dicts["_CheckRun"][:2] == (set(run["required"]), {"error"})
-    assert set(run["properties"]) == set(run["required"]) | {"error"}
+    some = {"error", "not_for_modes"}
+    assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
+    assert set(run["properties"]) == set(run["required"]) | some
 
 
 def test_check_names_the_likely_files(tmp_path, monkeypatch):

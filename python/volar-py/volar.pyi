@@ -863,9 +863,19 @@ class _CheckRunBase(TypedDict):
     warnings: list[_CheckWarning]
     left_out: list[_LeftOut]
 
+# parameters: the names of what the case lacks.
+class _NotForModes(TypedDict):
+    line: int
+    case: int
+    message: str
+    parameters: list[str]
+
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
     error: _CheckWarning
+    # Only when a case with a mass or an inertia lacks another value that
+    # volar modes needs.
+    not_for_modes: list[_NotForModes]
 
 class _CheckBase(TypedDict):
     file: str

@@ -3378,7 +3378,7 @@ pub(crate) fn fill_left_out(
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
     use volar_io::run::names::RunNames;
-    use volar_io::run::read::{RunGetError, RunTables, left_out, read_run_bytes};
+    use volar_io::run::read::{RunGetError, RunTables, left_out, not_for_modes, read_run_bytes};
     let Some(path) = path else {
         return Vec::new();
     };
@@ -3425,6 +3425,12 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             .map(|c| {
                 crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
             }),
+    );
+    // T3842: what a case with a mass lacks for `volar modes`.
+    out.extend(
+        not_for_modes(&bytes, &names, &report).iter().map(|c| {
+            crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
+        }),
     );
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));

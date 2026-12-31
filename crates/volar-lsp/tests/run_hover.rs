@@ -2771,6 +2771,43 @@ fn what_a_case_leaves_out_is_marked() {
     );
 }
 
+/// T3842: a case with a mass and no density line has an information mark on
+/// its header line, in `volar check`'s words.
+#[test]
+fn what_the_modes_lack_is_marked() {
+    let path = runs().join("bd.run");
+    let whole = read(&path);
+    assert_eq!(volar_lsp::run::run_diagnostics(&whole, Some(&path)), []);
+    let mut case = 0;
+    let t: String = whole
+        .split_inclusive('\n')
+        .filter(|l| {
+            case += usize::from(l.contains("Run case"));
+            case != 2 || !l.trim_start().starts_with("density")
+        })
+        .collect();
+    let row = (0..)
+        .zip(t.lines())
+        .filter(|(_, l)| l.contains("Run case"))
+        .nth(1)
+        .unwrap()
+        .0;
+    for text in [t.clone(), t.replace("\r\n", "\n").replace('\n', "\r\n")] {
+        let d = volar_lsp::run::run_diagnostics(&text, Some(&path));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].range.start.line, row);
+        assert_eq!(
+            d[0].severity,
+            Some(lsp_types::DiagnosticSeverity::INFORMATION)
+        );
+        assert_eq!(
+            d[0].message,
+            "run case 2 has a mass or an inertia, but no density line, which `volar modes` needs \
+             too; AVL 3.52 takes 0 there"
+        );
+    }
+}
+
 /// T3320: the quick fix on that mark writes the missing lines where and as
 /// AVL does, and the case then has the `.avl` file's values and no mark.
 #[test]

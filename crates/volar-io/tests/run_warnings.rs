@@ -16,7 +16,7 @@
 use proptest::prelude::*;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{
-    RunGetReport, RunTables, RunWarningKind, left_out, read_run, read_run_bytes,
+    RunGetReport, RunTables, RunWarningKind, left_out, not_for_modes, read_run, read_run_bytes,
 };
 use volar_testdata::{AVL_VERSION, workspace_root};
 
@@ -516,6 +516,127 @@ fn the_samples_leave_nothing_out() {
             run.display()
         );
         seen += 1;
+    }
+    assert!(seen >= 14, "{seen} samples");
+}
+
+/// What the cases of a `.run` file lack for `volar modes`: each one's header
+/// line, number and message.
+fn lacking(bytes: &[u8]) -> Vec<(usize, usize, String)> {
+    let names = RunNames::new(&[]);
+    let report = read_run_bytes(bytes, &names, &mut RunTables::zeroed(0));
+    not_for_modes(bytes, &names, &report)
+        .into_iter()
+        .map(|c| (c.line, c.case, c.message()))
+        .collect()
+}
+
+/// T3842: a run case that gives a mass or an inertia has a note that names
+/// every other value the modes need and no line gives; one that gives neither
+/// is not meant for them, and has none.
+#[test]
+fn a_case_with_a_mass_needs_the_rest_for_its_modes() {
+    let all = [
+        "velocity",
+        "density",
+        "grav.acc.",
+        "mass",
+        "Ixx",
+        "Iyy",
+        "Izz",
+    ];
+    let heavy = ["mass", "Ixx", "Iyy", "Izz"];
+    let said = |case: usize, names: &[&str]| {
+        let (last, first) = names.split_last().unwrap();
+        let listed = if first.is_empty() {
+            format!("{last} line")
+        } else {
+            format!("{} and {last} lines", first.join(", "))
+        };
+        format!(
+            "run case {case} has a mass or an inertia, but no {listed}, which `volar modes` needs \
+             too; AVL 3.52 takes 0 there"
+        )
+    };
+    // Every set of the seven.
+    let mut noted = 0;
+    for set in 0..1 << all.len() {
+        let has = |k: usize| set >> k & 1 == 1;
+        let (given, missing): (Vec<_>, Vec<_>) = (0..all.len()).partition(|&k| has(k));
+        let [given, missing] =
+            [given, missing].map(|v| v.iter().map(|&k| all[k]).collect::<Vec<_>>());
+        let mut text = "\n Run case  1:  a\n\n alpha -> alpha = 1\n".to_string();
+        for name in &given {
+            text += &format!(" {name} = 1.5 unit\n");
+        }
+        let none = missing.is_empty() || !given.iter().any(|n| heavy.contains(n));
+        let want = if none {
+            vec![]
+        } else {
+            vec![(2, 1, said(1, &missing))]
+        };
+        noted += want.len();
+        assert_eq!(lacking(text.as_bytes()), want, "{given:?}");
+        assert_eq!(
+            lacking(text.replace('\n', "\r\n").as_bytes()),
+            want,
+            "{given:?}"
+        );
+    }
+    assert_eq!(noted, 15 * 8 - 1);
+    // A line of 0 is a line, and so is one AVL matches by a part of its name;
+    // one it does not know, or before the first header, is none.
+    let but = |line: &str| {
+        let text = format!(
+            " density = 1\n Run case  1:  a\n velocity = 1\n grav.acc. = 9.8\n mass = 1\n \
+             Ixx = 1\n Iyy = 1\n Izz = 1\n{line}\n"
+        );
+        lacking(text.as_bytes())
+    };
+    let one = vec![(2, 1, said(1, &["density"]))];
+    assert_eq!(but(" density = 0"), []);
+    assert_eq!(but(" dens = 1"), []);
+    assert_eq!(but(" rho = 1"), one);
+    assert_eq!(but(" density 1"), one);
+    // A Latin-1 case name.
+    let mut latin1 = b" Run case  1:  Kl\xf6ppe\n mass = 1\n Iyy = 1\n".to_vec();
+    let want = said(1, &["velocity", "density", "grav.acc.", "Ixx", "Izz"]);
+    assert_eq!(lacking(&latin1), [(1, 1, want)]);
+    // Each case for itself, in the order of the headers; a case in two parts
+    // is one, and one out of AVL's range none.
+    let two = " Run case  3: c\n mass = 1\n velocity = 2\n Run case  2: b\n velocity = 1\n \
+               Run case  1: a\n Ixx = 1\n Iyy = 1\n Izz = 1\n Run case  3: c\n Ixx = 1\n Iyy = 1\n \
+               Izz = 1\n density = 1\n Run case 99: d\n mass = 3\n";
+    assert_eq!(
+        lacking(two.as_bytes()),
+        [
+            (1, 3, said(3, &["grav.acc."])),
+            (6, 1, said(1, &["velocity", "density", "grav.acc.", "mass"])),
+        ]
+    );
+    // AVL's default case, or a stop: none.
+    for bad in [" Mach = abc\n", " Mach =\n"] {
+        latin1.extend_from_slice(bad.as_bytes());
+        assert_eq!(lacking(&latin1), [], "{bad}");
+    }
+}
+
+/// T3842: none of AVL's samples lacks one.
+#[test]
+fn the_samples_give_all_that_the_modes_need() {
+    let runs = workspace_root().join(format!("reference/avl-{AVL_VERSION}/runs"));
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let run = entry.unwrap().path();
+        if run.extension().is_some_and(|e| e == "run") {
+            assert_eq!(
+                lacking(&std::fs::read(&run).unwrap()),
+                [],
+                "{}",
+                run.display()
+            );
+            seen += 1;
+        }
     }
     assert!(seen >= 14, "{seen} samples");
 }

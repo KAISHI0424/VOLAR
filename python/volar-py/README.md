@@ -518,7 +518,9 @@ refused file. `wake_cores` is there when a tail lies inside the vortex cores of
 the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
-such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`).
+such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
+or one with a mass but without the air's density, which the modes need too
+(`not_for_modes`).
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 

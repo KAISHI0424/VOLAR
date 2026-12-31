@@ -431,6 +431,68 @@ pub fn left_out(
     out
 }
 
+/// T3842: a run case with a mass or an inertia, so one meant for `volar
+/// modes`, that has no line for something else the modes need. `RUNGET`
+/// leaves 0 there, and AVL's MODE stops at some of these and goes on without
+/// air or weight at the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotForModes {
+    /// The line of the run case's (first) header, from 1.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// The parameters without a line, in [`Parameter::ALL`] order: of the
+    /// velocity, the density, the gravity, the mass and `Ixx`, `Iyy`, `Izz`.
+    pub parameters: Vec<Parameter>,
+}
+
+impl NotForModes {
+    /// The note, without its line number: `run case 1 has a mass or
+    /// an inertia, but no density line, which `volar modes` needs too; ...`.
+    pub fn message(&self) -> String {
+        let names = self.parameters.iter().map(|p| p.name());
+        let several = self.parameters.len() > 1;
+        format!(
+            "run case {} has a mass or an inertia, but no {} line{}, which `volar modes` needs too; \
+             AVL 3.52 takes 0 there",
+            self.case,
+            listed(names.map(|n| String::from_utf8_lossy(&n).trim_end().to_string())),
+            if several { "s" } else { "" },
+        )
+    }
+}
+
+/// The run cases of a `.run` file that give a mass or an inertia and leave out
+/// another value `volar modes` needs ([`NotForModes`]), in the order of their
+/// headers; `report` is [`read_run_bytes`]'s for the same bytes and names.
+/// None when AVL stops on the file or takes its default case instead.
+pub fn not_for_modes(bytes: &[u8], names: &RunNames, report: &RunGetReport) -> Vec<NotForModes> {
+    use Parameter::{Density, Gravity, Ixx, Iyy, Izz, Mass, Velocity};
+    if report.error.is_some() {
+        return Vec::new();
+    }
+    let headers = case_headers(bytes, report.latin1);
+    let nrun = headers.iter().map(|(case, _)| *case).max().unwrap_or(0);
+    let given = parameters_given(bytes, names, report, nrun);
+    let mut out: Vec<NotForModes> = Vec::new();
+    for (case, line) in headers {
+        let has = |p: &Parameter| given[case - 1][p.index() - 1];
+        if out.iter().any(|c| c.case == case) || ![Mass, Ixx, Iyy, Izz].iter().any(has) {
+            continue;
+        }
+        let needed = [Velocity, Density, Gravity, Mass, Ixx, Iyy, Izz];
+        let parameters: Vec<Parameter> = needed.into_iter().filter(|p| !has(p)).collect();
+        if !parameters.is_empty() {
+            out.push(NotForModes {
+                line,
+                case,
+                parameters,
+            });
+        }
+    }
+    out
+}
+
 /// T3839: for each run case (from 1, the first one's at 0) which of AVL's
 /// parameters a line of the `.run` file gives, by [`Parameter::index`] minus 1;
 /// `RUNGET` leaves 0 in the others. `report` is [`read_run_bytes`]'s for the

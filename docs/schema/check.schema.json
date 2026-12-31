@@ -293,6 +293,45 @@
             "error": {
               "$ref": "#/$defs/warning",
               "description": "Only when AVL reads no run case from it: the line and why. AVL then uses its default run case, or stops with a Fortran error (the exit code is then 1)"
+            },
+            "not_for_modes": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Only when there is one: the run cases that give a mass or an inertia but have no line for something else that volar modes needs (T3842), where AVL takes 0",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The line of the case's header"
+                  },
+                  "case": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The run case"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "The text report's note"
+                  },
+                  "parameters": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "The names of the parameters without a line",
+                    "items": {
+                      "enum": ["velocity", "density", "grav.acc.", "mass", "Ixx", "Iyy", "Izz"]
+                    }
+                  }
+                },
+                "required": [
+                  "line",
+                  "case",
+                  "message",
+                  "parameters"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
