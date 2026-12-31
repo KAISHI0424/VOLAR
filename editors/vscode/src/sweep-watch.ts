@@ -1,49 +1,87 @@
 // T2385: open sweep files outside the workspace get a watcher on their
 // folder, whose model, mass and run changes go to the server as
 // `workspace/didChangeWatchedFiles` (the client's own watcher, T2384,
-// sees only workspace folders).
+// sees only workspace folders). T3232: and one on each folder outside the
+// workspace that holds the model, mass, run or polar file they name.
 
 import * as path from "path";
 import * as vscode from "vscode";
 import { DidChangeWatchedFilesNotification, FileChangeType, LanguageClient } from "vscode-languageclient/node";
-import { FOLDER_FILES, FolderWatches } from "./watched";
+import { FOLDER_FILES, FolderWatches, namedFolders } from "./watched";
 
-/** Watch the folders of sweep documents outside the workspace. */
+/** Watch the folders outside the workspace that open sweep documents read. */
 export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
   const counts = new FolderWatches();
   const watchers = new Map<string, vscode.FileSystemWatcher>();
-  const folderOf = (d: vscode.TextDocument): string | undefined =>
-    d.languageId === "volar-sweep" &&
-    d.uri.scheme === "file" &&
-    vscode.workspace.getWorkspaceFolder(d.uri) === undefined
-      ? path.dirname(d.uri.fsPath)
-      : undefined;
+  /** The folders of each open sweep document, and the number of its last question. */
+  const followed = new Map<string, { folders: string[]; asked: number }>();
+  const outside = (folder: string): boolean =>
+    vscode.workspace.getWorkspaceFolder(vscode.Uri.file(folder)) === undefined;
   const send = (uri: vscode.Uri, type: FileChangeType) =>
     void client.sendNotification(DidChangeWatchedFilesNotification.type, {
       changes: [{ uri: uri.toString(), type }],
     });
-  const opened = (d: vscode.TextDocument) => {
-    const folder = folderOf(d);
-    if (folder === undefined || !counts.open(folder)) {
-      return;
-    }
-    const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, FOLDER_FILES));
-    w.onDidChange((u) => send(u, FileChangeType.Changed));
-    w.onDidCreate((u) => send(u, FileChangeType.Created));
-    w.onDidDelete((u) => send(u, FileChangeType.Deleted));
-    watchers.set(folder, w);
-  };
-  const closed = (d: vscode.TextDocument) => {
-    const folder = folderOf(d);
-    if (folder !== undefined && counts.close(folder)) {
+  const change = (before: string[], now: string[]): void => {
+    const { start, end } = counts.change(before, now);
+    for (const folder of end) {
       watchers.get(folder)?.dispose();
       watchers.delete(folder);
     }
+    for (const folder of start) {
+      const w = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(folder), FOLDER_FILES),
+      );
+      w.onDidChange((u) => send(u, FileChangeType.Changed));
+      w.onDidCreate((u) => send(u, FileChangeType.Created));
+      w.onDidDelete((u) => send(u, FileChangeType.Deleted));
+      watchers.set(folder, w);
+    }
+  };
+  // The folders of the files that the document names now.
+  const ask = async (d: vscode.TextDocument): Promise<void> => {
+    const uri = d.uri.toString();
+    const of = followed.get(uri);
+    if (of === undefined) {
+      return;
+    }
+    const turn = ++of.asked;
+    const answer = await client
+      .sendRequest<{ sweep?: unknown } | null>("volar/sweep", { textDocument: { uri } })
+      .catch(() => null);
+    // Closed or changed meanwhile, or no sweep while it is being typed: the folders stay.
+    if (followed.get(uri) !== of || turn !== of.asked || !answer?.sweep) {
+      return;
+    }
+    const dir = path.dirname(d.uri.fsPath);
+    const now = [dir, ...namedFolders(answer, dir)].filter(outside);
+    change(of.folders, now);
+    of.folders = now;
+  };
+  const opened = (d: vscode.TextDocument): void => {
+    if (d.languageId !== "volar-sweep" || d.uri.scheme !== "file" || followed.has(d.uri.toString())) {
+      return;
+    }
+    const folders = [path.dirname(d.uri.fsPath)].filter(outside);
+    followed.set(d.uri.toString(), { folders, asked: 0 });
+    change([], folders);
+    void ask(d);
+  };
+  const closed = (d: vscode.TextDocument): void => {
+    const of = followed.get(d.uri.toString());
+    if (of !== undefined) {
+      followed.delete(d.uri.toString());
+      change(of.folders, []);
+    }
   };
   vscode.workspace.textDocuments.forEach(opened);
-  const subs = [vscode.workspace.onDidOpenTextDocument(opened), vscode.workspace.onDidCloseTextDocument(closed)];
+  const subs = [
+    vscode.workspace.onDidOpenTextDocument(opened),
+    vscode.workspace.onDidCloseTextDocument(closed),
+    vscode.workspace.onDidChangeTextDocument((e) => void (e.contentChanges.length > 0 && ask(e.document))),
+  ];
   return new vscode.Disposable(() => {
     subs.forEach((s) => s.dispose());
+    followed.clear();
     watchers.forEach((w) => w.dispose());
     watchers.clear();
   });

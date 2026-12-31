@@ -69,6 +69,17 @@ export class FolderWatches {
     return false;
   }
 
+  /**
+   * T3232: one document's folders are now `now` (none: it is closed) instead
+   * of `before`: the folders whose watcher starts, and those whose watcher goes.
+   */
+  change(before: string[], now: string[]): { start: string[]; end: string[] } {
+    return {
+      start: now.filter((f) => !before.includes(f)).filter((f) => this.open(f)),
+      end: before.filter((f) => !now.includes(f)).filter((f) => this.close(f)),
+    };
+  }
+
   /** The folders being watched, sorted. */
   folders(): string[] {
     return [...this.counts.keys()].sort();

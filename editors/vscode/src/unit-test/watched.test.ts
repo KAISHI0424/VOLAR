@@ -39,6 +39,21 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
   assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run,dat,polars}"); // T2391: .dat too
 });
 
+test("T3232: a sweep file's folders change with the files it names", () => {
+  const w = new FolderWatches();
+  assert.deepStrictEqual(w.change([], ["/a"]), { start: ["/a"], end: [] }, "opened");
+  assert.deepStrictEqual(w.change(["/a"], ["/a", "/m"]), { start: ["/m"], end: [] }, "a model in /m");
+  // A second file beside the first, with the same model.
+  assert.deepStrictEqual(w.change([], ["/a", "/m"]), { start: [], end: [] });
+  assert.deepStrictEqual(w.change(["/a", "/m"], ["/a", "/n"]), { start: ["/n"], end: [] }, "/m has the other one");
+  assert.deepStrictEqual(w.folders(), ["/a", "/m", "/n"]);
+  assert.deepStrictEqual(w.change(["/a", "/m"], ["/a"]), { start: [], end: ["/m"] });
+  assert.deepStrictEqual(w.change(["/a"], ["/a"]), { start: [], end: [] }, "nothing new");
+  assert.deepStrictEqual(w.change(["/a", "/n"], []), { start: [], end: ["/n"] }, "closed");
+  assert.deepStrictEqual(w.change(["/a"], []), { start: [], end: ["/a"] });
+  assert.deepStrictEqual(w.folders(), []);
+});
+
 test("T2387: the model tree rebuilds on model, mass and run changes too", () => {
   assert.strictEqual(TREE_WATCH_GLOB, "{*.sweep.toml,*.csv,*.avl,*.mass,*.run,*.dat}"); // T2393: .dat too
   for (const name of ["b.sweep.toml", "out.csv", "plane.avl", "plane.MASS", "plane.run"]) {
