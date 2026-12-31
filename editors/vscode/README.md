@@ -59,6 +59,11 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil that takes the outline an earlier surface left,
   as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
   the forces take there, so that `volar pressures` has numbers on its strips.
+- Two surfaces of one `COMPONENT` at one place, a surface on its own
+  `YDUPLICATE` image, and two sections at one place with strips between them
+  leave AVL without a solution, and get a warning. A quick fix gives the second
+  surface a `COMPONENT` of its own, removes the `YDUPLICATE`, or removes the
+  doubled section.
 - A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
   quick fix that writes the real section to a file and names it with
   `AFILE`. Hovering the number says which section it is, and completion

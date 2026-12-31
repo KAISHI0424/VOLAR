@@ -34,6 +34,7 @@ pub mod outline;
 pub mod program;
 pub mod renames;
 pub mod run;
+pub mod same_place;
 pub mod sensitivities;
 pub mod side_file;
 pub mod stl;
@@ -931,6 +932,14 @@ impl Server {
                             ))
                             // T3646: a flat plate for the leftover points.
                             .chain(bare_sections::leftover_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3821: surfaces and sections at one place.
+                            .chain(same_place::place_fixes(
                                 doc.text(),
                                 uri,
                                 &path,
