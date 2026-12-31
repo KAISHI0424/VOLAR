@@ -400,7 +400,7 @@ test("T3009: nothing solved, nothing to mark, and answers that are no curve", as
   for (const none of [null, undefined, {}, { points: [] }, { points: r.points.map((p) => ({ ...p, CL: null })) }]) {
     assert.strictEqual(s.stallCurve(none), null);
   }
-  const curve = s.stallCurve({ ...r, CLmax: null, onset: { alpha: null, at: null } });
+  const curve = s.stallCurve({ ...r, CLmax: null, onset: null });
   assert.deepStrictEqual([curve.peak, curve.onset], [null, null]);
   const { svg } = s.stallSvg(curve, SIZE);
   assert.doesNotMatch(svg, /peak|onset/);
