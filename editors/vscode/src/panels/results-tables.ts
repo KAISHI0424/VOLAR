@@ -145,6 +145,8 @@ export interface Results {
   readonly allCasesOf?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
   readonly json?: boolean;
+  /** T3298: the run case has no modes only because of another one: a button finds them by itself. */
+  readonly alone?: boolean;
   /** T3271: the run has modes, which can be saved as AVL's eigenvalue file. */
   readonly modes?: boolean;
 }

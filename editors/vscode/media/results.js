@@ -159,6 +159,14 @@ function draw(r) {
   const banner = document.getElementById("banner");
   banner.hidden = r.error === null || r.error === "";
   banner.textContent = r.error ?? "";
+  // T3298: a case that only another one keeps from trimming.
+  if (r.alone === true) {
+    const alone = el("button", "Take this case by itself");
+    alone.className = "alone";
+    alone.title = "Find this run case's modes from a session of its own, as volar modes --fresh does";
+    alone.addEventListener("click", () => vscode.postMessage({ type: "alone" }));
+    banner.append(alone);
+  }
   const root = document.getElementById("tables");
   // T1664: the table heading with the focus keeps it across the redraw.
   const focusedTitle = document.activeElement?.closest?.("#tables h2")?.dataset.title ?? null;
@@ -1312,7 +1320,7 @@ window.addEventListener("message", (e) => {
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
-      : ["chart-copy", "chart-flip", "chart-sides", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
+      : ["chart-copy", "chart-flip", "chart-sides", "chart-save", "chart-copy-picture", "chart-copy-svg", "alone"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "chart-hidden"
           ? // T3144: (row: which of them, from 0).

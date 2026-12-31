@@ -513,6 +513,11 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
+**Take each case by itself** appears where a run case that can't be trimmed
+keeps others from trimming, as in one session of AVL: pressed, the plot finds
+every case's roots from a session of its own (`volar modes --fresh`). After
+**VOLAR: Show Modes** the error above the tables has **Take this case by itself**.
+
 **Its sweep box** draws the curves of one run case's modes over a range
 (`FROM:TO:COUNT`) of its speed, its speed in level flight, its mass, its center
 of gravity (the case trimmed again at each place), or the gain of a damper from

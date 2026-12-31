@@ -100,6 +100,10 @@ pub struct RunOptions {
     /// Also `volar modes --json` (T1629); with a trim, `volar modes` takes
     /// the same targets (T1663).
     pub modes: bool,
+    /// T3298: the modes with `--fresh`, each case from a session of its own,
+    /// where another case has spoiled the session (T3297); of no use with
+    /// `section_polars`, whose modes are always found so.
+    pub fresh: bool,
     /// T1691: the solve (or trim) with `--elements`, so each strip of the
     /// answer has its vortices' Delta Cp under `"dcp"`.
     pub elements: bool,
@@ -396,6 +400,7 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    modes_args.extend(fresh_arg(opts.fresh, &modes_args));
     modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
     let mut derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
@@ -418,7 +423,11 @@ pub fn run_case_opts(
         {
             match volar_json(cli, command, avl, case, extra) {
                 Ok((true, got, _)) => v = got,
-                Ok((false, _, e)) | Err(e) => errors.push(format!("volar {command}: {e}")),
+                // T3298: `volar modes` says in its JSON why a case has none.
+                Ok((false, got, e)) => {
+                    errors.push(format!("volar {command}: {}", with_skipped(&e, &got)));
+                }
+                Err(e) => errors.push(format!("volar {command}: {e}")),
             }
         }
         answer[key] = v;
@@ -795,6 +804,23 @@ fn eig_args(eig: Option<&str>) -> Vec<String> {
     })
 }
 
+/// What a command printed to its error output, and below it why its JSON
+/// `result` has no answer for the cases that it `skipped`.
+fn with_skipped(stderr: &str, result: &Value) -> String {
+    let skipped = result["skipped"].as_array().into_iter().flatten();
+    let skipped = skipped.filter_map(|s| s["message"].as_str());
+    let lines: Vec<&str> = std::iter::once(stderr).chain(skipped).collect();
+    let said = lines.into_iter().filter(|s| !s.is_empty());
+    said.collect::<Vec<_>>().join("\n")
+}
+
+/// `--fresh` (T3298), unless `args` has the section polars, with which
+/// `volar modes` takes each case by itself anyway and refuses the option.
+fn fresh_arg(fresh: bool, args: &[String]) -> Option<String> {
+    let polars = args.iter().any(|a| a.starts_with("--polars"));
+    (fresh && !polars).then(|| "--fresh".to_string())
+}
+
 /// The request for every run case's eigenvalues (T2845).
 pub const ROOTS_METHOD: &str = "volar/roots";
 
@@ -804,14 +830,14 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
 /// as in [`RunOptions`], and so are `section_polars` (T3005), `force_options`
-/// (T3179) and `eig` (T3271), of every case.
+/// (T3179), `eig` (T3271) and `fresh` (T3298), of every case.
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
-    (section_polars, force_options): (bool, &[String]),
+    (section_polars, force_options, fresh): (bool, &[String], bool),
     eig: Option<&str>,
 ) -> Value {
     let mut stale = std::fs::read(avl)
@@ -830,23 +856,14 @@ pub fn roots(
         extra.extend(polars_args(avl));
     }
     extra.extend(force_args(force_options));
+    extra.extend(fresh_arg(fresh, &extra));
     extra.extend(eig_args(eig));
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
     let solved = result["cases"].as_array().is_some_and(|c| !c.is_empty());
-    let skipped: Vec<&str> = result["skipped"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["message"].as_str())
-        .collect();
-    let error = [stderr.as_str(), &skipped.join("\n")]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let error = with_skipped(&stderr, &result);
     json!({
         "schema": 1,
         "ok": solved,

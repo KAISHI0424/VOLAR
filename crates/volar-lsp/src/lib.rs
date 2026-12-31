@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -1336,6 +1336,8 @@ impl Server {
                 .params
                 .get("downwash")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T3298: `fresh`, optional, the modes with `volar modes --fresh`.
+            let fresh = fresh_param(&r.params);
             // T3647: `pressures`, optional, those on both sides.
             let pressures = r
                 .params
@@ -1432,6 +1434,7 @@ impl Server {
                 Some(cases_of),
                 Some(derivatives),
                 Some(modes),
+                Some(fresh),
                 Some(elements),
                 Some(forces),
                 Some(downwash),
@@ -1457,6 +1460,7 @@ impl Server {
                 cases_of,
                 derivatives,
                 modes,
+                fresh,
                 elements,
                 forces,
                 downwash,
@@ -1487,6 +1491,7 @@ impl Server {
             let mut opts = run::RunOptions {
                 derivatives,
                 modes,
+                fresh,
                 elements,
                 forces,
                 trim_cl,
@@ -1513,7 +1518,7 @@ impl Server {
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || (forces || downwash || pressures) && !elements
-                || opts.eig.is_some() && !modes
+                || (opts.eig.is_some() || fresh) && !modes
                 || technology_factor.is_some() && !critical_mach
                 || decamber && !section_polars
             {
@@ -1574,9 +1579,13 @@ impl Server {
                 .map_or(Some(false), serde_json::Value::as_bool);
             // T3179: and `forceOptions`.
             let force_options = run::force_options(r.params.get("forceOptions"));
-            let (Ok(p), Some(section_polars), Some(force_options), Some(eig)) =
-                (doc_id, section_polars, force_options, eig_file(&r.params))
-            else {
+            let (Ok(p), Some(section_polars), Some(force_options), Some(eig), Some(fresh)) = (
+                doc_id,
+                section_polars,
+                force_options,
+                eig_file(&r.params),
+                fresh_param(&r.params),
+            ) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1596,7 +1605,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
-                            (section_polars, &force_options),
+                            (section_polars, &force_options, fresh),
                             eig,
                         ),
                     )
@@ -2217,6 +2226,14 @@ fn eig_file(params: &serde_json::Value) -> Option<Option<&str>> {
     params
         .get("eig")
         .map_or(Some(None), |e| e.as_str().map(Some))
+}
+
+/// The optional `fresh` of a request, true or false (T3298): `None` for
+/// anything else that is there.
+fn fresh_param(params: &serde_json::Value) -> Option<bool> {
+    params
+        .get("fresh")
+        .map_or(Some(false), serde_json::Value::as_bool)
 }
 
 /// `volar/run`'s `zeroMoments` (T1648): an object whose optional `cm`,

@@ -450,6 +450,10 @@ state; the warnings on strips without one are left out of `error`, as their
 trim, `volar trim --convergence` with its targets, which holds the trimmed
 state on the finer mesh. T2671: `"shear": true` (default `false`)
 also runs `volar shear --torsion`, with the trim's targets if there is one (T3201).
+T3298: `"fresh": true` (default `false`; only with `modes`) finds the modes
+with `volar modes --fresh`, the case from a session of its own, for one that
+only a case before it, which has no trim, keeps from trimming; with section
+polars, whose modes are always found so, it changes nothing.
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,
@@ -505,7 +509,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
 and T3005, T3179: optionally `"sectionPolars"` and `"forceOptions"`, and
-T3271 `"eig"`, for every case's roots, as `volar/run` takes them.
+T3271 `"eig"`, for every case's roots, as `volar/run` takes them, and T3298
+`"fresh"` for `--fresh`, every case by itself.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes

@@ -40,6 +40,8 @@ export interface RunEvent {
   readonly apart?: string;
   /** T1629: the run also asked for the case's modes (a re-run asks again). */
   readonly modes?: boolean;
+  /** T3298: with the case by itself (a re-run does so again). */
+  readonly fresh?: boolean;
   /** T2827: the run also checked the mesh convergence (the re-run on save doesn't: it solves again at twice the counts). */
   readonly convergence?: boolean;
   /** T3245: the run also trimmed with the controls turned by their whole angles (the re-run on save doesn't). */
@@ -120,6 +122,8 @@ export const MOMENTS = [
 export interface RunOptions {
   /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
+  /** T3298: the modes of the case by itself (`volar modes --fresh`), only with `modes`. */
+  readonly fresh?: boolean;
   /** T3271: with `modes`, a file for them as AVL's eigenvalue file (`volar modes --eig`), in the place of one that is there. */
   readonly eig?: string;
   /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), T3205: of the trimmed state with a trim (`volar trim --convergence`). */
@@ -150,6 +154,14 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
     }
   }
   return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/**
+ * T3298: whether `error` is `volar modes`'s about a run case that trims by
+ * itself, but not from the state that another one leaves (T3297).
+ */
+export function trimsAlone(error: string | null | undefined): boolean {
+  return error?.includes("volar modes --fresh takes every case by itself") === true;
 }
 
 /** T3002: the section polars' side file the run `a` had (`volar.sectionPolars`), such as "test.polars"; undefined for none. */
@@ -260,6 +272,7 @@ export function runParams(
     ...(stalls ? { decamber: true } : {}),
     ...(forces.length > 0 ? { forceOptions: forces } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.modes === true && opts.fresh === true ? { fresh: true } : {}),
     ...(opts.modes === true && opts.eig !== undefined ? { eig: opts.eig } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.wholeAngles === true ? { wholeAngles: true } : {}),
@@ -349,7 +362,7 @@ export function zeroMomentsOf(picked: readonly { key: "cm" | "roll" | "yaw"; con
  * T1648: Trim's third argument as run options: a CL, null for the run
  * case's own constraints, or the options themselves (only the trim's
  * targets are kept, and only those that are set, and T1673: `modes` when
- * true, for the trimmed case's modes).
+ * true, for the trimmed case's modes, T3298: with `fresh`).
  */
 export function trimOptions(t: number | null | RunOptions): RunOptions {
   if (t === null) {
@@ -365,6 +378,7 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(t.trimCg !== undefined ? { trimCg: t.trimCg } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
     ...(t.modes === true ? { modes: true } : {}),
+    ...(t.modes === true && t.fresh === true ? { fresh: true } : {}),
   };
 }
 

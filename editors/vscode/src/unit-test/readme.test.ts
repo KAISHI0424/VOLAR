@@ -879,6 +879,12 @@ test("T2472: README names the control rename", () => {
   );
 });
 
+// T3298: the README names the buttons for cases that another one spoils.
+test("T3298: README names the buttons for a case by itself", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  assert.ok(readme.includes("**Take each case by itself**") && readme.includes("**Take this case by itself**"));
+});
+
 // T3074: the README names the side file's flap lines, which follow a rename.
 test("T3074: README names the flap lines of a control rename", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

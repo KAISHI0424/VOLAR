@@ -462,6 +462,60 @@ suite("Root locus panel", () => {
     }
   });
 
+  test("T3298: run cases that only another one keeps from trimming, each by itself", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results } = await ext.activate();
+    assert.ok(roots && results);
+    const from = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "";
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-alone-"));
+    for (const f of ["bd.avl", "bd.mass", "fuseBD.dat", "ag35.dat", "ag36.dat", "ag37.dat", "ag38.dat"]) {
+      fs.copyFileSync(path.join(from, f), path.join(dir, f));
+    }
+    // Case 1 at a lift that the airplane has at no angle.
+    const run = fs.readFileSync(path.join(from, "bd.run"), "latin1");
+    fs.writeFileSync(path.join(dir, "bd.run"), run.replace("CL          =  0.700000", "CL          =   5.00000"));
+    const uri = vscode.Uri.file(path.join(dir, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const hint = "volar modes --fresh takes every case by itself";
+
+    // The plot: no roots, then those of the six cases, and again for one session of all.
+    const spoiled = next(roots.onDidDraw, "the spoiled plot", (d) => d.alone === "off");
+    await vscode.commands.executeCommand("volar.showRootLocus", uri);
+    const before = await spoiled;
+    assert.deepStrictEqual([before.cases, before.note.split(hint).length - 1], [[], 6]);
+    const alone = next(roots.onDidDraw, "each case by itself", (d) => d.alone === "on");
+    roots.press("options/alone");
+    const after = await alone;
+    assert.deepStrictEqual(after.cases, [2, 3, 4, 5, 6, 7]);
+    assert.ok(after.note.includes("bd.run: Cannot trim.") && !after.note.includes(hint), after.note);
+    const kept = next(roots.onDidDraw, "the same after Run again", (d) => d.alone === "on");
+    roots.press("options/again");
+    assert.strictEqual((await kept).cases.length, 6);
+    const back = next(roots.onDidDraw, "one session of all", (d) => d.alone === "off");
+    roots.press("options/alone");
+    assert.deepStrictEqual((await back).cases, []);
+
+    // The results panel: the case has all but its modes.
+    const shown = next(results.onDidReport, "the results", (r) => r.type === "drawn");
+    await vscode.commands.executeCommand("volar.showModes", uri, 3);
+    await shown;
+    assert.strictEqual(results.current?.alone, true);
+    assert.ok(results.current.error?.includes(hint), results.current.error ?? "no error");
+    assert.ok(!results.current.tables.some((t) => t.title === MODES_TABLE));
+    const modes = next(results.onDidReport, "the modes", (r) => r.type === "drawn");
+    assert.strictEqual(results.press("alone"), true);
+    await modes;
+    assert.deepStrictEqual([results.current.alone, results.current.error], [undefined, null]);
+    assert.ok(results.current.tables.some((t) => t.title === MODES_TABLE));
+    // A run of a case that nothing spoils has no button in the plot.
+    const whole = next(roots.onDidDraw, "bd.avl's own cases", (d) => d.cases.length === 7);
+    await vscode.commands.executeCommand("volar.showRootLocus", vscode.Uri.file(path.join(from, "bd.avl")));
+    assert.strictEqual((await whole).alone, "");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
+
   test("T3166: with section polars, a sweep of the speed trims each one again when asked", async () => {
     const root = path.resolve(__dirname, "..", "..", "..", "..");
     const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
