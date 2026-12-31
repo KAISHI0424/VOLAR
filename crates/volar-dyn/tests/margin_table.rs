@@ -83,7 +83,8 @@ fn rows_of(inp: &SysInputs, scales: &[f64]) -> (String, usize) {
                         "stable"
                     }
                 );
-                assert_eq!(w.len(), 6);
+                let name = m.mode.expect("each crossing mode has a name").label();
+                assert_eq!(w[6..].join(" "), name, "{line}");
             }
             Ok(None) => assert_eq!(w[2..], ["none"], "{line}"),
         }

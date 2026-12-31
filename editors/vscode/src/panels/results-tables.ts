@@ -1138,13 +1138,15 @@ function marginsTable(margins: unknown, num: (x: unknown, d: number) => string):
   const ended = all.filter((m) => typeof m.stop_scale === "number");
   return {
     title: MARGINS_TABLE,
-    columns: ["derivative", "value", "of its value", "value there", "rad/s", "a mode turns"],
+    columns: ["derivative", "value", "of its value", "value there", "rad/s", "mode", "turns"],
     rows: crossed.map((m) => [
       String(m.derivative),
       num(m.value, 5),
       `${num(100 * Number(m.scale), 1)} %`,
       num(m.at_value, 5),
       num(m.frequency, 4),
+      // An older `volar` doesn't say which.
+      typeof m.mode === "string" ? modeLabel(m.mode) : "-",
       String(m.turns),
     ]),
     caption: [

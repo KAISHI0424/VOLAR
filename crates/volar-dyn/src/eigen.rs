@@ -1,6 +1,7 @@
 //! Eigenvalues of the state-space system (replaces AVL's `EIGSOL` and its
 //! EISPACK `RG` call with `faer`'s general eigensolver).
 
+use crate::names::ModeName;
 use crate::sysmat::{NSYS, je};
 use volar_math::Portable;
 
@@ -1667,6 +1668,10 @@ pub struct StabilityMargin {
     pub frequency: f64,
     /// True when the mode turns unstable as the scale grows.
     pub destabilizing: bool,
+    /// The mode's name there ([`crate::names::mode_infos`], T3832). `None` from
+    /// [`cg_margin`], which counts modes, or where the system next to the
+    /// crossing has none.
+    pub mode: Option<ModeName>,
 }
 
 /// Why [`stability_margin`] stopped.
@@ -1833,10 +1838,31 @@ pub fn cg_margin(
                 value: inp.parval[ip::XCG] + scale,
                 frequency,
                 destabilizing,
+                mode: None,
             }));
         }
     }
     Ok(None)
+}
+
+/// The name ([`crate::names::mode_infos`]) of the mode of the inputs `p` whose
+/// eigenvalue is next to `frequency` on the imaginary axis, `p` being so little
+/// beside the place where it crosses that no other can be as close. Every mode counts,
+/// slow as it may be, but not the round-off of the position's and the heading's
+/// zeros. `None` when none is there.
+fn crossing_name(p: &crate::sysmat::SysInputs, frequency: f64) -> Option<ModeName> {
+    use crate::sysmat::ip;
+    let mut modes = moving_modes(&crate::sysmat::sysmat(p).ok()?.a).ok()?;
+    let vee = p.parval[ip::VEE];
+    let limit = ETOL * vee / (p.bref * p.unitl);
+    let size = |e: Eigenvalue| e.re.phypot(e.im);
+    modes.retain(|m| size(m.value) >= 1e-6 * limit);
+    let off = |k: &usize| {
+        let e = modes[*k].value;
+        e.re.phypot(e.im - frequency)
+    };
+    let k = (0..modes.len()).min_by(|a, b| off(a).total_cmp(&off(b)))?;
+    Some(crate::names::mode_infos(&modes, vee)[k].name)
 }
 
 fn margin_by(
@@ -1907,12 +1933,16 @@ fn margin_by(
             found: states[index].len(),
         }));
     }
+    // T3832: the name is read a little past the crossing, where the mode is a
+    // motion and not one that stands still.
+    let beside = 1e-6 * (scales[scales.len() - 1] - scales[0]);
     let at = |scale: f64, frequency: f64, destabilizing: bool| {
         Some(StabilityMargin {
             scale,
             value: base * scale,
             frequency,
             destabilizing,
+            mode: crossing_name(&scaled(scale + beside), frequency),
         })
     };
     for (r, run) in runs.iter().enumerate() {

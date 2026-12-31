@@ -658,6 +658,7 @@ class _DerivativeMargin(TypedDict):
     at_value: Optional[float]
     frequency: Optional[float]
     turns: Optional[Literal["unstable", "stable"]]
+    mode: Optional[Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]]
     stop_scale: Optional[float]
 
 # With `trailing_legs=`, `profile_drag=` or `body_velocity=`.

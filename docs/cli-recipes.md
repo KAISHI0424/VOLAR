@@ -756,7 +756,7 @@ the formulas are of little use, as in a steep turn, a line below them says so.
 A vortex-lattice derivative is a few percent off the real one, a damping
 derivative often more. `--margins FROM,TO` scales each of the 36 force and
 moment derivatives of a case alone, from the first factor to the second, and
-lists where a mode first crosses neutral stability: `1,0` as they shrink to
+lists where a mode first crosses neutral stability, and which one: `1,0` as they shrink to
 nothing, `1,3` as they grow.
 
 ```console
@@ -1555,9 +1555,9 @@ $ volar modes bd.avl --case 1 --cg 3.5568 --table --margins 1,0
 ```
 
 ```text
-   derivative        value        scale     at value         freq  turns
-   Cm_q          -6.0249e1    5.0054e-1    -3.0157e1     1.3855e0  unstable
-   Cn_r          -3.5725e0    4.6316e-1    -1.6547e0     0.0000e0  unstable
+   derivative        value        scale     at value         freq  turns     mode
+   Cm_q          -6.0249e1    5.0054e-1    -3.0157e1     1.3855e0  unstable  phugoid
+   Cn_r          -3.5725e0    4.6316e-1    -1.6547e0     0.0000e0  unstable  spiral
 ```
 
 `Cm_q` and `Cn_r` stand for the damping as `volar modes` counts it, per

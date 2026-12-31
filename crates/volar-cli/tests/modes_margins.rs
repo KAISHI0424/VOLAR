@@ -3,7 +3,7 @@
 //! stability.
 //!
 //! - Below each case's table, `volar_dyn::listing::margin_table`'s text for
-//!   the case; in the JSON `margin_rows`' numbers bit for bit; all else
+//!   the case; in the JSON `margin_rows`' numbers bit for bit and its mode's name (T3832); all else
 //!   unchanged. On plane, b737 and bd's seven cases, over three ranges.
 //! - Each margin found is one: the eigenvalues of the system with the
 //!   derivative scaled 1e-6 less and 1e-6 more have a different
@@ -17,6 +17,7 @@ use volar_cli::modes_json::margin_scales;
 use volar_dyn::eigen::Derivative;
 use volar_dyn::eispack::rg_eigenvalues;
 use volar_dyn::listing::{MarginRow, margin_rows, margin_table};
+use volar_dyn::names::ModeName;
 use volar_dyn::sysmat::{SysInputs, sysmat};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
@@ -157,7 +158,9 @@ fn same(got: &Value, r: &MarginRow) {
         }
     });
     assert_eq!(got["turns"].as_str(), turns);
-    assert_eq!(got.as_object().unwrap().len(), 7);
+    let mode = m.map(|m| m.mode.unwrap_or_else(|| panic!("no name: {r:?}")));
+    assert_eq!(got["mode"], serde_json::to_value(mode).unwrap());
+    assert_eq!(got.as_object().unwrap().len(), 8);
 }
 
 /// The unstable modes with derivative `d` times `s`, by AVL's own reduction
@@ -213,6 +216,7 @@ fn the_recipes_numbers() {
         let row = up.iter().find(|r| r.derivative == name).unwrap();
         let m = row.margin.as_ref().unwrap();
         assert!((m.scale - 1.4).abs() < 0.005 && !m.destabilizing, "{name}");
+        assert_eq!(m.mode, Some(ModeName::Spiral), "{name}");
     }
     let rows = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 0.0))).unwrap();
     for (name, scale, destabilizing) in [
@@ -224,6 +228,12 @@ fn the_recipes_numbers() {
         let m = row.margin.as_ref().unwrap();
         assert!((m.scale - scale).abs() < 5e-4, "{name}: {}", m.scale);
         assert_eq!(m.destabilizing, destabilizing, "{name}");
+        let of = if destabilizing {
+            ModeName::Phugoid
+        } else {
+            ModeName::Spiral
+        };
+        assert_eq!(m.mode, Some(of), "{name}");
         // The phugoid's 0.52 rad/s, and the spiral's real root.
         assert_eq!(m.frequency > 0.5, destabilizing, "{name}");
     }

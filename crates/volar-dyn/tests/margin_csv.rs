@@ -47,8 +47,8 @@ fn refusals_name_the_line() {
     let r = |t: &str| read_margin_csv(t).unwrap_err().to_string();
     assert_eq!(r("x\n"), format!("line 1: expected the header {h}"));
     assert!(read_margin_csv(&format!("{h}\n")).unwrap().is_empty());
-    let good = "Cm_w,-1.8,0.1,-0.2,0.03,stable,";
-    let none = "CX_v,0,,,,,2.4";
+    let good = "Cm_w,-1.8,0.1,-0.2,0.03,stable,short period,";
+    let none = "CX_v,0,,,,,,2.4";
     assert_eq!(
         read_margin_csv(&format!("{h}\n{good}\n{none}\n"))
             .unwrap()
@@ -57,18 +57,23 @@ fn refusals_name_the_line() {
     );
     for (row, why) in [
         (
-            "Cm_w,-1.8,0.1,-0.2,0.03,stable",
-            "expected 7 fields, found 6",
+            "Cm_w,-1.8,0.1,-0.2,0.03,stable,",
+            "expected 8 fields, found 7",
         ),
-        (",-1.8,0.1,-0.2,0.03,stable,", "empty name"),
-        ("Cm_w,x,0.1,-0.2,0.03,stable,", "not a number: \"x\""),
+        (",-1.8,0.1,-0.2,0.03,stable,,", "empty name"),
+        ("Cm_w,x,0.1,-0.2,0.03,stable,,", "not a number: \"x\""),
         (
-            "Cm_w,-1.8,0.1,-0.2,0.03,maybe,",
+            "Cm_w,-1.8,0.1,-0.2,0.03,maybe,,",
             "not unstable or stable: \"maybe\"",
         ),
-        ("Cm_w,-1.8,,-0.2,0.03,stable,", "not a number: \"\""),
-        ("Cm_w,-1.8,0.1,-0.2,0.03,,", "not unstable or stable: \"\""),
-        ("Cm_w,-1.8,,,,,y", "not a number: \"y\""),
+        ("Cm_w,-1.8,,-0.2,0.03,stable,,", "not a number: \"\""),
+        ("Cm_w,-1.8,0.1,-0.2,0.03,,,", "not unstable or stable: \"\""),
+        ("Cm_w,-1.8,,,,,roll,", "not a number: \"\""),
+        (
+            "Cm_w,-1.8,0.1,-0.2,0.03,stable,Roll,",
+            "not a mode's name: \"Roll\"",
+        ),
+        ("Cm_w,-1.8,,,,,,y", "not a number: \"y\""),
     ] {
         assert_eq!(
             r(&format!("{h}\n{good}\n{row}\n")),

@@ -794,6 +794,7 @@ pub fn margins_json(cs: &CaseSystem, range: (f64, f64)) -> Result<Value, String>
             "at_value": of(m.map(|m| m.value)),
             "frequency": of(m.map(|m| m.frequency)),
             "turns": m.map(|m| turns(m.destabilizing)),
+            "mode": m.and_then(|m| m.mode),
             "stop_scale": of(r.stop),
         })
     };

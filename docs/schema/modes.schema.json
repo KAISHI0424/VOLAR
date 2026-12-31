@@ -465,12 +465,16 @@
                 "description": "What the mode becomes past it",
                 "enum": ["unstable", "stable", null]
               },
+              "mode": {
+                "description": "Which mode it is, named as in modes from its shape there (T3832); null when none crosses or its name can't be told",
+                "enum": ["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral", null]
+              },
               "stop_scale": {
                 "description": "The scale where the search ended early, since the number of modes changes there and is not back later; null when it went to the end",
                 "type": ["number", "null"]
               }
             },
-            "required": ["derivative", "value", "scale", "at_value", "frequency", "turns", "stop_scale"],
+            "required": ["derivative", "value", "scale", "at_value", "frequency", "turns", "mode", "stop_scale"],
             "additionalProperties": false
           }
         },

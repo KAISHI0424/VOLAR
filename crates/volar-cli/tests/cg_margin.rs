@@ -367,6 +367,7 @@ fn the_margins_words() {
         value: 1.5,
         frequency: 0.75,
         destabilizing: false,
+        mode: None,
     };
     assert_eq!(
         modes_json::cg_margin_text(&cs, Some(m)),

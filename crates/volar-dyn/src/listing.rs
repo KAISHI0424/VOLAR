@@ -689,8 +689,8 @@ pub fn read_sweep_sensitivity_csv(
 /// A table of [`crate::eigen::stability_margin`] for all 36 force and
 /// moment derivatives over one range of `scales`: derivative, its value,
 /// the scale and value where a mode first crosses neutral stability, the
-/// mode's frequency there and `unstable` or `stable` for the side it
-/// crosses to, or `none` when nothing crosses; when the number of modes
+/// mode's frequency there, `unstable` or `stable` for the side it
+/// crosses to and the mode's name (T3832), or `none` when nothing crosses; when the number of modes
 /// changes along the range (a mode drops under AVL's size filter) and
 /// nothing leads across, the row says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
 /// A VOLAR addition.
@@ -708,8 +708,8 @@ pub fn margin_table(
     };
     let mut out = String::from(" Neutral-stability margins (derivative times scale)\n");
     out.push_str(&format!(
-        "   {:<10}{:>13}{:>13}{:>13}{:>13}  {}\n",
-        "derivative", "value", "scale", "at value", "freq", "turns"
+        "   {:<10}{:>13}{:>13}{:>13}{:>13}  {:<8}  {}\n",
+        "derivative", "value", "scale", "at value", "freq", "turns", "mode"
     ));
     for d in crate::eigen::Derivative::all() {
         let value = if d.moment {
@@ -727,7 +727,7 @@ pub fn margin_table(
             )),
             Err(e) => return Err(e),
             Ok(Some(m)) => out.push_str(&format!(
-                "{}{}{}  {}\n",
+                "{}{}{}  {:<8}  {}\n",
                 num(m.scale),
                 num(m.value),
                 num(m.frequency),
@@ -735,7 +735,8 @@ pub fn margin_table(
                     "unstable"
                 } else {
                     "stable"
-                }
+                },
+                m.mode.map_or("-", crate::names::ModeName::label)
             )),
             Ok(None) => out.push_str(&format!("{:>13}\n", "none")),
         }
@@ -744,7 +745,8 @@ pub fn margin_table(
 }
 
 /// The header of [`margin_csv`].
-pub const MARGIN_CSV_HEADER: &str = "derivative,value,scale,at_value,frequency,turns,stop_scale";
+pub const MARGIN_CSV_HEADER: &str =
+    "derivative,value,scale,at_value,frequency,turns,mode,stop_scale";
 
 /// One row of [`margin_csv`], as [`read_margin_csv`] reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -797,7 +799,7 @@ pub fn margin_rows(
 }
 
 /// [`margin_rows`] as CSV ([`MARGIN_CSV_HEADER`]): `turns` is `unstable` or
-/// `stable`, empty cells where no mode crosses or the count never changes;
+/// `stable`, `mode` the crossing mode's [`crate::names::ModeName::label`], empty cells where no mode crosses or the count never changes;
 /// numbers in Rust's shortest round-trip form. A VOLAR addition.
 ///
 /// # Errors
@@ -810,7 +812,7 @@ pub fn margin_csv(
     for r in margin_rows(inp, scales)? {
         let cells = match r.margin {
             Some(m) => format!(
-                "{},{},{},{}",
+                "{},{},{},{},{}",
                 csv_number(m.scale),
                 csv_number(m.value),
                 csv_number(m.frequency),
@@ -818,9 +820,10 @@ pub fn margin_csv(
                     "unstable"
                 } else {
                     "stable"
-                }
+                },
+                m.mode.map_or("", crate::names::ModeName::label)
             ),
-            None => ",,,".to_string(),
+            None => ",,,,".to_string(),
         };
         let stop = r.stop.map_or(String::new(), |s| s.to_string());
         out.push_str(&format!(
@@ -836,8 +839,8 @@ pub fn margin_csv(
 ///
 /// # Errors
 /// [`SensitivityCsvError`]: the line of a wrong header or of a row that is
-/// not seven fields, a name, a number, four margin cells (all empty, or
-/// three numbers and `unstable` or `stable`) and an empty or numeric stop.
+/// not eight fields, a name, a number, five margin cells (all empty, or
+/// three numbers, `unstable` or `stable` and a mode's name or nothing) and an empty or numeric stop.
 pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError> {
     let err = |line: usize, message: String| SensitivityCsvError { line, message };
     let mut lines = text.lines();
@@ -848,8 +851,8 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
     for (i, line) in lines.enumerate() {
         let n = i + 2;
         let f: Vec<&str> = line.trim_end_matches('\r').split(',').collect();
-        if f.len() != 7 {
-            return Err(err(n, format!("expected 7 fields, found {}", f.len())));
+        if f.len() != 8 {
+            return Err(err(n, format!("expected 8 fields, found {}", f.len())));
         }
         let num = |t: &str| {
             t.parse::<f64>()
@@ -858,9 +861,9 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
         if f[0].is_empty() {
             return Err(err(n, "empty name".to_string()));
         }
-        let margin = match (f[2], f[3], f[4], f[5]) {
-            ("", "", "", "") => None,
-            (s, v, w, t) => Some(crate::eigen::StabilityMargin {
+        let margin = match (f[2], f[3], f[4], f[5], f[6]) {
+            ("", "", "", "", "") => None,
+            (s, v, w, t, name) => Some(crate::eigen::StabilityMargin {
                 scale: num(s)?,
                 value: num(v)?,
                 frequency: num(w)?,
@@ -869,16 +872,22 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
                     "stable" => false,
                     _ => return Err(err(n, format!("not unstable or stable: {t:?}"))),
                 },
+                mode: match crate::names::ModeName::from_label(name) {
+                    None if !name.is_empty() => {
+                        return Err(err(n, format!("not a mode's name: {name:?}")));
+                    }
+                    mode => mode,
+                },
             }),
         };
         rows.push(MarginRow {
             derivative: f[0].to_string(),
             value: num(f[1])?,
             margin,
-            stop: if f[6].is_empty() {
+            stop: if f[7].is_empty() {
                 None
             } else {
-                Some(num(f[6])?)
+                Some(num(f[7])?)
             },
         });
     }

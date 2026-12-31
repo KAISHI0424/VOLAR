@@ -799,8 +799,9 @@ file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
 for each of the 36 force and moment derivatives (`derivative`, its `value`)
 the first place between the scales `FROM` and `TO` where a mode crosses
 neutral stability: `scale`, the derivative `at_value` there, the mode's
-`frequency` (rad/s; 0 for a real root) and `turns`, `unstable` or `stable`
-on the way from `FROM` to `TO`; all four `null` when none does.
+`frequency` (rad/s; 0 for a real root), `turns`, `unstable` or `stable`
+on the way from `FROM` to `TO`, and `mode` (T3832), its name as in `modes`,
+from its shape there; all five `null` when none does.
 `stop_scale` is the scale where the search ended early, as AVL's tolerance
 drops a mode there for the rest of the range or another one comes up, else
 `null`. With `--shapes` (T3095) each mode holds `shape`: the angle it is taken

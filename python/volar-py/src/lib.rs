@@ -2470,7 +2470,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// it (not with `rate_terms` or `approximate`). `margins=(1, 3)` adds the
 /// case's `margins`, how far each force and moment derivative can be scaled
 /// on the way from the first scale to the second before a mode crosses
-/// neutral stability, as `volar modes --margins 1,3` finds it (with neither
+/// neutral stability, and which `mode`, as `volar modes --margins 1,3` finds it (with neither
 /// of those either). `apparent_about_cg=True`
 /// takes the air's apparent inertia about the case's CG instead of the
 /// `.avl` file's origin (where AVL takes it), as `volar modes
