@@ -451,7 +451,7 @@ That is the drag tables' part; the lift stays the lattice's. For the lift too to
 | 0.6 | 0.987613 | 0.906559 | 0.917930 |
 | 0.8 | 1.217201 | 1.000304 | 0.821807 |
 
-The rule for the airplane's CL at once would give 0.980, 0.910 and 0.804: a strip with less lift also has less downwash and so sees more of the angle of attack.
+The rule for the airplane's CL at once would give 0.981, 0.910 and 0.804: a strip with less lift also has less downwash and so sees more of the angle of attack.
 
 ## Tests
 
