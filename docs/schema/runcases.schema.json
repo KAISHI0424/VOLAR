@@ -30,10 +30,12 @@
       "type": "object",
       "properties": {
         "line": {
+          "description": "The line of the file that it is about, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "The text after `warning:` in the text output",
           "type": "string"
         }
       },
@@ -47,15 +49,18 @@
       "type": "object",
       "properties": {
         "variable": {
+          "description": "The variable: alpha, beta, pb/2V, qc/2V, rb/2V or a control, by the 12 bytes AVL keeps of a name",
           "type": "string"
         },
         "constraint": {
+          "description": "What it is set to hold: a variable (itself where the value is given directly), CL, CY, Cl roll mom, Cm pitchmom or Cn yaw  mom; null when no line sets it",
           "type": [
             "string",
             "null"
           ]
         },
         "value": {
+          "description": "The value that the constraint takes, angles in degrees; null when no line sets it",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -77,12 +82,15 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "AVL's name of it, such as CL, velocity or X_cg",
           "type": "string"
         },
         "unit": {
+          "description": "Its unit as the text output prints it, \"\" for none",
           "type": "string"
         },
         "value": {
+          "description": "Its value in the file; 0 for one that no line gives",
           "$ref": "#/$defs/float"
         }
       },
@@ -97,17 +105,20 @@
       "type": "object",
       "properties": {
         "number": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1,
           "maximum": 25
         },
         "title": {
+          "description": "Its name, or null when no header gives one",
           "type": [
             "string",
             "null"
           ]
         },
         "variables": {
+          "description": "One object per variable: the angles and rates, then each control of the .avl file",
           "type": "array",
           "items": {
             "$ref": "#/$defs/variable"
@@ -115,6 +126,7 @@
           "minItems": 5
         },
         "parameters": {
+          "description": "AVL's 30 parameters, in its order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/parameter"
@@ -143,24 +155,30 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .run file's name as given",
           "type": "string"
         },
         "avl": {
+          "description": "The .avl file whose controls the cases name",
           "type": "string"
         },
         "status": {
+          "description": "The file was read to its end",
           "const": "read"
         },
         "latin1": {
+          "description": "Whether the file is not UTF-8 and was read as Latin-1",
           "type": "boolean"
         },
         "warnings": {
+          "description": "One object per line that AVL skips or reads only in part, and per run case that no command can trim",
           "type": "array",
           "items": {
             "$ref": "#/$defs/warning"
           }
         },
         "cases": {
+          "description": "The run cases, in order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/case"
@@ -182,15 +200,19 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .run file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The answer holds only why there is none",
           "const": "error"
         },
         "error": {
+          "description": "Why, and where",
           "type": "object",
           "properties": {
             "line": {
+              "description": "The line of a value that AVL can't read, or null for any other reason",
               "type": [
                 "integer",
                 "null"
@@ -198,6 +220,7 @@
               "minimum": 1
             },
             "message": {
+              "description": "The text output's message without its `volar runcases: `",
               "type": "string"
             }
           },

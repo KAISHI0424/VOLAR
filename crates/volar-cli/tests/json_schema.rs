@@ -706,12 +706,12 @@ fn unexplained(s: &Value) -> Vec<String> {
     out
 }
 
-/// T3142: so has every field of the answers about a run case or a sweep. The
-/// other files' (`check`, `geometry`, `mass`, `runcases` and `stl`) are T3836 and
-/// T3837.
+/// T3142: so has every field of the answers about a run case or a sweep, and
+/// (T3836) of `volar check`, `mass` and `runcases`. The other files' (`geometry`
+/// and `stl`) are T3837.
 #[test]
 fn the_answers_fields_are_described() {
-    let missing = ["check", "geometry", "mass", "runcases", "stl"];
+    let missing = ["geometry", "stl"];
     let mut seen = 0;
     for f in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
         let name = f.unwrap().file_name().into_string().unwrap();
@@ -724,7 +724,7 @@ fn the_answers_fields_are_described() {
             seen += 1;
         }
     }
-    assert!(seen >= 24, "{seen}");
+    assert!(seen >= 27, "{seen}");
     // The check finds one that is gone: in an alternative, and in an entry that
     // others point to.
     let mut s = schema("stall.schema.json");
@@ -736,6 +736,94 @@ fn the_answers_fields_are_described() {
     entry.remove("description");
     let out = unexplained(&s);
     assert!(out.iter().any(|p| p.ends_with("/peak_db")), "{out:?}");
+}
+
+/// T3836: what the descriptions say of the masses' units and signs, against the
+/// lines of a mass file, and of a run case that gives no parameter.
+#[test]
+fn the_files_descriptions_hold() {
+    let f = |v: &Value| v.as_f64().unwrap();
+    let near = |a: &Value, b: f64, what: &str| {
+        assert!(
+            (f(a) - b).abs() < 1e-12 * (1.0 + b.abs()),
+            "{what}: {a} {b}"
+        );
+    };
+    let dir = std::env::temp_dir().join(format!("volar-told-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = "a\n0\n0 0 0\n1 1 1\n0.25 0 -3\nSURFACE\nWing\n2 1 2 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
+    std::fs::write(dir.join("a.avl"), avl).unwrap();
+    let head = "Lunit = 0.5 m\nMunit = 2.0 kg\nTunit = 4.0 s\ng = 9.5 m/s^2\n";
+    let items = [[3.0, 1.0, 2.0, -1.0], [1.0, -3.0, 0.5, 4.0]];
+    let lines: String = (items.iter())
+        .map(|m| format!("{} {} {} {} 0 0 0\n", m[0], m[1], m[2], m[3]))
+        .collect();
+    std::fs::write(dir.join("a.mass"), format!("{head}{lines}")).unwrap();
+    let mass = volar(&dir, &["mass", "a.mass", "--json"]);
+    let units = &mass["units"];
+    assert_eq!(units["length"]["name"], "m");
+    near(&units["gravity"]["value"], 9.5, "g");
+    assert_eq!(
+        (f(&units["density"]["value"]), &units["density"]["name"]),
+        (1.0, &json!("Munit/Lunit^3"))
+    );
+    let (l, m, t) = (0.5, 2.0, 4.0_f64);
+    let derived = [
+        ("acceleration", l / (t * t)),
+        ("area", l * l),
+        ("density", m / (l * l * l)),
+        ("force", m * l / (t * t)),
+        ("inertia", m * l * l),
+        ("velocity", l / t),
+    ];
+    let said = &schema("mass.schema.json")["$defs"]["loaded"]["properties"];
+    let told = &said["derived_units"]["properties"];
+    for (key, value) in derived {
+        near(&mass["derived_units"][key]["value"], value, key);
+        assert!(told[key]["description"].as_str().unwrap().contains("Lunit"));
+    }
+    let total: f64 = items.iter().map(|m| m[0]).sum();
+    near(&mass["mass"], m * total, "mass");
+    let mean = |k: usize| items.iter().map(|m| m[0] * m[k]).sum::<f64>() / total;
+    let sum = |i: usize, j: usize| -> f64 {
+        items
+            .iter()
+            .map(|m| m[0] * (m[i] - mean(i)) * (m[j] - mean(j)))
+            .sum::<f64>()
+    };
+    let i = m * l * l;
+    let inertia = &mass["inertia"];
+    for (k, key) in ["ixx", "iyy", "izz"].iter().enumerate() {
+        near(&mass["cg"][k], l * mean(k + 1), "cg");
+        let others: f64 = (1..=3).filter(|&n| n != k + 1).map(|n| sum(n, n)).sum();
+        near(&inertia[key], i * others, key);
+    }
+    // The products as in the file, not AVL's tensor.
+    for (key, a, b) in [("ixy", 1, 2), ("ixz", 1, 3), ("iyz", 2, 3)] {
+        assert!(sum(a, b).abs() > 1.0);
+        near(&inertia[key], i * sum(a, b), key);
+    }
+    // The reference point stays in the .avl file's own unit.
+    assert_eq!(mass["reference_point"], json!([0.25, 0.0, -3.0]));
+
+    // A case of a header alone: no constraint, and every parameter 0.
+    let text = " ---------------------------------------------\n Run case  1:  bare\n\n alpha -> CL = 0.5\n";
+    std::fs::write(dir.join("a.run"), text).unwrap();
+    let case = &volar(&dir, &["runcases", "a.run", "--json"])["cases"][0];
+    let bare = |v: &Value| (v["constraint"].clone(), v["value"].clone());
+    assert_eq!(bare(&case["variables"][0]), (json!("CL"), json!(0.5)));
+    assert_eq!(
+        bare(&case["variables"][1]),
+        (Value::Null, Value::Null),
+        "{case}"
+    );
+    let parameters = case["parameters"].as_array().unwrap();
+    assert_eq!(parameters.len(), 30);
+    assert!(
+        parameters.iter().all(|p| f(&p["value"]) == 0.0),
+        "{parameters:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// T3142: what the descriptions say of signs, units and sums, against solved

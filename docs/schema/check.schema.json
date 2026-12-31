@@ -19,9 +19,11 @@
       ],
       "properties": {
         "value": {
+          "description": "Its size as a fraction of the chord; a camber below 0 is downward",
           "type": "number"
         },
         "x": {
+          "description": "The place of it along the chord, 0 at the leading edge and 1 at the trailing edge",
           "type": "number",
           "minimum": 0,
           "maximum": 1
@@ -45,10 +47,12 @@
       "type": "object",
       "properties": {
         "line": {
+          "description": "The line of the file that it is about, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "The text after `warning:` in the text output",
           "type": "string"
         },
         "likely": {
@@ -67,32 +71,40 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .avl file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The file loads as AVL loads it",
           "const": "loaded"
         },
         "latin1": {
+          "description": "Whether the file is not UTF-8 and was read as Latin-1",
           "type": "boolean"
         },
         "warnings": {
+          "description": "One object per warning, in the order AVL meets them",
           "type": "array",
           "items": {
             "$ref": "#/$defs/warning"
           }
         },
         "surfaces": {
+          "description": "How many surfaces AVL builds, YDUPLICATE images counted too",
           "type": "integer",
           "minimum": 0
         },
         "bodies": {
+          "description": "How many bodies AVL builds, YDUPLICATE images counted too",
           "type": "integer",
           "minimum": 0
         },
         "summary": {
+          "description": "What AVL prints after LOAD, under its names",
           "$ref": "#/$defs/summary"
         },
         "controls": {
+          "description": "With --controls: the control variables D1, D2, ... as AVL's OPER menu lists them",
           "type": "array",
           "items": {
             "$ref": "#/$defs/control"
@@ -105,17 +117,21 @@
             "type": "object",
             "properties": {
               "surface": {
+                "description": "The surface's number in the file, from 1 (YDUPLICATE images not counted)",
                 "type": "integer",
                 "minimum": 1
               },
               "surface_name": {
+                "description": "The surface's name",
                 "type": "string"
               },
               "section": {
+                "description": "The section's number in its surface, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "keyword": {
+                "description": "The line that gives the airfoil; null for a flat section, also where an AFILE can't be read",
                 "enum": [
                   "NACA",
                   "AIRFOIL",
@@ -124,12 +140,14 @@
                 ]
               },
               "name": {
+                "description": "The NACA number or the AFILE's name; null where neither gives the airfoil",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "x_range": {
+                "description": "The part of the airfoil that is used, as fractions of its chord; [0, 1] for all of it",
                 "type": "array",
                 "items": {
                   "type": "number"
@@ -138,9 +156,11 @@
                 "maxItems": 2
               },
               "thickness": {
+                "description": "The largest thickness, or null for a section without any",
                 "$ref": "#/$defs/airfoil_peak"
               },
               "camber": {
+                "description": "The largest camber, from the line between the camber line's ends, or null for a section without any",
                 "$ref": "#/$defs/airfoil_peak"
               }
             },
@@ -164,20 +184,25 @@
             "type": "object",
             "properties": {
               "name": {
+                "description": "The design variable that the line names",
                 "type": "string"
               },
               "surface": {
+                "description": "The surface's number in the file, from 1 (YDUPLICATE images not counted)",
                 "type": "integer",
                 "minimum": 1
               },
               "surface_name": {
+                "description": "The surface's name",
                 "type": "string"
               },
               "section": {
+                "description": "The section's number in its surface, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "weight": {
+                "description": "The change of incidence per unit of the design variable; 1 when the line gives none",
                 "type": "number"
               }
             },
@@ -192,6 +217,7 @@
           }
         },
         "limits": {
+          "description": "With --limits: the file's counts against the sizes of AVL 3.52's arrays",
           "type": "array",
           "items": {
             "$ref": "#/$defs/limit"
@@ -284,18 +310,22 @@
               "type": "object",
               "properties": {
                 "file": {
+                  "description": "The side file's name as given",
                   "type": "string",
                   "minLength": 1
                 },
                 "sections_with_polar": {
+                  "description": "How many sections of the .avl file have a table",
                   "type": "integer",
                   "minimum": 0
                 },
                 "sections": {
+                  "description": "How many sections the .avl file has",
                   "type": "integer",
                   "minimum": 0
                 },
                 "tables": {
+                  "description": "How many tables the side file reads",
                   "type": "integer",
                   "minimum": 0
                 },
@@ -306,13 +336,16 @@
                     "type": "object",
                     "properties": {
                       "surface": {
+                        "description": "The surface's name",
                         "type": "string"
                       },
                       "section": {
+                        "description": "The section's number in its surface, from 1",
                         "type": "integer",
                         "minimum": 1
                       },
                       "table": {
+                        "description": "The table's number, from 0; null for a section without one",
                         "type": [
                           "integer",
                           "null"
@@ -320,12 +353,15 @@
                         "minimum": 0
                       },
                       "reynolds": {
+                        "description": "The smallest and largest Reynolds number of its table",
                         "$ref": "#/$defs/polar_range"
                       },
                       "mach": {
+                        "description": "The smallest and largest Mach number of its table",
                         "$ref": "#/$defs/polar_range"
                       },
                       "cl": {
+                        "description": "The smallest and largest lift coefficient of its table",
                         "$ref": "#/$defs/polar_range"
                       }
                     },
@@ -353,14 +389,17 @@
                   "type": "object",
                   "properties": {
                     "polar": {
+                      "description": "Strips with the drag of the tables of the sections beside them",
                       "type": "integer",
                       "minimum": 0
                     },
                     "cdcl": {
+                      "description": "Strips with the drag of the .avl file's own CDCL lines",
                       "type": "integer",
                       "minimum": 0
                     },
                     "none": {
+                      "description": "Strips without a profile drag",
                       "type": "integer",
                       "minimum": 0
                     }
@@ -384,10 +423,12 @@
                     "type": "object",
                     "properties": {
                       "control": {
+                        "description": "The control variable whose deflection picks the table",
                         "type": "string",
                         "minLength": 1
                       },
                       "deflections": {
+                        "description": "The deflections that have a table, degrees",
                         "type": "array",
                         "minItems": 1,
                         "items": {
@@ -409,16 +450,20 @@
                     "type": "object",
                     "properties": {
                       "surface": {
+                        "description": "The name of the surface in the plane of symmetry",
                         "type": "string"
                       },
                       "table": {
+                        "description": "The table's number, from 1",
                         "type": "integer",
                         "minimum": 1
                       },
                       "cm": {
+                        "description": "Its moment coefficient where its lift is zero",
                         "type": "number"
                       },
                       "message": {
+                        "description": "The text output's warning",
                         "type": "string",
                         "minLength": 1
                       }
@@ -450,13 +495,16 @@
               "type": "object",
               "properties": {
                 "file": {
+                  "description": "The side file's name as given",
                   "type": "string",
                   "minLength": 1
                 },
                 "error": {
+                  "description": "The first line that is refused",
                   "type": "object",
                   "properties": {
                     "line": {
+                      "description": "The line of the side file, from 1; null when the file can't be read",
                       "type": [
                         "integer",
                         "null"
@@ -464,6 +512,7 @@
                       "minimum": 1
                     },
                     "message": {
+                      "description": "Why it is refused",
                       "type": "string",
                       "minLength": 1
                     },
@@ -487,10 +536,12 @@
                     "type": "object",
                     "properties": {
                       "line": {
+                        "description": "The line of the side file, from 1; null when the file can't be read",
                         "type": "integer",
                         "minimum": 1
                       },
                       "message": {
+                        "description": "Why it is refused",
                         "type": "string",
                         "minLength": 1
                       },
@@ -715,36 +766,44 @@
       "type": "object",
       "properties": {
         "mach": {
+          "description": "The Mach number of the file's header",
           "type": [
             "number",
             "null"
           ]
         },
         "bodies": {
+          "description": "Bodies, YDUPLICATE images counted too",
           "type": "integer",
           "minimum": 0
         },
         "surfaces": {
+          "description": "Surfaces, YDUPLICATE images counted too",
           "type": "integer",
           "minimum": 0
         },
         "strips": {
+          "description": "Strips of every surface, images counted too",
           "type": "integer",
           "minimum": 0
         },
         "vortices": {
+          "description": "Vortex elements of every surface, images counted too",
           "type": "integer",
           "minimum": 0
         },
         "controls": {
+          "description": "Control variables",
           "type": "integer",
           "minimum": 0
         },
         "designs": {
+          "description": "Design variables",
           "type": "integer",
           "minimum": 0
         },
         "iysym": {
+          "description": "The symmetry about y = 0: 1 for a solid wall, -1 for a free surface, 0 for none",
           "enum": [
             -1,
             0,
@@ -752,6 +811,7 @@
           ]
         },
         "izsym": {
+          "description": "The symmetry about z = zsym: 1 for the ground, -1 for a free surface, 0 for none",
           "enum": [
             -1,
             0,
@@ -759,9 +819,11 @@
           ]
         },
         "ysym": {
+          "description": "The plane's y, always 0 in AVL 3.52",
           "const": 0.0
         },
         "zsym": {
+          "description": "The plane's z, in the file's length unit",
           "type": [
             "number",
             "null"
@@ -787,19 +849,24 @@
       "type": "object",
       "properties": {
         "number": {
+          "description": "The n of its name Dn, from 1",
           "type": "integer",
           "minimum": 1
         },
         "key": {
+          "description": "What AVL shows as the variable: Dn and the first 8 bytes of the name",
           "type": "string"
         },
         "constraint": {
+          "description": "What AVL shows as the constraint: the first 12 bytes of the name",
           "type": "string"
         },
         "name": {
+          "description": "The name as AVL keeps it: at most 16 bytes",
           "type": "string"
         },
         "bytes": {
+          "description": "Those bytes, as they stand in the file",
           "type": "array",
           "items": {
             "type": "integer",
@@ -822,9 +889,11 @@
       "type": "object",
       "properties": {
         "what": {
+          "description": "What is counted",
           "type": "string"
         },
         "avl": {
+          "description": "The limit's name in AVL's ADIMEN.INC",
           "enum": [
             "NFMAX",
             "NSMAX",
@@ -836,10 +905,12 @@
           ]
         },
         "used": {
+          "description": "The file's count, as AVL counts it",
           "type": "integer",
           "minimum": 0
         },
         "limit": {
+          "description": "The size of AVL's array; a larger count makes AVL write past it, or stop",
           "type": "integer",
           "minimum": 1
         }
@@ -856,15 +927,19 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .avl file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The answer holds only why there is none",
           "const": "error"
         },
         "error": {
+          "description": "Why, and where",
           "type": "object",
           "properties": {
             "line": {
+              "description": "The line where AVL stops, from 1; null when the file can't be read at all",
               "type": [
                 "integer",
                 "null"
@@ -872,6 +947,7 @@
               "minimum": 1
             },
             "column": {
+              "description": "The column where AVL stops, from 1; null when the file can't be read at all",
               "type": [
                 "integer",
                 "null"
@@ -879,6 +955,7 @@
               "minimum": 1
             },
             "message": {
+              "description": "The text output's message after `error:`",
               "type": "string"
             }
           },
@@ -901,10 +978,12 @@
       "type": "object",
       "properties": {
         "line": {
+          "description": "The line of the file that it is about, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "The text after `warning:` in the text output",
           "type": "string"
         }
       },
@@ -918,9 +997,11 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The unit's name in the file, \"\" where none follows the number",
           "type": "string"
         },
         "name_bytes": {
+          "description": "The name's bytes as they stand in the file",
           "type": "array",
           "items": {
             "type": "integer",
@@ -929,6 +1010,7 @@
           }
         },
         "value": {
+          "description": "How many of the named unit it is; for gravity and density the number itself, in the named units",
           "type": [
             "number",
             "null"
@@ -957,69 +1039,83 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .mass file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The file was read (AVL skips the lines that it can't read: see warnings)",
           "const": "loaded"
         },
         "avl": {
+          "description": "The .avl file that gave the reference point, or null without one",
           "type": [
             "string",
             "null"
           ]
         },
         "latin1": {
+          "description": "Whether the file is not UTF-8 and was read as Latin-1",
           "type": "boolean"
         },
         "warnings": {
+          "description": "One object per line that AVL skips or whose text it drops, in file order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/mass_warning"
           }
         },
         "mass": {
+          "description": "The total mass, in the named mass unit (Munit times the sum of the file's lines)",
           "type": [
             "number",
             "null"
           ]
         },
         "cg": {
+          "description": "The center of gravity [x, y, z], in the named length unit (Lunit times the .avl file's)",
           "$ref": "#/$defs/mass_vec3"
         },
         "inertia": {
+          "description": "The moments and products of inertia about the center of gravity, in the named inertia unit",
           "type": "object",
           "properties": {
             "ixx": {
+              "description": "About the x axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "iyy": {
+              "description": "About the y axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "izz": {
+              "description": "About the z axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "ixy": {
+              "description": "The sum of m x y, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
               ]
             },
             "ixz": {
+              "description": "The sum of m x z, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
               ]
             },
             "iyz": {
+              "description": "The sum of m y z, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
@@ -1037,24 +1133,31 @@
           "additionalProperties": false
         },
         "reference_point": {
+          "description": "Xref, Yref and Zref of the .avl file, in its own length unit; zeros without one",
           "$ref": "#/$defs/mass_vec3"
         },
         "units": {
+          "description": "The five quantities that the file sets, or AVL's default of 1 for each that it does not",
           "type": "object",
           "properties": {
             "density": {
+              "description": "rho, the air's density",
               "$ref": "#/$defs/mass_quantity"
             },
             "gravity": {
+              "description": "g, the acceleration of gravity",
               "$ref": "#/$defs/mass_quantity"
             },
             "length": {
+              "description": "Lunit: one length unit of the .avl and .mass files",
               "$ref": "#/$defs/mass_quantity"
             },
             "mass": {
+              "description": "Munit: one mass unit of the .mass file",
               "$ref": "#/$defs/mass_quantity"
             },
             "time": {
+              "description": "Tunit: one time unit of the .mass file",
               "$ref": "#/$defs/mass_quantity"
             }
           },
@@ -1068,24 +1171,31 @@
           "additionalProperties": false
         },
         "derived_units": {
+          "description": "The units that AVL makes of Lunit, Munit and Tunit",
           "type": "object",
           "properties": {
             "acceleration": {
+              "description": "Lunit/Tunit^2",
               "$ref": "#/$defs/mass_quantity"
             },
             "area": {
+              "description": "Lunit^2",
               "$ref": "#/$defs/mass_quantity"
             },
             "density": {
+              "description": "Munit/Lunit^3",
               "$ref": "#/$defs/mass_quantity"
             },
             "force": {
+              "description": "Munit Lunit/Tunit^2",
               "$ref": "#/$defs/mass_quantity"
             },
             "inertia": {
+              "description": "Munit Lunit^2",
               "$ref": "#/$defs/mass_quantity"
             },
             "velocity": {
+              "description": "Lunit/Tunit",
               "$ref": "#/$defs/mass_quantity"
             }
           },

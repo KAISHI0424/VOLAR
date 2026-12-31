@@ -137,24 +137,25 @@ editors/vscode, after `npm run compile`, prints what they are (T3741; 1 KB is
 
 | Part | KB | KB in the .vsix |
 | --- | ---: | ---: |
-| `dist/extension.js` | 1412 | 263 |
+| `dist/extension.js` | 1418 | 265 |
 | - vscode-languageclient | 510 | |
-| - the extension's own code | 451 | |
+| - the extension's own code | 457 | |
 | - vscode-jsonrpc | 136 | |
 | - vscode-languageserver-protocol | 108 | |
 | - minimatch | 73 | |
 | - vscode-languageserver-types | 65 | |
 | - semver | 46 | |
 | - vscode-languageserver-textdocument | 10 | |
-| `media/`, the pages' scripts | 682 | 225 |
+| `media/`, the pages' scripts | 697 | 229 |
 | three.js, what the 3D view uses of it | 546 | 136 |
-| the schemas of the programs' JSON | 409 | 75 |
-| README, package.json and the licences | 159 | 49 |
+| the schemas of the programs' JSON | 460 | 84 |
+| README, package.json and the licences | 162 | 50 |
 | `syntaxes/` | 8 | 2 |
 
-That is 751 KB in all, 47 more than on December 28: the extension's own code
-grew by 44 KB in the bundle, and the pages' scripts and the README with what
-was added. The programs beside it, `volar` and `volar-lsp`, are 20,000 KB before
+That is 766 KB in all, 62 more than on December 28: the extension's own code
+grew by 50 KB in the bundle, the schemas by the descriptions that VS Code shows
+beside a saved answer's keys (T3142, T3836), and the pages' scripts and the
+README with what was added. The programs beside it, `volar` and `volar-lsp`, are 20,000 KB before
 they are packed ([what is in them](#what-the-programs-weigh)).
 
 Nothing here is without a use. The language client makes an object of each of
