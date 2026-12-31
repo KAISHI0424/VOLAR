@@ -354,6 +354,23 @@ suite("commands", () => {
       const moved = margins[1] - margins[0];
       assert.ok(moved > 10 && moved < 12, margins.join(" "));
     }
+    // T3895: Trim with a load factor: the lift at 2 g is twice that at 1 g.
+    const sub6 = a.runner?.onDidRun((e) => ran.push(e));
+    const lifts: number[] = [];
+    for (const g of [1, 2]) {
+      const at = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, {
+        trimLoadFactor: g,
+      })) as RunAnswer | null;
+      assert.ok(at !== null && at !== undefined && at.schema === 1, JSON.stringify(at));
+      if (solved(at)) {
+        lifts.push((at.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL);
+      }
+    }
+    sub6?.dispose();
+    assert.strictEqual(ran[ran.length - 1].trimLoadFactor, 2);
+    if (lifts.length > 0) {
+      assert.ok(Math.abs(lifts[1] / lifts[0] - 2) < 1e-10, lifts.join(" "));
+    }
     // T1625: Open Settings searches VS Code's settings for VOLAR's own.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:volar.volar");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");

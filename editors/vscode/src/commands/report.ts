@@ -58,6 +58,8 @@ export interface RunEvent {
   readonly trimCl?: number;
   /** T1648: the run trimmed for level flight at this velocity. */
   readonly trimVelocity?: number;
+  /** T3895: the run trimmed for a pull-up with the lift at so many times the weight. */
+  readonly trimLoadFactor?: number;
   /** T3316: the center of gravity's x the run had instead of the run case's. */
   readonly trimCg?: number;
   /** T1648: the controls the run trimmed to zero moment. */
@@ -142,6 +144,8 @@ export interface RunOptions {
   readonly trimCl?: number;
   /** T1648: trim for level flight at this velocity (`volar trim --velocity`), not with `trimCl` or `modes`. */
   readonly trimVelocity?: number;
+  /** T3895: trim for a pull-up with the lift at so many times the weight (`volar trim --load-factor`), at `trimVelocity` or the run case's speed; not with `trimCl` or `modes`. */
+  readonly trimLoadFactor?: number;
   /** T3316: the center of gravity's x, in the .avl file's lengths (`volar trim --cg`), with or without the other targets. */
   readonly trimCg?: number;
   /** T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`, `--yaw-zero`), not with `modes`. */
@@ -215,9 +219,9 @@ export function ranWith(a: RunAnswer | null): string {
 
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
-  const { trimCl, trimVelocity, trimCg, zeroMoments } = e;
+  const { trimCl, trimVelocity, trimLoadFactor, trimCg, zeroMoments } = e;
   return {
-    ...runParams(e.uri, e.case, { trimCl, trimVelocity, trimCg, zeroMoments }),
+    ...runParams(e.uri, e.case, { trimCl, trimVelocity, trimLoadFactor, trimCg, zeroMoments }),
     derivatives: false,
     criticalMach: false,
     forces: true,
@@ -286,6 +290,7 @@ export function runParams(
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
+    ...(opts.trimLoadFactor !== undefined ? { trimLoadFactor: opts.trimLoadFactor } : {}),
     ...(opts.trimCg !== undefined ? { trimCg: opts.trimCg } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
     ...(casesOf === undefined ? {} : { casesOf }),
@@ -301,8 +306,12 @@ export function runDescription(opts: RunOptions): string {
   if (opts.trimCl !== undefined) {
     targets.push(`to CL ${opts.trimCl}`);
   }
-  if (opts.trimVelocity !== undefined) {
-    targets.push(`to level flight at V ${opts.trimVelocity}`);
+  if (opts.trimVelocity !== undefined || opts.trimLoadFactor !== undefined) {
+    // T3895: "to a pull-up at 2 g", at the run case's speed or another.
+    const n = opts.trimLoadFactor ?? 1;
+    const flight = n === 1 ? "level flight" : `a ${n > 1 ? "pull-up" : "push-over"} at ${n} g`;
+    const speed = opts.trimVelocity === undefined ? "" : `${n === 1 ? "" : ","} at V ${opts.trimVelocity}`;
+    targets.push(`to ${flight}${speed}`);
   }
   if (opts.trimCg !== undefined) {
     targets.push(`with the center of gravity at x ${opts.trimCg}`);
@@ -329,6 +338,11 @@ export const TRIM_KINDS = [
     label: "Velocity",
     description: "level flight: the CL from the run case's mass, gravity and density",
     target: "velocity",
+  },
+  {
+    label: "Load factor",
+    description: "a pull-up: the lift at so many times the weight, at the run case's speed",
+    target: "loadFactor",
   },
   { label: "The run case's own constraints", description: "", target: "own" },
   {
@@ -366,7 +380,8 @@ export function zeroMomentsOf(picked: readonly { key: "cm" | "roll" | "yaw"; con
  * T1648: Trim's third argument as run options: a CL, null for the run
  * case's own constraints, or the options themselves (only the trim's
  * targets are kept, and only those that are set, and T1673: `modes` when
- * true, for the trimmed case's modes, T3298: with `fresh`).
+ * true, for the trimmed case's modes, T3298: with `fresh`; T3895: not with
+ * a load factor, a pull-up being no steady flight).
  */
 export function trimOptions(t: number | null | RunOptions): RunOptions {
   if (t === null) {
@@ -376,13 +391,15 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     return { trimCl: t };
   }
   const zeroMoments = zeroMomentsParam(t.zeroMoments);
+  const modes = t.modes === true && t.trimLoadFactor === undefined;
   return {
     ...(t.trimCl !== undefined ? { trimCl: t.trimCl } : {}),
     ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
+    ...(t.trimLoadFactor !== undefined ? { trimLoadFactor: t.trimLoadFactor } : {}),
     ...(t.trimCg !== undefined ? { trimCg: t.trimCg } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
-    ...(t.modes === true ? { modes: true } : {}),
-    ...(t.modes === true && t.fresh === true ? { fresh: true } : {}),
+    ...(modes ? { modes: true } : {}),
+    ...(modes && t.fresh === true ? { fresh: true } : {}),
   };
 }
 
@@ -456,6 +473,15 @@ export function velocityTarget(text: string): { velocity: number } | { error: st
   return /^[+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(v) && v > 0
     ? { velocity: v }
     : { error: "a positive number, the velocity in the .mass file's units, such as 230" };
+}
+
+/** T3895: Trim's load factor as typed: a finite number, `2` or `2 g`, else the message to show. */
+export function loadFactorTarget(text: string): { loadFactor: number } | { error: string } {
+  const number = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*g?$/.exec(text.trim())?.[1];
+  const loadFactor = Number(number ?? NaN);
+  return Number.isFinite(loadFactor)
+    ? { loadFactor }
+    : { error: "a number, the lift over the weight, such as 2 (1 is level flight, below 1 a push-over)" };
 }
 
 /** T3318: the neutral point of a run (its x) and the chord Cref that a static margin is measured in. */
@@ -601,6 +627,20 @@ export function velocityWarning(
     ? undefined
     : `Velocity ${v} gives level-flight CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ` +
         `${level.velocity}), which ${note}`;
+}
+
+/** T3895: the same of Trim's load factor box: the CL at `n` times the weight, at the run case's speed. */
+export function loadFactorWarning(
+  level: { readonly CL: number; readonly velocity: number } | undefined,
+  last: RunAnswer | null | undefined,
+  n: number | undefined,
+): string | undefined {
+  const own = levelFlightCl(level, level?.velocity);
+  const cl = own === undefined || n === undefined ? undefined : n * own;
+  const note = highAlphaNote(last, cl);
+  return note === undefined || cl === undefined || level === undefined
+    ? undefined
+    : `${n} g needs CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ${level.velocity}), which ${note}`;
 }
 
 /** The lines the output channel shows for a run. */

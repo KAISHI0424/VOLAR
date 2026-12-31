@@ -418,7 +418,9 @@ velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 `--yaw-zero`, in that order); either one makes the run a `volar trim` as
-`trimCl` does. T3316: `"trimCg"`, a finite number, with or without the
+`trimCl` does. T3895: `"trimLoadFactor"`, a finite number (not with `trimCl`
+or `modes`), trims for a pull-up with the lift at that many times the weight,
+at `trimVelocity` or the run case's speed (`--load-factor N`). T3316: `"trimCg"`, a finite number, with or without the
 other targets, puts the center of gravity at that x in the `.avl` file's
 lengths (`--cg=X`), for the trim, the derivatives (`volar derivs --cg=X`)
 and all else the run is asked for. With a trim, `modes` runs `volar modes` with the same targets

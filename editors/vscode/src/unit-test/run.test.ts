@@ -13,6 +13,8 @@ import {
   highAlphaWarning,
   levelFlightCl,
   velocityWarning,
+  loadFactorTarget,
+  loadFactorWarning,
   type RunAnswer,
   runDescription,
   runParams,
@@ -93,6 +95,10 @@ test("volar/run parameters for a run's vortex forces", () => {
   });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimVelocity: 90 }), { ...same, trimVelocity: 90 });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimCg: 0 }), { ...same, trimCg: 0 });
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimLoadFactor: 0 }), {
+    ...same,
+    trimLoadFactor: 0,
+  });
   // T3002: with the section polars when the run on show had them.
   const ran = (result: unknown) => ({ schema: 1, ok: true, result, error: null, stale: false });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ polars: "test.polars" }) }), {
@@ -372,6 +378,67 @@ test("Trim's velocity, third argument and progress text", () => {
   assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
 });
 
+// T3895: a pull-up with the lift at so many times the weight.
+test("Trim's load factor: what may be typed, the request, its words and its warning", () => {
+  for (const [text, loadFactor] of [
+    ["2", 2],
+    [" 2.5 g ", 2.5],
+    ["+.5g", 0.5],
+    ["-1", -1],
+    ["1e1", 10],
+    ["0", 0],
+  ] as const) {
+    assert.deepStrictEqual(loadFactorTarget(text), { loadFactor }, text);
+  }
+  const error = { error: "a number, the lift over the weight, such as 2 (1 is level flight, below 1 a push-over)" };
+  for (const bad of ["", " ", "g", "2 G's", "2 kg", "1,5", "0x10", "Infinity", "1e999", "NaN", "2 3"]) {
+    assert.deepStrictEqual(loadFactorTarget(bad), error, bad);
+  }
+  const u = "file:///a.avl";
+  assert.strictEqual(runParams(u, 1, { trimLoadFactor: 0 }).trimLoadFactor, 0);
+  assert.ok(!("trimLoadFactor" in runParams(u, 1, { trimVelocity: 30 })));
+  // A re-run and a comparison trim again; no modes, a pull-up being no steady flight.
+  for (const f of [trimOptions, compareOptions, optionsOf]) {
+    assert.deepStrictEqual(f({ trimLoadFactor: 2, trimVelocity: 30, modes: true, fresh: true }), {
+      trimVelocity: 30,
+      trimLoadFactor: 2,
+    });
+  }
+  assert.deepStrictEqual(trimmedRun({ trimLoadFactor: 2 }, { convergence: true }), {
+    trimLoadFactor: 2,
+    convergence: true,
+  });
+  for (const [opts, words] of [
+    [{ trimLoadFactor: 2 }, "trimming to a pull-up at 2 g"],
+    [{ trimLoadFactor: 0.5 }, "trimming to a push-over at 0.5 g"],
+    [{ trimLoadFactor: 1 }, "trimming to level flight"],
+    [{ trimLoadFactor: 1, trimVelocity: 30 }, "trimming to level flight at V 30"],
+    [
+      { trimLoadFactor: 2.5, trimVelocity: 30, trimCg: 0.6, zeroMoments: { cm: ["elevator"] } },
+      "trimming to a pull-up at 2.5 g, at V 30, with the center of gravity at x 0.6, elevator to Cm = 0",
+    ],
+  ] as const) {
+    assert.strictEqual(runDescription(opts), words);
+  }
+  assert.deepStrictEqual(
+    TRIM_KINDS.map((k) => k.target),
+    ["cl", "velocity", "loadFactor", "own", "cg"],
+  );
+  const file = path.join(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+  const bd = JSON.parse(fs.readFileSync(file, "utf8")) as RunAnswer;
+  const level = { CL: 0.7, velocity: 5.64806 };
+  assert.strictEqual(
+    loadFactorWarning(level, bd, 4),
+    "4 g needs CL 2.800 (from the case's CL 0.7 at velocity 5.64806), which needs alpha near 24.0 deg (from the " +
+      "last run: CL 0.700 at alpha 2.78 deg, CLa 5.675 per radian); past about 20 deg AVL's linear model is " +
+      "unreliable and the trim may not converge",
+  );
+  assert.strictEqual(loadFactorWarning(level, bd, 2), undefined);
+  assert.strictEqual(loadFactorWarning(level, undefined, 4), undefined);
+  assert.strictEqual(loadFactorWarning(undefined, bd, 4), undefined);
+  assert.strictEqual(loadFactorWarning({ CL: 0.7, velocity: 0 }, bd, 4), undefined);
+});
+
 // T3318: or a static margin, from the neutral point of the case's last run.
 test("Trim's center of gravity as a static margin", () => {
   const file = path.join(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "b737.json");
@@ -425,6 +492,7 @@ test("Trim's center of gravity", () => {
     [
       ["Lift coefficient", "cl"],
       ["Velocity", "velocity"],
+      ["Load factor", "loadFactor"],
       ["The run case's own constraints", "own"],
       ["Center of gravity", "cg"],
     ],

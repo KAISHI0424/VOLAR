@@ -1940,6 +1940,7 @@ test("a trimmed run's heading names its targets", () => {
     [{ zeroMoments: { cm: [] } }, h],
     [{ trimCl: 0.5 }, `${h} (trimmed to CL 0.5)`],
     [{ trimVelocity: 7, modes: true }, `${h} (trimmed to level flight at V 7)`],
+    [{ trimLoadFactor: 2 }, `${h} (trimmed to a pull-up at 2 g)`],
     [
       { trimCl: -0.25, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } },
       `${h} (trimmed to CL -0.25, elevator to Cm = 0, rudder to Cn = 0)`,

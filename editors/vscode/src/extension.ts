@@ -891,6 +891,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
         shear: last.shear,
         trimCl: last.trimCl,
         trimVelocity: last.trimVelocity,
+        trimLoadFactor: last.trimLoadFactor,
         trimCg: last.trimCg,
         zeroMoments: last.zeroMoments,
       });

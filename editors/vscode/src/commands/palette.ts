@@ -71,6 +71,8 @@ import {
   highAlphaWarning,
   velocityWarning,
   velocityTarget,
+  loadFactorTarget,
+  loadFactorWarning,
   marginReference,
   placeTarget,
   TRIM_MODES_ITEMS,
@@ -787,6 +789,28 @@ export function registerCommands(
       }
       const r = velocityTarget(typed);
       lift = "velocity" in r ? { trimVelocity: r.velocity } : {};
+    } else if (kind.target === "loadFactor") {
+      // T3895: the lift at so many times the weight, at the case's speed.
+      const level = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.level;
+      const typed = await vscode.window.showInputBox({
+        title: `VOLAR: Trim case ${n}`,
+        prompt: "Trim for a pull-up from level flight with the lift at this many times the weight (2: a 2 g pull-up)",
+        validateInput: (t) => {
+          const r = loadFactorTarget(t);
+          if ("error" in r) {
+            return r.error;
+          }
+          const warning = loadFactorWarning(level, runner.lastAnswer(uri, n), r.loadFactor);
+          return warning === undefined
+            ? undefined
+            : { message: warning, severity: vscode.InputBoxValidationSeverity.Warning };
+        },
+      });
+      if (typed === undefined) {
+        return undefined;
+      }
+      const r = loadFactorTarget(typed);
+      lift = "loadFactor" in r ? { trimLoadFactor: r.loadFactor } : {};
     } else if (kind.target === "cg") {
       // T3318: a static margin counts from the last run's neutral point.
       const cref = (await modelOf(uri))?.header?.cref;
@@ -828,6 +852,10 @@ export function registerCommands(
       const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
       opts = zeroMoments === undefined ? lift : { ...lift, zeroMoments };
     }
+    // T3895: a pull-up is no steady flight, so it has no modes to ask for.
+    if (opts.trimLoadFactor !== undefined) {
+      return opts;
+    }
     // T1673: the trimmed case's modes too (volar modes at the same targets).
     const shown = await vscode.window.showQuickPick(
       TRIM_MODES_ITEMS.map((k) => ({ ...k })),
@@ -861,8 +889,8 @@ export function registerCommands(
     // run case's own constraints, then any controls to drive to zero Cm, Cl
     // or Cn, and (T1673) whether to add the trimmed modes. A third argument
     // skips the questions: a CL, null for the run case's own constraints,
-    // or the run options themselves ({trimCl, trimVelocity, zeroMoments,
-    // modes}).
+    // or the run options themselves ({trimCl, trimVelocity, trimLoadFactor,
+    // trimCg, zeroMoments, modes}).
     vscode.commands.registerCommand(COMMANDS.trim, (arg?: unknown, n?: number, targets?: number | null | RunOptions) =>
       // T1821: during Run All Cases, in its turn, as Run Case.
       inTurn(
@@ -993,7 +1021,9 @@ export function registerCommands(
           : typeof node === "object" && "commandCase" in node && node.commandCase !== undefined
             ? { uri: tree?.document, n: node.commandCase }
             : { uri: arg, n };
-      const opts: RunOptions = { ...trimOptions(last ?? {}), modes: true };
+      // T3895: a pull-up has no modes: the case's own then.
+      const trimmed = last === undefined || last.trimLoadFactor !== undefined ? {} : trimOptions(last);
+      const opts: RunOptions = { ...trimmed, modes: true };
       return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve(opts), trimRun);
     }),
     // T2671: the case run with AVL's VM curves; the results panel then

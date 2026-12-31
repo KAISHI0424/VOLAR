@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimLoadFactor is a finite number, not with trimCl or modes; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -1423,6 +1423,12 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
             };
+            // T3895: `trimLoadFactor`, a finite number, trims for a pull-up
+            // with the lift at that many times the weight.
+            let trim_load_factor = match r.params.get("trimLoadFactor") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
+            };
             // T3316: `trimCg`, a finite number, puts the center of gravity
             // at that x.
             let trim_cg = match r.params.get("trimCg") {
@@ -1509,6 +1515,7 @@ impl Server {
                 Some(pressures),
                 Some(trim_cl),
                 Some(trim_velocity),
+                Some(trim_load_factor),
                 Some(trim_cg),
                 Some(zero_moments),
                 Some(levels),
@@ -1535,6 +1542,7 @@ impl Server {
                 pressures,
                 trim_cl,
                 trim_velocity,
+                trim_load_factor,
                 trim_cg,
                 zero_moments,
                 levels,
@@ -1564,6 +1572,7 @@ impl Server {
                 forces,
                 trim_cl,
                 trim_velocity,
+                trim_load_factor,
                 trim_cg,
                 zero_moments,
                 levels,
@@ -1584,7 +1593,8 @@ impl Server {
                 run_file: None,
                 mass_file: None,
             };
-            if trim_cl.is_some() && trim_velocity.is_some()
+            if trim_cl.is_some() && (trim_velocity.is_some() || trim_load_factor.is_some())
+                || trim_load_factor.is_some() && modes
                 || (forces || downwash || pressures) && !elements
                 || (opts.eig.is_some() || fresh) && !modes
                 || technology_factor.is_some() && !critical_mach
