@@ -90,14 +90,19 @@
           "type": "string"
         },
         "value": {
-          "description": "Its value in the file; 0 for one that no line gives",
+          "description": "Its value in the file; 0 for one that no line gives (given is then false)",
           "$ref": "#/$defs/float"
+        },
+        "given": {
+          "description": "Whether a line of the file gives it (T3839)",
+          "type": "boolean"
         }
       },
       "required": [
         "name",
         "unit",
-        "value"
+        "value",
+        "given"
       ],
       "additionalProperties": false
     },

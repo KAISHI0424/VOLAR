@@ -813,7 +813,9 @@ fn the_files_descriptions_hold() {
     let parameters = case["parameters"].as_array().unwrap();
     assert_eq!(parameters.len(), 30);
     assert!(
-        parameters.iter().all(|p| f(&p["value"]) == 0.0),
+        parameters
+            .iter()
+            .all(|p| f(&p["value"]) == 0.0 && p["given"] == false),
         "{parameters:?}"
     );
     std::fs::remove_dir_all(dir).unwrap();

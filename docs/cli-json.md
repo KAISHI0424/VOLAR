@@ -284,7 +284,7 @@ strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
 For `b737.run`, shortened (`...`) to its first variable and parameter:
 
 ```text
-{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
+{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"given":true,"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -305,7 +305,9 @@ Each case is `{"number", "title", "variables", "parameters", "trim"}`:
   the constraint that drives it and the constraint's value; both `null`
   when no line set the variable's constraint;
 - `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
-  "value"}` (the unit as the text output prints it, `""` for none).
+  "value", "given"}` (the unit as the text output prints it, `""` for none;
+  T3839: `given` is false for one that no line of the file gives, whose value
+  is then 0, as AVL has it).
 - `trim` (T909): the variables a constraint other than their own value
   drives, in the order of `variables`; the case then needs trim (EXEC),
   as `volar solve` does it. Empty for a case `volar solve` solves directly.
