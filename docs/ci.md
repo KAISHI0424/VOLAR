@@ -126,6 +126,43 @@ most of its 288 programs have one long test, so with cargo, one program after
 the other, the processors waited. The same 1778 tests take 9 minutes, not 20.
 Python's tests, which followed `cli`, now run beside it.
 
+## What the extension's package weighs
+
+`scripts/check-vsix.mjs` refuses a `.vsix` whose files, the two programs left
+out, weigh over a tenth more than a number written in it, so that no picture or
+page is packed by mistake (T3149). `node scripts/bundle.mjs --sizes` in
+editors/vscode, after `npm run compile`, prints what they are (T3741; 1 KB is
+1000 bytes). On December 31, 2026:
+
+| Part | KB | KB in the .vsix |
+| --- | ---: | ---: |
+| `dist/extension.js` | 1412 | 263 |
+| - vscode-languageclient | 510 | |
+| - the extension's own code | 451 | |
+| - vscode-jsonrpc | 136 | |
+| - vscode-languageserver-protocol | 108 | |
+| - minimatch | 73 | |
+| - vscode-languageserver-types | 65 | |
+| - semver | 46 | |
+| - vscode-languageserver-textdocument | 10 | |
+| `media/`, the pages' scripts | 682 | 225 |
+| three.js, what the 3D view uses of it | 546 | 136 |
+| the schemas of the programs' JSON | 409 | 75 |
+| README, package.json and the licences | 159 | 49 |
+| `syntaxes/` | 8 | 2 |
+
+That is 751 KB in all, 47 more than on December 28: the extension's own code
+grew by 44 KB in the bundle, and the pages' scripts and the README with what
+was added. The programs beside it, `volar` and `volar-lsp`, are 25,000 KB before
+they are packed.
+
+Nothing here is without a use. The language client makes an object of each of
+its features when it starts, and minimatch, which volar-lsp's files never need,
+would have to be replaced by a stand-in (T3486). Without its line breaks and
+comments the bundle would be 49 KB smaller and the pages' scripts 84 KB, 1.5 %
+of what a user downloads; they stay as they are, so that an error that
+a user reports has the line it came from.
+
 ## Jobs that ended on the network
 
 Of the last 1000 finished workflow runs on December 29, 2026 (back to December

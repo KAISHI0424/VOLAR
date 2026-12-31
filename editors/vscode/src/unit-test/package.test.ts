@@ -64,6 +64,34 @@ test("the bundle needs VS Code and Node.js alone, and has its packages' licences
   }
 });
 
+test("T3741: docs/ci.md says what the package's files weigh, to a tenth", () => {
+  const script = path.join(ROOT, "scripts", "bundle.mjs");
+  const r = spawnSync(process.execPath, [script, "--sizes"], { encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const rows = (text: string) =>
+    text
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("| "))
+      .map((line) => line.split("|").slice(1, -1))
+      .map((cells) => cells.map((cell) => cell.trim()));
+  const page = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "ci.md"), "utf8");
+  const section = page.split("## What the extension's package weighs")[1].split("\n## ")[0];
+  const [now, said] = [rows(r.stdout), rows(section)];
+  const parts = (table: string[][]) => table.map(([part]) => part).sort();
+  assert.deepStrictEqual(parts(said), parts(now));
+  assert.ok(now.length >= 12, String(now.length));
+  for (const [part, ...sizes] of now.slice(2)) {
+    const row = said.find(([name]) => name === part) ?? [];
+    sizes.forEach((size, k) => {
+      const [is, was] = [Number(size), Number(row[k + 1])];
+      assert.ok(size === row[k + 1] || Math.abs(is - was) <= Math.max(3, 0.1 * is), `${part}: ${was}, now ${is}`);
+    });
+  }
+  // The files' packed sizes add up to the limit's number, but for the zip's own two.
+  const packed = now.slice(2).reduce((sum, [, , size]) => sum + Number(size), 0);
+  assert.ok(Math.abs(packed - 751) <= 75, String(packed));
+});
+
 /** A zip file's list of `files` alone, all that check-vsix.mjs reads: each name with a size. */
 function zipList(files: Readonly<Record<string, number>>): Buffer {
   const entries = Object.entries(files).map(([name, size]) => {
@@ -109,7 +137,7 @@ test("check-vsix.mjs refuses a package that lacks a file or has one too many", (
     "",
   ]);
   // T3149: the programs may grow; the rest by a tenth.
-  const most = Math.floor(1.1 * 704_760) - 81;
+  const most = Math.floor(1.1 * 751_437) - 81;
   const grown = (n: number) => ({ ...good, "extension/server/volar": 9e7, "extension/media/a.png": n });
   assert.strictEqual(check(grown(most), "volar")[0], 0);
   for (const n of [most + 1, 1.9e6]) {
@@ -117,7 +145,7 @@ test("check-vsix.mjs refuses a package that lacks a file or has one too many", (
       1,
       "",
       `a.vsix: ${n + 81} bytes without the programs, the largest media/a.png ${n}, extension.vsixmanifest 9, ` +
-        "[Content_Types].xml 9, package.json 9, dist/extension.js 9; that is over a tenth more than the 704760 " +
+        "[Content_Types].xml 9, package.json 9, dist/extension.js 9; that is over a tenth more than the 751437 " +
         "in check-vsix.mjs\n",
     ]);
   }
