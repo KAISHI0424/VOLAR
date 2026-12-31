@@ -440,6 +440,38 @@ fn both_planes_add_the_right_trefftz_slopes() {
     }
 }
 
+/// T3786: testdes's derivatives by its design variables, as the panel reads
+/// them, are crates/volar-lsp/tests/run/testdes-designs.json.
+#[test]
+fn design_derivatives_are_the_panel_fixture() {
+    let (mut s, uri) = server_with("testdes");
+    let got = run_with_derivatives(&mut s, &uri, 1);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &Value::Null));
+    let case = &got["derivatives"]["cases"][0];
+    assert_eq!(case["designs"].as_array().unwrap().len(), 5);
+    let mut kept = json!({});
+    for key in [
+        "controls",
+        "designs",
+        "derivatives",
+        "neutral_point",
+        "spiral",
+    ] {
+        kept[key] = case[key].clone();
+    }
+    let got = json!({"derivatives": {"cases": [kept]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/testdes-designs.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "testdes designs"),
+    }
+}
+
 /// T138: vanilla case 1's strip lift coefficients for the 3D panel's
 /// colour test (crates/volar-lsp/tests/run/vanilla-strips.json): each
 /// surface's name and per strip `cl`, `cl_norm` and `c_cl`, as `volar solve

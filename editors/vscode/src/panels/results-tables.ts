@@ -235,8 +235,12 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/** T3786: the title of the table of what each design variable changes. */
+export const DESIGN_DERIVATIVES = "Design variable derivatives (ST, per unit)";
+
 /**
- * The rows of the control derivatives table. T3778: with both symmetry planes
+ * The rows of the control derivatives table, or (T3786) of the design
+ * variables' one. T3778: with both symmetry planes
  * on, AVL lists wrong slopes of `CDff` and `e`; `own` are the right ones
  * (`volar derivs --trefftz-slopes`), a caption says so and each row's hover has
  * what AVL lists.
@@ -256,7 +260,7 @@ function controlRows(
     : {
         rows,
         caption:
-          "CDff and e: the slopes as the two change with a control. With both symmetry planes on AVL's listing has " +
+          "CDff and e: the slopes as the two really change. With both symmetry planes on AVL's listing has " +
           "others, which a hover on a row shows (docs/ground-effect.md).",
         notes: controls.map((k) => `AVL lists CDff ${num(k.CDff, 6)} and e ${num(k.e, 6)}`),
       };
@@ -1579,6 +1583,14 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         title: "Control derivatives (ST, per degree)",
         columns: ["", ...CONTROL_COLUMNS],
         ...controlRows(controls, obj(d.trefftz_slopes).controls, num),
+      });
+    }
+    const designs = Array.isArray(d.designs) ? (d.designs as Json[]) : [];
+    if (designs.length > 0) {
+      tables.push({
+        title: DESIGN_DERIVATIVES,
+        columns: ["", ...CONTROL_COLUMNS],
+        ...controlRows(designs, obj(d.trefftz_slopes).designs, num),
       });
     }
     tables.push({

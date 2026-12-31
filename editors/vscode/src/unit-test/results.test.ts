@@ -1285,6 +1285,47 @@ test("T3778: the control derivatives have the right slopes of CDff and e, AVL's 
   assert.deepStrictEqual(rest(t.rows), rest(plain?.rows));
 });
 
+// T3786: testdes has five design variables and no control.
+test("T3786: the design variables' derivatives have a table of their own", () => {
+  type Slope = { name: string; CDff: number; e: number };
+  type Case = { controls: unknown[]; designs: Record<string, number>[]; trefftz_slopes?: { designs: Slope[] } };
+  const answer = load("testdes-designs") as unknown as { derivatives: { cases: Case[] } };
+  const titles = (a: unknown) => resultTables(a as RunAnswer, 1).tables.map((t) => t.title);
+  assert.ok(!titles(answer).includes("Control derivatives (ST, per degree)"));
+  const table = (a: unknown) =>
+    resultTables(a as RunAnswer, 1).tables.find((t) => t.title === "Design variable derivatives (ST, per unit)");
+  const t = table(answer);
+  assert.ok(t);
+  assert.deepStrictEqual(t.columns, ["", "CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"]);
+  const { designs } = answer.derivatives.cases[0];
+  assert.deepStrictEqual(
+    t.rows,
+    designs.map((k) => [k.name, ...t.columns.slice(1).map((c) => k[c].toFixed(6).replace(/^-(0\.0+)$/, "$1"))]),
+  );
+  assert.deepStrictEqual(
+    t.rows.map((r) => [r[0], r[1], r[5]]),
+    [
+      ["Des1", "0.023094", "-0.009125"],
+      ["Des2", "0.033186", "-0.020723"],
+      ["Des3", "0.014984", "-0.013971"],
+      ["Des4", "0.004279", "-0.004645"],
+      ["Des5", "0.000516", "-0.000585"],
+    ],
+  );
+  assert.deepStrictEqual([t.caption, t.notes], [undefined, undefined]);
+  // With both symmetry planes on the right slopes of CDff and e, as the controls'.
+  const both = structuredClone(answer);
+  both.derivatives.cases[0].trefftz_slopes = {
+    designs: designs.map((k, i) => ({ name: String(k.name), CDff: i / 1000, e: -i })),
+  };
+  const right = table(both);
+  assert.deepStrictEqual(right?.rows[2].slice(-2), ["0.002000", "-2.000000"]);
+  assert.strictEqual(right.notes?.length, 5);
+  assert.match(right.caption ?? "", /^CDff and e: /);
+  // A model without design variables has no such table.
+  assert.ok(!titles(load("b737")).includes("Design variable derivatives (ST, per unit)"));
+});
+
 // T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
 test("T3781: the textbook's formulas of the modes, a pair once", () => {
   type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };

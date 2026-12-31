@@ -311,9 +311,10 @@ keeps all of these together:
 - Click one to solve it with the `volar` program (from `VOLAR_CLI`, beside
   `volar-lsp`, or on `PATH`): the VOLAR Results panel opens beside the editor
   with the reference values, flight state, deflections and totals as AVL's
-  FT listing prints them and the stability and control derivatives as its ST
-  listing does. Derivatives by surface says what each surface and body adds to
-  the main ones: how much of the fin's work the fuselage takes, for example.
+  FT listing prints them and the stability, control and design variable
+  derivatives as its ST listing does. Derivatives by surface says what each
+  surface and body adds to the main ones: how much of the fin's work the
+  fuselage takes, for example.
   Where `CLtot` is more than 1 % off `CLff`, hover either for why.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
