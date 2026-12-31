@@ -1148,7 +1148,8 @@ The line under each field while it has no note (T1981):
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
   velocity for level flight, or the run case's own constraints, which it can
-  fly with the center of gravity at another place), then which
+  fly with the center of gravity at another place: an x, or a static margin such as
+  `10 %`, counted from the neutral point of the case's last run), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes, and shows the trimmed answer, its derivatives and (when asked) its
   modes table in the results panel, whose heading names the targets ("...

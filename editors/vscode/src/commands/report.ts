@@ -458,13 +458,54 @@ export function velocityTarget(text: string): { velocity: number } | { error: st
     : { error: "a positive number, the velocity in the .mass file's units, such as 230" };
 }
 
-/** T3316: Trim's center of gravity as typed: a finite number, else the message to show. */
-export function placeTarget(text: string): { cg: number } | { error: string } {
+/** T3318: the neutral point of a run (its x) and the chord Cref that a static margin is measured in. */
+export interface MarginReference {
+  readonly neutralPoint: number;
+  readonly cref: number;
+}
+
+/** T3318: that of a case's last answer, with the model's Cref (0 or less in the file counts as 1, as in AVL); undefined where the case has no neutral point. */
+export function marginReference(
+  last: RunAnswer | null | undefined,
+  cref: number | undefined,
+): MarginReference | undefined {
+  const cases = (last?.derivatives as { cases?: { neutral_point?: unknown }[] } | null | undefined)?.cases;
+  const neutralPoint = cases?.[0]?.neutral_point;
+  return typeof neutralPoint === "number" && cref !== undefined
+    ? { neutralPoint, cref: cref > 0 ? cref : 1 }
+    : undefined;
+}
+
+/**
+ * T3316: Trim's center of gravity as typed: a finite number, else the message
+ * to show. T3318: or a static margin, `10 %`: the place that far ahead of the
+ * neutral point `reference`, with six digits, and a `note` that says so.
+ */
+export function placeTarget(
+  text: string,
+  reference?: MarginReference,
+): { cg: number; note?: string } | { error: string } {
   const t = text.trim();
-  const x = Number(t);
-  return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(x)
-    ? { cg: x }
-    : { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5" };
+  const share = t.endsWith("%");
+  const number = share ? t.slice(0, -1).trimEnd() : t;
+  const x = Number(number);
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(number) || !Number.isFinite(x)) {
+    return { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5, or a static margin, such as 10 %" }; // prettier-ignore
+  }
+  if (!share) {
+    return { cg: x };
+  }
+  if (reference === undefined) {
+    return { error: "a static margin is measured from the neutral point of this case's last run: run the case first" };
+  }
+  const { neutralPoint, cref } = reference;
+  const six = (v: number) => Number(v.toPrecision(6));
+  const cg = six(neutralPoint - (x / 100) * cref);
+  const way = x < 0 ? "behind" : "ahead of";
+  return {
+    cg,
+    note: `x ${cg}: ${Math.abs(x)} % of Cref ${six(cref)} ${way} the last run's neutral point, x ${six(neutralPoint)}`,
+  };
 }
 
 /**
