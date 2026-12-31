@@ -1969,7 +1969,8 @@ pub enum Command {
     ///
     /// A row prints - for a mode with no eigenvalue in it (next to zero, where
     /// AVL's MODE leaves it out); --json writes null there. Where a complex
-    /// pair splits, its two columns go on with the two real modes
+    /// pair splits, its two columns go on with the two real modes,
+    /// the larger where the imaginary part was positive
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
     #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "cg", "feedback"]).required(true)))]
     Locus {

@@ -8,7 +8,7 @@ volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigen
 .SH DESCRIPTION
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper\*(Aqs gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
-A row prints \- for a mode with no eigenvalue in it (next to zero, where AVL\*(Aqs MODE leaves it out); \-\-json writes null there. Where a complex pair splits, its two columns go on with the two real modes
+A row prints \- for a mode with no eigenvalue in it (next to zero, where AVL\*(Aqs MODE leaves it out); \-\-json writes null there. Where a complex pair splits, its two columns go on with the two real modes, the larger where the imaginary part was positive
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N>\fR [default: 1]

@@ -2723,7 +2723,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `velocity`, `mass`, `X_cg` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (one next to zero, which AVL's MODE leaves
-/// out), and a complex pair that splits goes on as two real modes in its two columns; `names` has a list per row with each column's mode as
+/// out), and a complex pair that splits goes on as two real modes in its two columns, the larger where the imaginary part was positive, as `volar.track_modes` has them; `names` has a list per row with each column's mode as
 /// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias

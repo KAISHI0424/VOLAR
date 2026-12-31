@@ -3934,6 +3934,29 @@ def test_locus_equals_the_cli(sample):
         assert same_locus(light, path, "--mass=0.1:10:20") > 0
 
 
+@pytest.mark.parametrize("sample, first, last, n", [("plane", 0.0, 0.6, 13), ("vanilla", 0.4, 1.0, 13), ("b737", 60.0, 74.0, 15)])
+def test_locus_columns_are_the_tracks(sample, first, last, n):
+    """T3765: over a split and a meeting too, `volar.locus`'s columns are
+    `volar.track_modes`' tracks, which start in the order of the modes."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    places = [first + (last - first) * k / (n - 1) for k in range(n)]
+    columns = volar.locus(path, cg=places)["eigenvalues"]
+    answers = [volar.modes(path, 1, cg=x) for x in places]
+    roots = np.array([[complex(m["re"], m["im"]) for m in a["modes"]] for a in answers])
+    order = volar.track_modes(answers)
+    tracks = np.array([[row[k] for k in kept] for row, kept in zip(roots, order)])
+    assert columns.shape == tracks.shape == (n, 8)
+    # Each column's track by the first row.
+    of = [int(np.abs(tracks[0] - x).argmin()) for x in columns[0]]
+    assert sorted(of) == list(range(8))
+    off = np.abs(columns - tracks[:, of]) / np.abs(roots).max()
+    assert off.max() <= 1e-9, (sample, np.unravel_index(off.argmax(), off.shape))
+    oscillates = (columns.imag > 0).sum(axis=1)
+    assert len(set(oscillates.tolist())) > 1, sample
+
+
 @pytest.mark.parametrize(
     "sample, control, state, gains, kwargs, args",
     [

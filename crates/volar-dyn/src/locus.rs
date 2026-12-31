@@ -16,7 +16,8 @@ use volar_math::Portable;
 /// One row of a root-locus table: the swept value and the eigenvalues,
 /// one column per mode (`None` where a mode has no eigenvalue in this
 /// row: `ETOL` dropped one next to zero). A complex pair that splits goes on
-/// as two real modes in its two columns.
+/// as two real modes in its two columns, the larger in that of the positive
+/// frequency.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocusRow {
@@ -501,7 +502,9 @@ fn followed(
 /// new columns. Two things keep the modes together over a wide step (T3327):
 /// where the halves of an oscillation would part, whole oscillations are
 /// placed first ([`whole_pairs_first`]), and real roots keep their names
-/// ([`reals_by_name`]).
+/// ([`reals_by_name`]). Where an oscillation parts into two real roots, or two
+/// real ones meet, the larger goes with the positive frequency
+/// ([`larger_with_upper`]).
 fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
     let width = prev.eigenvalues.len();
     let named = |c: usize| Some((c, prev.eigenvalues[c]?, prev.infos[c]));
@@ -515,6 +518,7 @@ fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
     }
     let theirs: Vec<Named> = before.iter().map(|b| (b.1, b.2)).collect();
     reals_by_name(found, &theirs, &mut places);
+    larger_with_upper(&values, &known, &mut places);
     let mut row = vec![None; width];
     for &(i, j) in &places {
         row[before[j].0] = Some(found[i]);
@@ -589,6 +593,33 @@ fn reals_by_name(found: &[Named], known: &[Named], places: &mut [(usize, usize)]
     let (is, js) = (ordered(found, &new), ordered(known, &old));
     for (k, (i, j)) in ks.into_iter().zip(is.into_iter().zip(js)) {
         places[k] = (i, j);
+    }
+}
+
+/// Where the columns of an oscillation go on as two real roots, puts the larger
+/// into the column of the half with the positive frequency, and where two real
+/// roots become an oscillation, that half into the column of the larger. Nearest
+/// values can't tell, since both halves are as near to either root. The rule of
+/// [`crate::eigen::track_modes`] (T3765).
+fn larger_with_upper(values: &[Eigenvalue], known: &[Eigenvalue], places: &mut [(usize, usize)]) {
+    let real = |e: &Eigenvalue| e.im == 0.0;
+    for (up, down) in oscillations(known) {
+        let at = |j: usize| places.iter().position(|p| p.1 == j);
+        if let (Some(x), Some(y)) = (at(up), at(down)) {
+            let (a, b) = (places[x].0, places[y].0);
+            if real(&values[a]) && real(&values[b]) && values[a].re < values[b].re {
+                (places[x].0, places[y].0) = (b, a);
+            }
+        }
+    }
+    for (up, down) in oscillations(values) {
+        let at = |i: usize| places.iter().position(|p| p.0 == i);
+        if let (Some(x), Some(y)) = (at(up), at(down)) {
+            let (a, b) = (places[x].1, places[y].1);
+            if real(&known[a]) && real(&known[b]) && known[a].re < known[b].re {
+                (places[x].1, places[y].1) = (b, a);
+            }
+        }
     }
 }
 
