@@ -109,10 +109,10 @@ plane.run:1: warning: run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0` to t
 A case that gives a mass or an inertia is meant for `volar modes`, so `volar check` also names what else the modes need and no line gives:
 
 ```text
-plane.run:1: note: run case 1 has a mass or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there
+plane.run:1: note: run case 1 has a mass or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there; plane.mass gives density, which AVL's `MSET 0` writes into the run cases
 ```
 
-With a `.mass` file beside the model, AVL's `MSET 0` gives every case the mass, inertias, density and gravity of that file, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
+The last part is there when the `.mass` file beside the model gives any of the missing ones. AVL's `MSET 0` puts the mass, inertias, density and gravity of that file into every case, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
 
 A mass file that was edited after the run file was saved changes nothing by itself. When no case of the run file has the mass file's mass and moments of inertia (to 0.1 percent), `volar check` and the editor say so. AVL's own supra sample is one, 8 percent lighter than its mass file:
 

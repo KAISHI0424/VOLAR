@@ -2947,7 +2947,8 @@ fn what_the_modes_lack_is_marked() {
         assert_eq!(
             d[0].message,
             "run case 2 has a mass or an inertia, but no density line, which `volar modes` needs \
-             too; AVL 3.52 takes 0 there"
+             too; AVL 3.52 takes 0 there; bd.mass gives density, which AVL's `MSET 0` writes into \
+             the run cases"
         );
     }
 }
@@ -3110,10 +3111,21 @@ fn what_the_mass_file_cannot_give() {
     let t = " Run case  1:  a\n\n mass      =   2.00000\n Ixx       =   1.00000\n\n \
              Run case  2:  b\n\n velocity  =   30.0000\n Ixx       =   1.00000\n Iyy       =   1.00000\n \
              Izz       =   1.00000\n mass      =   1.00000\n density   =   1.00000\n";
-    // No mass file, and one without a mass.
+    // No mass file, one that gives none of these (AVL's defaults of 1 for g
+    // and rho are no values of it), and one without a mass.
+    assert!(fix(t, 0).is_none());
+    std::fs::write(dir.join("m.mass"), "Lunit = 1 m\n").unwrap();
     assert!(fix(t, 0).is_none());
     std::fs::write(dir.join("m.mass"), "Lunit = 1 m\ng = 9.81\nrho = 1.225\n").unwrap();
-    assert!(fix(t, 0).is_none());
+    assert_eq!(
+        inserted(t, fix(t, 0).unwrap()).1,
+        "Add density and grav.acc. from m.mass"
+    );
+    std::fs::write(dir.join("m.mass"), "1 0 0 0 1 1 1\n").unwrap();
+    assert_eq!(
+        inserted(t, fix(t, 0).unwrap()).1,
+        "Add Iyy and Izz from m.mass"
+    );
     let mass = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\ng = 9.81\nrho = 1.225\n3 0 0 0 0.5 0.25 0.75 0 0.125\n";
     std::fs::write(dir.join("m.mass"), mass).unwrap();
     // The speed stays missing; a product of inertia comes with a moment.

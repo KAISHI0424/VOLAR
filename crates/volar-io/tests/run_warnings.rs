@@ -528,7 +528,7 @@ fn lacking(bytes: &[u8]) -> Vec<(usize, usize, String)> {
     let report = read_run_bytes(bytes, &names, &mut RunTables::zeroed(0));
     not_for_modes(bytes, &names, &report)
         .into_iter()
-        .map(|c| (c.line, c.case, c.message()))
+        .map(|c| (c.line, c.case, c.message(None)))
         .collect()
 }
 
@@ -619,6 +619,64 @@ fn a_case_with_a_mass_needs_the_rest_for_its_modes() {
     for bad in [" Mach = abc\n", " Mach =\n"] {
         latin1.extend_from_slice(bad.as_bytes());
         assert_eq!(lacking(&latin1), [], "{bad}");
+    }
+}
+
+/// T3854: the note also names what the `.mass` file gives of them: for every
+/// set of missing lines, and for files that give only a part.
+#[test]
+fn the_note_says_what_the_mass_file_gives() {
+    let all = [
+        "velocity",
+        "density",
+        "grav.acc.",
+        "mass",
+        "Ixx",
+        "Iyy",
+        "Izz",
+    ];
+    let row = "2 0 0 0 0.5 0.25 0.75\n";
+    let files = [
+        (format!("g = 9.81\nrho = 1.2\n{row}"), &all[1..]),
+        (row.to_string(), &all[3..]),
+        (
+            format!("rho = 1\n{row}"),
+            &["density", "mass", "Ixx", "Iyy", "Izz"][..],
+        ),
+        ("g = 32\n".to_string(), &["grav.acc."]),
+        ("Lunit = 1 m\n".to_string(), &[]),
+    ];
+    for (mass, gives) in &files {
+        let mass = volar_io::mass::parse_mass(mass);
+        for set in 1..(1 << all.len()) - 1 {
+            let (kept, missing): (Vec<_>, Vec<_>) = (0..all.len()).partition(|k| set >> k & 1 == 1);
+            let mut text = " Run case  1:  a\n".to_string();
+            for k in &kept {
+                text += &format!(" {} = 1.5\n", all[*k]);
+            }
+            let names = RunNames::new(&[]);
+            let report = read_run_bytes(text.as_bytes(), &names, &mut RunTables::zeroed(0));
+            let notes = not_for_modes(text.as_bytes(), &names, &report);
+            let Some(note) = notes.first() else {
+                assert!(kept.iter().all(|k| *k < 3), "{text}");
+                continue;
+            };
+            let there: Vec<&str> = missing.iter().map(|k| all[*k]).collect();
+            let there: Vec<&str> = there.into_iter().filter(|n| gives.contains(n)).collect();
+            let more = match there.split_last() {
+                None => String::new(),
+                Some((last, [])) => last.to_string(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            };
+            let mut want = note.message(None);
+            assert!(want.ends_with("; AVL 3.52 takes 0 there"));
+            if !more.is_empty() {
+                want += &format!(
+                    "; m.mass gives {more}, which AVL's `MSET 0` writes into the run cases"
+                );
+            }
+            assert_eq!(note.message(Some(("m.mass", &mass))), want);
+        }
     }
 }
 

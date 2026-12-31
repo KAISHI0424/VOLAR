@@ -137,6 +137,20 @@ impl Default for MassFile {
     }
 }
 
+impl MassFile {
+    /// T3854: whether a line of the file sets the gravity, not AVL's default
+    /// of 1 in the file's units.
+    pub fn gives_gravity(&self) -> bool {
+        self.gravity != Self::default().gravity
+    }
+
+    /// T3854: whether a line of the file sets the air's density, as
+    /// [`MassFile::gives_gravity`].
+    pub fn gives_density(&self) -> bool {
+        self.density != Self::default().density
+    }
+}
+
 /// Parse the text of a `.mass` file. Never fails: like AVL, it skips the lines it
 /// cannot read and lists them in [`MassFile::warnings`].
 // Ported from AVL 3.52 amass.f: MASGET (reading the file)

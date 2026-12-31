@@ -3393,15 +3393,15 @@ fn add_parameters(
 /// T3848: a quick fix on the header of a run case that lacks a value its
 /// modes need (T3842): write those that the `.mass` file beside it has, with
 /// the numbers `MSET` gives a case: the density, the gravity, the mass, the
-/// inertias and, with one of these, its products of inertia that aren't zero.
-/// A speed has no source, and a mass file without masses has none of these.
+/// inertias and, with one of these, its products of inertia that aren't zero,
+/// each only when that file really gives it. A speed has no source.
 pub fn run_fill_from_mass(
     text: &str,
     uri: &lsp_types::Uri,
     path: Option<&Path>,
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
-    use volar_io::run::mass::{MassValues, put_mass};
+    use volar_io::run::mass::given_by;
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, not_for_modes, parameters_given, read_run_bytes};
     use volar_io::run::tables::{Parameter as P, UnitNames};
@@ -3409,30 +3409,21 @@ pub fn run_fill_from_mass(
     let model = model_beside(path)?;
     let beside = volar_io::case::companion_path(path, "mass");
     let mass = volar_io::mass::read_mass_file(&beside).ok()?;
-    mass.properties()?;
     let controls = model.control_name_bytes();
     let names = RunNames::new(&controls);
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
-    let mut tables = RunTables::zeroed(controls.len());
-    let report = read_run_bytes(&bytes, &names, &mut tables);
+    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
     let case = not_for_modes(&bytes, &names, &report)
         .into_iter()
         .find(|c| c.line == line as usize + 1)?;
     let given = parameters_given(&bytes, &names, &report, case.case);
     let given = given.get(case.case - 1)?;
-    put_mass(&mut tables, 1..=1, &MassValues::from_file(Some(&mass)));
-    let value = |p: P| tables.parval[0][p as usize];
     let inertias = [P::Ixx, P::Iyy, P::Izz];
-    let products = [P::Ixy, P::Iyz, P::Izx]
-        .into_iter()
-        .filter(|_| case.parameters.iter().any(|m| inertias.contains(m)))
-        .filter(|p| !given[p.index() - 1] && value(*p) != 0.0);
-    let parameters: Vec<_> = (case.parameters.iter().copied())
-        .filter(|p| *p != P::Velocity)
-        .chain(products)
-        .map(|p| (p, value(p)))
-        .filter(|(_, v)| v.is_finite())
-        .collect();
+    let mut parameters = given_by(&mass, &case.parameters);
+    if case.parameters.iter().any(|p| inertias.contains(p)) {
+        let products = given_by(&mass, &[P::Ixy, P::Iyz, P::Izx]).into_iter();
+        parameters.extend(products.filter(|(p, v)| !given[p.index() - 1] && *v != 0.0));
+    }
     if parameters.is_empty() {
         return None;
     }
@@ -3500,17 +3491,18 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             }),
     );
     // T3842: what a case with a mass lacks for `volar modes`.
-    out.extend(
-        not_for_modes(&bytes, &names, &report).iter().map(|c| {
-            crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
-        }),
-    );
-    // T3855: that no case has the masses of the .mass file.
     let beside = volar_io::case::companion_path(path, "mass");
-    if let Ok(mass) = volar_io::mass::read_mass_file(&beside)
-        && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, &mass)
+    let mass = volar_io::mass::read_mass_file(&beside).ok();
+    let mass_name = beside.file_name().unwrap_or_default().to_string_lossy();
+    let mass = mass.as_ref().map(|m| (&*mass_name, m));
+    out.extend(not_for_modes(&bytes, &names, &report).iter().map(|c| {
+        crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
+    }));
+    // T3855: that no case has the masses of the .mass file.
+    if let Some((name, mass)) = mass
+        && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, mass)
     {
-        let message = c.message(&beside.file_name().unwrap_or_default().to_string_lossy());
+        let message = c.message(name);
         out.push(crate::diagnostics::line_diagnostic(
             text,
             c.line,

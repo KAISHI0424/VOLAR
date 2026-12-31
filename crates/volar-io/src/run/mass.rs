@@ -116,6 +116,35 @@ pub fn put_mass(tables: &mut RunTables, cases: RangeInclusive<usize>, m: &MassVa
     }
 }
 
+/// T3854: of `wanted` the parameters that `mass` really gives, with the values
+/// `MSET` writes into a run case: the gravity and the density when a line sets
+/// them, the mass, its inertias and `X_cg` to `Z_cg` when it has masses.
+pub fn given_by(mass: &MassFile, wanted: &[Parameter]) -> Vec<(Parameter, f64)> {
+    let mut of_file = RunTables::zeroed(0);
+    put_mass(&mut of_file, 1..=1, &MassValues::from_file(Some(mass)));
+    let masses = mass.properties().is_some();
+    let gives = |p: Parameter| match p {
+        Parameter::Gravity => mass.gives_gravity(),
+        Parameter::Density => mass.gives_density(),
+        Parameter::Mass
+        | Parameter::Ixx
+        | Parameter::Iyy
+        | Parameter::Izz
+        | Parameter::Ixy
+        | Parameter::Iyz
+        | Parameter::Izx
+        | Parameter::XCg
+        | Parameter::YCg
+        | Parameter::ZCg => masses,
+        _ => false,
+    };
+    (wanted.iter().copied())
+        .filter(|p| gives(*p))
+        .map(|p| (p, of_file.parval[0][p as usize]))
+        .filter(|(_, v)| v.is_finite())
+        .collect()
+}
+
 /// T3855: the first run case of a file none of whose cases has the masses of
 /// the `.mass` file beside it, as after an edit of that file: AVL goes on with
 /// the run case's until `MSET`, and says nothing.
