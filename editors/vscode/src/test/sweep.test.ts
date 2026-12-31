@@ -884,7 +884,8 @@ suite("sweep editor", () => {
 
     // T2702: where CL reaches the middle of its first two rows, for each Mach number, from the CSV itself.
     const reached = async (value: string, per?: string) => {
-      const found = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, "where CL reaches");
+      const answer = (r: SweepReport) => r.type === "reached" && r.uri === uri && !r.again;
+      const found = next(editor.onDidReport, answer, 30_000, "where CL reaches");
       editor.findReach(doc, "CL", value, per);
       const r = await found;
       assert.ok(r.type === "reached");
@@ -921,7 +922,8 @@ suite("sweep editor", () => {
 
     // T2621: the least and the greatest CL, from the CSV itself.
     const bestOf = async (end: string, per: string) => {
-      const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `the ${end} CL`);
+      const answer = (r: SweepReport) => r.type === "best-rows" && r.uri === uri && !r.again;
+      const found = next(editor.onDidReport, answer, 30_000, `the ${end} CL`);
       editor.findBest(doc, "CL", end, per);
       const r = await found;
       assert.ok(r.type === "best-rows");
@@ -933,7 +935,17 @@ suite("sweep editor", () => {
     const place = (k: number) => `at alpha = ${lines[k][0]}, Mach = ${lines[k][1]}, in row ${k + 1}: ${short(cl(k))}`;
     assert.deepStrictEqual(await bestOf("least", ""), [`CL is least ${place(least)}`]);
     assert.deepStrictEqual(await bestOf("greatest", ""), [`CL is greatest ${place(most)}`]);
+    // T3856: of two questions at once only the last one's answer is shown.
+    const shownNow: string[][] = [];
+    const listening = editor.onDidReport((r) => {
+      if (r.type === "best-rows" && r.uri === uri && !r.again) {
+        shownNow.push([...r.lines]);
+      }
+    });
+    editor.findBest(doc, "CL", "least", "");
     const perMach = await bestOf("greatest", "Mach");
+    listening.dispose();
+    assert.deepStrictEqual(shownNow, [perMach]);
     assert.deepStrictEqual(
       perMach,
       ["0", "0.3"].map((mach) => {
@@ -956,8 +968,7 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(rings, wanted);
 
     // T3825: the filter asks both questions again, of the rows that it keeps.
-    // Until then a redraw of the page shows the answers before once more, which
-    // say so with their own last line.
+    // Until then a redraw of the page shows the answers before once more.
     const ofKept = "Of the rows that the filter keeps.";
     const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
     const askedAgain = async (text: string, of: string | null) => {
@@ -967,6 +978,7 @@ suite("sweep editor", () => {
           (r) =>
             r.type === type &&
             r.uri === uri &&
+            !r.again &&
             ([ofKept, ofAll].find((line) => line === r.lines[r.lines.length - 1]) ?? null) === of,
           30_000,
           `${type}, ${text}`,

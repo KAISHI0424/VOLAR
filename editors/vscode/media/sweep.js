@@ -439,10 +439,11 @@ function showStrongest() {
 let summary = null;
 
 // T2702: what "Reaches" asked last and the answer, kept across redraws.
-let reach = { column: null, value: "", per: null, reply: null, of: [] };
+// `asked` counts the questions: an answer to an older one is dropped (T3856).
+let reach = { column: null, value: "", per: null, reply: null, of: [], asked: 0 };
 
 // T2621: what "Where is ... least" asked last and the answer, as `reach`.
-let best = { column: null, greatest: false, per: null, reply: null, of: [] };
+let best = { column: null, greatest: false, per: null, reply: null, of: [], asked: 0 };
 
 // T3825: the conditions of the results' filter, among whose rows both look
 // (filteredResults' `where`).
@@ -534,16 +535,21 @@ function bestLine(reply) {
 
 function askReach() {
   const asked = { column: reach.column, value: reach.value, per: reach.per || null };
-  vscode.postMessage({ type: "first", ...asked, where: kept ?? [], of: kept });
+  reach.asked += 1;
+  vscode.postMessage({ type: "first", ...asked, where: kept ?? [], of: kept, asked: reach.asked });
 }
 
 function askBest() {
   const asked = { column: best.column, greatest: best.greatest, per: best.per || null };
-  vscode.postMessage({ type: "best", ...asked, where: kept ?? [], of: kept });
+  best.asked += 1;
+  vscode.postMessage({ type: "best", ...asked, where: kept ?? [], of: kept, asked: best.asked });
 }
 
-/** A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row. */
-function showLines(cls, lines, csv) {
+/**
+ * A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row;
+ * `again` when a redrawn page shows the last one once more.
+ */
+function showLines(cls, lines, csv, again) {
   document.querySelector(`#summary .${cls}`)?.replaceChildren(...lines.map((l) => l.row === null || csv === null
     ? el("p", {}, l.text)
     : el("p", {}, l.text, " ", el("button", {
@@ -551,19 +557,19 @@ function showLines(cls, lines, csv) {
       title: `Open the CSV at row ${l.row}`,
       onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
     }, "Open row"))));
-  vscode.postMessage({ type: cls, lines: lines.map((l) => l.text) });
+  vscode.postMessage({ type: cls, lines: lines.map((l) => l.text), again });
 }
 
-function showReach(reply) {
+function showReach(reply, again = false) {
   reach.reply = reply;
   replot();
-  showLines("reached", [...reachLines(reply), ...ofRows(reach)], summaryCsv(reply));
+  showLines("reached", [...reachLines(reply), ...ofRows(reach)], summaryCsv(reply), again);
 }
 
-function showBest(reply) {
+function showBest(reply, again = false) {
   best.reply = reply;
   replot();
-  showLines("best-rows", [...bestLines(reply, answer), ...ofRows(best)], summaryCsv(reply));
+  showLines("best-rows", [...bestLines(reply, answer), ...ofRows(best)], summaryCsv(reply), again);
 }
 
 // T1771: the summary of the CSV the sweep wrote.
@@ -646,7 +652,7 @@ function showSummary(reply) {
     // An answer on an older CSV: ask again of this one.
     for (const [asked, show, ask] of [[reach, showReach, askReach], [best, showBest, askBest]]) {
       if (asked.reply !== null && redrawn) {
-        show(asked.reply);
+        show(asked.reply, true);
       } else if (asked.reply !== null) {
         ask();
       }
@@ -1100,8 +1106,10 @@ window.addEventListener("message", (e) => {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();
   } else if (m.type === "first") {
-    reach.of = m.of;
-    showReach(m.reply);
+    if (m.asked === reach.asked) {
+      reach.of = m.of;
+      showReach(m.reply);
+    }
   } else if (m.type === "ask-first") {
     // For the tests.
     for (const key of ["column", "value", "per"]) {
@@ -1112,8 +1120,10 @@ window.addEventListener("message", (e) => {
     }
     document.querySelector("#summary .reaches button").click();
   } else if (m.type === "best") {
-    best.of = m.of;
-    showBest(m.reply);
+    if (m.asked === best.asked) {
+      best.of = m.of;
+      showBest(m.reply);
+    }
   } else if (m.type === "ask-best") {
     // For the tests.
     for (const key of ["column", "end", "per"]) {
