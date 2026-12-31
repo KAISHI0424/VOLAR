@@ -1598,6 +1598,70 @@ The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
 
+## How far forward can the center of gravity go?
+
+The further forward the weight is, the more elevator the airplane needs, and
+most of all in a pull-up. At n times the weight (n g) the lift coefficient is n
+times that of level flight, and the nose turns up at the rate (n - 1) g / V, in
+AVL's numbers qc/2V = (n - 1) g Cref / (2 V^2). For the b737's run case, with
+250 m/s and a `Cref` of 11 feet (3.353 m), that is 0.0002631 at 2 g. This sweep
+trims both, level flight and the pull-up, at each place of the weight:
+
+```toml
+# The b737's elevator in level flight (1 g) and in a pull-up at 2 g, over the
+# place of its center of gravity: each place has a row of both.
+[sweep]
+model = "b737.avl"
+sampling = "zip"
+
+[[parameter]]
+path = "X_cg"
+values = [62, 62, 64, 64, 66, 66, 68, 68, 70, 70]
+
+[[parameter]]
+path = "CL"
+values = [0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888]
+
+[[parameter]]
+path = "qc2V"
+values = [0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4]
+
+[output]
+columns = ["Cma", "Cmd(elevator)"]
+```
+
+```console
+$ volar sweep maneuver.toml -o maneuver.csv
+```
+
+The elevator, in degrees, from the column `trim(elevator)`:
+
+| `X_cg` | at 1 g | at 2 g | for the g more |
+|---|---|---|---|
+| 62 | -1.49 | -6.51 | -5.01 |
+| 64 | -0.03 | -3.53 | -3.50 |
+| 66 | 1.43 | -0.57 | -2.00 |
+| 68 | 2.89 | 2.38 | -0.51 |
+| 70 | 4.35 | 5.33 | 0.98 |
+
+The forward end is where the elevator reaches its stop. If it may go up to 5
+degrees (-5) in this pull-up:
+
+```console
+$ volar sweep --summary maneuver.csv --where "qc2V=0.0002631" --first "trim(elevator)=-5" --between
+```
+
+The weight must stay behind 63.01 feet. A lattice doesn't stall, so ask too
+whether the wing and the tail carry such a lift at all: at 2 g the `CL` is 1.09,
+at Mach 0.7.
+
+The last column of the table goes through zero at 68.68 feet. That is the
+maneuver point, where a pull-up needs no elevator at all. It lies 0.59 feet
+behind the place where the airplane stops being stable, 68.09 feet
+([above](#how-far-aft-can-the-center-of-gravity-go)), because the turning tail
+damps the pull-up. Between the two the pilot still pulls to turn the nose up,
+but the airplane doesn't hold its speed by itself.
+
 ## How much damping can the airplane lose?
 
 A smaller tail, or one in the wake of the wing, damps the airplane's turning

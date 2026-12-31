@@ -354,7 +354,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 206);
+    assert_eq!(list.len(), 208);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -479,6 +479,8 @@ fn every_recipe_runs() {
         ("fin-height.toml", "toml"),
         // T3312: the static margin.
         ("static-margin.toml", "toml"),
+        // T3301: the elevator at 1 g and at 2 g.
+        ("maneuver.toml", "toml"),
         // T3776: the damping that must stay.
         ("damping-margin.toml", "toml"),
         // T3394: a design variable, and its angles.
@@ -609,6 +611,7 @@ fn every_recipe_runs() {
     neutral_point_without_cores(&page, &dir, &ran);
     far_past_the_stall(&page, &dir, &ran);
     aft_center_of_gravity(&page, &dir, &ran);
+    elevator_per_g(&page, &dir, &ran);
     lost_damping(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
@@ -1277,6 +1280,119 @@ fn aft_center_of_gravity(page: &str, dir: &Path, ran: &Ran) {
         "{at}"
     );
     assert!((there(at) - at - 1.1).abs() < 1e-3, "{at}");
+}
+
+/// T3301: the elevator of the b737 at 1 g and at 2 g over the place of its
+/// weight: the page's table is the sweep's, a row is what `volar trim` says of
+/// a .run file with its numbers, the sweep's step from 1 g to 2 g is the one
+/// of the derivatives at 1 g, and the maneuver point lies behind the neutral
+/// point by what the pitch damping gives.
+fn elevator_per_g(page: &str, dir: &Path, ran: &Ran) {
+    let flat = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let csv = std::fs::read_to_string(dir.join("maneuver.csv")).unwrap();
+    let lines: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+    let column = |name: &str| lines[0].iter().position(|h| *h == name).unwrap();
+    let at = ["X_cg", "target(CL)", "qc2V", "trim(elevator)"].map(column);
+    let rows: Vec<[f64; 4]> = (lines[1..].iter())
+        .map(|r| at.map(|k| r[k].parse().unwrap()))
+        .collect();
+    // 9.81 m/s^2, 250 m/s and the 11 feet of the run case and the model.
+    let turn: f64 = 9.81 * 11.0 * 0.3048 / (2.0 * 250.0 * 250.0);
+    assert!((turn - 2.631e-4).abs() < 1e-7, "{turn}");
+    let two = |x: f64| format!("{x:.2}").replace("-0.00", "0.00");
+    let mut table = Vec::new();
+    let mut per_g = Vec::new();
+    for pair in rows.chunks(2) {
+        let ([x, cl, 0.0, one], [same, twice, q, up]) = (pair[0], pair[1]) else {
+            panic!("{pair:?}")
+        };
+        assert_eq!((same, cl, twice, q), (x, 0.5444, 1.0888, 2.631e-4));
+        per_g.push((x, up - one));
+        table.push(format!(
+            "| {x} | {} | {} | {} |\n",
+            two(one),
+            two(up),
+            two(up - one)
+        ));
+    }
+    assert_eq!(table.len(), 5);
+    assert!(page.contains(&table.concat()), "{}", table.concat());
+
+    // The pull-up at 66 feet as a run case of its own.
+    let run_file = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let mut edits = vec![
+        ("alpha        ->  CL          =", "1.0888"),
+        ("qc/2V        ->  qc/2V       =", "0.0002631"),
+        ("X_cg      =", "66.0"),
+    ];
+    let edited: Vec<String> = (run_file.lines())
+        .map(|line| {
+            let hit = (edits.iter()).position(|(key, _)| line.trim_start().starts_with(key));
+            hit.map_or(line.to_string(), |k| {
+                let (key, value) = edits.remove(k);
+                format!(" {key}  {value}")
+            })
+        })
+        .collect();
+    assert_eq!(edits, []);
+    std::fs::write(dir.join("pull-up.run"), edited.join("\n") + "\n").unwrap();
+    let json = |line: &str| -> serde_json::Value {
+        let out = run(dir, line);
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let trimmed = json("volar trim b737.avl --run pull-up.run --json -q");
+    let controls = trimmed["cases"][0]["controls"].as_array().unwrap();
+    let elevator = controls.iter().find(|c| c["name"] == "elevator").unwrap();
+    let elevator = elevator["deflection"].as_f64().unwrap();
+    assert!(
+        (elevator - rows[5][3]).abs() < 1e-9,
+        "{elevator} {:?}",
+        rows[5]
+    );
+
+    // The two equations of the lift and the moment, with the derivatives of
+    // the first state and of the second: the mean of their answers is the step
+    // (each alone is up to 5 % off, as `Cma` grows with the angle of attack).
+    for (x, step) in &per_g {
+        let slope = |cl: f64, turn: &str| -> f64 {
+            let place = format!("volar derivs b737.avl --cg {x} --cl {cl}{turn} --json -q");
+            let answer = json(&place);
+            let case = &answer["cases"][0];
+            let of = |key: &str| case["derivatives"][key].as_f64().unwrap();
+            let controls = case["controls"].as_array().unwrap();
+            let power = controls.iter().find(|c| c["name"] == "elevator").unwrap();
+            let [lift, moment] = ["CL", "Cm"].map(|key| power[key].as_f64().unwrap());
+            let more = 0.5444 - of("CLq") * 2.631e-4;
+            let balance = -of("Cmq") * 2.631e-4;
+            (of("CLa") * balance - of("Cma") * more) / (of("CLa") * moment - of("Cma") * lift)
+        };
+        let ends = [slope(0.5444, ""), slope(1.0888, " --pitch-rate 0.0002631")];
+        let want = f64::midpoint(ends[0], ends[1]);
+        assert!((step - want).abs() < 0.02, "{x}: {step} {want} {ends:?}");
+    }
+
+    // The two ends that the page gives.
+    let first = "volar sweep --summary maneuver.csv --where \"qc2V=0.0002631\" --first \"trim(elevator)=-5\" --between";
+    let first = String::from_utf8(ran[first].stdout.clone()).unwrap();
+    let front: f64 = (first.lines().nth(1).unwrap().split(',').next().unwrap())
+        .parse()
+        .unwrap();
+    assert!(
+        flat.contains(&format!("must stay behind {front:.2} feet")),
+        "{front}"
+    );
+    let ((a, before), (b, after)) = (per_g[3], per_g[4]);
+    assert!(before < 0.0 && after > 0.0);
+    let maneuver = a - before * (b - a) / (after - before);
+    let still = 68.0937;
+    let words = format!(
+        "goes through zero at {maneuver:.2} feet. That is the maneuver point, where a pull-up \
+         needs no elevator at all. It lies {:.2} feet behind the place where the airplane stops \
+         being stable, {still:.2} feet",
+        maneuver - still
+    );
+    assert!(flat.contains(&words), "{words}");
 }
 
 /// T3776: the place that the page gives for half of the pitch damping has that
