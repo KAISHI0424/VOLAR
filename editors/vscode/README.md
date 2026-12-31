@@ -1196,7 +1196,7 @@ The line under each field while it has no note (T1981):
 | `volar.autoRun` | `true` | re-run the case shown when its files are saved |
 | `volar.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
 | `volar.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
-| `volar.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
+| `volar.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits, round-off as 0) |
 | `volar.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `volar.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |

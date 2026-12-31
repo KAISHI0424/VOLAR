@@ -1392,6 +1392,53 @@ test("T3786: the design variables' derivatives have a table of their own", () =>
 });
 
 // T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
+test("T3859: 6 significant digits show no round-off, and small numbers that are real", () => {
+  const shown = (a: RunAnswer, title: string) => {
+    const t = resultTables(a, 1, "significant").tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return t.rows;
+  };
+  const titles = [
+    "Flight state",
+    "Control deflections",
+    "Forces and moments (FT)",
+    "Stability derivatives (ST)",
+    "Control derivatives (ST, per degree)",
+  ];
+  let zeros = 0;
+  for (const name of ["b737", "bd", "bd-2"]) {
+    for (const title of titles) {
+      for (const cell of shown(load(name), title).flatMap((r) => r.slice(1))) {
+        const x = Number(cell);
+        assert.ok(cell === "" || x === 0 || Math.abs(x) > 1e-12, `${name}, ${title}: ${cell}`);
+        zeros += x === 0 ? 1 : 0;
+      }
+    }
+  }
+  assert.ok(zeros > 60, `${zeros} zeros`);
+  // The limit is 1e-12 of the table's greatest number, 5 here.
+  const edited = load("bd") as unknown as { derivatives: { cases: { derivatives: Record<string, number> }[] } };
+  const all = edited.derivatives.cases[0].derivatives;
+  for (const k of Object.keys(all)) {
+    all[k] = k.startsWith("C") ? 5 : all[k];
+  }
+  Object.assign(all, { CLa: 5.1e-12, CLb: -4.9e-12, CLp: 5e-9, CLq: -5.1e-12 });
+  assert.deepStrictEqual(shown(edited as unknown as RunAnswer, "Stability derivatives (ST)")[0], [
+    "CL",
+    "5.10000e-12",
+    "0.00000",
+    "5.00000e-9",
+    "-5.10000e-12",
+    "5.00000",
+  ]);
+  // A mode's shape: bd's roll has no pitching in it.
+  const shape = resultTables(load("bd-mode-shapes"), 1, "significant").tables.filter((t) => / shape: /.test(t.title));
+  assert.strictEqual(shape.length, 8);
+  for (const size of shape.flatMap((t) => t.rows.map((r) => Number(r[1])))) {
+    assert.ok(size === 0 || size > 1e-12, String(size));
+  }
+});
+
 test("T3781: the textbook's formulas of the modes, a pair once", () => {
   type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };
   const modesOf = (name: string) =>

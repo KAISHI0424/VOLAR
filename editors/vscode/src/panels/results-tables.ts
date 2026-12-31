@@ -163,9 +163,29 @@ export function formatNumber(v: unknown, d: number, format: NumberFormat): strin
 
 const obj = (v: unknown): Json => (typeof v === "object" && v !== null ? (v as Json) : {});
 
+/** T3859: below this share of the greatest number beside it, a number is what the sums left of a zero. */
+const ROUND_OFF = 1e-12;
+
+/**
+ * T3859: the members `keys` of each of `rows`, a number below
+ * {@link ROUND_OFF} of the greatest of all of them as 0. A derivative that is
+ * zero by symmetry comes out as 1e-17 or so, which 6 significant digits would
+ * show like any other.
+ */
+function withoutRoundOff(rows: readonly Json[], keys: readonly string[]): Json[] {
+  const size = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.abs(v) : 0);
+  const least = ROUND_OFF * Math.max(0, ...rows.flatMap((o) => keys.map((k) => size(o[k]))));
+  const kept = (v: unknown) => (typeof v === "number" && Math.abs(v) < least ? 0 : v);
+  return rows.map((o) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, kept(o[k])])));
+}
+
 /** Two-column rows `[name, value]` for `keys` of `o` (`[label, key]` pairs). */
 function pairs(o: Json, keys: readonly (readonly [string, string])[], d: number, format: NumberFormat): string[][] {
-  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(o[k], d, format)]);
+  const [shown] = withoutRoundOff(
+    [o],
+    keys.map(([, k]) => k),
+  );
+  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(shown[k], d, format)]);
 }
 
 /** FT's totals, in its order. */
@@ -253,10 +273,11 @@ function controlRows(
   num: (x: unknown, d: number) => string,
 ): Pick<Table, "rows" | "caption" | "notes"> {
   const right = Array.isArray(own) && own.length === controls.length ? (own as Json[]) : null;
-  const rows = controls.map((k, i) => {
-    const from: Json = { ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) };
-    return [String(k.name), ...CONTROL_COLUMNS.map((s) => num(from[s], 6))];
-  });
+  const shown = withoutRoundOff(
+    controls.map((k, i) => ({ ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) })),
+    CONTROL_COLUMNS,
+  );
+  const rows = controls.map((k, i) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(shown[i][s], 6))]);
   return right === null
     ? { rows }
     : {
@@ -1232,7 +1253,7 @@ export function modeShapeRows(vector: unknown, format: NumberFormat = "avl"): st
     const phase = m > 1e-6 * peak ? (Math.atan2(c.im, c.re) * 180) / Math.PI : null;
     return [
       STATE_LABELS[c.state] ?? c.state,
-      formatNumber(m, 5, format),
+      formatNumber(m < ROUND_OFF * peak ? 0 : m, 5, format),
       phase === null ? "-" : formatNumber(phase, 1, format),
     ];
   });
@@ -1623,7 +1644,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       tables.push({
         title: "Control deflections",
         columns: ["", "deflection"],
-        rows: controls.map((k) => [String(k.name), num(k.deflection, 5)]),
+        rows: withoutRoundOff(controls, ["name", "deflection"]).map((k) => [String(k.name), num(k.deflection, 5)]),
       });
     }
     const totals = pairs(obj(c.totals), TOTALS, 5, format);
@@ -1652,7 +1673,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
   }
   if (Object.keys(d).length > 0) {
-    const der = obj(d.derivatives);
+    const [der] = withoutRoundOff(
+      [obj(d.derivatives)],
+      COEFFICIENTS.flatMap((k) => RATES.map(([, s]) => `${k}${s}`)),
+    );
     tables.push({
       title: "Stability derivatives (ST)",
       columns: ["", ...RATES.map(([l]) => l)],
