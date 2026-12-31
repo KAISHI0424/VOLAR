@@ -290,7 +290,8 @@ pub fn gain_locus(
 /// named [`ModeName::Filter`]; the others have the names of the airplane's
 /// modes, by what the airplane does in them. Where the filter's and a real mode
 /// of the airplane are one oscillation, the half with the positive frequency
-/// has the filter's name and the other keeps the airplane's (T3362). A filter so slow that its
+/// has the filter's name and the other keeps the airplane's (T3362), or the other
+/// way round where the row before has the filter in that column (T3785). A filter so slow that its
 /// eigenvalue is under AVL's size limit has none.
 ///
 /// # Errors
@@ -319,7 +320,8 @@ pub fn washed_gain_locus(
 /// [`ModeName::Servo`]. Where the filter's and the servo's are one
 /// oscillation, the half with the positive frequency has the filter's name;
 /// where one of them and a real mode of the airplane are, the other half has
-/// the airplane's, as in [`washed_gain_locus`].
+/// the airplane's, as in [`washed_gain_locus`]. A name that stands in one of the
+/// two columns in the row before stays there (T3785).
 ///
 /// # Errors
 /// When the eigensolver fails.
@@ -477,7 +479,7 @@ fn followed(
         let (value, found) = row?;
         let columns: Vec<Option<Named>> = match out.last() {
             None => found.into_iter().map(Some).collect(),
-            Some(prev) => follow(prev, &found),
+            Some(prev) => names_stay(prev, follow(prev, &found)),
         };
         out.push(LocusRow {
             value,
@@ -529,6 +531,35 @@ fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
             .filter(|&i| !placed(i))
             .map(|i| Some(found[i])),
     );
+    row
+}
+
+/// The two halves of an oscillation have two names where the filter's or the
+/// servo's mode shares it with another ([`own_name`]). They are one motion, so
+/// the filter's and the servo's name stay in the column that had them in the row
+/// `prev` (T3785), whatever the other half is called there; a pair that starts
+/// here keeps the names it has.
+fn names_stay(prev: &LocusRow, mut row: Vec<Option<Named>>) -> Vec<Option<Named>> {
+    let filled: Vec<usize> = (0..row.len()).filter(|&c| row[c].is_some()).collect();
+    let values: Vec<Eigenvalue> = row.iter().flatten().map(|(e, _)| *e).collect();
+    for (up, down) in oscillations(&values) {
+        let (up, down) = (filled[up], filled[down]);
+        let now = [up, down].map(|c| row[c].as_ref().and_then(name_of));
+        let [Some(a), Some(b)] = now else {
+            continue;
+        };
+        let stays = |c: usize, name: ModeName| {
+            !name.is_airplanes() && prev.names.get(c).copied().flatten() == Some(name)
+        };
+        let kept = |upper, lower| u8::from(stays(up, upper)) + u8::from(stays(down, lower));
+        if kept(b, a) > kept(a, b) {
+            for (c, name) in [(up, b), (down, a)] {
+                if let Some((_, Some(info))) = &mut row[c] {
+                    info.name = name;
+                }
+            }
+        }
+    }
     row
 }
 
