@@ -16,7 +16,8 @@ use volar_math::Portable;
 /// One row of a root-locus table: the swept value and the eigenvalues,
 /// one column per mode (`None` where a mode has no eigenvalue in this
 /// row: `ETOL` dropped one next to zero). A complex pair that splits goes on
-/// as two real modes in its two columns.
+/// as two real modes in its two columns, the larger in that of the positive
+/// frequency.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocusRow {
@@ -289,7 +290,8 @@ pub fn gain_locus(
 /// named [`ModeName::Filter`]; the others have the names of the airplane's
 /// modes, by what the airplane does in them. Where the filter's and a real mode
 /// of the airplane are one oscillation, the half with the positive frequency
-/// has the filter's name and the other keeps the airplane's (T3362). A filter so slow that its
+/// has the filter's name and the other keeps the airplane's (T3362), or the other
+/// way round where the row before has the filter in that column (T3785). A filter so slow that its
 /// eigenvalue is under AVL's size limit has none.
 ///
 /// # Errors
@@ -318,7 +320,8 @@ pub fn washed_gain_locus(
 /// [`ModeName::Servo`]. Where the filter's and the servo's are one
 /// oscillation, the half with the positive frequency has the filter's name;
 /// where one of them and a real mode of the airplane are, the other half has
-/// the airplane's, as in [`washed_gain_locus`].
+/// the airplane's, as in [`washed_gain_locus`]. A name that stands in one of the
+/// two columns in the row before stays there (T3785).
 ///
 /// # Errors
 /// When the eigensolver fails.
@@ -476,7 +479,7 @@ fn followed(
         let (value, found) = row?;
         let columns: Vec<Option<Named>> = match out.last() {
             None => found.into_iter().map(Some).collect(),
-            Some(prev) => follow(prev, &found),
+            Some(prev) => names_stay(prev, follow(prev, &found)),
         };
         out.push(LocusRow {
             value,
@@ -501,7 +504,9 @@ fn followed(
 /// new columns. Two things keep the modes together over a wide step (T3327):
 /// where the halves of an oscillation would part, whole oscillations are
 /// placed first ([`whole_pairs_first`]), and real roots keep their names
-/// ([`reals_by_name`]).
+/// ([`reals_by_name`]). Where an oscillation parts into two real roots, or two
+/// real ones meet, the larger goes with the positive frequency
+/// ([`larger_with_upper`]).
 fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
     let width = prev.eigenvalues.len();
     let named = |c: usize| Some((c, prev.eigenvalues[c]?, prev.infos[c]));
@@ -515,6 +520,7 @@ fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
     }
     let theirs: Vec<Named> = before.iter().map(|b| (b.1, b.2)).collect();
     reals_by_name(found, &theirs, &mut places);
+    larger_with_upper(&values, &known, &mut places);
     let mut row = vec![None; width];
     for &(i, j) in &places {
         row[before[j].0] = Some(found[i]);
@@ -525,6 +531,35 @@ fn follow(prev: &LocusRow, found: &[Named]) -> Vec<Option<Named>> {
             .filter(|&i| !placed(i))
             .map(|i| Some(found[i])),
     );
+    row
+}
+
+/// The two halves of an oscillation have two names where the filter's or the
+/// servo's mode shares it with another ([`own_name`]). They are one motion, so
+/// the filter's and the servo's name stay in the column that had them in the row
+/// `prev` (T3785), whatever the other half is called there; a pair that starts
+/// here keeps the names it has.
+fn names_stay(prev: &LocusRow, mut row: Vec<Option<Named>>) -> Vec<Option<Named>> {
+    let filled: Vec<usize> = (0..row.len()).filter(|&c| row[c].is_some()).collect();
+    let values: Vec<Eigenvalue> = row.iter().flatten().map(|(e, _)| *e).collect();
+    for (up, down) in oscillations(&values) {
+        let (up, down) = (filled[up], filled[down]);
+        let now = [up, down].map(|c| row[c].as_ref().and_then(name_of));
+        let [Some(a), Some(b)] = now else {
+            continue;
+        };
+        let stays = |c: usize, name: ModeName| {
+            !name.is_airplanes() && prev.names.get(c).copied().flatten() == Some(name)
+        };
+        let kept = |upper, lower| u8::from(stays(up, upper)) + u8::from(stays(down, lower));
+        if kept(b, a) > kept(a, b) {
+            for (c, name) in [(up, b), (down, a)] {
+                if let Some((_, Some(info))) = &mut row[c] {
+                    info.name = name;
+                }
+            }
+        }
+    }
     row
 }
 
@@ -589,6 +624,33 @@ fn reals_by_name(found: &[Named], known: &[Named], places: &mut [(usize, usize)]
     let (is, js) = (ordered(found, &new), ordered(known, &old));
     for (k, (i, j)) in ks.into_iter().zip(is.into_iter().zip(js)) {
         places[k] = (i, j);
+    }
+}
+
+/// Where the columns of an oscillation go on as two real roots, puts the larger
+/// into the column of the half with the positive frequency, and where two real
+/// roots become an oscillation, that half into the column of the larger. Nearest
+/// values can't tell, since both halves are as near to either root. The rule of
+/// [`crate::eigen::track_modes`] (T3765).
+fn larger_with_upper(values: &[Eigenvalue], known: &[Eigenvalue], places: &mut [(usize, usize)]) {
+    let real = |e: &Eigenvalue| e.im == 0.0;
+    for (up, down) in oscillations(known) {
+        let at = |j: usize| places.iter().position(|p| p.1 == j);
+        if let (Some(x), Some(y)) = (at(up), at(down)) {
+            let (a, b) = (places[x].0, places[y].0);
+            if real(&values[a]) && real(&values[b]) && values[a].re < values[b].re {
+                (places[x].0, places[y].0) = (b, a);
+            }
+        }
+    }
+    for (up, down) in oscillations(values) {
+        let at = |i: usize| places.iter().position(|p| p.0 == i);
+        if let (Some(x), Some(y)) = (at(up), at(down)) {
+            let (a, b) = (places[x].1, places[y].1);
+            if real(&known[a]) && real(&known[b]) && known[a].re < known[b].re {
+                (places[x].1, places[y].1) = (b, a);
+            }
+        }
     }
 }
 

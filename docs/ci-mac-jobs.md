@@ -192,9 +192,20 @@ For volar-cli's tests on four processors, optimised:
 
 So it saves a part of the time only, as those 29 files keep every processor
 busy by themselves. Kaishi decided on December 30 that the Mac and the Windows
-job do it (T3728). Linux goes on as cargo does it, with the tests of one program
-beside each other and a solver thread per processor, so that a fault that only
-shows so is still found.
+job try it, and that it goes again where it saves less than five minutes
+(T3728). The step that builds and runs the tests took, in minutes:
+
+| Machine | One after the other | Side by side | Saved |
+|---------|---------------------|--------------|-------|
+| Windows, pull requests 777, 781, then 782, 783, 784 | 75, 75 | 67, 40, 55 | 21 |
+| Intel Mac, the same pull requests | 87, 101 | 89, 85, 100 | 3 |
+| Apple Mac, the three merges before and after | 54, 60, 58 | 48, 53, 53 | 6 |
+
+So Windows keeps it. On the Macs together it is about four minutes, less than one
+run differs from the next, and the Intel Macs are the ones that a pull request
+waits for: they run the tests as cargo does again. Linux always did, with the
+tests of one program beside each other and a solver thread per processor, so that a
+fault that only shows so is still found.
 
 A program's time in such a log is with one processor, so `slow_tests.py compare`
 fits two logs that were both written so best.

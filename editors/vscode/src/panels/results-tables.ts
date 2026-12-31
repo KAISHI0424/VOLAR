@@ -235,6 +235,37 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/** T3786: the title of the table of what each design variable changes. */
+export const DESIGN_DERIVATIVES = "Design variable derivatives (ST, per unit)";
+
+/**
+ * The rows of the control derivatives table, or (T3786) of the design
+ * variables' one. T3778: with both symmetry planes
+ * on, AVL lists wrong slopes of `CDff` and `e`; `own` are the right ones
+ * (`volar derivs --trefftz-slopes`), a caption says so and each row's hover has
+ * what AVL lists.
+ */
+function controlRows(
+  controls: readonly Json[],
+  own: unknown,
+  num: (x: unknown, d: number) => string,
+): Pick<Table, "rows" | "caption" | "notes"> {
+  const right = Array.isArray(own) && own.length === controls.length ? (own as Json[]) : null;
+  const rows = controls.map((k, i) => {
+    const from: Json = { ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) };
+    return [String(k.name), ...CONTROL_COLUMNS.map((s) => num(from[s], 6))];
+  });
+  return right === null
+    ? { rows }
+    : {
+        rows,
+        caption:
+          "CDff and e: the slopes as the two really change. With both symmetry planes on AVL's listing has " +
+          "others, which a hover on a row shows (docs/ground-effect.md).",
+        notes: controls.map((k) => `AVL lists CDff ${num(k.CDff, 6)} and e ${num(k.e, 6)}`),
+      };
+}
+
 /** T1626: the title of surface `name`'s strip table (a strip node scrolls to its row). */
 export function stripTableTitle(name: string): string {
   return `Strips: ${name}`;
@@ -628,6 +659,16 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
   return missing.length === 0
     ? null
     : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
+}
+
+/**
+ * T3784: the notes of a run case with two or more oscillations of one name, as
+ * `volar modes --table` prints them (`same_name` of its answer, which an older
+ * `volar` lacks).
+ */
+export function sameNameNotes(same: unknown): string[] {
+  const notes = Array.isArray(same) ? same.map((s) => obj(s).note) : [];
+  return notes.filter((n): n is string => typeof n === "string");
 }
 
 /**
@@ -1035,6 +1076,32 @@ function shearTables(answer: unknown, num: (v: unknown, d: number) => string): T
       folded: true,
     })),
   ];
+}
+
+/** T3781: the title of the folded table with the textbook's formula of each mode. */
+export const FORMULAS_TABLE = "Modes by the textbook's formulas";
+
+/**
+ * T3781: the rows of `volar modes --closed-forms`' table, `[mode, real, imag,
+ * off by]`: a pair once, under the phugoid its form with the lag, and under
+ * the Dutch roll the one with the roll (T3783); none from an older `volar`.
+ */
+export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number) => string): string[][] {
+  const row = (label: string, f: Json) => {
+    const off = num(typeof f.off_by === "number" ? 100 * f.off_by : f.off_by, 1);
+    return [label, num(f.re, 5), num(f.im, 5), off === "-" ? off : `${off} %`];
+  };
+  return modes.flatMap((k) => {
+    if (typeof k.closed_form !== "object" || k.closed_form === null || Number(k.im) < 0) {
+      return [];
+    }
+    const form = obj(k.closed_form);
+    const nearer = ["lag", "roll"].flatMap((what) => {
+      const f = form[`with_${what}`];
+      return typeof f === "object" && f !== null ? [row(`${modeLabel(k.name)} with ${what}`, obj(f))] : [];
+    });
+    return [row(modeLabel(k.name), form), ...nearer];
+  });
 }
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -1525,7 +1592,15 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       tables.push({
         title: "Control derivatives (ST, per degree)",
         columns: ["", ...CONTROL_COLUMNS],
-        rows: controls.map((k) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(k[s], 6))]),
+        ...controlRows(controls, obj(d.trefftz_slopes).controls, num),
+      });
+    }
+    const designs = Array.isArray(d.designs) ? (d.designs as Json[]) : [];
+    if (designs.length > 0) {
+      tables.push({
+        title: DESIGN_DERIVATIVES,
+        columns: ["", ...CONTROL_COLUMNS],
+        ...controlRows(designs, obj(d.trefftz_slopes).designs, num),
       });
     }
     tables.push({
@@ -1562,6 +1637,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      ...sameNameNotes(m.same_name),
       obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
@@ -1632,6 +1708,19 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T1640: with the steady motion the modes are about (an older `volar` doesn't give it).
       ...(typeof m.motion === "object" && m.motion !== null ? { animated: true as const } : {}),
     });
+    const formulas = formulaRows(m.modes as Json[], said);
+    if (formulas.length > 0) {
+      tables.push({
+        title: FORMULAS_TABLE,
+        columns: ["mode", "real", "imag", "off by"],
+        rows: formulas,
+        caption:
+          "Off by: the distance from the mode's own eigenvalue, over that one's size. " +
+          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
+          "With roll: the Dutch roll with the airplane's roll counted.",
+        folded: true,
+      });
+    }
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {
       if (Array.isArray(k.vector)) {

@@ -370,6 +370,29 @@
         "additionalProperties": false
       }
     },
+    "no_flap_table": {
+      "type": "object",
+      "description": "T3770: only when the sweep has stall columns of flaps that the side file has no flap table for: their strips stall as the section as drawn does.",
+      "properties": {
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "These controls, which the sweep or its base run case turns by a degree or more on strips with a polar."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The note the text output gives."
+        }
+      },
+      "required": [
+        "controls",
+        "note"
+      ],
+      "additionalProperties": false
+    },
     "extended_polars": {
       "type": "object",
       "description": "T3679: only when the sweep has extend_polars = true: which parts of the section polars are made up, in degrees.",

@@ -88,6 +88,7 @@ fn a_pair_takes_its_nearest_root() {
         short_period: [e(-2.0, 3.0), e(-2.0, -3.0)],
         phugoid: [e(-0.01, 0.2), e(-0.01, -0.2)],
         phugoid_with_lag: [e(-0.01, 0.2), e(-0.01, -0.2)],
+        dutch_roll_with_roll: [e(-0.3, 2.0), e(-0.3, -2.0)],
         roll: e(-5.0, 0.0),
         spiral: e(0.02, 0.0),
         dutch_roll: [e(-0.3, 1.5), e(-0.3, -1.5)],

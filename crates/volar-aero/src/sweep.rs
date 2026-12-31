@@ -2226,7 +2226,9 @@ struct Wanted<'a> {
 /// the trimmed state stored as `MODE` stores it), the eigenmodes ordered
 /// as `volar modes` lists them (by real part, the positive imaginary part
 /// first) and named; each mode's cells come from the first of that name
-/// with a non-negative imaginary part, and are `NaN` when there is none.
+/// with a non-negative imaginary part, and are `NaN` when there is none. Of two
+/// oscillations with that name they are the one's that its closed form is
+/// nearest to ([`volar_dyn::approx::nearest_first`], T3796).
 ///
 /// T1603: `approximate` takes the system by Etkin's approximate
 /// expressions (`APPMAT`, as the MODE menu's `C` after `N`) and
@@ -2289,6 +2291,8 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = volar_dyn::mode_infos(&modes, vee);
+    // T3796: of two oscillations of one name the cells are always the same one's.
+    let (modes, infos) = volar_dyn::approx::nearest_first(modes, infos, &system.a);
     let cond = |c: &usize| *c < HQ_FIRST && c % MODE_QUANTITIES.len() == 4;
     let kappas = if wanted.iter().any(cond) {
         volar_dyn::eigen::condition_numbers(&system.a, &modes)
@@ -5132,6 +5136,104 @@ pub fn extended_polars(path: &std::path::Path) -> Option<crate::extend_polars::E
     on.ok().map(|(_, _, found)| found)
 }
 
+/// The controls of a sweep with [`STALL_COLUMNS`] that turn strips with
+/// section polars and have no flap table in the side file (T3770).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BareFlaps {
+    /// Their names, in the model's order.
+    pub controls: Vec<String>,
+    /// The largest deflection of a strip that they reach, degrees.
+    pub most: f64,
+}
+
+impl BareFlaps {
+    /// What the stall columns get wrong for it.
+    #[must_use]
+    pub fn note(&self) -> String {
+        format!(
+            "the side file has no flap table for {}, turned by up to {} deg: the strips it turns \
+             stall as the section as drawn does, so the stall columns aren't those of the \
+             flapped wing; see {}",
+            self.controls.join(", "),
+            (self.most * 1e6).round() / 1e6,
+            crate::side_flaps::WITHOUT_FLAP_TABLE
+        )
+    }
+}
+
+/// The [`BareFlaps`] of the sweep file at `path`: the controls that a
+/// parameter or the base run case sets, by [`crate::side_flaps::TURNED`] or
+/// more on a strip with a polar. A control
+/// that the base case trims is left out, as only the solve knows its value.
+/// `None` when there is none, without a stall column and for a sweep that is
+/// refused.
+#[must_use]
+pub fn bare_flaps(path: &std::path::Path) -> Option<BareFlaps> {
+    bare_flaps_of(&checked_sweep_file(path).ok()?.0, path)
+}
+
+/// [`bare_flaps`] of the sweep `sweep`, whose text need not be the one that is
+/// saved at `path`, such as an editor's: only the path's folder counts.
+#[must_use]
+pub fn bare_flaps_of(
+    sweep: &volar_io::sweep::SweepFile,
+    path: &std::path::Path,
+) -> Option<BareFlaps> {
+    let model = path.with_file_name(&sweep.model);
+    let named = |name: &Option<String>, ext| match name {
+        Some(name) => path.with_file_name(name),
+        None => volar_io::case::companion_path(&model, ext),
+    };
+    let (mass, run) = (named(&sweep.mass, "mass"), named(&sweep.run, "run"));
+    let p = sweep.polars.as_ref().filter(|_| sweep.has_stall_column())?;
+    let (case, latin1) = load_model(&model, &mass, &run).ok()?;
+    let (file, ir) = (&case.avl, sweep.case.unwrap_or(1));
+    let base = polar_base((p, true), &path.with_file_name(&p.file), &case, ir).ok()?;
+    let (ivtot, ictot) = (volar_io::run::tables::IVTOT, volar_io::run::tables::ICTOT);
+    let names = file.control_names();
+    let bare: Vec<usize> = (0..names.len())
+        .filter(|k| base.flaps.iter().all(|f| f.control != *k))
+        .collect();
+    if bare.is_empty() {
+        return None;
+    }
+    // The values each control takes: the sweep's, else the base case's own.
+    let set = crate::exec::case_constraints(&case.run, &file.header, names.len(), ir - 1).ok()?;
+    let own = |k: usize| {
+        let (variable, constraint) = (ivtot + k, ictot + k + 1);
+        (set.icon[variable] == constraint).then(|| set.conval[constraint - 1])
+    };
+    let points = sweep.points();
+    let most = |k: usize| {
+        let largest = |m: f64, x: f64| m.max(x.abs());
+        match sweep.parameters.iter().position(|p| p.path == names[k]) {
+            Some(c) => points.iter().map(|p| p[c]).fold(0.0, largest),
+            None => own(k).map_or(0.0, f64::abs),
+        }
+    };
+    // How far each turns the strips that have a polar.
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).ok()?;
+    let weights = crate::polar::strip_weights(file).ok()?;
+    let covered = |w: &crate::polar::StripWeight| {
+        let of = &base.span.sections[w.surface];
+        of[w.section].or(of[w.section + 1]).is_some()
+    };
+    let strips: Vec<usize> = (0..weights.len())
+        .filter(|&n| covered(&weights[n]))
+        .collect();
+    let turned = bare.into_iter().filter_map(|k| {
+        let mut delcon = vec![0.0; names.len()];
+        delcon[k] = most(k);
+        let turn = |&n: &usize| crate::decamber::strip_deflection(&mesh, n, k, &delcon).abs();
+        let turn = strips.iter().map(turn).fold(0.0, f64::max);
+        (turn >= crate::side_flaps::TURNED).then(|| (names[k].to_string(), turn))
+    });
+    let (controls, turns): (Vec<String>, Vec<f64>) = turned.unzip();
+    let most = turns.into_iter().reduce(f64::max)?;
+    Some(BareFlaps { controls, most })
+}
+
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor
 /// the sweep file (`sensitivity_tol`) gives one.
 pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
@@ -5472,7 +5574,52 @@ fn run_parsed(
     points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
+    run_edited(path, axes, fast, points, None, progress)
+}
+
+/// What [`first_neutral_point`] changes in a sweep: its `[output]` columns
+/// and its model.
+type Edit<'a> = (&'a [&'a str], &'a dyn Fn(&mut volar_io::avl::AvlFile));
+
+/// The neutral point of a sweep's first point (T3766), solved or trimmed as
+/// [`run_sweep_file`] does, with the sweep's model changed by `edit` before
+/// the point's own values go in; `None` where the point fails or has none.
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn first_neutral_point(
+    path: &std::path::Path,
+    edit: &dyn Fn(&mut volar_io::avl::AvlFile),
+) -> Result<Option<f64>, RunSweepError> {
+    let (sweep, ..) = checked_sweep_file(path)?;
+    let first: Vec<Vec<f64>> = sweep.points().into_iter().take(1).collect();
+    let edit: Edit = (&["neutral_point"], edit);
+    let axes = AxisOptions::default();
+    let (_, text) = run_edited(path, axes, None, Some(&first), Some(edit), &mut |_, _| {})?;
+    let mut rows = text.lines().map(|l| l.split(','));
+    let head = rows.next().into_iter().flatten();
+    let mut cells = head.zip(rows.next().into_iter().flatten());
+    let cell = cells.find(|(name, _)| *name == "neutral_point");
+    let xnp = cell.and_then(|(_, x)| x.parse::<f64>().ok());
+    Ok(xnp.filter(|x| x.is_finite()))
+}
+
+/// [`run_parsed`], the sweep changed by `edit`.
+fn run_edited(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: Option<&[Vec<f64>]>,
+    edit: Option<Edit>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
     let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
+    if let Some((columns, _)) = edit {
+        sweep.columns = columns.iter().map(|c| (*c).to_string()).collect();
+        sweep.column_lines = vec![0; columns.len()];
+        sweep.sensitivities.clear();
+        sweep.sensitivity_lines.clear();
+    }
     // T1787: the given points as a zip sweep over lists.
     if let Some(points) = points {
         for (k, p) in sweep.parameters.iter_mut().enumerate() {
@@ -5488,7 +5635,10 @@ fn run_parsed(
             message: e.message,
         })));
     }
-    let (case, latin1) = load_model(&model, &mass, &run)?;
+    let (mut case, latin1) = load_model(&model, &mass, &run)?;
+    if let Some((_, model)) = edit {
+        model(&mut case.avl);
+    }
     check_surfaces(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
     let follows = !matches!(case.run, volar_io::case::RunFile::Read { .. });
     check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;

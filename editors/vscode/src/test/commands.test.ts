@@ -14,6 +14,7 @@ import type { VolarApi } from "../extension";
 import {
   CONVERGENCE_TABLE,
   DOWNWASH_TABLE,
+  FORMULAS_TABLE,
   MODES_TABLE,
   SHEAR_TABLE,
   WHOLE_ANGLES_TABLE,
@@ -55,10 +56,25 @@ suite("commands", () => {
     if (solved(modes)) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
       // T2821: the line of the CG margin under the modes table.
-      const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
+      const tables = resultTables(modes, 1).tables;
+      const table = tables.find((t) => t.title === MODES_TABLE);
       assert.match(table?.caption ?? "", /^(.*\n)*CG margin: /);
       // T3758: and that of the wing's wake cores at the tail.
       assert.match(table?.caption ?? "", /^H-stab inside the vortex cores of Wing's wake: .* 8\.5 % of Cref forward /m);
+      // T3781: and the textbook's formulas under it, the phugoid's with the lag too.
+      const formulas = tables.find((t) => t.title === FORMULAS_TABLE)?.rows ?? [];
+      assert.deepStrictEqual(
+        formulas.map((row) => [row[0], row[3]]),
+        [
+          ["roll", "11.5 %"],
+          ["short period", "3.9 %"],
+          ["spiral", "1.7 %"],
+          ["phugoid", "11.3 %"],
+          ["phugoid with lag", "1.9 %"],
+          ["Dutch roll", "101.8 %"],
+          ["Dutch roll with roll", "20.5 %"],
+        ],
+      );
     }
     // T3271: the modes as AVL's eigenvalue file, over one that is there: the program's own, of a trim too.
     const dirEig = fs.mkdtempSync(path.join(os.tmpdir(), "volar-eig-"));

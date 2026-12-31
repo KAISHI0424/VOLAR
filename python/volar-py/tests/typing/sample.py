@@ -40,6 +40,8 @@ def main(folder: pathlib.Path) -> None:
     deep = volar.stall_polar("test.avl", [0.0, 30.0], polars="deep.polars", extend_polars=True)
     for flapped in prepared.stall([0.1, 0.3], polars="stall.polars", deflections={"flap": [0.0, 10.0]}):
         print(flapped["CLmax"])
+    placed = prepared.stall([0.1, 0.3], polars="stall.polars", cm_zero="elevator", xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]])
+    print([one["CLmax"] for one in placed])
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     glide = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, refine=True)["best_glide"]
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)
@@ -79,6 +81,9 @@ def main(folder: pathlib.Path) -> None:
     stalling = volar.solve("test.avl", polars="test.polars", decamber=True, whole_angles=True)
     margins = [s["margin"] for s in stalling["decambered"]["strips"] if s["margin"] is not None]
     print(min(margins) > 0.5, stalling["whole_angles_decambered"]["stalled"][0] + 1)
+    trims = volar.solve("test.avl", cl=0.4, trim_convergence=True)["trim_convergence"]
+    shifts: dict[str, float] = {of["name"]: of["error"] for of in trims["moved"]}
+    print(shifts, trims["CL"]["twice"] - trims["CDind"]["extrapolated"])
     carried = volar.solve("test.avl", polars="deep.polars", decamber=True, extend_polars=True)
     print(carried["extended_polars"]["left"] + 1, carried["decambered"]["made_up"][0] + 1)
     print(volar.loads("test.avl", polars="test.polars", wave_drag=0.9)["cdw"])

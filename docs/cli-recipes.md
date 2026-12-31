@@ -744,10 +744,11 @@ other, the roll mode of the roll damping alone), and how far off it is:
 $ volar modes plane.avl --table --closed-forms
 ```
 
-On this airplane they are within 0.3 percent, but for the Dutch roll (12 percent,
-since it also rolls) and the phugoid, whose damping the formula puts four times
-too high; the line `with lag` below it is right to 0.2 percent
-([why](dynamics.md#the-phugoid-in-closed-form)).
+On this airplane they are within 0.3 percent, but for two modes. The phugoid's
+damping comes out four times too high; the line `with lag` below it is right to
+0.2 percent ([why](dynamics.md#the-phugoid-in-closed-form)). The Dutch roll is 12
+percent off, since the airplane also rolls in it, which the line `with roll`
+counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)).
 
 ## How far a derivative may be off
 
@@ -1487,6 +1488,64 @@ The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
+
+## How much damping can the airplane lose?
+
+A smaller tail, or one in the wake of the wing, damps the airplane's turning
+less. The columns `margin(Cm_q)` and `margin(Cn_r)` say how much of the damping of
+the pitch rate and of the yaw rate must stay so that no motion of the
+airplane grows: 0.5 means that it can lose half, and a number next to 1 hardly
+any. This sweep has them over the place of the center of gravity, in the inches
+of `bd.avl`:
+
+```toml
+# The pitch and yaw damping that bd can lose over the place of its center of gravity.
+[sweep]
+model = "bd.avl"
+
+[[parameter]]
+path = "X_cg"
+start = 2
+stop = 4.5
+step = 0.25
+
+[output]
+columns = ["static_margin", "margin(Cm_q)", "margin(Cn_r)"]
+```
+
+```console
+$ volar sweep damping-margin.toml -o damping-margin.csv
+$ volar sweep --summary damping-margin.csv --first "margin(Cm_q)=0.5" --between
+```
+
+The answer is 3.56 inches: ahead of it more than half of the pitch damping must
+stay, behind it less. At 2 inches 0.64 of it is needed and at 4.5 inches 0.30.
+That may surprise, for the airplane is steadier with its weight forward: its static
+margin is 0.30 at 2 inches and 0.05 at 4.5. What starts to grow is a slow
+swing, not the nose leaving its place, and that swing needs the more damping the
+stronger the tail holds the nose.
+
+The yaw damping hardly depends on the place: 0.49 of it is needed at 2 inches and
+0.45 at 4.5.
+
+`volar modes` gives the same number at one place, for this and the other 34
+derivatives, with the frequency of the motion that starts to grow (zero: a
+motion without a swing):
+
+```console
+$ volar modes bd.avl --case 1 --cg 3.5568 --table --margins 1,0
+```
+
+```text
+   derivative        value        scale     at value         freq  turns
+   Cm_q          -6.0249e1    5.0054e-1    -3.0157e1     1.3855e0  unstable
+   Cn_r          -3.5725e0    4.6316e-1    -1.6547e0     0.0000e0  unstable
+```
+
+`Cm_q` and `Cn_r` stand for the damping as `volar modes` counts it, per
+radian of the body's own rates ([sweep.md](sweep.md#mode-columns)). The airplane with
+its weight at the neutral point, 4.99 inches, has no such reserve: it is
+unstable with all of its damping.
 
 ## How strong must a yaw damper be?
 

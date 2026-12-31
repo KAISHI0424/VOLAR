@@ -494,7 +494,7 @@ fn a_washed_dampers_gain_matches_the_library() {
         [
             "re6 im6 from 0.000000e0 to -8.000000e-1, re4 im4 at -1.000000e0\n",
             "re4 im4 from -1.000000e0 to 5.000000e-1\n",
-            "re6 im6 from 0.000000e0 to -1.500000e0, re1 im1 from -1.750000e0 to -2.000000e0\n",
+            "re6 im6 from 0.000000e0 to -2.000000e0\n",
             "none from 0.000000e0 to -1.000000e0\n",
         ]
         .map(|l| format!("{head}{l}"))
@@ -587,6 +587,7 @@ fn a_dampers_servo_matches_the_library() {
         lines,
         [
             "# the washout filter's own mode: re7 im7 from 0.000000e0 to -6.000000e-1, re5 im5 from -1.200000e0 to -3.000000e0",
+            // T3785: in its column past its meeting with a mode of the airplane too.
             "# the servo's own mode: re1 im1 from 0.000000e0 to -3.000000e0",
             "# the servo's own mode: re4 im4 from -1.000000e0 to 5.000000e-1",
             "# the washout filter's own mode: re4 im4 from 0.000000e0 to -1.000000e0",
@@ -800,7 +801,7 @@ fn help_explains_the_dashes() {
 
 /// T3764: a cell is empty only where a value next to zero is dropped. A
 /// complex pair that splits, or two real modes that meet, stay in their two
-/// columns.
+/// columns; T3765: the larger real one in that of the positive frequency.
 #[test]
 fn a_split_pair_keeps_its_columns() {
     let (mut splits, mut meetings) = (0, 0);
@@ -847,10 +848,17 @@ fn a_split_pair_keeps_its_columns() {
                 let pair = x.0 == y.0 && x.1 == -y.1 && x.1 != 0.0;
                 let real = x.1 == 0.0 && y.1 == 0.0;
                 assert!(pair || real, "{name} {sweep} row {k}: {x:?} {y:?}");
+                assert!(pair || x.0 >= y.0, "{name} {sweep} row {k}: {x:?} {y:?}");
                 splits += usize::from(real);
             }
-            let real = |c: usize| at(c, k - 1).1 == 0.0 && at(c, k).1 > 0.0;
-            meetings += (0..columns).filter(|&c| real(c)).count();
+            let real = |c: &usize| at(*c, k - 1).1 == 0.0 && at(*c, k).1 > 0.0;
+            for a in (0..columns).filter(real) {
+                let (re, im) = at(a, k);
+                let b = (0..columns).find(|&b| at(b, k) == (re, -im)).unwrap();
+                let (x, y) = (at(a, k - 1), at(b, k - 1));
+                assert!(x.0 >= y.0, "{name} {sweep} row {k}: {x:?} {y:?}");
+                meetings += 1;
+            }
         }
     }
     assert_eq!((splits, meetings), (5, 2));

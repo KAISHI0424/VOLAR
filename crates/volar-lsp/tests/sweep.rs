@@ -174,6 +174,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "left_out": null,
         // T3682: no section polars.
         "extended_polars": null,
+        "no_flap_table": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -425,6 +426,91 @@ fn extend_fixes(text: &str, path: &std::path::Path) -> Vec<(u32, String)> {
         }
     }
     out
+}
+
+/// T3795: `no_flap_table` of the form's answer is what `volar sweep` finds in
+/// the same files (T3770), by the text on the screen and not the saved one.
+#[test]
+fn the_form_tells_which_flap_has_no_table() {
+    let data = volar_testdata::workspace_root().join("tests/data/flap-tables");
+    let dir = std::env::temp_dir().join(format!("volar-lsp-bare-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for e in std::fs::read_dir(data).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+    }
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let (sections, _) = side.split_once("flap ").unwrap();
+    std::fs::write(dir.join("bare.polars"), sections).unwrap();
+    let run = std::fs::read_to_string(dir.join("wing.run")).unwrap();
+    let own = "flap         ->  flap        =   0.00000";
+    assert!(run.contains(own));
+    let set = run.replace(own, "flap         ->  flap        =   -12.500");
+    std::fs::write(dir.join("set.run"), set).unwrap();
+    let values =
+        |path: &str, list: &str| format!("[[parameter]]\npath = \"{path}\"\nvalues = [{list}]\n");
+    let count =
+        |n: usize| format!("[[parameter]]\npath = \"flap\"\nstart = 0\nstop = 17.5\ncount = {n}\n");
+    let saved = dir.join("saved.toml");
+    for (polars, more, tables, column, most) in [
+        (
+            "bare",
+            "",
+            values("flap", "0, 17.5"),
+            "stall_margin",
+            Some("17.5"),
+        ),
+        (
+            "bare",
+            "run = \"set.run\"",
+            values("alpha", "2"),
+            "stalled_strips",
+            Some("12.5"),
+        ),
+        ("bare", "", values("alpha", "2"), "stalled_strips", None),
+        ("bare", "", values("flap", "0, 17.5"), "CL", None),
+        ("wing", "", values("flap", "0, 17.5"), "stall_margin", None),
+        ("none", "", values("flap", "0, 17.5"), "stall_margin", None),
+        ("bare", "", count(100_000), "stall_margin", Some("17.5")),
+    ] {
+        let text = |up: &str| {
+            format!(
+                "[sweep]\nmodel = \"{up}wing.avl\"\npolars = \"{up}{polars}.polars\"\n{}\n{tables}\
+                 [output]\ncolumns = [\"{column}\"]\n",
+                more.replace("set.run", &format!("{up}set.run"))
+            )
+        };
+        std::fs::write(&saved, text("")).unwrap();
+        let found = volar_aero::sweep::bare_flaps(&saved);
+        assert_eq!(found.is_some(), most.is_some(), "{}", text(""));
+        let want = found.map_or(Value::Null, |f| {
+            let by = format!("turned by up to {} deg", most.unwrap());
+            assert!(f.note().contains(&by), "{}", f.note());
+            json!({"controls": ["flap"], "message": f.note()})
+        });
+        // Neither the unsaved file nor its folder's name matters.
+        for (up, path) in [
+            ("", dir.join("new.toml")),
+            ("../", dir.join("sub/new.toml")),
+        ] {
+            let form = volar_lsp::sweep::sweep_form_at(&text(up), Some(&path));
+            assert_eq!(form["no_flap_table"], want, "{}", text(up));
+        }
+        let form = volar_lsp::sweep::sweep_form_at(&text(""), None);
+        assert_eq!(form["no_flap_table"], Value::Null);
+    }
+    // More points than the form looks through.
+    let many = format!(
+        "[sweep]\nmodel = \"wing.avl\"\npolars = \"bare.polars\"\n{}\
+         [output]\ncolumns = [\"stall_margin\"]\n",
+        count(100_001)
+    );
+    let form = volar_lsp::sweep::sweep_form_at(&many, Some(&saved));
+    assert_eq!(
+        (&form["points"], &form["no_flap_table"]),
+        (&json!(100_001), &Value::Null)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3682: `extended_polars` of the form's answer is what `volar sweep` makes

@@ -169,7 +169,11 @@ such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"e
 past which the section polars are made up, `null` where none goes on that way, how
 many stay as they are, and the words of `volar sweep`, which the form shows under
 "Carry polars on past stall"; `null` otherwise, and `files` has the refusal as
-`extend_polars` when none of them can be carried on),
+`extend_polars` when none of them can be carried on), `"no_flap_table"` (T3795:
+`{"controls", "message"}` when the sweep has a stall column and turns a control on
+strips with a polar, but the side file has no flap table for it: its names and the
+words of `volar sweep`, which the form shows under "Section polars"; `null` otherwise,
+and for more than 100,000 points),
 and `S` is:
 
 | Key | Type | Meaning |
@@ -463,8 +467,8 @@ not an open `.avl` file.
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the volar program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
 | `casesFrom` | string | Only when `casesOf` was used (T2961): the names of the files taken from there, such as `vanilla.run` or `bd.run and bd.mass` |
-| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
-| `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
+| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --by-surface --json --quiet` once the solve succeeded (docs/cli-json.md), with `--trefftz-slopes` too where both symmetry planes are on (T3778), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
+| `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --cg-margin --closed-forms --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
 | `wholeAngles` | object or `null` | Only when the request has `"wholeAngles": true` (T3245, VOLAR: Check Large Deflections): the `whole_angle_trim` object of `volar trim FILE --case N --whole-angles --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output goes to `error` as `volar trim --whole-angles: ...`, and with section polars the warning of strips that leave their tables only in this trim (T3625) |
 | `decambered` | object or `null` | Only when the request has `"decamber": true` (T3643): the `decambered` object of `volar solve FILE --case N --polars=NAME.polars --decamber --json --quiet` (docs/cli-json.md) once the solve succeeded, `null` without a `NAME.polars` or where the program refuses; its own warnings, such as strips past their largest lift, go to `error` |
@@ -586,7 +590,7 @@ on past their last angles (T3466), `"refine": true` for `--refine`, the
 largest lift between the angles (T3489), and `"control": "NAME=LIST"` for
 `--control`, whose result has a curve per deflection where the list has several
 (T3058), and `"atCl": TEXT` for `--at-cl`, the angle that carries a lift
-(T3751). Without a
+(T3751), or a list of them, with spaces allowed around its commas (T3757). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json

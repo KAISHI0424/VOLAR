@@ -584,7 +584,12 @@ at each point that see such an angle: a sweep where it stays 0 never left the
 polars' own ends, and its other stall columns owe nothing to the formulas. The drag and the moments of the other
 columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
-and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.
+and without such a column a sweep refuses them. Where the sweep or its base run
+case turns strips with a polar by a degree or more with a control that has no flap
+table, those strips stall as the section as drawn does ([stall.md](stall.md#without-a-flap-table)),
+and `volar sweep` and the checks say so (T3770; `no_flap_table` of their JSON). A
+control that the base case trims is not named, as only the solve knows its value.
+Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number
 
@@ -697,7 +702,14 @@ a Dutch roll that no longer oscillates is two real roots `a` and `b`: its
 `wn` and `zeta` are those of the two as one motion (T3371), `sqrt(a b)` and
 `-(a + b) / (2 sqrt(a b))`, so that a column runs on without a jump where
 the oscillation ends (`NaN` when one of the two grows), and its other
-columns are the more negative root's. Two
+columns are the more negative root's. Where two oscillations of a point go by one
+name, as in a steady sideslip or a banked turn
+([dynamics.md](dynamics.md#names-in-a-banked-turn)), the columns are the one's that
+the closed form is nearest to, which `volar modes` names too (T3796): on
+vanilla over `beta` from 0 to 20 degrees `dutch_roll.wn` goes from 1.091 to 0.993
+rad/s, though from 8 degrees on the phugoid at 0.24 is named Dutch roll as well and
+`phugoid.wn` is `NaN`. A level column stays the worst of the modes with its
+name. Test: `crates/volar-cli/tests/sweep_two_of_a_name.rs`. Two
 handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter
@@ -729,6 +741,14 @@ names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
 are `NaN` and the pair is in the `roll_spiral.*` columns and
 `roll_spiral_level` (T3162), which are `NaN` everywhere else; the
 `dutch_roll.*` columns are the real Dutch roll's.
+
+The short period's columns, `sp_level` and `cap` rest on the neutral point,
+which the vortex cores of a wing's wake can move where they reach the tail.
+With one of these columns `volar sweep` solves its first point again with
+cores and without them, and says on stderr where they move that point's
+neutral point by 2 % of `Cref` or more (T3766), as `volar modes` does for its
+run case; not with `-q` or `--json`. AVL's `vanilla.avl` is such a model (8.5 %
+at 1 degree). Tests: `crates/volar-cli/tests/sweep_cores_note.rs`.
 
 `margin(DERIVATIVE)` (T3155) says how near a point is to a mode that turns
 unstable: `margin(Cm_q)` is how many times its value the pitch damping has

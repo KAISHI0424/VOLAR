@@ -429,6 +429,16 @@ suite("Stall curve panel", () => {
     const never = await heavy;
     assert.deepStrictEqual([never.marks, never.carried, never.states], [0, [], both.states]);
     assert.match(never.note, /^CL 9\.0000: no angle given carries it, the largest CL is /m);
+    // T3757: several, one of them beyond the wing, have a dot each and one label.
+    const more = drawn("two lifts of three", (d) => d.atCl === "0.9, 1,9" && d.states.length > 0);
+    panel.type("atCl", "0.9, 1,9");
+    const severalLifts = await more;
+    assert.deepStrictEqual([severalLifts.marks, severalLifts.states], [2, both.states]);
+    assert.match(severalLifts.carried.join(";"), /^(CL 0\.9, 1 at )?[\d.]+, [\d.]+ deg$/);
+    assert.match(severalLifts.note, /^CL 0\.9000 at alpha .*\nCL 1\.0000 at alpha .*\nCL 9\.0000: no angle given /m);
+    const misspelt = drawn("a list with a word in it", (d) => d.atCl === "1, much");
+    panel.type("atCl", "1, much");
+    assert.match((await misspelt).note, /"much" is neither a finite number nor a range/);
     const typo = drawn("a lift that is no number", (d) => d.atCl === "much");
     panel.type("atCl", "much");
     assert.strictEqual((await typo).note, 'The lift coefficient must be a number, not "much".');

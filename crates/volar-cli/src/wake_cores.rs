@@ -2,10 +2,14 @@
 //! surface's wake reach another surface (`volar check`'s note, T2675), the
 //! neutral point without them beside the listing's.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 use volar_aero::StabilitySummary;
+use volar_geom::mesh::Mesh;
 use volar_geom::wake_cores::{WakeCore, core_numbers};
 use volar_io::avl::{AvlFile, VortexCore};
+use volar_io::sweep::SweepFile;
 
 use crate::modes_json::number;
 
@@ -112,6 +116,37 @@ impl Shift {
             "shift": number(self.over_cref()),
         })
     }
+}
+
+/// The shift at the first point of the sweep file at `path`, read as `sweep`,
+/// when one of its columns rests on the neutral point (T3766): the short
+/// period's, its level or the control anticipation parameter. The point is
+/// solved again with cores and without, once each.
+#[must_use]
+pub fn in_sweep(path: &Path, sweep: &SweepFile) -> Option<Shift> {
+    let rests = |c: &String| c.starts_with("short_period.") || c == "sp_level" || c == "cap";
+    if !sweep.columns.iter().any(rests) {
+        return None;
+    }
+    let models = volar_aero::sweep::sweep_models(path).ok()?;
+    let file = models.files.get(*models.model_of.first()?)?;
+    let dir = models.model.parent().unwrap_or(Path::new(""));
+    let mesh = Mesh::from_avl(file, dir, models.latin1).ok()?;
+    let cores = mesh.wake_cores(file.header.core_used());
+    if cores.is_empty() {
+        return None;
+    }
+    let at = |edit: &dyn Fn(&mut AvlFile)| {
+        let xnp = volar_aero::sweep::first_neutral_point(path, edit).ok()?;
+        Some(Neutral {
+            xnp,
+            xref: 0.0,
+            cref: volar_aero::references(&file.header).cref,
+        })
+    };
+    let case = sweep.case.unwrap_or(1);
+    let bare = at(&|file| *file = without_cores(file))?;
+    Shift::of(case, cores, at(&|_| {})?, bare)
 }
 
 /// `file` with no cores about its vortices: a `CORE` line of 0 0 and its own

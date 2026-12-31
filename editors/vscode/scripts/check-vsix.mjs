@@ -24,9 +24,10 @@ function* entries() {
   }
 }
 
-/** The bytes of the package's files but the programs, compressed (2026-12-28).
- * When a new page or feature needs more, write the size this script prints. */
-const PACKED = 704_760;
+/** The bytes of the package's files but the programs, compressed (2026-12-31;
+ * docs/ci.md says what they are). When a new page or feature needs more, write
+ * the size this script prints. */
+const PACKED = 751_437;
 
 const listed = [...entries()];
 const sizes = new Map(listed.map((e) => [e.name, e.size]));

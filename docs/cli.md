@@ -348,7 +348,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--cg-margin` |  |  | With --table or --json: how far aft each case's CG can move, its trim held by a couple, before the number of its unstable modes changes, looked for up to one Cref (a VOLAR addition) |
 | `--margins` | `<FROM,TO>` |  | With --table or --json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink; a VOLAR addition) |
 | `--shapes` |  |  | With --table or --json: each mode's shape, the amplitude and phase of every state over the pitch angle's (short period, phugoid) or the bank angle's (Dutch roll, roll, spiral), with the velocities over the speed, the rates over the mode's frequency and the positions over the speed by that frequency (a VOLAR addition) |
-| `--closed-forms` |  |  | With --table or --json: each mode beside its textbook closed form (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4), made of a few terms of the case's system, and how far off that is; the phugoid also beside a form that counts the lag of the angle of attack and the pitch rate (a VOLAR addition) |
+| `--closed-forms` |  |  | With --table or --json: each mode beside its textbook closed form (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4), made of a few terms of the case's system, and how far off that is; the phugoid also beside a form that counts the lag of the angle of attack and the pitch rate, the Dutch roll beside one that counts the airplane's roll (a VOLAR addition) |
 | `--apparent-about-cg` |  |  | Take the air's apparent inertia about each case's CG, as its own inertia is, instead of about the .avl file's origin as AVL does (a VOLAR addition; on the b737 sample it moves the short period by 6 percent) |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
@@ -743,7 +743,7 @@ Usage: `volar bode [OPTIONS] <--control <NAME>|--gust <AXIS>> <FILE>`
 
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed, the mass, the center of gravity or a damper's gain, each mode followed from row to row, one column pair (real, imaginary) per mode
 
-A row prints - for a mode with no eigenvalue in it (next to zero, where AVL's MODE leaves it out); --json writes null there. Where a complex pair splits, its two columns go on with the two real modes
+A row prints - for a mode with no eigenvalue in it (next to zero, where AVL's MODE leaves it out); --json writes null there. Where a complex pair splits, its two columns go on with the two real modes, the larger where the imaginary part was positive
 
 Usage: `volar locus [OPTIONS] <--speed <FROM:TO:COUNT>|--mass <FROM:TO:COUNT>|--cg <FROM:TO:COUNT>|--loop <STATE=FROM:TO:COUNT>> <FILE>`
 

@@ -345,6 +345,27 @@ fn outputs<'py>(py: Python<'py>, s: &Solution) -> PyResult<Bound<'py, PyDict>> {
 }
 
 impl Prepared {
+    /// This setup about each of the `places` (T3738), with its design
+    /// variables. The solutions without a rotation are the same about every
+    /// place; for one that is `turning` each place has a setup of its own, for
+    /// a moved one is that to rounding only.
+    fn about(&self, places: &[[f64; 3]], turning: bool) -> Result<Vec<RustPrepared>, SolveError> {
+        let (file, mesh) = (&self.model.case.avl, &self.model.mesh);
+        let of = |&place: &[f64; 3]| {
+            let setup = if turning {
+                RustPrepared::new(file, mesh, self.mach, place, place)
+            } else {
+                self.prepared.moved_to(file, mesh, place)
+            };
+            let setup = setup?;
+            Ok(match self.deldes.iter().all(|&d| d == 0.0) {
+                true => setup,
+                false => setup.twisted(&self.deldes),
+            })
+        };
+        places.iter().map(of).collect()
+    }
+
     fn point(
         &self,
         alpha: f64,
@@ -985,6 +1006,10 @@ impl Prepared {
     /// these deflections of one control (degrees, in place of the one in
     /// `delcon`), side by side, and returns a list with the dict of each.
     /// Its warnings and errors name the deflection.
+    /// `xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]]` does the same for each of these
+    /// places of the center of gravity, in place of the setup's own: the lift
+    /// stays, the moment and what holds it change. A list too, and not with
+    /// `deflections`.
     /// `at_cl=0.8` also looks for the angle that carries this lift, between
     /// the angles of `alpha` and from the one nearest to 0 on, so before the
     /// stall, as `volar stall --at-cl` does. `at_CL` is then a dict with that
@@ -993,7 +1018,7 @@ impl Prepared {
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
     /// and `message` says why. For a list of lifts it is a list of such
     /// dicts.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1013,10 +1038,12 @@ impl Prepared {
         refine: bool,
         deflections: Option<std::collections::HashMap<String, Alphas>>,
         at_cl: Option<Alphas>,
+        xyz_ref: Option<Vec<[f64; 3]>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
         let at_cl = lifts(at_cl)?;
+        let one = xyz_ref.is_none() && deflections.is_none();
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
                 "stall takes a setup without force options (trailing_legs, profile_drag, \
@@ -1047,21 +1074,38 @@ impl Prepared {
             refine,
             at_cl: &at_cl.0,
         };
-        let states = match &deflections {
-            None => vec![(String::new(), point)],
-            Some(of) => at_deflections(&m.case.avl, &name, (of, cm_zero), &point)?,
+        let states = match (&deflections, &xyz_ref) {
+            (None, None) => vec![(String::new(), point)],
+            (Some(of), None) => at_deflections(&m.case.avl, &name, (of, cm_zero), &point)?,
+            (None, Some(places)) => about(places, &point)?,
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err(
+                    "only one of deflections and xyz_ref may be given",
+                ));
+            }
+        };
+        let turning = damping || autorotation != Rolls::None || wrot != [0.0; 3];
+        let setups = match &xyz_ref {
+            None => Vec::new(),
+            Some(places) => py
+                .detach(|| self.about(places, turning))
+                .map_err(|e| solve_err(&e))?,
+        };
+        let prep = match &setups[..] {
+            [] => vec![prep; states.len()],
+            setups => setups.iter().collect(),
         };
         let tables = stall_tables(
-            py, m, prep, self.case, &states, &alphas, &polars, &args, wanted,
+            py, m, &prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
         let dicts = tables
             .into_iter()
             .map(|(table, critical)| stall_items(py, &table, critical, &alphas, (refine, at_cl.1)));
         let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
-        match deflections {
-            None => Ok(dicts.remove(0).into_any()),
-            Some(_) => Ok(pyo3::types::PyList::new(py, dicts)?.into_any()),
+        if one {
+            return Ok(dicts.remove(0).into_any());
         }
+        Ok(pyo3::types::PyList::new(py, dicts)?.into_any())
     }
 
     /// Solve many states at once, in parallel over the states, each as
@@ -1460,7 +1504,7 @@ impl Prepared {
 }
 
 /// The lift curves past stall at the angles `alphas` (radians) about each of
-/// the `states` of run case `case` (T3072: with its name for messages, empty
+/// the `states`, each with its setup of `prepared`, of run case `case` (T3072: with its name for messages, empty
 /// or like `flap 10 deg: `), with the side file `side`, and with the
 /// Karman-Tsien rule the lists of the strips past and near their critical
 /// Mach number at the largest lift. Its notes are UserWarnings.
@@ -1468,7 +1512,7 @@ impl Prepared {
 fn stall_tables(
     py: Python<'_>,
     m: &Loaded,
-    prepared: &RustPrepared,
+    prepared: &[&RustPrepared],
     case: usize,
     states: &[(String, OperatingPoint)],
     alphas: &[f64],
@@ -1489,7 +1533,7 @@ fn stall_tables(
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
-    let solved = |(_, point): &(String, OperatingPoint)| {
+    let solved = |((_, point), prepared): (&(String, OperatingPoint), &&RustPrepared)| {
         let model = (&m.case.avl, &m.mesh);
         let mut table = volar_cli::stall_table::stall_table(
             prepared,
@@ -1510,7 +1554,7 @@ fn stall_tables(
     };
     // T3072: side by side.
     use rayon::prelude::*;
-    let tables: Vec<_> = py.detach(|| states.par_iter().map(solved).collect());
+    let tables: Vec<_> = py.detach(|| states.par_iter().zip(prepared).map(solved).collect());
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
     let mut out = Vec::with_capacity(states.len());
     for (table, (at, point)) in tables.into_iter().zip(states) {
@@ -1580,6 +1624,26 @@ fn at_deflections(
         (format!("{control} {deg} deg: "), point)
     };
     Ok(list.iter().map(at).collect())
+}
+
+/// The states of `Prepared.stall`'s `xyz_ref` (T3738): `point` about each of
+/// the places, with the place for messages.
+fn about(places: &[[f64; 3]], point: &OperatingPoint) -> PyResult<Vec<(String, OperatingPoint)>> {
+    if places.is_empty() {
+        return Err(PyValueError::new_err(
+            "xyz_ref: the list of places is empty",
+        ));
+    }
+    if places.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err("xyz_ref must be finite"));
+    }
+    let at = |&place: &[f64; 3]| {
+        let mut point = point.clone();
+        point.xyz_ref = place;
+        let [x, y, z] = place;
+        (format!("about [{x}, {y}, {z}]: "), point)
+    };
+    Ok(places.iter().map(at).collect())
 }
 
 /// `Prepared.stall`'s dict of a table at the angles `alphas` (radians), with
@@ -2404,7 +2468,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `closed_form`, the eigenvalue by the textbook's formula for a mode of its
 /// name (`re`, `im`) and its distance from the mode's over that one's size
 /// (`off_by`); the phugoid's has `with_lag` too, those of a formula that counts
-/// the lag of the angle of attack and the pitch rate, as `volar modes
+/// the lag of the angle of attack and the pitch rate, and the Dutch roll's
+/// `with_roll`, of one that counts the airplane's roll, as `volar modes
 /// --closed-forms` gives them.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
@@ -2722,7 +2787,7 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// `velocity`, `mass`, `X_cg` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
 /// mode has no eigenvalue in a row (one next to zero, which AVL's MODE leaves
-/// out), and a complex pair that splits goes on as two real modes in its two columns; `names` has a list per row with each column's mode as
+/// out), and a complex pair that splits goes on as two real modes in its two columns, the larger where the imaginary part was positive, as `volar.track_modes` has them; `names` has a list per row with each column's mode as
 /// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias
@@ -4055,7 +4120,15 @@ fn stall_polar<'py>(
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
-        py, m, &prepared, case, &state, &radians, &side, &args, wanted,
+        py,
+        m,
+        &[&prepared],
+        case,
+        &state,
+        &radians,
+        &side,
+        &args,
+        wanted,
     )?;
     let (table, _) = tables.into_iter().next().expect("one state has one table");
     let points = &table.sweep.points;
@@ -4162,14 +4235,22 @@ fn idle_fast_item(
     Ok(())
 }
 
-/// The sweep's `extended_polars` item (T3679), when it carries its polars on.
-fn extended_polars_item(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
+/// The sweep's `extended_polars` item (T3679), when it carries its polars on,
+/// and its `no_flap_table` item (T3770), when its stall columns lack one.
+fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         let e = PyDict::new(d.py());
         e.set_item("above", found.above)?;
         e.set_item("below", found.below)?;
         e.set_item("left", found.left)?;
         d.set_item("extended_polars", e)?;
+    }
+    if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+        let e = PyDict::new(d.py());
+        let note = found.note();
+        e.set_item("controls", found.controls)?;
+        e.set_item("note", note)?;
+        d.set_item("no_flap_table", e)?;
     }
     Ok(())
 }
@@ -4282,7 +4363,9 @@ fn mass<'py>(
 /// are no sensitivities, and `extended_polars` (a dict with `above` and
 /// `below`, the angles in degrees past which a section polar is made up or
 /// None, and `left`, how many polars stay as they are) only when it has
-/// `extend_polars = true`.
+/// `extend_polars = true`, and `no_flap_table` (a dict with `controls` and
+/// `note`) only when a stall column is asked for and the sweep turns a flap
+/// by a degree or more that the side file has no flap table for.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -4349,7 +4432,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             no_wake_lag_item(py, &d, &s, &model)?;
             left_out_item(&d, &s, &model, &run)?;
             idle_fast_item(&d, &s, &model, &run)?;
-            extended_polars_item(&d, &path)?;
+            stall_column_items(&d, &path)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -4455,6 +4538,10 @@ fn sweep_csv(
     }
     // T3679: what `extend_polars` makes up.
     if let Some(found) = volar_aero::sweep::extended_polars(&path) {
+        warn(py, found.note())?;
+    }
+    // T3770: the flaps whose strips stall as if they weren't turned.
+    if let Some(found) = volar_aero::sweep::bare_flaps(&path) {
         warn(py, found.note())?;
     }
     with_progress(py, progress, |report| match &points {
@@ -4803,7 +4890,8 @@ fn sweep<'py>(
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
 /// the sweep has `[[derived]]` tables, and `no_wake_lag`, `left_out`,
-/// `idle_fast` and `extended_polars` as `volar.check_sweep` gives them.
+/// `idle_fast`, `extended_polars` and `no_flap_table` as `volar.check_sweep`
+/// gives them.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
@@ -4886,7 +4974,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     no_wake_lag_item(py, &d, &sweep, &model)?;
     left_out_item(&d, &sweep, &model, &run)?;
     idle_fast_item(&d, &sweep, &model, &run)?;
-    extended_polars_item(&d, &path)?;
+    stall_column_items(&d, &path)?;
     Ok(d)
 }
 
@@ -5285,6 +5373,65 @@ impl SolvedRun {
     }
 }
 
+impl SolvedRun {
+    /// `volar trim --trim-convergence`'s object (T3767) of run case `case` of
+    /// `m`: the case trimmed again, as this one was, on the mesh with twice the
+    /// vortices.
+    fn trim_convergence(
+        &self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::trim_convergence::TrimConvergence;
+        let name = run_name(path, &m.case.run);
+        let because = |why: &str| {
+            PyValueError::new_err(format!(
+                "run case {case} of {name}: trim_convergence: {why}"
+            ))
+        };
+        let mesh_error = |why: String| because(&format!("mesh: {why}"));
+        let dir = path.parent().unwrap_or(std::path::Path::new(""));
+        let mut files = m.case.clone();
+        files.avl = volar_aero::convergence::doubled(&m.case.avl).map_err(mesh_error)?;
+        let mesh = Mesh::from_avl_past_limits(&files.avl, dir, false)
+            .map_err(|e| mesh_error(e.to_string()))?;
+        let polars = (self.side.as_ref())
+            .map(|s| s.polars.on_mesh(&files.avl, &mesh, dir))
+            .transpose()
+            .map_err(mesh_error)?
+            .map(Arc::new);
+        let finer = Model {
+            inner: Arc::new(Loaded {
+                case: files,
+                mesh,
+                deldes: m.deldes.clone(),
+                forces: m.forces,
+            }),
+        };
+        let r = solved_case(py, path, &finer, case, None, &self.targets, polars.as_ref());
+        let r = r.map_err(|e| {
+            let why = e.value(py).to_string();
+            let own = format!("run case {case} of {name}: ");
+            let why = why.strip_prefix(&own).unwrap_or(&why);
+            because(&format!("with twice the vortices: {why}"))
+        })?;
+        let refs = volar_aero::references(&m.case.avl.header);
+        let of = |t: &Trimmed| {
+            volar_aero::total_force_values(&t.point, &t.solution, refs, AxisOptions::default())
+        };
+        let (a, b) = (of(&self.solved), of(&r.solved));
+        Ok(TrimConvergence::new(
+            &self.run.icon,
+            &m.case.avl.control_names(),
+            (&a, &self.solved.point.delcon),
+            (&b, &r.solved.point.delcon),
+        )
+        .json())
+    }
+}
+
 /// The section polars a run case was solved with (T2641), its strips'
 /// Reynolds numbers and those read past a table's edge at its state.
 struct SideRun {
@@ -5594,6 +5741,20 @@ impl SolvedRun {
     }
 }
 
+/// How messages name the run cases of the model at `path`: by its run file,
+/// or as AVL's default case.
+fn run_name(path: &std::path::Path, run: &RunFile) -> String {
+    match run {
+        RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
+            .display()
+            .to_string(),
+        _ => format!(
+            "{} (no run-case file read: AVL's one default case)",
+            path.display()
+        ),
+    }
+}
+
 /// Run case `case` (from 1) of `model`, read from `path`, solved as `volar
 /// solve` and its listings solve it: directly when the case sets every
 /// variable itself, else trimmed from a fresh state. `earlier` is another
@@ -5615,15 +5776,7 @@ fn solved_case(
     }
     let (file, run_file) = (&model.inner.case.avl, &model.inner.case.run);
     let n_controls = model.inner.mesh.n_controls;
-    let run_name = match run_file {
-        RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
-            .display()
-            .to_string(),
-        _ => format!(
-            "{} (no run-case file read: AVL's one default case)",
-            path.display()
-        ),
-    };
+    let run_name = run_name(path, run_file);
     let mut run = case_constraints(run_file, &file.header, n_controls, case - 1)
         .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
     let mut direct = operating_point(
@@ -6165,6 +6318,11 @@ impl ElementsArg {
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (with `polars`, that mesh's strips take them
 /// too).
+/// `trim_convergence=True` trims each case again to the same targets on that
+/// mesh and adds `trim_convergence`, as `volar trim --trim-convergence` does:
+/// `moved`, a dict like `convergence`'s with a `name` for each angle, rate and
+/// control that a target moves (angles in degrees), and `CL` and `CDind` (with
+/// `polars` too).
 /// `whole_angles=True` solves each case's state once more with the controls
 /// and design variables turned by their whole angles, where AVL takes a
 /// deflection as a straight-line change, and adds `whole_angles`, a dict with
@@ -6180,7 +6338,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -6206,6 +6364,7 @@ fn solve<'py>(
     decamber: bool,
     extend_polars: bool,
     convergence: bool,
+    trim_convergence: bool,
     whole_angles: bool,
     whole_angle_trim: bool,
     trailing_legs: bool,
@@ -6316,6 +6475,9 @@ fn solve<'py>(
                 })
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
+        }
+        if trim_convergence {
+            value["trim_convergence"] = r.trim_convergence(py, &path, m, case)?;
         }
         let polars = r.side.as_ref().map(|s| (&s.polars.span, &s.reynolds[..]));
         let spacing =

@@ -65,13 +65,13 @@ fn called(row: &LocusRow, name: ModeName) -> Vec<Eigenvalue> {
 
 #[test]
 fn rows_hold_the_washed_loops_eigenvalues() {
-    let (mut rows_seen, mut pairs) = (0, 0);
+    let (mut rows_seen, mut pairs, mut lower) = (0, 0, 0);
     for (name, system, inp) in samples() {
         for (at, unit) in dampers(&system) {
             for t in TIMES {
                 let gains = [0.0, 0.2, 1.0, 5.0, -0.5].map(|g| g * unit);
                 let rows = washed_gain_locus(&system, &inp, at, t, &gains).unwrap();
-                for (row, k) in rows.iter().zip(gains) {
+                for (n, (row, k)) in rows.iter().zip(gains).enumerate() {
                     let a = washed_loop(&system.a, &system.b, at, k, t);
                     let own = eigenvalues(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
                     assert_eq!(row.value, k);
@@ -89,8 +89,19 @@ fn rows_hold_the_washed_loops_eigenvalues() {
                         im: -filter.im,
                     };
                     if let Some((_, info)) = other.find(|(e, _)| pair && *e == half) {
-                        assert!(filter.im > 0.0 && info.name.is_airplanes(), "{info:?}");
-                        assert_eq!(info.period, Some(std::f64::consts::TAU / filter.im));
+                        // The filter's is the half with the positive frequency, or
+                        // the one in the column that had it in the row before (T3785).
+                        let had = |value: Eigenvalue| {
+                            let at = row.eigenvalues.iter().position(|e| *e == Some(value));
+                            let before =
+                                rows[..n].last().and_then(|r| *r.names.get(at.unwrap())?);
+                            before == Some(ModeName::Filter)
+                        };
+                        let first = filter.im > 0.0;
+                        assert!(!had(half) && (first || had(filter)), "{row:?}");
+                        lower += usize::from(!first);
+                        assert!(info.name.is_airplanes(), "{info:?}");
+                        assert_eq!(info.period, Some(std::f64::consts::TAU / filter.im.abs()));
                     } else {
                         assert!(!pair, "{name} {at:?} {t} {k}: {row:?}");
                     }
@@ -103,6 +114,7 @@ fn rows_hold_the_washed_loops_eigenvalues() {
         }
     }
     assert!(rows_seen > 500 && pairs > 5, "{rows_seen} {pairs}");
+    assert!(lower > 0);
 }
 
 /// By hand: a yaw rate that decays at 2 1/s and a filter of 1 s, whose roots

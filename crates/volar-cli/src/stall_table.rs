@@ -20,7 +20,7 @@ use volar_aero::decamber::{
     stall_sweep, stall_sweep_held, state_derivative, strip_deflection,
 };
 use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
-use volar_aero::side_flaps::SideFlap;
+use volar_aero::side_flaps::{SideFlap, TURNED, WITHOUT_FLAP_TABLE};
 use volar_aero::strip_sections::StripSections;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
@@ -409,14 +409,6 @@ pub struct StallTable {
     /// state after the one of [`Self::clmax`] (T3768).
     pub bare_flaps: Vec<String>,
 }
-
-/// The least deflection of a strip, degrees, that counts as turned (T3768): a trim
-/// tab's fraction of a degree moves the stall by as little.
-const TURNED: f64 = 1.0;
-
-/// Where docs/stall.md says what a stall without a flap table gets wrong.
-const FLAP_TABLES: &str =
-    "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#without-a-flap-table";
 
 /// The controls, by index, that have no table among `flaps` and turn a strip
 /// by [`TURNED`] or more in a state where it stalls (T3768): `stalled` has the
@@ -1379,7 +1371,7 @@ impl StallTable {
             format!(
                 "the side file has no flap table for {names}: the strips it turns stall as the \
                  section as drawn does, so the largest CL isn't the flapped wing's; see \
-                 {FLAP_TABLES}"
+                 {WITHOUT_FLAP_TABLE}"
             )
         })
     }

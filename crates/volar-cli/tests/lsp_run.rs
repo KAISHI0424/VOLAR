@@ -401,6 +401,77 @@ fn derivatives_are_volar_derivs_json_and_the_panel_fixtures() {
     }
 }
 
+/// T3778: greff has both symmetry planes on, so its derivatives come with
+/// `--trefftz-slopes`; those of the controls, as the panel reads them, are
+/// crates/volar-lsp/tests/run/greff-slopes.json.
+#[test]
+fn both_planes_add_the_right_trefftz_slopes() {
+    let (mut s, uri) = server_with("greff");
+    let got = run_with_derivatives(&mut s, &uri, 1);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &Value::Null));
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(runs_dir())
+        .args(["derivs", "--by-surface", "--trefftz-slopes"])
+        .arg(served_path("greff"))
+        .args(["--case=1", "--json", "--quiet"])
+        .output()
+        .unwrap();
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(got["derivatives"], want);
+    let case = &want["cases"][0];
+    assert_eq!(
+        case["trefftz_slopes"]["controls"].as_array().unwrap().len(),
+        3
+    );
+    let mut kept = json!({"trefftz_slopes": case["trefftz_slopes"], "controls": case["controls"]});
+    for key in ["derivatives", "neutral_point", "spiral"] {
+        kept[key] = case[key].clone();
+    }
+    let got = json!({"derivatives": {"cases": [kept]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/greff-slopes.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "greff slopes"),
+    }
+}
+
+/// T3786: testdes's derivatives by its design variables, as the panel reads
+/// them, are crates/volar-lsp/tests/run/testdes-designs.json.
+#[test]
+fn design_derivatives_are_the_panel_fixture() {
+    let (mut s, uri) = server_with("testdes");
+    let got = run_with_derivatives(&mut s, &uri, 1);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &Value::Null));
+    let case = &got["derivatives"]["cases"][0];
+    assert_eq!(case["designs"].as_array().unwrap().len(), 5);
+    let mut kept = json!({});
+    for key in [
+        "controls",
+        "designs",
+        "derivatives",
+        "neutral_point",
+        "spiral",
+    ] {
+        kept[key] = case[key].clone();
+    }
+    let got = json!({"derivatives": {"cases": [kept]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/testdes-designs.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "testdes designs"),
+    }
+}
+
 /// T138: vanilla case 1's strip lift coefficients for the 3D panel's
 /// colour test (crates/volar-lsp/tests/run/vanilla-strips.json): each
 /// surface's name and per strip `cl`, `cl_norm` and `c_cl`, as `volar solve
@@ -486,7 +557,7 @@ fn modes_with_the_cores_note_are_the_panel_fixture() {
 }
 
 /// T1629: `volar/run` with `"modes": true` adds `volar modes FILE --case N
-/// --cg-margin --json --quiet` (T2821) under `"modes"`, and bd's modes table (each mode's name,
+/// --cg-margin --closed-forms --json --quiet` (T2821, T3781) under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the
 /// results panel's fixture crates/volar-lsp/tests/run/bd-modes.json (bit for
 /// bit with glibc's math, 1e-12 of the peak off it), and (T1634) its
@@ -510,7 +581,7 @@ fn modes_are_volar_modes_json_and_the_panel_fixture() {
                 .arg("modes")
                 .arg(served_path(name))
                 .args(["--case", &case.to_string(), "--json", "--quiet"])
-                .arg("--cg-margin")
+                .args(["--cg-margin", "--closed-forms"])
                 .output()
                 .unwrap();
             let (ok, _, _) = solve_json(name, case);
@@ -1101,6 +1172,7 @@ fn an_unsaved_run_editor_runs() {
             .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
             .arg(&saved_copy)
             .args((command == "modes").then_some("--cg-margin"))
+            .args((command == "modes").then_some("--closed-forms"))
             .args((command == "derivs").then_some("--by-surface"))
             .args((command == "shear").then_some("--torsion"))
             .output()
@@ -1224,6 +1296,7 @@ fn an_unsaved_mass_editor_runs() {
             .arg(&path)
             .args(["--case", "1", "--json", "--quiet"])
             .args((command == "modes").then_some("--cg-margin"))
+            .args((command == "modes").then_some("--closed-forms"))
             .args((command == "derivs").then_some("--by-surface"))
             .args(extra);
         if let Some(m) = mass {
@@ -1308,6 +1381,7 @@ fn trim_targets_go_with_modes() {
                 "--json",
                 "--quiet",
                 "--cg-margin",
+                "--closed-forms",
             ])
             .args(&extra)
             .output()
@@ -1326,6 +1400,7 @@ fn trim_targets_go_with_modes() {
                 "--json",
                 "--quiet",
                 "--cg-margin",
+                "--closed-forms",
             ])
             .output()
             .unwrap();
@@ -1380,6 +1455,7 @@ fn levels_go_to_volar_modes() {
                 "--json",
                 "--quiet",
                 "--cg-margin",
+                "--closed-forms",
             ])
             .args(&extra)
             .output()
@@ -1683,6 +1759,7 @@ fn conditions_go_to_volar_modes() {
             "--quiet",
             "--conditions",
             "--cg-margin",
+            "--closed-forms",
         ])
         .output()
         .unwrap();
@@ -2197,7 +2274,10 @@ fn section_polars_go_to_every_command() {
     assert_eq!(got["result"], cli(&["solve", side]));
     assert_eq!(got["result"]["polars"], json!("test.polars"));
     assert_eq!(got["derivatives"], cli(&["derivs", "--by-surface", side]));
-    assert_eq!(got["modes"], cli(&["modes", side, "--cg-margin"]));
+    assert_eq!(
+        got["modes"],
+        cli(&["modes", side, "--cg-margin", "--closed-forms"])
+    );
     assert_eq!(got["shear"], cli(&["shear", side, "--torsion"]));
     assert!(!plain["convergence"].is_null(), "{plain}");
     // T3617: the mesh check with them too, beside the panel's own totals.
@@ -2402,7 +2482,10 @@ fn force_options_go_to_the_commands_that_take_them() {
     assert_ne!(got["derivatives"], without["derivatives"]);
     assert_eq!(
         got["modes"],
-        cli(&["modes", "--cg-margin", "--case=1"], &every)
+        cli(
+            &["modes", "--cg-margin", "--closed-forms", "--case=1"],
+            &every
+        )
     );
     assert_ne!(got["modes"], without["modes"]);
     assert_eq!(

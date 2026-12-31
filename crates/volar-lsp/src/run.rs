@@ -252,6 +252,15 @@ impl RunOptions {
     }
 }
 
+/// T3778: whether the listed slopes of `CDff` and `e` of the saved file `avl`
+/// are off (both symmetry planes are on, T3129), so that `volar derivs` takes
+/// `--trefftz-slopes`.
+fn slopes_are_off(avl: &Path) -> bool {
+    let bytes = std::fs::read(avl).unwrap_or_default();
+    volar_io::avl::parse_avl(&file_text(&bytes))
+        .is_ok_and(|file| volar_geom::input::BothPlanes::of(&file).is_some())
+}
+
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
 pub fn run_case_opts(
     cli: Option<&Path>,
@@ -379,6 +388,8 @@ pub fn run_case_opts(
     modes_args.extend(trim.clone().unwrap_or_default());
     // T2821: the line under the editor's modes table.
     modes_args.push("--cg-margin".to_string());
+    // T3781: the editor's folded table of the textbook's formulas.
+    modes_args.push("--closed-forms".to_string());
     if let Some(l) = &opts.levels {
         modes_args.push(format!("--levels={l}"));
     }
@@ -387,7 +398,11 @@ pub fn run_case_opts(
     }
     modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
-    let derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
+    let mut derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
+    // T3778: the right slopes of CDff and e, where the listed ones are off.
+    if opts.derivatives && slopes_are_off(avl) {
+        derivs_args.push("--trefftz-slopes".to_string());
+    }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &derivs_args[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),
@@ -1097,7 +1112,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
 /// `control` is `--control`'s, a control's name, `=` and its deflections: the
 /// result then has a curve for each of several (T3058). `at_cl` is `--at-cl`'s
-/// text, the lift whose angle is looked for (T3751).
+/// text, the lift whose angle is looked for (T3751), or several as `alphas`
+/// takes them (T3757).
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
@@ -1143,19 +1159,19 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
+    const LIFT: &str = "The lift coefficient";
     let [x_cg, at_cl] = [x_cg, at_cl].map(|text| text.map(str::trim));
-    for (what, text) in [
-        ("The center of gravity's x", x_cg),
-        ("The lift coefficient", at_cl),
-    ] {
+    for (what, text) in [("The center of gravity's x", x_cg), (LIFT, at_cl)] {
+        // T3757: the program says what is wrong in a list.
         if let Some(x) = text
+            && !(what == LIFT && x.contains([',', ':']))
             && !x.parse().is_ok_and(f64::is_finite)
         {
             return failure(format!("{what} must be a number, not {x:?}."), stale);
         }
     }
-    let parts: Vec<&str> = alphas.split(',').map(str::trim).collect();
-    let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
+    let list = |text: &str| text.split(',').map(str::trim).collect::<Vec<_>>().join(",");
+    let mut extra = vec![format!("--alpha={}", list(alphas)), polars];
     if section_polars {
         extra.push("--trim-with-polars".to_string());
     }
@@ -1176,11 +1192,10 @@ pub fn stall(
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));
-    extra.extend(at_cl.map(|cl| format!("--at-cl={cl}")));
+    extra.extend(at_cl.map(|cl| format!("--at-cl={}", list(cl))));
     extra.extend(control.map(|text| {
         let (name, to) = text.rsplit_once('=').unwrap_or((text, ""));
-        let to: Vec<&str> = to.split(',').map(str::trim).collect();
-        format!("--control={name}={}", to.join(","))
+        format!("--control={name}={}", list(to))
     }));
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {

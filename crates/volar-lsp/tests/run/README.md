@@ -20,6 +20,8 @@ largest number elsewhere. `tools/update_snapshots.py` rewrites them.
 | `bd-shear.json` | bd case 1's shear and bending moment | `shear_is_volar_shears_and_the_panel_fixture` |
 | `empty-strips.json` | surfaces without a loaded strip | `empty_strips_fixture` |
 | `vanilla-dcp.json` | vanilla case 1's Delta Cp by strip | `elements_give_each_strip_its_delta_cp` |
+| `greff-slopes.json` | greff's control derivatives with the slopes of `volar derivs --trefftz-slopes` | `both_planes_add_the_right_trefftz_slopes` |
+| `testdes-designs.json` | testdes's derivatives by its five design variables | `design_derivatives_are_the_panel_fixture` |
 | `vanilla-modes.json` | vanilla's modes with `moved_by_cores` and the note of `volar modes` on its wake cores | `modes_with_the_cores_note_are_the_panel_fixture` |
 | `vanilla-pressures.json` | vanilla case 1's pressures on both sides by strip | `elements_give_each_strip_its_delta_cp` |
 | `vanilla-strip-table.json` | vanilla case 1 with the strip columns of the tables | `vanilla_strip_table_fixture` |

@@ -98,7 +98,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   without a word, and the surface carries no load.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
   design variables gets a note on the two flags: AVL lists wrong slopes of
-  `CDff` and `e` then, and VOLAR prints AVL's numbers.
+  `CDff` and `e` then, and VOLAR prints AVL's numbers. The results panel's
+  control derivatives have the right ones, with AVL's in the hover.
 - A model, mass or run file that is not in UTF-8 opens with `�` for its
   accented letters. A note says so once and its button, **Reopen as
   Latin-1**, shows and saves them as they are; on VS Code before 1.100 it
@@ -310,9 +311,10 @@ keeps all of these together:
 - Click one to solve it with the `volar` program (from `VOLAR_CLI`, beside
   `volar-lsp`, or on `PATH`): the VOLAR Results panel opens beside the editor
   with the reference values, flight state, deflections and totals as AVL's
-  FT listing prints them and the stability and control derivatives as its ST
-  listing does. Derivatives by surface says what each surface and body adds to
-  the main ones: how much of the fin's work the fuselage takes, for example.
+  FT listing prints them and the stability, control and design variable
+  derivatives as its ST listing does. Derivatives by surface says what each
+  surface and body adds to the main ones: how much of the fin's work the
+  fuselage takes, for example.
   Where `CLtot` is more than 1 % off `CLff`, hover either for why.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
@@ -401,6 +403,12 @@ of the file's `CDCL` lines (not with section polars) and `body-velocity` lets
 the vortices see the bodies' velocity too. Solves, trims, stability
 derivatives, modes, shear curves, vortex forces and the root locus plot take
 them, and the headings name them; the mesh convergence doesn't.
+
+**Textbook formulas:** a folded table under the Modes table has each mode by the
+textbook's formula and how far that is from the mode, as `volar modes
+--closed-forms` gives them. The phugoid's second line, `with lag`, counts the lag
+of the angle of attack and the pitch rate too, and the Dutch roll's, `with roll`,
+the airplane's roll.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
@@ -613,7 +621,9 @@ lift within them has a dot too, there and in the plot of the deflections.
 `volar stall --at-cl` does: a full dot at that angle, before the stall, with thin
 lines to it from both axes and its profile drag and moment beside it. The curve
 with the elevator holding the moment gets its own. Where no angle solved carries
-the lift, the words above the plot say why.
+the lift, the words above the plot say why. Several, such as `0.4, 0.6, 0.8` for
+several speeds, get a dot each and one label with their angles; the drag and the
+moment of each stand above the plot.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 

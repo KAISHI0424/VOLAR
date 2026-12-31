@@ -1266,8 +1266,8 @@ test("T3751: the lift asked for has its dot, its lines from the axes and its wor
   assert.deepStrictEqual([a.CL, b.CL], [1, 1]);
   const curve = s.stallCurve(plain, trimmed);
   const { CL, alpha, CDvis, Cm } = a;
-  assert.deepStrictEqual(curve.carried, { CL, alpha, CDvis, CDind: null, Cm });
-  assert.strictEqual(curve.held.carried.alpha, b.alpha);
+  assert.deepStrictEqual(curve.carried, [{ CL, alpha, CDvis, CDind: null, Cm }]);
+  assert.strictEqual(curve.held.carried[0].alpha, b.alpha);
   const [own, held] = [
     [`CL 1 at 2.7 deg`, `CL 1 at 2.7 deg: CDvis 0.0254, Cm 0.0269`],
     [`held: CL 1 at 2.574 deg`, `held: CL 1 at 2.574 deg: CDvis 0.0251`],
@@ -1299,7 +1299,7 @@ test("T3751: the lift asked for has its dot, its lines from the axes and its wor
   assert.deepStrictEqual(words(svg), [own[1], held[1]]);
   // The drag of the wake is said where it was solved.
   assert.strictEqual(
-    s.carriedText({ ...curve.carried, CDind: 0.03 }),
+    s.carriedText({ ...curve.carried[0], CDind: 0.03 }),
     "CL 1 at 2.7 deg: CDvis 0.0254, CDind 0.03, Cm 0.0269",
   );
   // Past the stall the dot is where the program says, off the line's straight parts or not.
@@ -1321,9 +1321,71 @@ test("T3751: the lift asked for has its dot, its lines from the axes and its wor
     { CL: null, alpha: 3 },
   ]) {
     const c = s.stallCurve({ ...plain, at_CL: none });
-    assert.strictEqual(c.carried, null);
+    assert.deepStrictEqual(c.carried, []);
     assert.strictEqual(s.stallSvg(c, SIZE).svg, before);
   }
+});
+
+test("T3757: several lifts have a dot and lines each, and one label with their angles for each curve", async () => {
+  const s = await media("stall.js");
+  type Lift = { CL: number; alpha: number | null; message: string | null };
+  type Several = { at_CL: Lift[] };
+  const [plain, trimmed] = [
+    read("stall-lifts.json") as Result & Several,
+    read("stall-held-lifts.json") as ReturnType<typeof inTrim> & Several,
+  ];
+  // No angle carries the third.
+  for (const { at_CL } of [plain, trimmed]) {
+    assert.deepStrictEqual(
+      at_CL.map(({ CL, alpha }) => [CL, alpha !== null]),
+      [
+        [0.9, true],
+        [1.2, true],
+        [9, false],
+      ],
+    );
+  }
+  const [a, b] = [plain, trimmed].map((r) => r.at_CL.slice(0, 2));
+  const curve = s.stallCurve(plain, trimmed);
+  const angles = (of: { alpha: number | null }[]) => of.map((one) => one.alpha);
+  assert.deepStrictEqual([angles(curve.carried), angles(curve.held.carried)], [angles(a), angles(b)]);
+  const own = ["CL 0.9, 1.2 at 1.191, 6.703 deg", "1.191, 6.703 deg"];
+  const held = ["held: CL 0.9, 1.2 at 0.927, 7.824 deg", "held: 0.927, 7.824 deg"];
+  const words = (svg: string) =>
+    [...svg.matchAll(/<text class="carried-text" x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)</g)].map((m) => m[3]);
+  const dots = (svg: string) =>
+    [...svg.matchAll(/<circle class="carried" cx="([^"]+)" cy="([^"]+)" r="4"\/>/g)].map((m) => m.slice(1).map(Number));
+  const lines = (svg: string) =>
+    [...svg.matchAll(/<path class="carried" d="M (\S+) (\S+) L (\S+) (\S+)"\/>/g)].map((m) => m.slice(1).map(Number));
+  for (const width of [320, 480, 720, 1200]) {
+    const { svg, areas } = s.stallSvg(curve, { width, height: 500 });
+    const [at, box] = [scales(svg), areas[0].box];
+    const marks = dots(svg);
+    assert.strictEqual(marks.length, 4);
+    [...a, ...b].forEach((one, k) => {
+      const [x, y] = marks[k];
+      near(at.x(x), one.alpha as number, 0.03, `${width}: alpha`);
+      near(at.y(y), one.CL, 0.003, `${width}: CL`);
+      assert.deepStrictEqual(lines(svg).slice(2 * k, 2 * k + 2), [
+        [box.left, y, x, y],
+        [x, y, x, box.bottom],
+      ]);
+    });
+    const said = words(svg);
+    assert.strictEqual(said.length, 2);
+    assert.ok(own.includes(said[0]) && held.includes(said[1]), `${width}: ${said.join("; ")}`);
+  }
+  assert.deepStrictEqual(words(s.stallSvg(curve, SIZE).svg), [own[0], held[0]]);
+  // A list with one that an angle carries is drawn as that one alone; so is one with the other out of sight.
+  const alone = (at_CL: unknown) => s.stallSvg(s.stallCurve({ ...plain, at_CL }), SIZE).svg;
+  assert.strictEqual(alone(plain.at_CL.slice(1)), alone(plain.at_CL[1]));
+  const axes = { ...s.stallAxes(curve), x: { min: 5, max: 20, step: 5 } };
+  const { svg } = s.stallSvg(s.stallCurve(plain), SIZE, axes);
+  assert.strictEqual(dots(svg).length, 1);
+  assert.match(words(svg).join(";"), /^CL 1\.2 at 6\.703 deg(: CDvis 0\.038, Cm -0\.1)?$/);
+  // Those that no angle has leave the plot as it is without the question.
+  assert.strictEqual(alone([plain.at_CL[2]]), alone(undefined));
+  assert.strictEqual(alone([]), alone(undefined));
 });
 
 test("T3493: the largest lift within the stops between the angles has its ring and dot, in both plots", async () => {

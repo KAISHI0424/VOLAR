@@ -312,6 +312,18 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
+class _MovedEstimate(_Estimate):
+    name: str
+
+class _TrimConvergence(TypedDict):
+    moved: list[_MovedEstimate]
+    CL: _Estimate
+    CDind: _Estimate
+
+# Only with `trim_convergence=True` (T3767).
+class _TrimConvergenceKey(TypedDict, total=False):
+    trim_convergence: _TrimConvergence
+
 class _DecamberedStrip(TypedDict):
     strip: int
     cl: float
@@ -339,6 +351,11 @@ class _ExtendedPolars(TypedDict):
     above: Optional[float]
     below: Optional[float]
     left: int
+
+# A sweep's stall columns with a flap that has no flap table.
+class _NoFlapTable(TypedDict):
+    controls: list[str]
+    note: str
 
 class _DecamberedKeys(TypedDict, total=False):
     decambered: _Decambered
@@ -477,6 +494,7 @@ class _Solved(
     _PolarKeys,
     _CriticalKeys,
     _ConvergenceKey,
+    _TrimConvergenceKey,
     _DecamberedKeys,
     _WholeAnglesKey,
     _WholeAngleTrimKey,
@@ -560,6 +578,8 @@ class _FormValue(TypedDict):
 class _ClosedForm(_FormValue, total=False):
     # Only on a phugoid.
     with_lag: _FormValue
+    # Only on a Dutch roll.
+    with_roll: _FormValue
 
 class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when
@@ -664,7 +684,18 @@ class _MatricesKey(TypedDict, total=False):
 class _ZeroKey(TypedDict, total=False):
     zero: list[Literal["density", "gravity"]]
 
-class _ModesCase(_MatricesKey, _ZeroKey):
+class _SameName(TypedDict):
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll_spiral"]
+    frequencies: list[float]
+    off_by: list[float]
+    nearest: int
+    note: str
+
+# Only for a run case with two oscillations of one name.
+class _SameNameKey(TypedDict, total=False):
+    same_name: list[_SameName]
+
+class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters
@@ -731,6 +762,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     idle_fast: str
     # Only when the sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
+    # Only when a stall column's flap has no flap table.
+    no_flap_table: _NoFlapTable
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -961,6 +994,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
+    # Only when a passing sweep's stall column has a flap without a flap table.
+    no_flap_table: _NoFlapTable
 
 class _DoubledSensitivity(TypedDict):
     step: float
@@ -1492,6 +1527,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1512,6 +1548,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1532,6 +1569,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1552,6 +1590,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1572,6 +1611,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     # Each deflection of one control: a dict for each.
     @overload
@@ -1593,6 +1633,29 @@ class Prepared:
         refine: bool = False,
         deflections: Mapping[str, Union[float, Sequence[float], _Floats]],
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
+    ) -> list[dict[str, Any]]: ...
+    # Each place of the center of gravity: a dict for each.
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        induced_drag: bool = False,
+        damping: bool = False,
+        autorotation: _Rolls = False,
+        cm_zero: Optional[_Held] = None,
+        extend_polars: bool = False,
+        refine: bool = False,
+        deflections: None = None,
+        at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: Union[Sequence[Sequence[float]], _Floats],
     ) -> list[dict[str, Any]]: ...
     @overload
     def trim(
@@ -1781,6 +1844,7 @@ def solve(
     decamber: bool = False,
     extend_polars: bool = False,
     convergence: bool = False,
+    trim_convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
     trailing_legs: bool = False,
@@ -1812,6 +1876,7 @@ def solve(
     decamber: bool = False,
     extend_polars: bool = False,
     convergence: bool = False,
+    trim_convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
     trailing_legs: bool = False,

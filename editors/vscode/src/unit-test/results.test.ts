@@ -34,6 +34,7 @@ import {
   DOWNWASH_TABLE,
   POLARS_TABLE,
   WHOLE_ANGLES_TABLE,
+  FORMULAS_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
   SHEAR_TABLE,
@@ -202,7 +203,14 @@ test("a failed run: the error, no tables; no derivatives: FT tables only", () =>
 test("bd modes table, exact", () => {
   const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
   const r = resultTables(a, 1);
-  assert.strictEqual(r.tables[r.tables.length - 1].title, MODES_TABLE);
+  // T3781: the folded table of the textbook's formulas is after it.
+  assert.deepStrictEqual(
+    r.tables.slice(-2).map((t) => [t.title, t.folded]),
+    [
+      [MODES_TABLE, undefined],
+      [FORMULAS_TABLE, true],
+    ],
+  );
   assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
   const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
   assert.deepStrictEqual(only.tables, []);
@@ -300,6 +308,24 @@ test("a caption goes with the copies and the report", async () => {
   massless.modes.no_apparent_mass = false;
   const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(not?.caption, note);
+  // T3784: two oscillations of one name, in the program's own words, after the missing name's note.
+  const run = massless as unknown as { modes: { cases: Record<string, unknown>[] } };
+  const caption = (same: unknown) => {
+    run.modes.cases[0].same_name = same;
+    return resultTables(run as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  };
+  const twice = {
+    name: "dutch_roll",
+    frequencies: [0.24, 1.07],
+    off_by: [4.49, 0.23],
+    nearest: 2,
+    note: "2 oscillations",
+  };
+  assert.strictEqual(caption([twice]), `${note}\n2 oscillations`);
+  assert.strictEqual(caption([twice, { ...twice, note: "3 more" }]), `${note}\n2 oscillations\n3 more`);
+  for (const nothing of [undefined, null, [], [{}], "2 oscillations"]) {
+    assert.strictEqual(caption(nothing), note);
+  }
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
   const { zeroNote: onPlots, zeroNotes } = (await import(
     pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href
@@ -342,10 +368,10 @@ test("a caption goes with the copies and the report", async () => {
   const lastRow = t.rows[t.rows.length - 1].map(csvCell).join(",");
   assert.ok(csv.includes(`${lastRow}\r\n${csvCell(note)}\r\n`), csv);
   assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
-  // The modes table is the last: the export is the plain one plus that line.
-  assert.strictEqual(r.tables[r.tables.length - 1], t);
+  // The export is the plain one plus that line.
   const bare = resultsCsv({ ...r, tables: r.tables.map((x) => (x === t ? { ...x, caption: undefined } : x)) });
-  assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
+  assert.strictEqual(csv.split(`${csvCell(note)}\r\n`).length, 2);
+  assert.strictEqual(csv.replace(`${csvCell(note)}\r\n`, ""), bare);
   assert.ok(!resultsCsv(full).includes("no mode named"));
 });
 
@@ -1241,6 +1267,117 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
   );
 });
 
+// T3778: greff has both symmetry planes on.
+test("T3778: the control derivatives have the right slopes of CDff and e, AVL's in the hover", () => {
+  type Case = { controls: Record<string, unknown>[]; trefftz_slopes?: unknown };
+  const answer = load("greff-slopes") as unknown as { derivatives: { cases: Case[] } };
+  const table = (a: unknown) =>
+    resultTables(a as RunAnswer, 1).tables.find((t) => t.title === "Control derivatives (ST, per degree)");
+  const t = table(answer);
+  assert.ok(t);
+  const last = (rows: readonly (readonly string[])[]) => rows.map((r) => [r[0], ...r.slice(-2)]);
+  assert.deepStrictEqual(t.columns.slice(-2), ["CDff", "e"]);
+  assert.deepStrictEqual(last(t.rows), [
+    ["flap1", "0.000149", "0.119860"],
+    ["flap2", "0.000287", "0.044194"],
+    ["flap3", "0.000193", "-0.164054"],
+  ]);
+  assert.deepStrictEqual(t.notes, [
+    "AVL lists CDff -0.000773 and e 1.827226",
+    "AVL lists CDff -0.000466 and e 1.438145",
+    "AVL lists CDff 0.000082 and e 0.041188",
+  ]);
+  assert.match(t.caption ?? "", /^CDff and e: .* both symmetry planes on AVL's listing has others/);
+  // With one plane, or from an older program, the listed ones and no word.
+  const one = structuredClone(answer);
+  delete one.derivatives.cases[0].trefftz_slopes;
+  const plain = table(one);
+  assert.deepStrictEqual(last(plain?.rows ?? []), [
+    ["flap1", "-0.000773", "1.827226"],
+    ["flap2", "-0.000466", "1.438145"],
+    ["flap3", "0.000082", "0.041188"],
+  ]);
+  assert.deepStrictEqual([plain?.caption, plain?.notes], [undefined, undefined]);
+  // Every other column is the listed one in both.
+  const rest = (rows: readonly (readonly string[])[] | undefined) => rows?.map((r) => r.slice(0, -2));
+  assert.deepStrictEqual(rest(t.rows), rest(plain?.rows));
+});
+
+// T3786: testdes has five design variables and no control.
+test("T3786: the design variables' derivatives have a table of their own", () => {
+  type Slope = { name: string; CDff: number; e: number };
+  type Case = { controls: unknown[]; designs: Record<string, number>[]; trefftz_slopes?: { designs: Slope[] } };
+  const answer = load("testdes-designs") as unknown as { derivatives: { cases: Case[] } };
+  const titles = (a: unknown) => resultTables(a as RunAnswer, 1).tables.map((t) => t.title);
+  assert.ok(!titles(answer).includes("Control derivatives (ST, per degree)"));
+  const table = (a: unknown) =>
+    resultTables(a as RunAnswer, 1).tables.find((t) => t.title === "Design variable derivatives (ST, per unit)");
+  const t = table(answer);
+  assert.ok(t);
+  assert.deepStrictEqual(t.columns, ["", "CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"]);
+  const { designs } = answer.derivatives.cases[0];
+  assert.deepStrictEqual(
+    t.rows,
+    designs.map((k) => [k.name, ...t.columns.slice(1).map((c) => k[c].toFixed(6).replace(/^-(0\.0+)$/, "$1"))]),
+  );
+  assert.deepStrictEqual(
+    t.rows.map((r) => [r[0], r[1], r[5]]),
+    [
+      ["Des1", "0.023094", "-0.009125"],
+      ["Des2", "0.033186", "-0.020723"],
+      ["Des3", "0.014984", "-0.013971"],
+      ["Des4", "0.004279", "-0.004645"],
+      ["Des5", "0.000516", "-0.000585"],
+    ],
+  );
+  assert.deepStrictEqual([t.caption, t.notes], [undefined, undefined]);
+  // With both symmetry planes on the right slopes of CDff and e, as the controls'.
+  const both = structuredClone(answer);
+  both.derivatives.cases[0].trefftz_slopes = {
+    designs: designs.map((k, i) => ({ name: String(k.name), CDff: i / 1000, e: -i })),
+  };
+  const right = table(both);
+  assert.deepStrictEqual(right?.rows[2].slice(-2), ["0.002000", "-2.000000"]);
+  assert.strictEqual(right.notes?.length, 5);
+  assert.match(right.caption ?? "", /^CDff and e: /);
+  // A model without design variables has no such table.
+  assert.ok(!titles(load("b737")).includes("Design variable derivatives (ST, per unit)"));
+});
+
+// T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
+test("T3781: the textbook's formulas of the modes, a pair once", () => {
+  type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };
+  const modesOf = (name: string) =>
+    structuredClone((load(name) as unknown as { modes: { cases: { modes: Mode[] }[] } }).modes);
+  const table = (modes: ReturnType<typeof modesOf>) =>
+    resultTables({ ...load("bd"), modes } as unknown as RunAnswer, 1).tables.find((t) => t.title === FORMULAS_TABLE);
+  // vanilla's Dutch roll formula gives two real roots: a whole size away.
+  assert.deepStrictEqual(table(modesOf("vanilla-modes"))?.rows, [
+    ["roll", "-1.95171", "0.00000", "11.5 %"],
+    ["short period", "-1.25304", "0.73801", "3.9 %"],
+    ["spiral", "-0.05274", "0.00000", "1.7 %"],
+    ["phugoid", "-0.05135", "0.23388", "11.3 %"],
+    ["phugoid with lag", "-0.02467", "0.24273", "1.9 %"],
+    ["Dutch roll", "0.29531", "0.00000", "101.8 %"],
+    ["Dutch roll with roll", "0.15501", "1.30063", "20.5 %"],
+  ]);
+  // Every number is a distance that the mode's own row gives again.
+  for (const name of ["bd-modes", "vanilla-modes"]) {
+    for (const m of modesOf(name).cases[0].modes) {
+      const f = m.closed_form as { re: number; im: number; off_by: number };
+      const off = Math.hypot(f.re - m.re, f.im - m.im) / Math.hypot(m.re, m.im);
+      assert.ok(Math.abs(off - f.off_by) < 1e-12, name);
+    }
+  }
+  // An older program's answer has none; a mode without a number says "-".
+  const old = modesOf("bd-modes");
+  old.cases[0].modes.forEach((m) => delete m.closed_form);
+  assert.strictEqual(table(old), undefined);
+  const lost = modesOf("bd-modes");
+  lost.cases[0].modes[0].closed_form = { re: "NaN", im: "NaN", off_by: "NaN" };
+  assert.deepStrictEqual(table(lost)?.rows[0], ["roll", "-", "-", "-"]);
+});
+
 // T1634: bd case 1's mode shapes (crates/volar-lsp/tests/run/bd-mode-shapes.json,
 // checked against `volar modes --json` in crates/volar-cli/tests/lsp_run.rs),
 // folded under the modes table, each normalised to its largest angle state.
@@ -1260,7 +1397,8 @@ test("bd short-period and Dutch-roll shapes, exact", () => {
   } as unknown as RunAnswer;
   const r = resultTables(withVectors, 1);
   const k = r.tables.findIndex((t) => t.title === MODES_TABLE);
-  const shapeTables = r.tables.slice(k + 1, k + 9);
+  assert.strictEqual(r.tables[k + 1].title, FORMULAS_TABLE);
+  const shapeTables = r.tables.slice(k + 2, k + 10);
   assert.deepStrictEqual(
     shapeTables.map((t) => t.title),
     modes.map((m, i) => modeShapeTitle(i, m.name)),
