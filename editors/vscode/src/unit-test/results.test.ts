@@ -995,6 +995,24 @@ test("vanilla strip tables, exact", () => {
   });
 });
 
+test("T3862: a strip without lift has no center of pressure", () => {
+  type Strip = Record<string, number>;
+  const run = load("vanilla-strip-table") as unknown as { result: { cases: { surfaces: { strips: Strip[] }[] }[] } };
+  const { surfaces } = run.result.cases[0];
+  const fin = surfaces[surfaces.length - 1].strips;
+  // The fin of case 1, at no sideslip: a lift of 1e-17, and a C.P. that differs from machine to machine.
+  surfaces.forEach((f) => f.strips.forEach((s) => (s.xcp = f.strips === fin ? -3.06 : 0.3125)));
+  const shown = (format: "avl" | "significant") =>
+    resultTables(run as unknown as RunAnswer, 1, format)
+      .tables.filter((t) => t.title.startsWith("Strips: "))
+      .map((t) => [...new Set(t.rows.map((r) => r[t.columns.indexOf("C.P.x/c")]))]);
+  assert.deepStrictEqual(shown("avl"), [["0.313"], ["0.313"], ["0.313"], ["0.313"], ["-"]]);
+  assert.deepStrictEqual(shown("significant"), [["0.312500"], ["0.312500"], ["0.312500"], ["0.312500"], ["-"]]);
+  // With a little lift, as at a sideslip, it has one.
+  fin.forEach((s) => (s.cl = -1e-6));
+  assert.deepStrictEqual(shown("avl")[4], ["-3.060"]);
+});
+
 // T1620: the Copy button's text (tab-separated, as the panel shows the
 // cells) and the Export CSV file.
 test("bd FT and ST tables copied as text, exact", () => {

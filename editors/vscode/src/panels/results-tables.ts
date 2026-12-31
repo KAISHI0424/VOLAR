@@ -1919,7 +1919,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ],
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
-        ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+        // T3862: without lift the C.P. is one round-off over another, of any size.
+        ...STRIP_COLUMNS.map(([, key]) =>
+          key === "xcp" && key in t && t.cl === 0 ? "-" : num(t[key], key === "xcp" ? 3 : 4),
+        ),
         ...(mixed ? [dragFrom(t.drag_source)] : []),
         ...(critical === null
           ? []
