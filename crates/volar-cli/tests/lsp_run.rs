@@ -3458,7 +3458,7 @@ fn decamber_gives_the_strips_that_stall() {
     for (more, args, stalls) in [
         (json!({}), &["solve"][..], false),
         (json!({"trimCl": 0.5}), &["trim", "--cl=0.5"], false),
-        (json!({"trimCl": 1.9}), &["trim", "--cl=1.9"], true),
+        (json!({"trimCl": 2.1}), &["trim", "--cl=2.1"], true),
     ] {
         let plain = ask(&mut s, more.clone());
         assert_eq!(plain.get("decambered"), None);

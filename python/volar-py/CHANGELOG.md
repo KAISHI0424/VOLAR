@@ -193,6 +193,10 @@ Numbers that change:
   too far at 20 degrees and 5 at 40. The lift below stall moves by less than half
   a percent, past a sharp stall by several percent, and deep in a stall states are
   found where there were none.
+- The same two, and the stall columns of a sweep, take each section's lift slope
+  from the panels that stand for it, not as 2 pi for every section. Before, a
+  section whose polar is less steep than that stalled up to a degree or two too early,
+  and below stall its lift was a few percent too high.
 - A section polar's measured `cm` takes the place of the moment that the
   lattice gives the airfoil's camber line. Before, the camber counted twice.
 - `volar.modes` for a model without a `.mass` file has no apparent mass of the

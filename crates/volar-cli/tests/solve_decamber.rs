@@ -1,7 +1,7 @@
 //! T1592: `volar solve --polars FILE --decamber`, the strips that stall.
 //!
 //! On b737 with the section polar of `decamber_stall_listing.rs` (T1041) on
-//! every section, read from a side file: at 8 deg the listings before the
+//! every section, read from a side file: at 10 deg the listings before the
 //! block are byte for byte those without the option, and the block is the
 //! library's (tests/data/decamber-stall/b737.txt), with and without stalled
 //! strips, for `--strips` and for `--listing fs`. docs/decambering.md quotes
@@ -127,7 +127,7 @@ fn the_block_follows_unchanged_listings() {
         "--control=elevator=0",
         "--polars=full.polars",
     ];
-    for (deg, stalled) in [(4, 0), (8, 6), (9, 12)] {
+    for (deg, stalled) in [(4, 0), (10, 12), (11, 14)] {
         let alpha = format!("--alpha={deg}");
         for listing in [&["--strips"][..], &["--listing", "fs"]] {
             let args = [&state[..], &[&alpha], listing].concat();
@@ -193,8 +193,8 @@ fn the_json_has_the_librarys_numbers() {
     let reynolds = vec![1e6; mesh.strips.len()];
     for (side, deg, stalled) in [
         ("full.polars", 4.0, 0),
-        ("full.polars", 8.0, 6),
-        ("wing.polars", 8.0, 6),
+        ("full.polars", 10.0, 12),
+        ("wing.polars", 10.0, 12),
     ] {
         let polars = format!("--polars={side}");
         let alpha = format!("--alpha={deg}");
@@ -353,11 +353,11 @@ fn past_the_jump_of_the_plane() {
 fn the_page_quotes_the_block() {
     let page = volar_testdata::doc_text("docs/decambering.md");
     let page = page.replace("\r\n", "\n");
-    let block = pinned(8);
+    let block = pinned(10);
     let lines: Vec<&str> = block.lines().collect();
     let quoted: Vec<&str> = [&lines[..2], &lines[14..17], &lines[lines.len() - 1..]].concat();
     let dir = scratch("page");
-    let quoted = format!("```\n{}\n{}```", quoted.join("\n"), totals_line(&dir, 8));
+    let quoted = format!("```\n{}\n{}```", quoted.join("\n"), totals_line(&dir, 10));
     assert!(page.contains(&quoted), "{quoted}");
     std::fs::remove_dir_all(dir).unwrap();
     for column in [
@@ -447,7 +447,7 @@ fn both(dir: &Path, model: &str, args: &[&str]) -> Value {
 }
 
 /// T3627: without a deflection the two blocks are one, bit for bit, on b737
-/// with 6 stalled strips; with one the plain block stays as it is without
+/// with 12 stalled strips; with one the plain block stays as it is without
 /// `--whole-angles`, and the text has the JSON's second state below that
 /// option's totals.
 /// T3746: deflected controls, one read from a flap table and one the lattice
@@ -515,16 +515,17 @@ fn the_moment_of_deflected_controls_is_that_of_the_stall_table() {
 #[test]
 fn whole_angles_have_a_block_of_their_own() {
     let dir = scratch("whole");
-    let args = ["--mach=0.78", "--polars=full.polars", "--alpha=8"];
+    let args = ["--mach=0.78", "--polars=full.polars"];
     let c = both(
         &dir,
         "b737.avl",
-        &[&args[..], &["--control=elevator=0"]].concat(),
+        &[&args[..], &["--control=elevator=0", "--alpha=10"]].concat(),
     );
-    assert_eq!(c["decambered"]["stalled"].as_array().unwrap().len(), 6);
+    assert_eq!(c["decambered"]["stalled"].as_array().unwrap().len(), 12);
     assert_eq!(c["decambered"], c["whole_angles_decambered"]);
 
-    let args = [&args[..], &["--control=elevator=0", "--control=flap=6"]].concat();
+    let flap = ["--control=elevator=0", "--control=flap=6", "--alpha=9"];
+    let args = [&args[..], &flap].concat();
     let c = both(&dir, "b737.avl", &args);
     let (plain, whole) = (&c["decambered"], &c["whole_angles_decambered"]);
     assert_ne!(plain, whole);
@@ -549,7 +550,7 @@ fn whole_angles_have_a_block_of_their_own() {
         format!("{DASHES} Controls turned by their whole angles, run case 1 (VOLAR's own)\n");
     assert!(more.starts_with(&head), "{more}");
     let (totals, block) = more
-        .split_once("\n\n VOLAR decambering: stall margins at alpha 8.0000 deg\n")
+        .split_once("\n\n VOLAR decambering: stall margins at alpha 9.0000 deg\n")
         .expect("a second block");
     assert!(totals.lines().last().unwrap().starts_with("  Cntot "));
     let strips = whole["strips"].as_array().unwrap();
@@ -604,7 +605,7 @@ fn an_all_moving_tail_stalls_as_its_incidence() {
     for (ainc, delta, alpha, stalled) in [
         (0.0, 0.0, 4, false),
         (0.0, -5.0, 10, false),
-        (1.0, 12.0, 10, true),
+        (1.0, 14.0, 10, true),
         (0.0, 18.0, 4, true),
         (0.0, -9.0, 0, false),
     ] {
@@ -646,15 +647,15 @@ fn an_all_moving_tail_stalls_as_its_incidence() {
     }
     assert!(worst > 1e-2, "{worst}");
 
-    // At 4 deg with the tail at 12 its strips see up to 8.80 deg AVL's way
-    // and 8.97 turned. A polar that ends between them stops the second block
+    // At 4 deg with the tail at 12 its strips see up to 8.03 deg AVL's way
+    // and 8.21 turned. A polar that ends between them stops the second block
     // only, and the error names both options.
     std::fs::write(dir.join("turned.avl"), model(0.0)).unwrap();
     let csv = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
     let mut short: Vec<&str> = csv.lines().take(1 + 24).collect();
     assert!(short[24].starts_with("1e6,0,8,"));
-    let r = 8.9_f64.to_radians();
-    let last = format!("1e6,0,8.9,{},0.01,0\n", 0.2 + 5.7 * r - 30.0 * r * r * r);
+    let r = 8.12_f64.to_radians();
+    let last = format!("1e6,0,8.12,{},0.01,0\n", 0.2 + 5.7 * r - 30.0 * r * r * r);
     short.push(&last);
     std::fs::write(dir.join("stall.csv"), short.join("\n")).unwrap();
     let solve = |more: &[&str]| {
@@ -722,7 +723,7 @@ fn a_trimmed_state_has_the_block() {
     let alpha = run
         .lines()
         .find(|l| l.contains("->") && l.trim().starts_with("alpha"));
-    for (cl, stalls) in [("0.5", false), ("1.9", true)] {
+    for (cl, stalls) in [("0.5", false), ("2.0", true)] {
         let line = format!(" alpha        ->  CL          =   {cl}");
         std::fs::write(dir.join("cl.run"), run.replace(alpha.unwrap(), &line)).unwrap();
         let cl = format!("--cl={cl}");
@@ -818,7 +819,7 @@ fn several_cases_end_with_a_line_each() {
     };
     let wanted = [
         "alpha       =   4.0",
-        "CL          =   1.9",
+        "CL          =   2.0",
         "CL          =   99.0",
     ];
     let cases: String = (wanted.iter().enumerate())

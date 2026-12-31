@@ -62,7 +62,12 @@ fn the_twist_is_on_every_state() {
     let xyz = file.header.xyz_ref;
     let csv = std::fs::read_to_string(d.join("up.csv")).unwrap();
     let polar = volar_io::polar::read_polar_csv(&csv).unwrap().remove(0);
-    let sections = vec![Some(StripSection::new(polar).unwrap()); mesh.strips.len()];
+    let sections: Vec<Option<StripSection>> = (0..mesh.strips.len())
+        .map(|j| {
+            let slope = volar_aero::decamber::lattice_slope(&mesh, j);
+            Some(StripSection::on_lattice(polar.clone(), slope).unwrap())
+        })
+        .collect();
     let lift = |cl: &[f64]| volar_cli::decambered::airplane_lift((&file, &mesh), cl);
     let degrees: Vec<f64> = (0..10).map(|k| 2.0 * f64::from(k)).collect();
     let alphas: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();

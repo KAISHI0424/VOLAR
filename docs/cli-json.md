@@ -1073,7 +1073,7 @@ with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
 shortened (`...`):
 
 ```text
-{"CLmax":{"CL":1.219373417267611,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.814453124999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.8046875,"message":null},"points":[{"CDvis":0.019129360312382958,"CL":0.7426287509243086,"CL_lattice":0.8061249063438991,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run","swept":false}
+{"CLmax":{"CL":1.2099995251175364,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":10.908203125000002,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":10.898437500000002,"message":null},"points":[{"CDvis":0.01777597143043266,"CL":0.7000734501403876,"CL_lattice":0.8061249063438991,"Cm":0.3190793671135932,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run","swept":false}
 ```
 
 | Key | Type | Meaning |

@@ -460,7 +460,14 @@ fn the_page() {
         let formula = cl * cl / (std::f64::consts::PI * 100.0 / 8.0 * 0.9977);
         table += &format!("| {k} | {cl:.3} | {cdvis:.4} | {cdind:.4} | {formula:.4} |\n");
         let far = cdind / formula - 1.0;
-        assert_eq!(far < 0.055, p["stalled"] == json!([]), "{k}: {far}");
+        // Well below stall, just before it at 10 deg, and past it.
+        let within = match k {
+            0..=8 => 0.0..0.055,
+            10 => 0.055..0.08,
+            _ => 0.1..2.0,
+        };
+        assert!(within.contains(&far), "{k}: {far}");
+        assert_eq!(p["stalled"] == json!([]), k <= 10, "{k}");
     }
     assert!(page.contains(&format!("|\n{table}\n")), "{table}");
     std::fs::remove_dir_all(&dir).unwrap();

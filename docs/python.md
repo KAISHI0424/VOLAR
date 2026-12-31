@@ -456,8 +456,8 @@ for x, curve in zip(loadings, curves):
 ```
 
 ```text
-0.02 m  margin 46.0 %  stall at CL 1.09  held 0.67 at  5 deg  6.1 m/s
-0.05 m  margin 31.0 %  stall at CL 1.13  held 0.91 at  8 deg  5.3 m/s
+0.02 m  margin 46.0 %  stall at CL 1.09  held 0.68 at  5 deg  6.1 m/s
+0.05 m  margin 31.0 %  stall at CL 1.13  held 0.91 at  8 deg  5.2 m/s
 0.08 m  margin 16.0 %  stall at CL 1.18  held 1.17 at 13 deg  4.6 m/s
 0.11 m  margin  1.0 %  stall at CL 1.23  held 1.23 at 14 deg  4.5 m/s
 ```

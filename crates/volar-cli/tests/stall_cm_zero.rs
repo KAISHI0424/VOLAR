@@ -110,14 +110,14 @@ fn every_row_has_no_moment_left() {
             assert!(off < 1e-8, "column {k}: {} {}", one[k], cells[k]);
         }
     }
-    assert_eq!(before, 5);
+    assert_eq!(before, 6);
     let unsolved = rows[11];
     let cells: Vec<&str> = unsolved.splitn(9, ',').collect();
     assert_eq!(
         [&cells[..2], &cells[3..8]].concat(),
         ["26", "", "", "", "", "", ""]
     );
-    let why = "\"strip 5: effective alpha 37.67";
+    let why = "\"decambering did not converge in ";
     assert!(cells[8].starts_with(why), "{unsolved}");
     // The lines on stderr: the largest lift with its deflection, and where
     // stall starts.
@@ -127,16 +127,16 @@ fn every_row_has_no_moment_left() {
         (cl, line.to_string())
     };
     let (held, line) = largest(&err);
-    let at_10 = numbers(rows[5]);
+    let at_12 = numbers(rows[6]);
     assert_eq!(
         line,
         format!(
-            "volar stall: largest CL {:.5} at alpha 10.0000 deg, held by elevator {:.4} deg",
-            at_10[1], at_10[7]
+            "volar stall: largest CL {:.5} at alpha 12.0000 deg, held by elevator {:.4} deg",
+            at_12[1], at_12[7]
         )
     );
     assert!(
-        err.contains("volar stall: stall starts at alpha 9.80"),
+        err.contains("volar stall: stall starts at alpha 10.90"),
         "{err}"
     );
     let (_, untrimmed, free) = volar(&dir, &[&STALL[..], &angles].concat());
@@ -195,14 +195,14 @@ fn stall_starts_at_the_trimmed_state() {
         assert_eq!(code, Some(0), "{err}");
         serde_json::from_str::<Value>(&json).unwrap()
     };
-    let (coarse, fine) = (onset("0,7,14"), onset("9.5:10:3"));
+    let (coarse, fine) = (onset("0,7,14"), onset("10.5:11:3"));
     let at = |v: &Value, key: &str| v["onset"][key].as_f64().unwrap();
     let (found, below) = (at(&coarse, "alpha"), at(&coarse, "below"));
     assert!(below < found && found - below <= 0.01, "{below} {found}");
     assert!((found - at(&fine, "alpha")).abs() <= 0.01);
     let stalled = |k: usize| fine["points"][k]["stalled"].as_array().unwrap().len();
     assert_eq!((stalled(1), stalled(2)), (0, 6), "{fine}");
-    assert!((9.75..=10.0).contains(&found), "{found}");
+    assert!((10.75..=11.0).contains(&found), "{found}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -290,7 +290,7 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
     assert_eq!(code, Some(1), "{err}");
     let row = csv.lines().nth(1).unwrap();
     assert!(
-        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1833 is left at "),
+        row.contains(",,,,,,\"no deflection up to 60 deg holds the pitching moment at zero: Cm 0.1693 is left at "),
         "{row}"
     );
     assert!(
@@ -387,7 +387,7 @@ fn the_stops_of_the_control() {
         (-5.0, 20.0),
         (-60.0, 60.0),
         (-10.0, 0.0),
-        (-3.0, 2.0),
+        (-2.0, 2.0),
         (20.0, 30.0),
         // A stop is still held.
         (trims[7], trims[2]),
@@ -773,7 +773,7 @@ fn a_deflection_nearer_the_last_one_solves() {
     let text = String::from_utf8(out.stdout).unwrap();
     let last = text.lines().last().unwrap();
     let message =
-        "holds the pitching moment at zero: Cm jumps from 0.0074 to -0.0029 at -0.83 deg\"";
+        "holds the pitching moment at zero: Cm jumps from 0.0047 to -0.0087 at 0.09 deg\"";
     assert!(
         last.starts_with("9.7,,") && last.ends_with(message),
         "{last}"
@@ -797,6 +797,7 @@ fn a_deflection_nearer_the_last_one_solves() {
         "no deflection up to 60 deg {}",
         message.trim_end_matches('"')
     );
+    let other = jumps.replace("0.0047 to -0.0087 at 0.09", "0.0014 to -0.0119 at -0.10");
     assert_eq!(
         about("--alpha=9.6:9.7:2"),
         line("at alpha 9.6000 deg; at 9.7000 deg", &jumps)
@@ -805,7 +806,7 @@ fn a_deflection_nearer_the_last_one_solves() {
     // sweep ends with them.
     assert_eq!(
         about("--alpha=9.5:10:6"),
-        line("from alpha 9.8000 to 10.0000 deg; at 9.7000 deg", &jumps)
+        line("from alpha 9.9000 to 10.0000 deg; at 9.8000 deg", &other)
     );
     assert_eq!(about("--alpha=0:6:4"), [""; 0]);
     // T3538: the same in the JSON, and no key with stops or where it holds all.
@@ -819,19 +820,21 @@ fn a_deflection_nearer_the_last_one_solves() {
     let up = json("--alpha=9.5:10:6", "--cm-zero=flap");
     assert_eq!(
         up["held"],
-        serde_json::json!({"from": 9.8, "to": 10.0, "next": 9.7, "message": jumps})
+        serde_json::json!({"from": 9.9, "to": 10.0, "next": 9.8, "message": other})
     );
-    assert_eq!(up["points"][2]["message"], up["held"]["message"]);
+    assert_eq!(up["points"][3]["message"], up["held"]["message"]);
+    assert_eq!(up["points"][2]["message"], jumps);
     for (alphas, held) in [
         ("--alpha=9.6:9.7:2", "--cm-zero=flap=-20:20"),
         ("--alpha=0:6:4", "--cm-zero=flap"),
     ] {
         assert_eq!(json(alphas, held).get("held"), None, "{alphas} {held}");
     }
-    // T3524: and at 9.8 deg, where the moment jumps over zero at -0.99 deg of
-    // flap, the branch below the jump holds it.
-    assert!(flap[4].unwrap() < -1.1, "{held:?}");
-    for (k, alphas) in [(5, "--alpha=0:10:6"), (4, "--alpha=0:9.8:50")] {
+    // T3524: and at 9.6 deg, where a sweep that starts there finds the moment
+    // jump over zero at 0.26 deg of flap, the branch below the jump holds it.
+    let first = rows(&["--alpha=9.6", "--cm-zero=flap"])[0][7].unwrap();
+    assert!((first - 0.159752).abs() < 1e-6, "{first}");
+    for (k, alphas) in [(5, "--alpha=0:10:6"), (3, "--alpha=0:9.6:49")] {
         let set = format!("--control=flap={}", flap[k].unwrap());
         let own = rows(&[alphas, &set]);
         let own = own.last().unwrap();
@@ -904,14 +907,21 @@ fn the_other_flap_is_told() {
         for (k, p) in from["points"].as_array().unwrap().iter().enumerate() {
             let same = &down["points"][12 - usize::try_from(last).unwrap() + k];
             for key in ["CL", "trim"] {
-                let [a, b] = [p, same].map(|p| p[key].as_f64().unwrap());
-                assert!((a - b).abs() < 1e-5, "{key} at {}: {a} {b}", p["alpha"]);
+                let [a, b] = [p, same].map(|p| p[key].as_f64());
+                // At 6 and 5 deg neither finds a flap, as the page says.
+                let none = [6.0, 5.0]
+                    .iter()
+                    .any(|a| near(p["alpha"].as_f64().unwrap(), *a));
+                assert_eq!((a.is_none(), b.is_none()), (none, none), "{p} {same}");
+                if let (Some(a), Some(b)) = (a, b) {
+                    assert!((a - b).abs() < 1e-5, "{key} at {}: {a} {b}", p["alpha"]);
+                }
             }
         }
     }
 
     // Between the stops only, and against the largest lift held between them.
-    for (stops, told) in [("flap=-30:0", false), ("flap=-30:1.54", true)] {
+    for (stops, told) in [("flap=-30:0", false), ("flap=-30:2.54", true)] {
         let (up, line) = with("0:10:11", &[&format!("--cm-zero={stops}")]);
         assert_eq!(up.get("also_held").is_some(), told, "{stops}");
         assert_eq!(!line.is_empty(), told, "{stops}: {line}");
@@ -1011,9 +1021,9 @@ fn where_a_stall_upside_down_starts() {
     std::fs::copy(data.join("test.run"), dir.join("held.run")).unwrap();
     let run = "--run=held.run";
     for (held, range, surface, about) in [
-        (&["--run=test.run"][..], "-16:-22:7", "H-stab", -21.77),
-        (&[run], "-16:-27:12", "Wing", -24.30),
-        (&[run, "--cm-zero=elevator"], "-16:-27:12", "Wing", -24.31),
+        (&["--run=test.run"][..], "-15.5:-22.5:8", "H-stab", -22.25),
+        (&[run], "-16:-27:12", "Wing", -24.83),
+        (&[run, "--cm-zero=elevator"], "-16:-27:12", "Wing", -24.84),
     ] {
         let sweep = |alphas: &str| {
             let alphas = format!("--alpha={alphas}");
@@ -1048,7 +1058,8 @@ fn where_a_stall_upside_down_starts() {
         assert!(csv("-16,-18").starts_with("alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,"));
         let count = |p: &Value| p["stalled_down"].as_array().unwrap().len();
         let counts: Vec<usize> = v["points"].as_array().unwrap().iter().map(count).collect();
-        let first = (-16.0 - about).ceil() as usize;
+        let top: f64 = range.split(':').next().unwrap().parse().unwrap();
+        let first = (top - about).ceil() as usize;
         assert_eq!(column, counts);
         assert!(counts[..first].iter().all(|n| *n == 0), "{counts:?}");
         assert!(counts[first..].iter().all(|n| *n > 0), "{counts:?}");

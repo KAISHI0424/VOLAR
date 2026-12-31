@@ -207,7 +207,7 @@ fn a_control_without_a_table_beside_another() {
         "--karman-tsien",
     ];
     let args = [&base[..], &more].concat();
-    let all = check(&d, &args, "flap", &[-5.0, 0.0, 7.5]);
+    let all = check(&d, &args, "flap", &[-7.5, 0.0, 7.5]);
     let near = |k: usize| all["deflections"][k]["near_critical_strips"].clone();
     assert_ne!(
         near(0),

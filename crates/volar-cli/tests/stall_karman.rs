@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
-use volar_aero::decamber::{DecamberOptions, StallPoint, StallSweep, stall_sweep};
+use volar_aero::decamber::{DecamberOptions, StallPoint, StallSweep, lattice_slope, stall_sweep};
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
 use volar_aero::{OperatingPoint, Prepared};
@@ -77,7 +77,10 @@ fn library(d: &Path, mach: f64, rule: bool) -> (Mesh, StallSweep) {
         ..point
     };
     let weights = strip_weights(&case.avl).unwrap();
-    let sections = strip_sections(&polars.span, &weights, &reynolds, mach).unwrap();
+    let slopes: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| lattice_slope(&mesh, j))
+        .collect();
+    let sections = strip_sections(&polars.span, &weights, &reynolds, mach, &slopes).unwrap();
     let xyz = point.xyz_ref;
     let prep = Prepared::new(&case.avl, &mesh, mach, xyz, xyz).unwrap();
     let camber = prep.strip_camber(&mesh).unwrap();

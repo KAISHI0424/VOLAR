@@ -154,19 +154,27 @@ pub fn table_polar(table: &[PolarSet], reynolds: f64, mach: f64) -> Option<(Pola
 /// the lookups do ([`crate::compress::lookup_karman_tsien`]). [`SpanPolars::wave_drag`] adds no lift and is left
 /// out.
 ///
+/// Each strip has the lattice's lift slope (T3828, [`StripSection::on_lattice`]):
+/// `slopes[j]`, that at Mach 0 ([`crate::decamber::lattice_slope`]), and with
+/// simple sweep theory `c` times it. Without that the polar is taken as the
+/// streamwise strip's of an unswept wing, and so is the slope: what the sweep
+/// takes off the lattice's lift stays off.
+///
 /// # Errors
 /// [`StripSectionsError`], for the first strip whose polar can't be used.
 ///
 /// # Panics
-/// If `weights` and `reynolds` differ in length, or `weights` name a
+/// If `weights`, `reynolds` and `slopes` differ in length, or `weights` name a
 /// surface or section that `polars` lacks.
 pub fn strip_sections(
     polars: &SpanPolars,
     weights: &[StripWeight],
     reynolds: &[f64],
     mach: f64,
+    slopes: &[f64],
 ) -> Result<StripSections, StripSectionsError> {
     assert_eq!(weights.len(), reynolds.len(), "one Reynolds number a strip");
+    assert_eq!(weights.len(), slopes.len(), "one lift slope a strip");
     let mut out = StripSections {
         sections: Vec::with_capacity(weights.len()),
         clamped: Vec::new(),
@@ -209,7 +217,9 @@ pub fn strip_sections(
                 v.iter_mut().for_each(|x| *x *= c * c);
             }
         }
-        let section = StripSection::new(set).map_err(|e| refuse(StripSectionsProblem::Polar(e)))?;
+        let slope = slopes[strip] * cos.unwrap_or(1.0);
+        let section = StripSection::on_lattice(set, slope)
+            .map_err(|e| refuse(StripSectionsProblem::Polar(e)))?;
         out.sections.push(Some(section));
     }
     Ok(out)

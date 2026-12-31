@@ -115,7 +115,7 @@ fn the_step_of_the_angles_no_longer_counts() {
 fn it_is_a_sweep_over_the_fine_angles() {
     let d = scratch("sweep");
     let polars = ["test.avl", "--polars=deep.polars", "--extend-polars"];
-    let held = [&polars[..], &["--cm-zero=elevator"]].concat();
+    let held = [&polars[..], &["--cm-zero=elevator", "--cg=0.3"]].concat();
     let climbs = [&polars[..], &["--control=flap=5"]].concat();
     // The model and its options, the angles, those of the fine ones' ends, and
     // the peak's name.
@@ -123,7 +123,7 @@ fn it_is_a_sweep_over_the_fine_angles() {
         (&["wing.avl"], "0:20:21", [16.0, 18.0], "CLmax"),
         (&["wing.avl"], "0:20:5", [10.0, 20.0], "CLmax"),
         (&held, "0:20:11", [4.0, 8.0], "CLmax"),
-        (&climbs, "0:30:31", [2.0, 4.0], "first_peak"),
+        (&climbs, "0:30:31", [3.0, 5.0], "first_peak"),
         // The largest angle ends the search less than a degree past the peak.
         (&["wing.avl"], "0,10,16.5,17", [16.5, 17.0], "CLmax"),
     ];
@@ -205,7 +205,7 @@ fn the_first_peak_and_the_places() {
         let a: f64 = a.parse().unwrap();
         assert!((a - b).abs() <= within, "{a} {b}");
     };
-    let peaks = [(1.222430, 6.3), (1.190569, 3.55), (1.157979, 0.7)];
+    let peaks = [(1.228849, 6.85), (1.197928, 4.05), (1.166348, 1.25)];
     for count in [16, 31, 61] {
         let alphas = format!("--alpha=0:30:{count}");
         let table = rows(&[&alphas, "--control=flap=0,5,10"]);
@@ -214,7 +214,7 @@ fn the_first_peak_and_the_places() {
         for (row, (cl, at)) in table[1..].iter().zip(peaks) {
             if count == 16 && row[0] == "10" {
                 assert_eq!(row[of("first_peak")], "");
-                near(&row[of("alpha_refined")], 21.85, 1e-9);
+                near(&row[of("alpha_refined")], 26.65, 1e-9);
                 continue;
             }
             near(&row[of("refined")], cl, 5e-7);
@@ -225,9 +225,9 @@ fn the_first_peak_and_the_places() {
         let alphas = format!("--alpha=0:20:{count}");
         let table = rows(&[&alphas, "--cg=0.2,0.3", "--cm-zero=elevator"]);
         assert_eq!(table[0][3..5], ["refined", "alpha_refined"]);
-        for (row, cl) in table[1..].iter().zip([1.189433, 1.218679]) {
+        for (row, cl) in table[1..].iter().zip([1.189075, 1.218267]) {
             near(&row[3], cl, 5e-7);
-            near(&row[4], 5.55, 1e-9);
+            near(&row[4], 6.1, 1e-9);
         }
     }
     let _ = std::fs::remove_dir_all(d);
@@ -235,7 +235,7 @@ fn the_first_peak_and_the_places() {
 
 /// T3490: with strips stalled at every angle given the search starts from such
 /// a state, and the line, the JSON and nothing else say so: the flap at 10 deg
-/// from 0 deg on finds the lift far past the stall, and from -6 deg on the peak
+/// from 2 deg on finds the lift far past the stall, and from -6 deg on the peak
 /// at the stall, without the note.
 #[test]
 fn a_search_from_a_stalled_state_says_so() {
@@ -249,8 +249,8 @@ fn a_search_from_a_stalled_state_says_so() {
     ];
     let note = " deg (strips are stalled at the first of these already: give smaller angles too)";
     for (alphas, at, stalled) in [
-        ("--alpha=0:30:16", 21.85, true),
-        ("--alpha=-6:18:13", 0.7, false),
+        ("--alpha=2:30:15", 22.3, true),
+        ("--alpha=-6:18:13", 1.25, false),
         // No strip is stalled at the largest lift, the first angle: no note.
         ("--alpha=-8,-9,-10", f64::NAN, false),
     ] {
@@ -305,9 +305,9 @@ fn the_largest_lift_within_the_stops() {
         let (out, _) = stall(&d, &[&base[..], more].concat());
         serde_json::from_str(&out).unwrap()
     };
-    // The lift and the deflection every 0.01 deg from 7 to 12.
+    // The lift and the deflection every 0.01 deg from 7 to 12.5.
     let hundredths = |cg: &[&str]| -> Vec<[f64; 3]> {
-        let v = json(&[&["--alpha=7:12:501", "--cm-zero=elevator"], cg].concat());
+        let v = json(&[&["--alpha=7:12.5:551", "--cm-zero=elevator"], cg].concat());
         let points = v["points"].as_array().unwrap();
         let of = |p: &Value| ["/alpha", "/CL", "/trim"].map(|at| number(p, at));
         points.iter().map(of).collect()
@@ -319,7 +319,7 @@ fn the_largest_lift_within_the_stops() {
     let cases = [
         (moved, [-10.0, 15.0], true),
         (home, [3.0, 15.0], true),
-        (home, [-25.0, -1.0], true),
+        (home, [-25.0, -3.0], true),
         (home, [-25.0, 15.0], false),
     ];
     for (cg, [least, most], cut) in cases {
@@ -349,7 +349,13 @@ fn the_largest_lift_within_the_stops() {
                 assert!(cl < number(&whole, "/CL") - 1e-3, "{r}, {whole}");
             } else {
                 assert_eq!(r, whole, "{args:?}");
-                assert!((cl - top[1]).abs() < 2e-6, "{args:?}: {r}, {top:?}");
+                // The largest of every fifth of the hundredths.
+                let fives = rows.iter().step_by(5);
+                let fifth = fives.max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+                for (found, own) in [at, cl, trim].iter().zip(fifth) {
+                    assert!((found - own).abs() < 1e-7, "{args:?}: {r}, {fifth:?}");
+                }
+                assert!(cl <= top[1] + 1e-9, "{args:?}: {r}, {top:?}");
             }
         }
     }
@@ -369,8 +375,8 @@ fn the_largest_lift_within_the_stops() {
     assert_eq!(
         lines[k.unwrap() + 1],
         "volar stall: in steps of 0.05 deg from alpha 6.0000 to 10.0000 deg, and of 0.01 to a \
-         stop, the largest CL that elevator holds within its stops is 1.12816 at 8.9400 deg, \
-         held by elevator -9.9855 deg"
+         stop, the largest CL that elevator holds within its stops is 1.10809 at 8.7200 deg, \
+         held by elevator -9.9852 deg"
     );
     // Stops that the control is between at no angle given.
     let none = ["--alpha=0:20:5", "--cm-zero=elevator=20:30", "--refine"];
@@ -400,7 +406,7 @@ fn stops_passed_between_the_angles() {
     let json = |alphas: &str, stops: &str| -> Value {
         serde_json::from_str(&run(alphas, stops, &["--json"]).0).unwrap()
     };
-    for (stops, least, most) in [("-2:0", -2.0, 0.0), ("4:7", 4.0, 7.0), ("8:12", 8.0, 12.0)] {
+    for (stops, least, most) in [("-2:0", -2.0, 0.0), ("4:7", 4.0, 7.0), ("8:11", 8.0, 11.0)] {
         let fine = json("0:12:25", stops);
         let want = &fine["stops"]["refined"];
         assert!(!fine["stops"]["CLmax"].is_null());
@@ -423,12 +429,12 @@ fn stops_passed_between_the_angles() {
     }
     // The words say both; a row over places has the refined lift alone.
     let words = ["test.avl", "--polars=stall.polars", "--refine"];
-    let given = ["--alpha=0:10:3", "--cm-zero=elevator=8:12"];
+    let given = ["--alpha=0:10:3", "--cm-zero=elevator=8:11"];
     let (_, err) = stall(&d, &[&words[..], &given].concat());
-    let none = "at no angle given does elevator hold the moment within its stops at 8 and 12 deg";
+    let none = "at no angle given does elevator hold the moment within its stops at 8 and 11 deg";
     assert!(err.contains(none), "{err}");
     assert!(err.contains(" the largest CL that elevator holds within its stops is "));
-    let (csv, _) = run("0:10:3", "8:12", &["--cg=0.45,0.5"]);
+    let (csv, _) = run("0:10:3", "8:11", &["--cg=0.45,0.5"]);
     let mut rows = csv.lines().map(|l| l.split(',').collect::<Vec<_>>());
     let head = rows.next().unwrap();
     let cells = |row: &[&str]| {

@@ -8086,8 +8086,8 @@ def test_roll_damping_past_stall(tmp_path, monkeypatch):
 
     stall_folder(tmp_path)
     monkeypatch.chdir(tmp_path)
-    degrees = [0.0, 10.0, 16.0, 60.0]
-    args = ["--alpha=0,10,16,60", "--polars=stall.polars"]
+    degrees = [0.0, 10.0, 18.0, 60.0]
+    args = ["--alpha=0,10,18,60", "--polars=stall.polars"]
     case = "--control=elevator=0"
     rows, _, _ = stall_csv("test.avl", *args, case, "--damping", code=1)
     controls = ["flap", "aileron", "elevator", "rudder"]
@@ -8257,7 +8257,7 @@ def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
     begin = "run case 1 of test.avl: flap holds the pitching moment at zero "
     assert [len(w) for w in seen] == [1, 1, 0]
     assert seen[0][0].startswith(begin + "at alpha 9.6000 deg; at 9.7000 deg: no deflection up to 60 deg holds")
-    assert seen[1][0].startswith(begin + "from alpha 9.8000 to 10.0000 deg; at 9.7000 deg: no deflection")
+    assert seen[1][0].startswith(begin + "from alpha 9.9000 to 10.0000 deg; at 9.8000 deg: no deflection")
 
 
 def test_stall_without_a_velocity(tmp_path, monkeypatch):
@@ -8321,7 +8321,7 @@ def test_the_other_deflection_that_holds_the_moment(tmp_path, monkeypatch):
     want = [line for line in err.splitlines() if " also holds the moment " in line]
     assert len(want) == 1
     want = [want[0].replace("volar stall: ", "run case 1 of test.avl: ")]
-    begin = "run case 1 of test.avl: at alpha 10.0000 deg flap also holds the moment at 1.53"
+    begin = "run case 1 of test.avl: at alpha 10.0000 deg flap also holds the moment at 2.53"
     assert want[0].startswith(begin)
 
     def told(call):
@@ -8526,7 +8526,7 @@ def test_the_largest_lift_between_the_angles(tmp_path, monkeypatch):
         assert volar.stall_polar("wing.avl", 17.0, refine=True)["refined"] is None
 
         # T3490: with strips stalled at every angle, as the program says it.
-        for degrees, stalled in [(range(0, 31, 2), True), (range(-6, 19, 2), False)]:
+        for degrees, stalled in [(range(2, 31, 2), True), (range(-6, 19, 2), False)]:
             controls = {"flap": 10.0, "elevator": 0.0}
             got = volar.stall_polar("test.avl", degrees, **deep, controls=controls, refine=True)["refined"]
             more = [*deeper, "--control=flap=10", "--control=elevator=0", "--json"]
@@ -9010,7 +9010,7 @@ def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
         assert got["message"] == [None] * 3 == [r["message"] or None for r in rows]
         assert got["CLmax"].tolist() == [a["CL"].max() for a in alone]
     # T3474: where a row's lift climbs again far past the stall, its first peak.
-    far = ("test.avl", "--alpha=0:24:13", "--polars=deep.polars", "--extend-polars")
+    far = ("test.avl", "--alpha=0:30:16", "--polars=deep.polars", "--extend-polars")
     for options, given in [
         (["--control=flap=-10,0", "--cg=0.2"], {"controls": {"flap": [-10, 0]}, "cg": 0.2}),
         (["--cg=0.2,0.3"], {"cg": [0.2, 0.3]}),
@@ -9019,7 +9019,7 @@ def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             got = volar.stall_polar(
-                "test.avl", np.linspace(0, 24, 13), polars="deep.polars", extend_polars=True, **given
+                "test.avl", np.linspace(0, 30, 16), polars="deep.polars", extend_polars=True, **given
             )
         assert list(got) == list(rows[0]) and "first_peak" in got
         for name in ("CLmax", "first_peak", "alpha_first_peak"):

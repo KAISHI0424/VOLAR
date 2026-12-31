@@ -17,7 +17,7 @@ use volar_aero::autorotation::{
     Autorotation, AutorotationSearch, autorotation, autorotation_beyond,
 };
 use volar_aero::decamber::StripSection;
-use volar_aero::decamber::{DecamberOptions, stall_sweep};
+use volar_aero::decamber::{DecamberOptions, lattice_slope, stall_sweep};
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::strip_sections::strip_sections;
 use volar_aero::{OperatingPoint, Prepared};
@@ -125,7 +125,10 @@ fn library(dir: &Path, alphas: &[f64], aileron: f64) -> Vec<Option<[Found; 2]>> 
     };
     let re = vec![1e6; mesh.strips.len()];
     let weights = strip_weights(file).unwrap();
-    let sections = strip_sections(&polars, &weights, &re, 0.0)
+    let slopes: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| lattice_slope(&mesh, j))
+        .collect();
+    let sections = strip_sections(&polars, &weights, &re, 0.0, &slopes)
         .unwrap()
         .sections;
     let xyz = file.header.xyz_ref;
@@ -345,7 +348,10 @@ fn the_yaw_damping_is_the_differences() {
     };
     let weights = strip_weights(file).unwrap();
     let re = vec![1e6; mesh.strips.len()];
-    let sections = strip_sections(&polars, &weights, &re, 0.0)
+    let slopes: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| lattice_slope(&mesh, j))
+        .collect();
+    let sections = strip_sections(&polars, &weights, &re, 0.0, &slopes)
         .unwrap()
         .sections;
     let (xyz, bref) = (file.header.xyz_ref, file.header.bref);

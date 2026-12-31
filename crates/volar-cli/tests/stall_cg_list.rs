@@ -126,8 +126,16 @@ fn each_row_is_the_run_at_its_place() {
                 .lines()
                 .find(|l| l.starts_with(&format!("volar stall: X_cg {place}: largest")))
                 .unwrap();
-            for part in line.splitn(3, ": ").nth(2).unwrap().split("; ") {
-                assert!(own.contains(&format!("volar stall: {part}\n")), "{part}");
+            let mut rest = line.split_once(": X_cg ").unwrap().1;
+            rest = rest.split_once(": ").unwrap().1;
+            while !rest.is_empty() {
+                let whole = |l: &&str| {
+                    rest.strip_prefix(l)
+                        .is_some_and(|r| r.is_empty() || r.starts_with("; "))
+                };
+                let mut lines = own.lines().filter_map(|l| l.strip_prefix("volar stall: "));
+                let part = lines.find(whole).unwrap_or_else(|| panic!("{rest}: {own}"));
+                rest = rest[part.len()..].trim_start_matches("; ");
             }
         }
         assert_eq!(code, Some(i32::from(unsolved > 0)), "{more:?}: {err}");

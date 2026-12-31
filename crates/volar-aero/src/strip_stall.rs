@@ -11,7 +11,7 @@ pub use volar_io::sweep::STALL_COLUMNS;
 use crate::compress::karman_tsien_polar;
 use crate::decamber::{
     DecamberOptions, Decambered, FlapTable, StallPoint, StripCamber, StripSection,
-    flapped_sections, stall_margins, stall_sweep_while,
+    flapped_sections, lattice_slope, stall_margins, stall_sweep_while,
 };
 use crate::polar::{SpanPolars, strip_weights};
 use crate::side_flaps::SideFlap;
@@ -51,8 +51,11 @@ pub fn polars_of_strips(
     (mach, delcon): (f64, &[f64]),
 ) -> Result<StripSections, String> {
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let slopes: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| lattice_slope(mesh, j))
+        .collect();
     let mut sections =
-        strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
+        strip_sections(polars, &weights, reynolds, mach, &slopes).map_err(|e| e.to_string())?;
     for SideFlap { control, .. } in flaps {
         let table = flap_table((polars, flaps), *control, mach)?.expect("its own table");
         sections.sections = flapped_sections(mesh, &sections.sections, *control, &table, delcon)

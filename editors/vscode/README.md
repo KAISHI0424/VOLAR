@@ -672,8 +672,8 @@ level flight, from the run case's or the mass file's mass, gravity and density.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
-Here the wing's polars allow a CL of 1.291, and with the elevator holding the
-moment 1.222 is left. In the shaded angles a roll drives itself.
+Here the wing's polars allow a CL of 1.294, and with the elevator holding the
+moment 1.221 is left. In the shaded angles a roll drives itself.
 
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the

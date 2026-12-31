@@ -13,7 +13,8 @@ use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_aero::Prepared;
 use volar_aero::decamber::{
-    DecamberOptions, StallOnset, StallSweep, StripSection, stall_margins, stall_onset, stall_sweep,
+    DecamberOptions, StallOnset, StallSweep, StripSection, lattice_slope, stall_margins,
+    stall_onset, stall_sweep,
 };
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
@@ -105,9 +106,18 @@ fn library_with(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64, swe
     let polars = if swept { polars.swept(&mesh) } else { polars };
     let weights = strip_weights(file).unwrap();
     // One Reynolds number in the table: which one a strip has changes nothing.
-    let sections = strip_sections(&polars, &weights, &vec![1e6; mesh.strips.len()], mach)
-        .unwrap()
-        .sections;
+    let slopes: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| lattice_slope(&mesh, j))
+        .collect();
+    let sections = strip_sections(
+        &polars,
+        &weights,
+        &vec![1e6; mesh.strips.len()],
+        mach,
+        &slopes,
+    )
+    .unwrap()
+    .sections;
     let xyz = file.header.xyz_ref;
     let mut delcon = vec![0.0; mesh.n_controls];
     delcon[0] = flap;
@@ -605,7 +615,7 @@ fn the_lattices_lift_is_the_solves() {
 fn the_profile_drag_past_stall() {
     let dir = scratch("drag");
     let numbers = |name: &str| -> Vec<(f64, f64)> {
-        let args = [name, "--polars", "stall.polars", "--alpha", "0:20:11"];
+        let args = [name, "--polars", "stall.polars", "--alpha", "0:24:13"];
         let (code, csv, err) = run(&dir, &args);
         assert_eq!(code, Some(0), "{err}");
         let cell = |l: &str, k: usize| l.split(',').nth(k).unwrap().parse().unwrap();
@@ -616,8 +626,8 @@ fn the_profile_drag_past_stall() {
     };
     let plain = numbers("test.avl");
     assert!(plain.windows(2).all(|w| w[1].1 > w[0].1), "{plain:?}");
-    let ((peak, _), (cl, cd)) = (plain[5], plain[10]);
-    assert!(cl < 0.8 * peak && cd > 2.0 * plain[5].1, "{plain:?}");
+    let ((peak, least), (cl, cd)) = (plain[6], plain[12]);
+    assert!(cl < 0.8 * peak && cd > 2.0 * least, "{plain:?}");
 
     let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
     let text = text.replace("\r\n", "\n");
@@ -1150,10 +1160,10 @@ fn the_damping_past_stall_is_the_differences() {
     }
     assert_eq!(checked, 110);
     // Up to 10 deg the ailerons turn the nose away from the roll they give. Past
-    // stall they roll the other way and turn the nose as before, so towards the
-    // wing that drops: the start of a spin.
-    let from_12_deg: Vec<bool> = (0..11).map(|k| k >= 6).collect();
-    assert_eq!(with_roll, from_12_deg);
+    // stall, but at 16 deg, they roll the other way and turn the nose as before,
+    // so towards the wing that drops: the start of a spin.
+    let spin: Vec<bool> = (0..11).map(|k| k >= 6 && k != 8).collect();
+    assert_eq!(with_roll, spin);
     assert!(signs[0] >= 5 && signs[1] >= 2, "{signs:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1309,31 +1319,31 @@ fn the_angles_where_the_rolls_turn_round() {
         json!({"alpha": from as f64, "except": except})
     };
     let (damping, aileron) = (turned("Clp", -1.0), turned("Cl_d(aileron)", 1.0));
-    assert_eq!(damping, json!({"alpha": 12.0, "except": 1}));
-    assert_eq!(aileron, json!({"alpha": 11.0, "except": 1}));
+    assert_eq!(damping, json!({"alpha": 13.0, "except": 1}));
+    assert_eq!(aileron, json!({"alpha": 12.0, "except": 1}));
     let want = json!({"Clp": damping, "Cl_d": {"aileron": aileron}});
     assert_eq!(json, want);
     // The rudder's does change its sign, below stall.
     let rudder = column("Cl_d(rudder)");
     assert!(rudder[0] < 0.0 && rudder[8] > 0.0);
     let lines = [
-        "a roll drives itself (Clp above 0) from alpha 12.0000 deg on, but for one larger angle \
+        "a roll drives itself (Clp above 0) from alpha 13.0000 deg on, but for one larger angle \
          given",
-        "aileron rolls the other way than below stall from alpha 11.0000 deg on, but for one \
+        "aileron rolls the other way than below stall from alpha 12.0000 deg on, but for one \
          larger angle given",
     ];
     assert_eq!(said, lines);
 
     // Every larger angle agrees; one state from below is enough.
     let (_, said, json) = reversals("--alpha=0:14:15");
-    assert_eq!(json["Clp"], json!({"alpha": 12.0, "except": 0}));
+    assert_eq!(json["Clp"], json!({"alpha": 13.0, "except": 0}));
     assert!(
         said.len() == 2 && said.iter().all(|l| l.ends_with(" deg on")),
         "{said:?}"
     );
     // The same angles on the way back down.
     let (_, back, turned) = reversals("--alpha=0:14:15,13:0:14");
-    assert_eq!(turned["Cl_d"]["aileron"]["alpha"], json!(11.0));
+    assert_eq!(turned["Cl_d"]["aileron"]["alpha"], json!(12.0));
     assert_eq!(back.len(), 2);
     // Below stall, and from a stalled angle on alone: nothing to say.
     for alphas in ["--alpha=0:10:11", "--alpha=14:16:3"] {

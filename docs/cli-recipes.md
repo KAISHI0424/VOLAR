@@ -2328,7 +2328,7 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control el
 
 The largest lift is that of the angles asked for, here one degree apart.
 `--refine` also looks between them, in steps of 0.05 degree. It finds a largest
-CL of 1.23202 at 11.85 degrees, not 1.23185 at 12:
+CL of 1.23973 at 12.85 degrees, not 1.23951 at 13:
 
 ```console
 $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control elevator=0 --refine -o test-peak.csv
@@ -2530,24 +2530,24 @@ Some of the rows, per degree of aileron:
 
 | Alpha | CL | Stalled strips | Roll `Cl_d(aileron)` | Yaw `Cn_d(aileron)` |
 |-------|----|----------------|----------------------|---------------------|
-| 0 | 0.74 | 0 | 0.00803 | -0.00050 |
-| 5 | 1.06 | 0 | 0.00494 | -0.00068 |
-| 8 | 1.18 | 0 | 0.00265 | -0.00069 |
-| 10 | 1.22 | 6 | 0.00081 | -0.00068 |
-| 11 | 1.23 | 12 | -0.00007 | -0.00067 |
-| 12 | 1.23 | 16 | -0.00105 | -0.00067 |
-| 14 | 1.21 | 16 | -0.00372 | -0.00078 |
-| 17 | 1.11 | 18 | -0.01268 | -0.00110 |
-| 20 | 0.86 | 16 | -0.01252 | -0.00229 |
+| 0 | 0.70 | 0 | 0.00793 | -0.00043 |
+| 5 | 1.02 | 0 | 0.00540 | -0.00064 |
+| 8 | 1.15 | 0 | 0.00342 | -0.00068 |
+| 10 | 1.21 | 0 | 0.00171 | -0.00067 |
+| 11 | 1.23 | 6 | 0.00078 | -0.00067 |
+| 12 | 1.24 | 12 | -0.00009 | -0.00067 |
+| 14 | 1.23 | 16 | -0.00217 | -0.00076 |
+| 17 | 1.16 | 18 | -0.00716 | -0.00138 |
+| 20 | 0.97 | 16 | -0.02414 | -0.00463 |
 
-Up to 10 degrees the two have opposite signs: the airplane rolls one way while the
-nose lags to the other, the adverse yaw that a little rudder takes away. From 11
-degrees on, a degree before the largest `CL` at 12 degrees, the roll has changed its sign and
+Up to 11 degrees the two have opposite signs: the airplane rolls one way while the
+nose lags to the other, the adverse yaw that a little rudder takes away. From 12
+degrees on, a degree before the largest `CL` at 13 degrees, the roll has changed its sign and
 the yaw has not. The command names both angles:
 
 ```text
-volar stall: a roll drives itself (Clp above 0) from alpha 12.0000 deg on, but for one larger angle given
-volar stall: aileron rolls the other way than below stall from alpha 11.0000 deg on, but for one larger angle given
+volar stall: a roll drives itself (Clp above 0) from alpha 13.0000 deg on, but for one larger angle given
+volar stall: aileron rolls the other way than below stall from alpha 12.0000 deg on, but for one larger angle given
 ```
 
 Aileron against a dropping wing then pushes that wing further down
@@ -2555,7 +2555,7 @@ and turns the nose towards it. Above that angle hold the ailerons still
 and stop the drop with the rudder, whose column `Cn_d(rudder)` hardly changes:
 0.00088 per degree at 0 degrees and 0.00082 at 20.
 
-At 15 degrees both signs are the other way round, for the strips there have found
+At 16 degrees both signs are the other way round, for the strips there have found
 another of their several solutions past stall. So read the first angle and the trend
 from this, not a single row
 ([stall.md](stall.md#roll-damping-past-stall)).
@@ -2575,21 +2575,21 @@ $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --cm-zero el
 
 | Alpha | CL, x = 0.2 | Elevator | CL, x = 0.5 | Elevator |
 |-------|-------------|----------|-------------|----------|
-| 0 | 0.774 | 4.2 | 0.837 | 12.4 |
-| 4 | 0.995 | -1.7 | 1.074 | 8.9 |
-| 8 | 1.116 | -8.3 | 1.203 | 3.7 |
-| 10 | 1.134 | -11.9 | 1.222 | 0.4 |
-| 12 | 1.123 | -15.6 | 1.209 | -3.3 |
-| 16 | 1.001 | -22.9 | 1.078 | -11.7 |
+| 0 | 0.727 | 3.8 | 0.786 | 11.9 |
+| 4 | 0.951 | -2.1 | 1.027 | 8.6 |
+| 8 | 1.093 | -8.7 | 1.179 | 3.7 |
+| 10 | 1.127 | -12.3 | 1.214 | 0.6 |
+| 12 | 1.131 | -16.0 | 1.219 | -2.9 |
+| 16 | 1.039 | -23.6 | 1.118 | -11.4 |
 
 The tail pushes down harder with the weight forward, so the largest `CL` falls from
-1.222 to 1.134. Level flight at that lift is 3.8 percent faster, since the speed
+1.221 to 1.133. Level flight at that lift is 3.8 percent faster, since the speed
 goes with 1 / √`CL`. Take the stall speed from the foremost loading. With
 `--cg 0.2:0.5:4` one run prints the largest `CL` at four places, a row for each.
 
-Look at the elevator too. At the foremost place the largest lift takes -11.9
+Look at the elevator too. At the foremost place the largest lift takes -14.1
 degrees. If it stops at -10, the elevator and not the stall sets the least speed:
-the last row it can hold is 8 degrees, at a `CL` of 1.116. `--cm-zero
+the last row it can hold is 8 degrees, at a `CL` of 1.093. `--cm-zero
 elevator=-10:15` gives the command both stops, and it names that row itself.
 
 ## At which angle does it fly the approach?
@@ -2604,27 +2604,27 @@ the most lift:
 $ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 -o slow.csv
 ```
 
-It is 1.134, at 10 degrees with the elevator at -11.9. Over 1.69 that is 0.671.
+It is 1.133, at 11 degrees with the elevator at -14.1. Over 1.69 that is 0.670.
 `--at-cl` finds the state that carries it, between the angles, and `--induced-drag`
 adds the drag of the wake:
 
 ```console
-$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 --induced-drag --at-cl 0.671 -o approach.csv
+$ volar stall test-polars.avl --polars stall.polars --alpha=-4:16:21 --cm-zero elevator --cg 0.2 --induced-drag --at-cl 0.670 -o approach.csv
 ```
 
 One of its messages is
 
 ```text
-volar stall: CL 0.6710 at alpha -1.4913 deg, held by elevator 6.1479 deg: CDvis 0.01628, CDind 0.01155, Cm 0.00000, no strip stalled
+volar stall: CL 0.6700 at alpha -0.8649 deg, held by elevator 4.9582 deg: CDvis 0.01627, CDind 0.01154, Cm 0.00000, no strip stalled
 ```
 
-So the nose is 11.5 degrees lower than at the stall, and the elevator moves 18.0
+So the nose is 11.9 degrees lower than at the stall, and the elevator moves 19.1
 degrees between the two. If the sample's lengths are metres, with its 8 m² and
 450 kg at sea level (1.225 kg/m³), the stall is at 28.2 m/s and the approach at
-36.6 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
-thrust of a level approach. `--at-cl 0.5,0.671,0.9` gives the
-angles of three speeds in one run; a `CL` above 1.134 has none, and the message
-says so. Where the run case or the mass file gives the airplane's mass, `--at-speed 30,36.6`
+36.7 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
+thrust of a level approach. `--at-cl 0.5,0.67,0.9` gives the
+angles of three speeds in one run; a `CL` above 1.133 has none, and the message
+says so. Where the run case or the mass file gives the airplane's mass, `--at-speed 30,36.7`
 takes the speeds themselves and works `CL` out.
 
 ## What happens far past the stall?
@@ -2632,7 +2632,7 @@ takes the speeds themselves and works `CL` out.
 Section polars often end a few degrees past the stall, and with them ends the
 stall curve. `--extend-polars` carries each one on to the lift and drag of a flat
 plate at 90 degrees. The polar of `deep.polars` is a made-up one that stalls at 14
-degrees and ends at 20; without the option the wing has no state past 9. First
+degrees and ends at 20; without the option the wing has no state past 10. First
 with the elevator left alone, then with one that holds the pitching moment at
 zero:
 
@@ -2643,25 +2643,25 @@ $ volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --extend-pola
 
 | Alpha | CL | Sections' drag | CL held | Elevator |
 |-------|----|----------------|---------|----------|
-| 0 | 0.784 | 0.014 | 0.844 | 4.5 |
-| 6 | 1.198 | 0.031 | 1.188 | -4.5 |
-| 9 | 1.106 | 0.125 | 1.059 | -9.0 |
-| 12 | 1.025 | 0.237 | 0.935 | -15.7 |
-| 20 | 1.168 | 0.447 | 0.985 | -29.3 |
-| 30 | 1.252 | 0.785 | 1.045 | -49.4 |
+| 0 | 0.757 | 0.014 | 0.813 | 4.3 |
+| 7 | 1.205 | 0.039 | 1.181 | -6.5 |
+| 9 | 1.123 | 0.110 | 1.052 | -11.0 |
+| 12 | 1.024 | 0.227 | 0.962 | -15.0 |
+| 20 | 1.164 | 0.435 | 0.984 | -29.2 |
+| 30 | 1.249 | 0.771 | 1.043 | -49.7 |
 
-The wing stalls at 6 degrees, at a `CL` of 1.198. Its lift falls, and from 12
-degrees on it climbs again, as a flat plate's does up to 45 degrees. At 30 it is
-larger than at the stall, so the message names both: the largest `CL`, 1.252, and the
-first peak. Only the first is a stall speed's `CL`. The second comes with 25 times
+The wing stalls at 7 degrees, at a `CL` of 1.205. Its lift falls, and from 12
+degrees on it climbs again, as a flat plate's does up to 45 degrees. At 27 it is
+larger than at the stall, so the message names both: the largest `CL`, 1.250, and the
+first peak. Only the first is a stall speed's `CL`. The second comes with 17 times
 the drag of the sections.
 
-From 10 degrees on every state rests on the part of a polar that was made up, and
+From 11 degrees on every state rests on the part of a polar that was made up, and
 the messages say so. Read a trend from those rows and not a number: it is the
 plate's lift, whatever the airfoil.
 
 The last columns tell whether the airplane can stay there. To hold 20 degrees
-the elevator has to go to -29.3, and held there the lift never comes back to that of
+the elevator has to go to -29.2, and held there the lift never comes back to that of
 the stall. With a stop at -25 the nose falls before that, and the airplane
 leaves the deep stall by itself.
 
@@ -2708,27 +2708,28 @@ python3 glide.py glide.csv
 
 ```text
 alpha  CL     CDvis   CDind  CL/CD   path  stalled strips
-   -8  0.033  0.0106  0.0037    2.3   23.7    0
-   -4  0.408  0.0131  0.0061   21.3    2.7    0
-   -2  0.582  0.0157  0.0098   22.9    2.5    0 best glide
-    0  0.743  0.0191  0.0147   22.0    2.6    0
-    4  1.007  0.0287  0.0263   18.3    3.1    0
-    8  1.176  0.0422  0.0371   14.8    3.9    0
-   12  1.232  0.0598  0.0442   11.9    4.8   16 largest CL
-   16  1.153  0.0821  0.0472    8.9    6.4   18
-   20  0.861  0.1105  0.0725    4.7   12.0   16
+   -8  0.028  0.0104  0.0033    2.1   25.7    0
+   -4  0.380  0.0126  0.0052   21.3    2.7    0
+   -2  0.545  0.0148  0.0085   23.4    2.4    0 best glide
+    0  0.700  0.0178  0.0130   22.7    2.5    0
+    4  0.966  0.0262  0.0242   19.2    3.0    0
+    8  1.154  0.0383  0.0355   15.6    3.7    0
+   12  1.238  0.0547  0.0438   12.6    4.5   12
+   13  1.240  0.0595  0.0450   11.9    4.8   16 largest CL
+   16  1.188  0.0765  0.0466    9.7    5.9   16
+   20  0.969  0.1057  0.0490    6.3    9.1   16
 ```
 
 `path` is how steeply it comes down without an engine, in degrees. The best
-glide is 22.9 to 1, at -2 degrees. On the way to the largest `CL` the path gets
-almost twice as steep, while the speed falls with 1 / √`CL`. So a landing flare
+glide is 23.4 to 1, at -2 degrees. On the way to the largest `CL` the path gets
+twice as steep, while the speed falls with 1 / √`CL`. So a landing flare
 ends there. Pulling further gains nothing: the lift falls and both drags go up,
-and at 20 degrees the airplane comes down almost five times as steeply as at its best
+and at 20 degrees the airplane comes down almost four times as steeply as at its best
 glide.
 
 Don't take the induced drag past the stall from `CL² / (π A e)`. The formula has
-the lift spread along the span as without a stall, and at 20 degrees it gives a
-quarter of the `CDind` here ([stall.md](stall.md#induced-drag)).
+the lift spread along the span as without a stall, and at 20 degrees it gives
+half of the `CDind` here ([stall.md](stall.md#induced-drag)).
 
 The drag is that of the wing and the tails alone. A body and a landing gear add to it,
 and so does the elevator that holds each angle (`--cm-zero elevator`).

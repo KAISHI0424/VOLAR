@@ -1517,10 +1517,12 @@ impl Model<'_> {
             let model = (file, mesh);
             volar_cli::decambered::decambered_state(&prep, model, polars, &reynolds, point)
         };
-        // T3659: whether the polars carried on would do.
+        // T3659: whether the polars carried on would do. Near a polar's end
+        // the steps can also go to and fro over it without settling (T3828).
         let would_do = |e: &str| {
-            let short = self.carried.is_none() && e.contains(" is outside its polar's range ");
-            short
+            let ends = [" is outside its polar's range ", " did not converge in "];
+            self.carried.is_none()
+                && ends.iter().any(|end| e.contains(end))
                 && !self.listings.quiet
                 && extended((&polars.span, &polars.flaps))
                     .is_ok_and(|(span, flaps, _)| on((&span, &flaps[..])).is_ok())

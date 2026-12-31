@@ -116,7 +116,7 @@ const STALL: &str = "model = \"test.avl\"\npolars = \"stall.polars\"\n";
 #[test]
 fn trimmed_points_equal_volar_trim() {
     let d = folder("trim");
-    let (alphas, flaps) = (["-4", "0", "9", "10", "15"], ["0", "3"]);
+    let (alphas, flaps) = (["-4", "0", "10", "11", "15"], ["0", "3"]);
     let (head, rows) = sweep(
         &d,
         STALL,
@@ -387,10 +387,10 @@ fn a_flap_without_a_table_is_said() {
 fn polars_that_end_too_early_leave_no_number() {
     let d = folder("short");
     let keys = "model = \"test.avl\"\npolars = \"deep.polars\"\n";
-    let (head, rows) = sweep(&d, keys, &[("alpha", "4, 26")]);
+    let (head, rows) = sweep(&d, keys, &[("alpha", "4, 12")]);
     let want = state(&d, &["trim", "test.avl", "--alpha=4"], "deep.polars");
     assert_eq!(found(&head, &rows[0]), want);
-    let trim = ["trim", "test.avl", "--alpha=26", "--polars", "deep.polars"];
+    let trim = ["trim", "test.avl", "--alpha=12", "--polars", "deep.polars"];
     let (_, err) = volar(&d, &[&trim[..], &["--decamber"]].concat(), 1);
     assert!(err.contains(" is outside its polar's range "), "{err}");
     let [margin, cl, stalled] = found(&head, &rows[1]);

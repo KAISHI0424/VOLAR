@@ -534,9 +534,11 @@ pub fn run_case_opts(
             };
             let mut got = volar_json(cli, mesh_command, avl, case, &decamber_args);
             // T3658: then with the polars carried on, unless all of them end
-            // before stall.
+            // before stall. Near a polar's end the steps can also go to and
+            // fro over it without settling (T3828).
+            let ends = [" is outside its polar's range ", " did not converge in "];
             if let Ok((false, _, e)) = &got
-                && why_of(e).contains(" is outside its polar's range ")
+                && ends.iter().any(|end| why_of(e).contains(end))
             {
                 decamber_args.push("--extend-polars".to_string());
                 if let Ok((true, on, e)) = volar_json(cli, mesh_command, avl, case, &decamber_args)

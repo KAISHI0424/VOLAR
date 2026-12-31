@@ -220,12 +220,43 @@ impl StripCamber {
     }
 }
 
+/// The lift slope per radian, at Mach 0, that a very long unswept wing of strip
+/// `j`'s chordwise vortices has (T3828): the lift of the strip's bound legs
+/// and control points as a flat plate's in two dimensions. `2 pi` times the
+/// strip's `CLAF` whatever the number of vortices and their spacing, but for a
+/// percent or two with a few of them, a cosine spacing and a `CLAF` other than
+/// 1. Only the places of the points along the chord count, not the camber.
+///
+/// `2 pi` for a strip without vortices, which has no lift.
+#[must_use]
+pub fn lattice_slope(mesh: &Mesh, j: usize) -> f64 {
+    let strip = &mesh.strips[j];
+    let points = &mesh.vortices[strip.first_vortex..strip.first_vortex + strip.n_vortices];
+    let n = points.len();
+    if n == 0 {
+        return std::f64::consts::TAU;
+    }
+    // A plate at one radian in a stream of speed one: the vortices `gam` have
+    // the downwash `sum(gam / (2 pi (x_control - x_vortex)))` of one.
+    let rows: Vec<f64> = (points.iter())
+        .flat_map(|c| points.iter().map(move |v| (c, v)))
+        .map(|(c, v)| 1.0 / (std::f64::consts::TAU * (c.control_point.x - v.center.x)))
+        .collect();
+    // No places to tell the vortices by (a chord of zero): the thin plate's.
+    let Ok(gam) = Lu::solve_once(&rows, &vec![1.0; n]) else {
+        return std::f64::consts::TAU;
+    };
+    let sum: f64 = gam.iter().sum();
+    2.0 * sum / strip.chord
+}
+
 /// A section's lift curve in its linear range (T1035): the slope per
 /// radian and the zero-lift angle (radians), as the decambering residual
 /// turns a lattice lift coefficient into an effective angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LiftCurve {
-    /// `dcl/dalpha`, per radian.
+    /// `dcl/dalpha`, per radian: the lattice's where the curve turns its lift
+    /// into an angle ([`StripSection::on_lattice`]).
     pub slope: f64,
     /// The angle of zero lift, radians.
     pub zero_lift: f64,
@@ -477,7 +508,8 @@ pub struct StripSection {
 
 impl StripSection {
     /// A strip section with the polar's own lift curve
-    /// ([`LiftCurve::from_set`]).
+    /// ([`LiftCurve::from_set`]), for a lattice as steep as that. On any other
+    /// the strip's lift isn't quite the polar's: [`Self::on_lattice`].
     ///
     /// # Errors
     /// As [`LiftCurve::from_set`], and [`DecamberError::SteepLift`] for a jump
@@ -485,6 +517,25 @@ impl StripSection {
     pub fn new(polar: volar_io::polar::PolarSet) -> Result<Self, DecamberError> {
         let curve = LiftCurve::from_set(&polar)?;
         Self::with_curve(polar, curve)
+    }
+
+    /// A strip section of a lattice whose lift slope is `slope` per radian at
+    /// Mach 0 (T3828; [`lattice_slope`]). The angle that the section sees comes
+    /// from the lattice's lift, so it takes the lattice's slope; only the angle
+    /// of zero lift is the polar's.
+    ///
+    /// The slope is the lattice's at the polar's own Mach number, by the
+    /// Prandtl-Glauert rule. A polar that was measured at another one than the
+    /// strip flies at then takes nothing off the lift that the lattice has for
+    /// the difference. At Mach 1 and above, where there is no such slope, it is
+    /// the polar's own.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn on_lattice(polar: volar_io::polar::PolarSet, slope: f64) -> Result<Self, DecamberError> {
+        let own = LiftCurve::from_set(&polar)?;
+        let slope = crate::prandtl_glauert(polar.mach).map_or(own.slope, |beta| slope / beta);
+        Self::with_curve(polar, LiftCurve { slope, ..own })
     }
 
     /// As [`Self::new`], with `curve` instead of the polar's own.
@@ -2483,13 +2534,14 @@ pub fn strip_deflection(mesh: &Mesh, strip: usize, control: usize, delcon: &[f64
 
 /// The strips' sections with control `control`'s flap table (T1040): each
 /// strip the control moves gets the table's polar at its deflection
-/// ([`strip_deflection`], [`FlapTable::polar_at`]) and that polar's own
-/// lift curve ([`StripSection::new`]); every other strip keeps its entry
+/// ([`strip_deflection`], [`FlapTable::polar_at`]) with the lattice's lift
+/// slope ([`StripSection::on_lattice`]); every other strip keeps its entry
 /// of `sections`.
 ///
 /// # Errors
 /// [`DecamberError::FlapOutside`] for the first moved strip whose
-/// deflection lies outside the table, and [`StripSection::new`]'s errors.
+/// deflection lies outside the table, and [`StripSection::on_lattice`]'s
+/// errors.
 ///
 /// # Panics
 /// If `sections` does not hold one entry per strip.
@@ -2523,7 +2575,7 @@ pub fn flapped_sections(
                         table.deflections[table.deflections.len() - 1],
                     ),
                 })?;
-            StripSection::new(polar).map(Some)
+            StripSection::on_lattice(polar, lattice_slope(mesh, j)).map(Some)
         })
         .collect()
 }
