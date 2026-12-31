@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: cascade.sh TRAIN.tsv [PREV]
+# usage: cascade.sh TRAIN.tsv|BRANCH [PREV]
 #
 # Chains merge-train branches: merges PREV (default origin/main) into the
 # first row's head, then each head into the next, so the last head holds
@@ -8,7 +8,9 @@
 # declaration-only conflicts by resolve_union.py (then `cargo check`);
 # README.md is regenerated with `readme-status`.  Any other conflict stops
 # the script (exit 2): resolve it by hand, commit, and restart from the
-# next row with PREV set to that head.
+# next row with PREV set to that head.  BRANCH, a local branch's name in
+# place of a file, is a train of that branch alone: main (or PREV) goes
+# into it, and it stays local (T3789).
 #
 # Environment: WT the work tree (default: current directory); NOPUSH=1
 # keeps every head local (push only the top yourself); LOCAL=1 uses local
@@ -16,10 +18,18 @@
 # step and the cargo check (for the dry-run test); NOFETCH=1 skips fetching
 # main (a repository without origin).
 set -u
-case "${1:-}" in -h|--help|'') sed -n '2,20s/^# \{0,1\}//p' "$0"; [ -n "${1:-}" ]; exit $? ;; esac
+case "${1:-}" in -h|--help|'') sed -n '2,23s/^# \{0,1\}//p' "$0"; [ -n "${1:-}" ]; exit $? ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
-train=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+rows=
+if [ -e "$1" ]; then rows=$(cat "$1") || exit 1; fi
 cd "${WT:-.}" || exit 1
+if [ -z "$rows" ]; then
+  if ! git rev-parse -q --verify "refs/heads/$1" >/dev/null; then
+    echo "cascade.sh: $1 is neither a train file with rows nor a local branch" >&2
+    exit 1
+  fi
+  rows=$(printf '0\tmain\t%s' "$1") LOCAL=1 NOPUSH=1
+fi
 [ -n "${NOFETCH:-}" ] || git fetch -q origin main
 trailer="${TRAILER:-}"
 readme() {
@@ -64,4 +74,4 @@ $trailer}" -- README.md
   fi
   echo "$pr $head $(git rev-parse --short HEAD)"
   prev=$head
-done < "$train"
+done <<< "$rows"
