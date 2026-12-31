@@ -34,6 +34,17 @@ export function zeroNote(run, zero) {
 }
 
 /**
+ * T3884: the note the program prints for a model without a mass file (`no_apparent_mass` in the JSON `result` of its
+ * modes, response, frequency response and root locus), or "". `NO_APPARENT_MASS` in src/panels/results-tables.ts and
+ * in crates/volar-cli/src/dynamics.rs has the same words.
+ */
+export function massNote(result) {
+  return result?.no_apparent_mass === true
+    ? "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)"
+    : "";
+}
+
+/**
  * T3760: the note the program prints where the vortex cores of a wake move the neutral point (`moved_by_cores` in the
  * JSON of its modes, response, frequency response and root locus), or ""; the case is named where it is not `run`.
  * src/panels/results-tables.ts has the same for the tables.

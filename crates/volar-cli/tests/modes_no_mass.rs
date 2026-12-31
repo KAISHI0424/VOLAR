@@ -195,11 +195,15 @@ fn says_there_is_no_apparent_mass(command: &str, given: &[&str], formats: &[&[&s
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// T3131: the extension's note under the Modes table has the same words.
+/// T3131: the extension's note under the Modes table has the same words, and
+/// (T3884) that of its plots.
 #[test]
 fn the_extensions_note_has_the_same_words() {
     let ts = workspace_root().join("editors/vscode/src/panels/results-tables.ts");
     let ts = std::fs::read_to_string(ts).unwrap();
     assert_eq!(ts.matches(&format!("\"{NOTE}\";")).count(), 1);
     assert!(ts.contains("export const NO_APPARENT_MASS"));
+    let js = workspace_root().join("editors/vscode/media/numbers.js");
+    let js = std::fs::read_to_string(js).unwrap();
+    assert_eq!(js.matches(&format!("\"{NOTE}\"")).count(), 1);
 }

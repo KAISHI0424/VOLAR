@@ -331,9 +331,12 @@ test("a caption goes with the copies and the report", async () => {
     assert.strictEqual(caption(nothing), note);
   }
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
-  const { zeroNote: onPlots, zeroNotes } = (await import(
-    pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href
-  )) as {
+  const {
+    massNote,
+    zeroNote: onPlots,
+    zeroNotes,
+  } = (await import(pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href)) as {
+    massNote: (result: unknown) => string;
     zeroNote: (run: unknown, zero: unknown) => string;
     zeroNotes: (cases: { case: number; zero?: string[] }[]) => string;
   };
@@ -351,6 +354,9 @@ test("a caption goes with the copies and the report", async () => {
     assert.strictEqual(onPlots(1, zero), want);
   }
   assert.deepStrictEqual([onPlots(1, undefined), onPlots(1, [])], ["", ""]);
+  // T3884: and a model without a mass file.
+  assert.strictEqual(massNote({ no_apparent_mass: true }), NO_APPARENT_MASS);
+  assert.deepStrictEqual([{}, undefined, null, { no_apparent_mass: false }].map(massNote), ["", "", "", ""]);
   // The root locus has every case: the first that lacks one, and how many more do.
   const g = (run: number) => ({ case: run, zero: ["gravity"] });
   assert.strictEqual(zeroNotes([{ case: 1 }]), "");

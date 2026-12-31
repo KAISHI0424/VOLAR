@@ -143,8 +143,8 @@ mass and inertia. VOLAR follows AVL there
 `crates/volar-cli/tests/modes_no_mass.rs`, T3130); a `.mass` file beside the
 model, with any masses, brings the air's share back. `volar modes`,
 `response`, `bode` and `locus` say so on stderr, their JSON holds
-`no_apparent_mass`, and the extension's Modes table has the note under it
-(T3131, T3138).
+`no_apparent_mass`, and the extension's Modes table and its root locus, Bode
+and time response plots have the note (T3131, T3138, T3884).
 
 ### Shapes without gravity
 
