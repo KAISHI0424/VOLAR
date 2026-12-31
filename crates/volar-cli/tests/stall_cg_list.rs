@@ -163,7 +163,8 @@ fn a_place_without_a_trim_keeps_its_row() {
     let (code, csv, err) = of(&format!("--cg={far},0.3"));
     assert_eq!(code, Some(1));
     let rows: Vec<&str> = csv.lines().collect();
-    assert!(rows[1].starts_with(&format!("{far},,,,,,")), "{csv}");
+    // T3579: a CSV has a number of that size with an exponent.
+    assert!(rows[1].starts_with("1e160,,,,,,"), "{csv}");
     assert!(rows[1].contains(&why.replace('"', "\"\"")), "{csv}{why}");
     let (_, other, _) = of("--cg=0.3,0.3");
     assert_eq!(rows[2], other.lines().nth(1).unwrap());
