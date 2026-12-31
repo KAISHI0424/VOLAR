@@ -6,9 +6,11 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
@@ -56,12 +58,14 @@
       "additionalProperties": false
     },
     "cases": {
+      "description": "The run cases solved, in order",
       "type": "array",
       "items": {
         "$ref": "#/$defs/case"
       }
     },
     "skipped": {
+      "description": "The run cases that could not be solved, each with why; empty when all were",
       "type": "array",
       "items": {
         "$ref": "#/$defs/skipped"
@@ -94,22 +98,28 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "Sref": {
+          "description": "The .avl file's reference area",
           "$ref": "#/$defs/float"
         },
         "Cref": {
+          "description": "The .avl file's reference chord",
           "$ref": "#/$defs/float"
         },
         "density": {
+          "description": "The run case's density; 1 without a run file",
           "$ref": "#/$defs/float"
         },
         "velocity": {
+          "description": "The run case's velocity; 0 without a run file",
           "$ref": "#/$defs/float"
         },
         "hinges": {
+          "description": "One object per control, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/hinge"
@@ -122,16 +132,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -219,15 +233,19 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The control's name",
           "type": "string"
         },
         "chinge": {
+          "description": "The hinge moment coefficient, over q Sref Cref",
           "$ref": "#/$defs/float"
         },
         "deflection": {
+          "description": "The control's deflection, degrees",
           "$ref": "#/$defs/float"
         },
         "moment": {
+          "description": "The hinge moment, chinge times density velocity^2 / 2 times Sref and Cref; null where AVL prints no such column (density and velocity both 1)",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -250,10 +268,12 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "Why its trim failed, as the text output says it",
           "type": "string"
         }
       },
@@ -268,13 +288,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

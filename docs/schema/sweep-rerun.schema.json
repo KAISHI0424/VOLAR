@@ -71,9 +71,11 @@
         "type": "object",
         "properties": {
           "path": {
+            "description": "The swept path whose trim in the base run case the sweep drops",
             "type": "string"
           },
           "message": {
+            "description": "What the run says about it on its error output",
             "type": "string"
           }
         },

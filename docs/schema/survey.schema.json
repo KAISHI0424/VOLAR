@@ -6,20 +6,24 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string",
       "minLength": 1
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
       ]
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
     "title": {
+      "description": "The run case's name",
       "type": "string"
     },
     "designs": {
@@ -34,12 +38,15 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack, degrees",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle, degrees",
           "$ref": "#/$defs/float"
         },
         "Mach": {
+          "description": "The Mach number",
           "$ref": "#/$defs/float"
         }
       },
@@ -51,18 +58,23 @@
       "additionalProperties": false
     },
     "reference": {
+      "description": "The reference lengths and point of the case",
       "type": "object",
       "properties": {
         "Sref": {
+          "description": "The reference area",
           "$ref": "#/$defs/float"
         },
         "Cref": {
+          "description": "The reference chord",
           "$ref": "#/$defs/float"
         },
         "Bref": {
+          "description": "The reference span",
           "$ref": "#/$defs/float"
         },
         "xyz": {
+          "description": "The reference point [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         }
       },
@@ -99,6 +111,7 @@
       "additionalProperties": false
     },
     "points": {
+      "description": "One object per point, in the order given: the files of --points, then the --line's, then the --grid's",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -145,21 +158,27 @@
       "type": "object",
       "properties": {
         "point": {
+          "description": "The point, [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "velocity": {
+          "description": "The velocity there over the freestream speed, [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "speed": {
+          "description": "The velocity's size over the freestream speed",
           "$ref": "#/$defs/float"
         },
         "Mach": {
+          "description": "The freestream Mach number times speed",
           "$ref": "#/$defs/float"
         },
         "alpha": {
+          "description": "The flow's angle of attack there, degrees",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The flow's sideslip angle there, degrees",
           "$ref": "#/$defs/float"
         },
         "cp0": {

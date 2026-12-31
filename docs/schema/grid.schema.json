@@ -6,19 +6,23 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
       ]
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
     "controls": {
+      "description": "The control names, in the order of each row's delcon",
       "type": "array",
       "items": {
         "type": "string"
@@ -33,6 +37,7 @@
       "minItems": 1
     },
     "derivatives": {
+      "description": "Whether the solved rows have derivatives (--derivatives)",
       "type": "boolean"
     },
     "polars": {
@@ -97,6 +102,7 @@
       "type": "number"
     },
     "rows": {
+      "description": "One object per state, in the CSV's order (the first --vary slowest)",
       "type": "array",
       "items": {
         "$ref": "#/$defs/row"
@@ -155,12 +161,15 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack, radians",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle, radians",
           "$ref": "#/$defs/float"
         },
         "wrot": {
+          "description": "The rotation rate in geometry axes, per unit speed and length (the CSV's wx, wy and wz)",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
@@ -169,6 +178,7 @@
           "maxItems": 3
         },
         "delcon": {
+          "description": "The control deflections, degrees, in the order of controls",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
@@ -187,6 +197,7 @@
           "$ref": "#/$defs/float"
         },
         "outputs": {
+          "description": "The state's coefficients; null for a state that failed",
           "oneOf": [
             {
               "type": "null"
@@ -197,6 +208,7 @@
           ]
         },
         "derivatives": {
+          "description": "The state's derivatives with --derivatives; null without it and for a state that failed",
           "oneOf": [
             {
               "type": "null"
@@ -226,6 +238,7 @@
           "minimum": 0
         },
         "error": {
+          "description": "Why the state failed; null for one that was solved",
           "type": [
             "string",
             "null"
@@ -259,16 +272,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -297,15 +314,19 @@
       "type": "object",
       "properties": {
         "Cl_std": {
+          "description": "Rolling moment in body axes, right wing down, Cltot of the listings",
           "$ref": "#/$defs/float"
         },
         "Cl_stab": {
+          "description": "Rolling moment in stability axes, Cl'tot of the listings",
           "$ref": "#/$defs/float"
         },
         "Cn_std": {
+          "description": "Yawing moment in body axes, nose right, Cntot of the listings",
           "$ref": "#/$defs/float"
         },
         "Cn_stab": {
+          "description": "Yawing moment in stability axes, Cn'tot of the listings",
           "$ref": "#/$defs/float"
         }
       },
@@ -321,33 +342,43 @@
       "type": "object",
       "properties": {
         "CL": {
+          "description": "Lift coefficient (stability axes)",
           "$ref": "#/$defs/float"
         },
         "CD": {
+          "description": "Drag coefficient (stability axes), with the profile drag",
           "$ref": "#/$defs/float"
         },
         "CY": {
+          "description": "Side force coefficient, positive to the right",
           "$ref": "#/$defs/float"
         },
         "Cl": {
+          "description": "Rolling moment in body axes with the lattice's own sign, right wing up (AVL prints it the other way: printed_moments)",
           "$ref": "#/$defs/float"
         },
         "Cm": {
+          "description": "Pitching moment, nose up",
           "$ref": "#/$defs/float"
         },
         "Cn": {
+          "description": "Yawing moment in body axes with the lattice's own sign, nose left (AVL prints it the other way: printed_moments)",
           "$ref": "#/$defs/float"
         },
         "CLff": {
+          "description": "Lift coefficient from the Trefftz plane",
           "$ref": "#/$defs/float"
         },
         "CDff": {
+          "description": "Induced drag coefficient from the Trefftz plane",
           "$ref": "#/$defs/float"
         },
         "CYff": {
+          "description": "Side force coefficient from the Trefftz plane",
           "$ref": "#/$defs/float"
         },
         "e": {
+          "description": "Span efficiency from the Trefftz plane",
           "$ref": "#/$defs/float"
         }
       },
@@ -369,21 +400,27 @@
       "type": "object",
       "properties": {
         "CLa": {
+          "description": "Lift per radian of alpha, as the ST listing gives it",
           "$ref": "#/$defs/float"
         },
         "CYb": {
+          "description": "Side force per radian of beta, as the ST listing gives it",
           "$ref": "#/$defs/float"
         },
         "Clp": {
+          "description": "Roll damping: rolling moment per pb/2V, as the ST listing gives it",
           "$ref": "#/$defs/float"
         },
         "Cmq": {
+          "description": "Pitch damping: pitching moment per qc/2V, as the ST listing gives it",
           "$ref": "#/$defs/float"
         },
         "Cnr": {
+          "description": "Yaw damping: yawing moment per rb/2V, as the ST listing gives it",
           "$ref": "#/$defs/float"
         },
         "Cma": {
+          "description": "Pitching moment per radian of alpha, as the ST listing gives it",
           "$ref": "#/$defs/float"
         }
       },
@@ -402,13 +439,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

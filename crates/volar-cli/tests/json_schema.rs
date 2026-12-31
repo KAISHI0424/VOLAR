@@ -672,6 +672,165 @@ fn derivs_and_modes_fields_are_described() {
     }
 }
 
+/// Every property anywhere in `s`, in lists of alternatives too, that no
+/// `description` tells of: neither its own nor that of the `$defs` entry it is.
+/// A top-level alternative may narrow a property that the file itself describes.
+fn unexplained(s: &Value) -> Vec<String> {
+    fn told(root: &Value, p: &Value) -> bool {
+        let own = p["description"].as_str().is_some_and(|d| !d.is_empty());
+        let entry = p["$ref"].as_str().and_then(|r| r.strip_prefix('#'));
+        own || entry.is_some_and(|r| told(root, root.pointer(r).unwrap()))
+    }
+    fn walk(root: &Value, s: &Value, path: &str, out: &mut Vec<String>) {
+        if let Some(list) = s.as_array() {
+            for (i, v) in list.iter().enumerate() {
+                walk(root, v, &format!("{path}/{i}"), out);
+            }
+        }
+        let Some(o) = s.as_object() else { return };
+        for (k, v) in o {
+            if k == "properties" {
+                let narrows = path.starts_with("/oneOf/") && path.matches('/').count() == 2;
+                for (name, p) in v.as_object().unwrap() {
+                    let main = &root["properties"][name];
+                    if !(told(root, p) || narrows && told(root, main)) {
+                        out.push(format!("{path}/{name}"));
+                    }
+                }
+            }
+            walk(root, v, &format!("{path}/{k}"), out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(s, s, "", &mut out);
+    out
+}
+
+/// T3142: so has every field of the answers about a run case or a sweep. The
+/// other files' (`check`, `geometry`, `mass`, `runcases` and `stl`) are T3836 and
+/// T3837.
+#[test]
+fn the_answers_fields_are_described() {
+    let missing = ["check", "geometry", "mass", "runcases", "stl"];
+    let mut seen = 0;
+    for f in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = f.unwrap().file_name().into_string().unwrap();
+        let s = schema(&name);
+        let out = unexplained(&s);
+        if missing.contains(&name.trim_end_matches(".schema.json")) {
+            assert!(!out.is_empty(), "{name} is complete: take it off the list");
+        } else {
+            assert_eq!(out, Vec::<String>::new(), "{name}");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 24, "{seen}");
+    // The check finds one that is gone: in an alternative, and in an entry that
+    // others point to.
+    let mut s = schema("stall.schema.json");
+    let peak = &mut s["$defs"]["CLmax"]["oneOf"][0]["properties"]["CL"];
+    peak.as_object_mut().unwrap().remove("description");
+    assert_eq!(unexplained(&s), ["/$defs/CLmax/oneOf/0/CL"]);
+    let mut s = schema("bode.schema.json");
+    let entry = s["$defs"]["decibels"].as_object_mut().unwrap();
+    entry.remove("description");
+    let out = unexplained(&s);
+    assert!(out.iter().any(|p| p.ends_with("/peak_db")), "{out:?}");
+}
+
+/// T3142: what the descriptions say of signs, units and sums, against solved
+/// states of vanilla (at sideslip) and b737.
+#[test]
+fn the_answers_descriptions_hold() {
+    let runs = runs_dir();
+    let get = |args: &[&str]| -> Value {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c
+            .current_dir(&runs)
+            .args(args)
+            .args(["--json", "-q"])
+            .output();
+        serde_json::from_slice(&out.unwrap().stdout).unwrap()
+    };
+    let near = |a: &Value, b: f64, what: &str| {
+        let a = a.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-12 * (1.0 + b.abs()), "{what}: {a} {b}");
+    };
+    let f = |v: &Value| v.as_f64().unwrap();
+    // The grid's own signs, the other way round from the listings', and radians.
+    let grid = get(&[
+        "grid",
+        "vanilla.avl",
+        "--vary",
+        "beta=2:4:2",
+        "--printed-moments",
+    ]);
+    let row = &grid["rows"][1];
+    near(&row["beta"], 4.0_f64.to_radians(), "beta");
+    let (out, printed) = (&row["outputs"], &row["printed_moments"]);
+    for (own, avl) in [("Cl", "Cl_std"), ("Cn", "Cn_std")] {
+        assert!(f(&out[own]).abs() > 1e-4);
+        near(&out[own], -f(&printed[avl]), own);
+    }
+    // A wind from the right pushes to the left and lifts the right wing.
+    assert!(f(&out["CY"]) < 0.0 && f(&out["Cl"]) > 0.0, "{out}");
+    let said = &schema("grid.schema.json")["$defs"]["outputs"]["properties"];
+    for (key, words) in [
+        ("Cl", "right wing up"),
+        ("Cn", "nose left"),
+        ("CY", "to the right"),
+    ] {
+        assert!(said[key]["description"].as_str().unwrap().contains(words));
+    }
+    // The hinge moment, and the loads' sums.
+    let hinge = &get(&["hinge", "b737.avl"])["cases"][0];
+    let q = 0.5 * f(&hinge["density"]) * f(&hinge["velocity"]).powi(2);
+    for h in hinge["hinges"].as_array().unwrap() {
+        let m = f(&h["chinge"]) * q * f(&hinge["Sref"]) * f(&hinge["Cref"]);
+        near(&h["moment"], m, "hinge moment");
+    }
+    let loads = get(&["loads", "vanilla.avl", "--resultant", "--q", "3"]);
+    near(&loads["q"], 3.0, "q");
+    for k in 0..3 {
+        let sum: f64 = loads["loads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| f(&l["force"][k]))
+            .sum();
+        near(&loads["resultant"]["total"]["force"][k], sum, "force");
+    }
+    // The shear's station y and its ends, and the survey's speeds.
+    let shear = &get(&["shear", "vanilla.avl"])["cases"][0];
+    let wing = &shear["surfaces"][0];
+    let y: Vec<f64> = wing["stations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| f(&s["y"]))
+        .collect();
+    assert_eq!(
+        (y[0], y[y.len() - 1]),
+        (f(&wing["y_min"]), f(&wing["y_max"]))
+    );
+    assert!((y[y.len() - 1] - 1.0).abs() < 1e-6, "{y:?}");
+    let survey = get(&[
+        "survey",
+        "vanilla.avl",
+        "--line=2,0,0.5:6,0,0.5:2",
+        "--mach",
+        "0.3",
+    ]);
+    for p in survey["points"].as_array().unwrap() {
+        let v: Vec<f64> = p["velocity"].as_array().unwrap().iter().map(f).collect();
+        let speed = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        near(&p["speed"], speed, "speed");
+        near(&p["Mach"], 0.3 * speed, "Mach");
+        near(&p["cp0"], 1.0 - speed * speed, "cp0");
+        near(&p["alpha"], v[2].atan2(v[0]).to_degrees(), "alpha");
+    }
+}
+
 /// A folder of its own with `files` of the samples in it.
 fn samples(tag: &str, files: &[&str]) -> std::path::PathBuf {
     let dir =

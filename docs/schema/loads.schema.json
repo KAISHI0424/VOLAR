@@ -6,16 +6,19 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string",
       "minLength": 1
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
       ]
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
@@ -27,9 +30,11 @@
       }
     },
     "q": {
+      "description": "The dynamic pressure that every force and moment is multiplied by (--q; 1 without it)",
       "$ref": "#/$defs/float"
     },
     "polars": {
+      "description": "Only with --polars: the side file as given",
       "type": "string",
       "minLength": 1
     },
@@ -76,16 +81,20 @@
         "type": "object",
         "properties": {
           "strip": {
+            "description": "The strip's number, from 1",
             "type": "integer",
             "minimum": 1
           },
           "cl": {
+            "description": "Whether its lift coefficient was outside its tables",
             "type": "boolean"
           },
           "reynolds": {
+            "description": "Whether its Reynolds number was outside its tables",
             "type": "boolean"
           },
           "mach": {
+            "description": "Whether the Mach number was outside its tables",
             "type": "boolean"
           }
         },
@@ -159,6 +168,7 @@
       }
     },
     "loads": {
+      "description": "One object per load, in the CSV's order; with --per-strip one per strip and body segment",
       "type": "array",
       "items": {
         "oneOf": [
@@ -176,18 +186,23 @@
       "type": "object",
       "properties": {
         "surface": {
+          "description": "The sum of the surface elements' forces",
           "$ref": "#/$defs/resultant"
         },
         "viscous": {
+          "description": "The sum of the strips' viscous forces",
           "$ref": "#/$defs/resultant"
         },
         "body": {
+          "description": "The sum of the body segments' forces",
           "$ref": "#/$defs/resultant"
         },
         "couple": {
+          "description": "The sum of the couples: a moment and no force",
           "$ref": "#/$defs/resultant"
         },
         "total": {
+          "description": "The sum of all the loads",
           "$ref": "#/$defs/resultant"
         }
       },
@@ -201,21 +216,27 @@
       "type": "object",
       "properties": {
         "CX": {
+          "description": "Axial force coefficient, positive forward",
           "$ref": "#/$defs/float"
         },
         "CY": {
+          "description": "Side force coefficient, positive to the right",
           "$ref": "#/$defs/float"
         },
         "CZ": {
+          "description": "Normal force coefficient, positive down",
           "$ref": "#/$defs/float"
         },
         "Cl": {
+          "description": "Rolling moment, right wing down",
           "$ref": "#/$defs/float"
         },
         "Cm": {
+          "description": "Pitching moment, nose up",
           "$ref": "#/$defs/float"
         },
         "Cn": {
+          "description": "Yawing moment, nose right",
           "$ref": "#/$defs/float"
         }
       },
@@ -266,6 +287,7 @@
       "type": "object",
       "properties": {
         "kind": {
+          "description": "What the load is of: a surface's vortex element, a strip's viscous force, a body segment, or with --couples a strip's moment without a force",
           "enum": [
             "surface",
             "viscous",
@@ -274,14 +296,17 @@
           ]
         },
         "surface_or_body": {
+          "description": "The surface's number, or the body's for a body segment, from 0",
           "type": "integer",
           "minimum": 0
         },
         "strip_or_segment": {
+          "description": "The strip's number over the whole airplane, or the segment's for a body, from 0",
           "type": "integer",
           "minimum": 0
         },
         "vortex": {
+          "description": "The vortex element's number, from 0; null for the other kinds",
           "type": [
             "integer",
             "null"
@@ -289,9 +314,11 @@
           "minimum": 0
         },
         "point": {
+          "description": "Where the force acts, [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "force": {
+          "description": "Force [x, y, z] in geometry axes, times q; for a couple its moment",
           "$ref": "#/$defs/vector"
         }
       },
@@ -310,26 +337,32 @@
       "type": "object",
       "properties": {
         "kind": {
+          "description": "A strip of a surface, or a segment of a body",
           "enum": [
             "strip",
             "body"
           ]
         },
         "surface_or_body": {
+          "description": "The surface's number, or the body's for a body segment, from 0",
           "type": "integer",
           "minimum": 0
         },
         "strip_or_segment": {
+          "description": "The strip's number over the whole airplane, or the segment's for a body, from 0",
           "type": "integer",
           "minimum": 0
         },
         "point": {
+          "description": "The strip's quarter-chord point (or --at's part of its chord), or the segment's own point, [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "force": {
+          "description": "The strip's or segment's force [x, y, z] in geometry axes, times q",
           "$ref": "#/$defs/vector"
         },
         "moment": {
+          "description": "The moment about that point, [x, y, z] in geometry axes, times q; zero for a body segment",
           "$ref": "#/$defs/vector"
         }
       },
@@ -347,9 +380,11 @@
       "type": "object",
       "properties": {
         "force": {
+          "description": "Force [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "moment": {
+          "description": "Moment [x, y, z] about the run case's reference point, in geometry axes",
           "$ref": "#/$defs/vector"
         }
       },
@@ -364,13 +399,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",
