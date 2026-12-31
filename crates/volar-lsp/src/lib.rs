@@ -29,6 +29,7 @@ pub mod hover;
 pub mod layout;
 pub mod links;
 pub mod mass;
+pub mod mass_table;
 pub mod model;
 pub mod new_mass;
 pub mod outline;
@@ -2230,6 +2231,28 @@ impl Server {
                     let run = self.text_at(&volar_io::case::companion_path(&path, "run"));
                     let unit = r.params.get("unit").and_then(|u| u.as_str());
                     new_mass::mass_file(&path, doc.text(), run.as_deref(), unit.unwrap_or("m"))
+                }
+                _ => serde_json::Value::Null,
+            };
+            return Response::new_ok(r.id, answer);
+        }
+        // T3240: a mass file's table with the air's apparent mass.
+        if r.method == mass_table::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/massTable parameters".to_string(),
+                );
+            };
+            let answer = match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == MASS_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let model =
+                        |m: &std::path::Path| self.open_text(m, AVL_LANGUAGE).map(str::to_owned);
+                    mass_table::mass_table(cli.as_deref(), &path, doc.text(), model)
                 }
                 _ => serde_json::Value::Null,
             };

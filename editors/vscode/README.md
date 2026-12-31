@@ -128,7 +128,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - The last row of a `.mass` file's table shows the total mass and the CG
   in the file's units, as AVL sums them, with the inertia about the CG on
   its tooltip, and with the `.avl` file beside it the apparent mass and
-  inertia of the air around the model.
+  inertia of the air around the model. **VOLAR: Show Apparent Mass**, also
+  above the file's first line, opens the whole table beside the file, with
+  each surface's share of the air, as `volar mass --apparent --by-surface`
+  prints it.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
 - A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
@@ -1276,6 +1279,7 @@ of a `.volar-solve.json` file.
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Mass File** | yes | yes |  |  |
+| **VOLAR: Show Apparent Mass** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |

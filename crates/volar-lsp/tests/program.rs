@@ -88,6 +88,7 @@ fn the_requests_that_run_the_program_are_known() {
         ("run::RESPONSE_METHOD", volar_lsp::run::RESPONSE_METHOD),
         ("run::STALL_METHOD", volar_lsp::run::STALL_METHOD),
         ("run::SURVEY_METHOD", volar_lsp::run::SURVEY_METHOD),
+        ("mass_table::METHOD", volar_lsp::mass_table::METHOD),
         ("stl::METHOD", volar_lsp::stl::METHOD),
         ("sweep::RERUN_METHOD", volar_lsp::sweep::RERUN_METHOD),
         ("sweep::FIRST_METHOD", volar_lsp::sweep::FIRST_METHOD),

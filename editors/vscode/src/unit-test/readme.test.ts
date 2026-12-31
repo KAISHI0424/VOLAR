@@ -504,6 +504,13 @@ const FEATURES: [task: string, what: string, ...words: string[]][] = [
   ["T3298", "the button for a case by itself", "**Take this case by itself**"],
   ["T3298", "the button for each case by itself", "**Take each case by itself**"],
   ["T3303", "the ring between the rows", "dashed", "parabola", "row"],
+  [
+    "T3240",
+    "the table of the air's apparent mass",
+    "Show Apparent Mass",
+    "each surface's share",
+    "volar mass --apparent --by-surface",
+  ],
 ];
 
 /** The README's paragraphs, points and table rows, each on one line. */
@@ -538,7 +545,7 @@ test("T3535: README describes every feature by its own words", () => {
     assert.ok(at.length <= 2, `${task}, ${what}: its words are in ${at.length} points`);
   }
   assert.deepStrictEqual(missing, []);
-  assert.strictEqual(FEATURES.length, 105);
+  assert.strictEqual(FEATURES.length, 106);
 });
 
 test("T3535: a feature's words count in one point only, a capital aside", () => {

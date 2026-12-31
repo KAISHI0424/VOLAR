@@ -258,6 +258,11 @@
         "icon": "$(new-file)"
       },
       {
+        "command": "volar.showApparentMass",
+        "title": "VOLAR: Show Apparent Mass",
+        "icon": "$(table)"
+      },
+      {
         "command": "volar.newAirfoilFile",
         "title": "VOLAR: New Airfoil File...",
         "icon": "$(new-file)"
@@ -719,6 +724,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showApparentMass",
+          "when": "resourceLangId == avl-mass",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.checkSweep",
           "when": "resourceLangId == volar-sweep",
           "group": "1_volar"
@@ -761,6 +771,10 @@
         {
           "command": "volar.newMassFile",
           "when": "editorLangId == avl"
+        },
+        {
+          "command": "volar.showApparentMass",
+          "when": "editorLangId == avl-mass"
         },
         {
           "command": "volar.showGeometry",

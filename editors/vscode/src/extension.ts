@@ -50,6 +50,7 @@ import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { COMPARE_SAVED_COMMAND, compareSaved } from "./commands/compare-saved";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_MASS_COMMAND, newMassFile } from "./commands/mass";
+import { MASS_TABLE_COMMAND, MassTables } from "./commands/mass-table";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { writeNew } from "./save-file";
 import { SAVE_UTF8_COMMAND, saveAsUtf8 } from "./commands/save-utf8";
@@ -644,6 +645,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return newAirfoilFile(client, avl);
     }),
   );
+  const massTables = new MassTables();
   context.subscriptions.push(
     // T3156: from the Explorer the file and all that are selected.
     vscode.commands.registerCommand(COMPARE_SAVED_COMMAND, async (file?: vscode.Uri, selected?: vscode.Uri[]) => {
@@ -687,6 +689,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return undefined;
       }
       return newMassFile(client, avl, typeof unit === "string" ? unit : undefined);
+    }),
+    massTables,
+    vscode.commands.registerCommand(MASS_TABLE_COMMAND, async (uri?: vscode.Uri) => {
+      const mass = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (mass === undefined || mass.scheme !== "file" || !/\.mass$/i.test(mass.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open a .mass file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return (await massTables.show(client, mass))?.document.uri;
     }),
   );
   context.subscriptions.push(
