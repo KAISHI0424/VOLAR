@@ -154,8 +154,8 @@ editors/vscode, after `npm run compile`, prints what they are (T3741; 1 KB is
 
 That is 751 KB in all, 47 more than on December 28: the extension's own code
 grew by 44 KB in the bundle, and the pages' scripts and the README with what
-was added. The programs beside it, `volar` and `volar-lsp`, are 25,000 KB before
-they are packed.
+was added. The programs beside it, `volar` and `volar-lsp`, are 20,000 KB before
+they are packed ([what is in them](#what-the-programs-weigh)).
 
 Nothing here is without a use. The language client makes an object of each of
 its features when it starts, and minimatch, which volar-lsp's files never need,
@@ -163,6 +163,31 @@ would have to be replaced by a stand-in (T3486). Without its line breaks and
 comments the bundle would be 49 KB smaller and the pages' scripts 84 KB, 1.5 %
 of what a user downloads; they stay as they are, so that an error that
 a user reports has the line it came from.
+
+## What the programs weigh
+
+A release build leaves the names of its functions out (`strip = "symbols"` in
+`Cargo.toml`, T3790). In KB, on Linux on December 31, 2026, and packed as in the
+`.vsix`:
+
+| Program | with the names | without | and as one code unit |
+|---|---:|---:|---:|
+| `volar` | 18963 | 15004 | 13565 |
+| `volar-lsp` | 6881 | 5028 | 4365 |
+| both, packed | 8359 | 7538 | 6936 |
+
+- What a crash prints, the message with its file and line, is part of the code and
+  stays. Only the names in a backtrace (`RUST_BACKTRACE=1`) are gone, and
+  callgrind's: build with `CARGO_PROFILE_RELEASE_STRIP=none` for those.
+- One code unit (`codegen-units = 1`) would take another 8 % off the package, but
+  the two programs then take 182 s to build here instead of 136, and every change
+  of volar-cli builds the whole of it again. It is not on.
+- Of the 15,004 KB, 12,258 are code. 1,500 KB of that is volar-cli's own, 1,120 the
+  solver's (volar-aero), 1,000 the other crates of VOLAR, 640 the Parquet writer's,
+  560 faer's and 320 the command line's (clap). Rust's own library, most of it lists
+  and sorts made anew for each type, is 2,900 KB.
+
+(`crates/volar-cli/tests/program_size.rs`.)
 
 ## Jobs that ended on the network
 

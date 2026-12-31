@@ -48,6 +48,11 @@ cast_lossless = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# T3790: without the names of their functions, a fifth of what `volar` weighs. A
+# crash still names its file and line (docs/ci.md, "What the programs weigh").
+[profile.release]
+strip = "symbols"
+
 # Smaller test builds (T2875): the workspace has almost a thousand test
 # programs, and with full debug information they filled the disk of
 # GitHub's Linux machines. Backtraces still name the file and line of our
