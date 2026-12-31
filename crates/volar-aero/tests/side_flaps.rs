@@ -199,12 +199,62 @@ fn refusals() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3852: a control's name may hold commas, as a surface's may.
+#[test]
+fn a_control_name_with_commas() {
+    let file = |names: &[&str]| {
+        let mut file = volar_io::avl::parse_avl(&volar_testdata::doc_text(
+            "reference/avl-3.52/runs/test.avl",
+        ))
+        .unwrap();
+        let mut sections = file.surfaces.iter_mut().flat_map(|s| &mut s.sections);
+        let mut control = sections.find_map(|s| s.controls.pop()).unwrap();
+        for section in file.surfaces.iter_mut().flat_map(|s| &mut s.sections) {
+            section.controls.clear();
+        }
+        for name in names {
+            control.name = (*name).to_string();
+            control.name_bytes = name.as_bytes().to_vec();
+            file.surfaces[0].sections[0].controls.push(control.clone());
+        }
+        file
+    };
+    let dir = folder("comma-controls");
+    for name in ["a.csv", "b.csv"] {
+        std::fs::write(
+            dir.join(name),
+            "re,mach,alpha,cl,cd,cm\n1e5,0,0,0,0.01,0\n1e5,0,5,0.5,0.01,0\n",
+        )
+        .unwrap();
+    }
+    let model = file(&["flap", "flap,l", "a,b,c"]);
+    for name in ["flap", "flap,l", "a,b,c"] {
+        let line = write_flap_line(name, &[(0.0, "a.csv"), (10.0, "b.csv")]).unwrap();
+        assert_eq!(line, format!("flap {name}, 0 = a.csv; 10 = b.csv\n"));
+        let read = read_side_file_with_flaps(&line, &model, &dir);
+        let (_, flaps) = read.unwrap_or_else(|e| panic!("{line}{e}"));
+        assert_eq!(flaps.len(), 1);
+        assert_eq!(model.control_names()[flaps[0].control], name);
+    }
+    let refused = |line: &str, model| {
+        let read = read_side_file_with_flaps(line, model, &dir);
+        read.err().unwrap().to_string()
+    };
+    assert_eq!(
+        refused("flap flpa,l, 0 = a.csv; 10 = b.csv", &model),
+        "line 1: no control is named flpa,l; did you mean `flap,l`?"
+    );
+    // A comma for a semicolon says the same with and without such names.
+    let line = "flap flap, 0 = a.csv, 10 = b.csv";
+    assert_eq!(refused(line, &model), refused(line, &file(&["flap"])));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn lines_that_would_not_read_back_are_not_written() {
     for (control, polars) in [
         ("flap", &[][..]),
         ("", &[(0.0, "a.csv")]),
-        ("a,b", &[(0.0, "a.csv")]),
         (" flap", &[(0.0, "a.csv")]),
         ("flap", &[(f64::NAN, "a.csv")]),
         ("flap", &[(0.0, "a.csv"), (1.0, "")]),

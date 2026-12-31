@@ -200,7 +200,7 @@ fn no_fix_without_an_answer() {
 }
 
 /// T3851: a surface's name with a comma, where it is nearly right, where it
-/// leads, and a control's, which no flap line can hold.
+/// leads, and a control's.
 #[test]
 fn names_with_a_comma() {
     let dir = folder("commas");
@@ -219,7 +219,15 @@ fn names_with_a_comma() {
     let text = sample("test.avl").replace("elevator", "ele,vator");
     let control = parse_avl(&text).unwrap();
     assert!(control.control_names().contains(&"ele,vator"));
-    assert!(fixes("flap elevator, 0 = a.csv", &dir, &control, (0, 0)).is_empty());
+    // T3852: a control's too; the flap line sorts by its deflections as before.
+    let line = "flap elevator, 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1);
+    assert_eq!(made(line, &got[0]), "flap ele,vator, 0 = a.csv");
+    let line = "flap ele,vator, 10 = a.csv; 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(made(line, &got[0]), "flap ele,vator, 0 = a.csv; 10 = a.csv");
     let model = sample("test.avl").replacen("Wing \n", "Wing,1\n", 1);
     let got = side_definition(
         "Wing,1, 2, a.csv\n",

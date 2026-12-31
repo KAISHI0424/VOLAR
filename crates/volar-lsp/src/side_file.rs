@@ -13,12 +13,12 @@ use lsp_types::{
     MarkupContent, MarkupKind, Position, Range, SymbolKind, TextEdit, Uri, WorkspaceEdit,
 };
 use serde_json::{Value, json};
-use volar_io::avl::{Airfoil, AvlFile, Surface, parse_avl};
+use volar_io::avl::{Airfoil, AvlFile, parse_avl};
 use volar_io::case::companion_path;
 use volar_io::polar::PolarSet;
 use volar_io::polar_side::{
     FLAP_KEYWORD, FlapLineProblem, FlapLines, FlapTableProblem, SWEPT_KEYWORD, SideFileError,
-    name_comma, polar_file_spans, read_table_text, refused_lines, side_words,
+    control_comma, name_comma, polar_file_spans, read_table_text, refused_lines, side_words,
 };
 
 /// The request of "New Section Polars File".
@@ -189,8 +189,9 @@ fn span_range(raw: &str, line: u32, span: &std::ops::Range<usize>) -> Range {
 /// The flap line `raw` with its `degrees = file` parts in the order of their
 /// deflections, and where the parts are; none when two deflections are equal.
 /// What is between the parts stays.
-fn sorted_flap(raw: &str) -> Option<(std::ops::Range<usize>, String)> {
-    let from = raw.find(',')? + 1;
+fn sorted_flap(raw: &str, model: &AvlFile) -> Option<(std::ops::Range<usize>, String)> {
+    let name = side_words(raw, Some(model))?.name;
+    let from = name.end + raw[name.end..].find(',')? + 1;
     let mut parts: Vec<(f64, &str)> = Vec::new();
     for part in raw[from..].split(';') {
         let (degrees, _) = part.split_once('=')?;
@@ -240,11 +241,6 @@ pub fn side_fixes(
                 ..
             } => {
                 let meant = hint.split('`').nth(1)?;
-                // A comma would end a control's name.
-                let control = matches!(error, SideFileError::Flap { .. });
-                if control && meant.contains(',') {
-                    return None;
-                }
                 let name = side_words(raw, model)?.name;
                 let range = span_range(raw, line, &name);
                 (format!("Change to `{meant}`"), range, meant.to_string())
@@ -253,7 +249,7 @@ pub fn side_fixes(
                 problem: FlapLineProblem::Table(FlapTableProblem::NotIncreasing { .. }),
                 ..
             } => {
-                let (span, sorted) = sorted_flap(raw)?;
+                let (span, sorted) = sorted_flap(raw, file)?;
                 let range = span_range(raw, line, &span);
                 ("Put the deflections in order".to_string(), range, sorted)
             }
@@ -333,7 +329,8 @@ pub fn side_symbols(text: &str, model: Option<&AvlFile>) -> Vec<DocumentSymbol> 
             .collect();
         let at = span_range(raw, line, &words.name);
         if words.flap {
-            let after = raw.split_once(',').map_or("", |(_, parts)| parts);
+            let after = raw[words.name.end..].split_once(',');
+            let after = after.map_or("", |(_, parts)| parts);
             let parts = after.split(';').filter_map(|p| p.split_once('='));
             let degrees: Vec<&str> = parts.map(|(d, _)| d.trim()).collect();
             let detail = match degrees.is_empty() {
@@ -407,9 +404,8 @@ pub fn side_definition(text: &str, model: (&Path, &str), at: Position) -> Vec<Lo
 
 /// T3074: the edits that give the control `old` of the model `model` the name
 /// `new` in the flap lines of the side file `side`, its text and its path.
-/// Refused (Err) for a name that such a line can't hold (it ends at the first
-/// comma, and `flap NAME` must not be a surface's name) and for one that has a
-/// flap table there already.
+/// Refused (Err) for a name that such a line can't hold (`flap NAME` must not
+/// be a surface's name) and for one that has a flap table there already.
 pub fn flap_edits(
     (text, path): (&str, &Path),
     model: &str,
@@ -417,10 +413,21 @@ pub fn flap_edits(
     new: &str,
 ) -> Result<Vec<TextEdit>, String> {
     let file = parse_avl(model).ok();
-    let name_of = |raw: &str| {
+    // The model with the new name reads the lines with it.
+    let mut after = file.clone();
+    let sections = after.iter_mut().flat_map(|f| &mut f.surfaces);
+    for control in sections
+        .flat_map(|s| &mut s.sections)
+        .flat_map(|s| &mut s.controls)
+        .filter(|c| c.name == old)
+    {
+        control.name = new.to_string();
+    }
+    let name_in = |raw: &str, file: &Option<AvlFile>| {
         let words = side_words(raw, file.as_ref()).filter(|w| w.flap)?;
         Some((raw[words.name.clone()].to_string(), words.name))
     };
+    let name_of = |raw: &str| name_in(raw, &file);
     let lines = crate::layout::lsp_lines(text);
     let mut edits = Vec::new();
     for (raw, line) in lines.iter().zip(0..) {
@@ -428,7 +435,7 @@ pub fn flap_edits(
             continue;
         };
         let changed = format!("{}{new}{}", &raw[..span.start], &raw[span.end..]);
-        if name_of(&changed).is_none_or(|(name, _)| name != new) {
+        if name_in(&changed, &after).is_none_or(|(name, _)| name != new) {
             return Err(format!(
                 "{} can't have a flap table for `{new}`: its line would be read as another name",
                 file_name(path)
@@ -620,40 +627,32 @@ pub fn side_completion(
             .map(|(_, l)| l.trim())
     };
     // The line of a flap table, unless a surface has the word's name.
-    let is_name = |t: &str| surfaces.iter().any(|s| s.name == t.trim());
-    let mut name_end = name_comma(raw, surfaces)
-        .filter(|_| !is_name(raw))
-        .unwrap_or(raw.len());
-    let named = is_name(&raw[..name_end]);
-    // T3851: the first words of a name that holds a comma.
-    let typed = before.trim_start();
-    let starts = |s: &Surface| s.name.contains(',') && s.name.starts_with(typed);
-    let more = typed.contains(',') && !(named && before.trim_end().ends_with(','));
-    if more && !(named && cursor <= name_end) && surfaces.iter().any(starts) {
-        name_end = cursor + after.find(',').unwrap_or(after.len());
-    }
+    let names: Vec<&str> = surfaces.iter().map(|s| s.name.as_str()).collect();
+    let mut name_end = typed_name_end(raw, cursor, name_comma(raw, surfaces), &names);
     let first = raw[..name_end].trim();
-    let control = |line: &str| -> Option<String> {
-        let rest = line.trim_start().strip_prefix(FLAP_KEYWORD)?;
-        let name = rest.split(',').next()?;
-        name.starts_with(char::is_whitespace)
-            .then(|| name.trim().to_string())
-    };
-    let flap = !named && control(before).is_some();
-    // The commas before the cursor, those of a surface's name left out.
-    let commas = match flap {
-        true => before.matches(',').count(),
-        false => before.get(name_end..).unwrap_or("").matches(',').count(),
-    };
+    let typed_flap = before.trim_start().strip_prefix(FLAP_KEYWORD);
+    let flap = typed_flap.is_some_and(|t| t.starts_with(char::is_whitespace));
+    let flap = flap && !names.contains(&first);
+    let mut name_from = 0;
+    if flap {
+        name_from = before.len() - before.trim_start().len() + FLAP_KEYWORD.len();
+        let rest = &raw[name_from..];
+        let names = model.map(AvlFile::control_names).unwrap_or_default();
+        let comma = control_comma(rest, &names);
+        name_end = name_from + typed_name_end(rest, cursor - name_from, comma, &names);
+        if !names.contains(&raw[name_from..name_end].trim()) {
+            let marks = raw.get(cursor..name_end).and_then(|t| t.find([';', '=']));
+            name_end = marks.map_or(name_end, |k| cursor + k);
+        }
+    }
+    // The commas before the cursor, those of the name left out.
+    let commas = before.get(name_end..).unwrap_or("").matches(',').count();
     // What the item takes the place of: from the mark before the cursor.
     let marks: &[char] = if flap { &[',', ';', '='] } else { &[',', ';'] };
     let mut start = before.rfind(marks).map_or(0, |k| k + 1);
-    if flap && commas == 0 {
-        start = before.len() - before.trim_start().len() + FLAP_KEYWORD.len();
-    }
     let mut end = cursor + after.find(marks).unwrap_or(after.len());
-    if !flap && commas == 0 {
-        (start, end) = (0, name_end);
+    if commas == 0 {
+        (start, end) = (name_from, name_end);
     }
     let field = &raw[start..end];
     let start = (start + field.len() - field.trim_start().len()).min(cursor);
@@ -687,10 +686,11 @@ pub fn side_completion(
     };
     match (flap, commas) {
         (true, 0) => {
-            let taken: Vec<String> = others().filter_map(control).collect();
+            let named = |l| Some((l, side_words(l, model).filter(|w| w.flap)?.name));
+            let taken: Vec<&str> = others().filter_map(named).map(|(l, n)| &l[n]).collect();
             let names = model.map(AvlFile::control_names).unwrap_or_default();
             for name in names {
-                if !name.contains(',') && !taken.iter().any(|t| t == name) {
+                if !taken.contains(&name) {
                     let detail = "control without a flap table".to_string();
                     offer(name.to_string(), CompletionItemKind::VARIABLE, detail);
                 }
@@ -741,6 +741,22 @@ pub fn side_completion(
         _ => {}
     }
     items
+}
+
+/// Where the name that `rest` starts with ends, with the cursor at `cursor`:
+/// at `comma`, the one the reader takes, or, while a name that holds a comma
+/// is only typed in part, at the next one after the cursor.
+fn typed_name_end(rest: &str, cursor: usize, comma: Option<usize>, names: &[&str]) -> usize {
+    let is_name = |t: &str| names.contains(&t.trim());
+    let end = comma.filter(|_| !is_name(rest)).unwrap_or(rest.len());
+    let named = is_name(&rest[..end]);
+    let typed = rest[..cursor].trim_start();
+    let more = typed.contains(',') && !(named && typed.trim_end().ends_with(','));
+    let starts = |n: &&str| n.contains(',') && n.starts_with(typed);
+    if more && !(named && cursor <= end) && names.iter().any(starts) {
+        return cursor + rest[cursor..].find(',').unwrap_or(rest.len() - cursor);
+    }
+    end
 }
 
 /// Offers the polar files of `dir` and one folder down.

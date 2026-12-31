@@ -320,7 +320,12 @@ pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Ran
     // The files are after the comma that ends the control's name or the
     // section; another one is a refused line.
     let ends = match flap {
-        true => text.find(','),
+        true => {
+            let from = text
+                .find(FLAP_KEYWORD)
+                .map_or(0, |k| k + FLAP_KEYWORD.len());
+            control_comma(&text[from..], &controls_of(file)).map(|k| from + k)
+        }
         false => name_comma(text, surfaces)
             .and_then(|k| text[k + 1..].find(',').map(|section| k + 1 + section)),
     };
@@ -343,6 +348,10 @@ pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Ran
         at += part.len() + 1;
     }
     out
+}
+
+fn controls_of(file: Option<&AvlFile>) -> Vec<&str> {
+    file.map(AvlFile::control_names).unwrap_or_default()
 }
 
 /// What a side-file line names, as byte ranges in it ([`side_words`]).
@@ -378,7 +387,7 @@ pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
         false => 0,
     };
     let comma = match flap {
-        true => text[from..].find(',').map(|k| from + k),
+        true => control_comma(&text[from..], &controls_of(file)).map(|k| from + k),
         false => name_comma(text, surfaces),
     };
     let name = word(from, comma.unwrap_or(text.len()));
@@ -419,6 +428,24 @@ pub fn name_comma(text: &str, surfaces: &[Surface]) -> Option<usize> {
         .or_else(|| Some(first).filter(known).filter(number))
         .or_else(|| commas.iter().copied().rfind(|k| known(k)))
         .or_else(|| whole.filter(near))
+        .or(Some(first))
+}
+
+/// The comma that ends the control's name in `rest`, what follows the first
+/// word of a flap line (T3852): the last one that a name of `controls` ends
+/// at; else the line's last, which its deflections and files don't hold, where
+/// a control with a comma has nearly that name; else the first one.
+#[must_use]
+pub fn control_comma(rest: &str, controls: &[&str]) -> Option<usize> {
+    let first = rest.find(',')?;
+    let name = |k: usize| rest[..k].trim();
+    let commas: Vec<&str> = (controls.iter().copied())
+        .filter(|c| c.contains(','))
+        .collect();
+    let near = |k: &usize| !crate::sweep::name_hint(name(*k), &commas).is_empty();
+    (rest.match_indices(',').map(|(k, _)| k))
+        .rfind(|&k| controls.contains(&name(k)))
+        .or_else(|| rest.rfind(',').filter(near))
         .or(Some(first))
 }
 
@@ -633,8 +660,8 @@ impl<'a> SideReader<'a> {
     fn flap(&mut self, line: usize, rest: &str) -> Result<SideLine, SideFileError> {
         let refuse = |problem| SideFileError::Flap { line, problem };
         let syntax = || refuse(FlapLineProblem::Syntax);
-        let (name, entries) = rest.split_once(',').ok_or_else(syntax)?;
-        let name = name.trim();
+        let comma = control_comma(rest, &self.controls).ok_or_else(syntax)?;
+        let (name, entries) = (rest[..comma].trim(), &rest[comma + 1..]);
         if name.is_empty() || entries.contains(',') {
             return Err(syntax());
         }

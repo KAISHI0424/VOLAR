@@ -73,7 +73,8 @@ fn labels(text: &str, dir: &Path, model: Option<&AvlFile>) -> Vec<String> {
 /// The line of the cursor with the item called `label` picked.
 fn picked(text: &str, dir: &Path, model: &AvlFile, label: &str) -> String {
     let items = items(text, dir, Some(model));
-    let item = items.iter().find(|i| i.label == label).unwrap();
+    let item = items.iter().find(|i| i.label == label);
+    let item = item.unwrap_or_else(|| panic!("{text}: {items:?}"));
     let Some(CompletionTextEdit::Edit(edit)) = &item.text_edit else {
         panic!("{item:?}")
     };
@@ -141,6 +142,32 @@ fn a_surface_name_with_commas() {
     );
     assert_eq!(sections("Fin, large, left, 2, |"), sections("Wing, 2, |"),);
     assert!(sections("Wing, 2, |").contains(&"a.csv".to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3852: the same for a control in a flap line.
+#[test]
+fn a_control_name_with_commas() {
+    let dir = folder("comma-controls");
+    let text = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    let avl = &parse_avl(&text.replace("elevator", "flap,l")).unwrap();
+    for line in [
+        "flap |",
+        "flap fl|",
+        "flap flap,l|",
+        " flap f|lap,l",
+        "flap flap,l|, 0 = a.csv",
+        "flap |flap,l, 0 = a.csv",
+    ] {
+        let got = picked(line, &dir, avl, "flap,l");
+        let rest = line.find(", 0 =").map_or("", |k| &line[k..]);
+        assert_eq!(got.trim_start(), format!("flap flap,l{rest}"), "{line}");
+    }
+    let names = |line: &str| labels(line, &dir, Some(avl));
+    assert_eq!(names("flap flap,l, 0 = |"), names("Wing, 1, |"));
+    assert!(names("flap flap,l, |").is_empty());
+    let left = names("flap flap,l, 0 = a.csv\nflap |");
+    assert!(left.contains(&"flap".to_string()) && !left.contains(&"flap,l".to_string()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

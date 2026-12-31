@@ -46,15 +46,15 @@ pub fn read_side_file_with_flaps(
 /// The side-file line that gives the control `control` a flap table: each
 /// deflection (degrees) with its polar file's name. `None` for a line that
 /// would not read back: no deflection, one that is not finite, a name that
-/// is empty, starts or ends with a space, or holds a comma or, for a file,
-/// a semicolon.
+/// is empty, starts or ends with a space, or, for a file, holds a comma or a
+/// semicolon.
 #[must_use]
 pub fn write_flap_line(control: &str, polars: &[(f64, &str)]) -> Option<String> {
-    let plain = |n: &str| !n.is_empty() && n.trim() == n && !n.contains([',', '\n', '\r']);
+    let plain = |n: &str| !n.is_empty() && n.trim() == n && !n.contains(['\n', '\r']);
     let entries: Option<Vec<String>> = polars
         .iter()
         .map(|&(degrees, name)| {
-            let fits = degrees.is_finite() && plain(name) && !name.contains(';');
+            let fits = degrees.is_finite() && plain(name) && !name.contains([',', ';']);
             fits.then(|| format!("{degrees} = {name}"))
         })
         .collect();
