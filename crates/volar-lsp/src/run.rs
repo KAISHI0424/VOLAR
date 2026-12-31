@@ -689,8 +689,9 @@ impl StateFile {
     pub(crate) fn with_text(text: &str) -> std::io::Result<StateFile> {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // T3860: not `PID-N`, which names the files of the tests' thread N.
         let path =
-            std::env::temp_dir().join(format!("volar-lsp-trim-{}-{n}.json", std::process::id()));
+            std::env::temp_dir().join(format!("volar-lsp-trim-{}_{n}.json", std::process::id()));
         // As in [`Unsaved::of`].
         let file = StateFile { path };
         std::fs::write(&file.path, text)?;
