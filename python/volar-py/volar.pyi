@@ -312,6 +312,18 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
+class _MovedEstimate(_Estimate):
+    name: str
+
+class _TrimConvergence(TypedDict):
+    moved: list[_MovedEstimate]
+    CL: _Estimate
+    CDind: _Estimate
+
+# Only with `trim_convergence=True` (T3767).
+class _TrimConvergenceKey(TypedDict, total=False):
+    trim_convergence: _TrimConvergence
+
 class _DecamberedStrip(TypedDict):
     strip: int
     cl: float
@@ -477,6 +489,7 @@ class _Solved(
     _PolarKeys,
     _CriticalKeys,
     _ConvergenceKey,
+    _TrimConvergenceKey,
     _DecamberedKeys,
     _WholeAnglesKey,
     _WholeAngleTrimKey,
@@ -1783,6 +1796,7 @@ def solve(
     decamber: bool = False,
     extend_polars: bool = False,
     convergence: bool = False,
+    trim_convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
     trailing_legs: bool = False,
@@ -1814,6 +1828,7 @@ def solve(
     decamber: bool = False,
     extend_polars: bool = False,
     convergence: bool = False,
+    trim_convergence: bool = False,
     whole_angles: bool = False,
     whole_angle_trim: bool = False,
     trailing_legs: bool = False,

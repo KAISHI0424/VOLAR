@@ -6543,6 +6543,72 @@ def test_solve_convergence_equals_the_cli():
         volar.solve(RUNS / "d81.avl", convergence=True)
 
 
+def test_solve_trim_convergence_equals_the_cli(tmp_path):
+    """`trim_convergence=True` gives `volar trim --trim-convergence --json`'s
+    case, bit for bit, whatever moves; without it the dict has no such key."""
+    polars = ROOT / "tests/data/polars"
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(RUNS / name, tmp_path)
+    for name in ["test.run", "test.polars", "root.csv", "tip.csv"]:
+        shutil.copy(polars / name, tmp_path)
+    test, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    level = {"velocity": 20.0, "cm_zero": "elevator", "roll_zero": "aileron"}
+    level_flags = ["--velocity=20", "--cm-zero=elevator", "--roll-zero=aileron"]
+    for path, case, kwargs, flags, moved in [
+        (RUNS / "plane.avl", 1, {"cl": 0.4}, ["--cl=0.4"], ["alpha", "aileron", "elevator", "rudder"]),
+        (RUNS / "vanilla.avl", 1, level, level_flags, ["alpha", "aileron", "elevator", "rudder"]),
+        # A steady turn: its rates move too.
+        (RUNS / "vanilla.avl", 3, {}, [], None),
+        (RUNS / "bd.avl", 3, {"cl": 0.5, "convergence": True}, ["--cl=0.5", "--convergence"], None),
+        (test, 1, {"cl": 0.5, "trailing_legs": True}, ["--cl=0.5", "--trailing-legs"], ["alpha", "elevator"]),
+        (test, 1, {"cl": 0.5, "polars": side}, ["--cl=0.5", f"--polars={side}"], ["alpha", "elevator"]),
+        (
+            test,
+            1,
+            {"cl": 0.4, "mach": 0.7, "polars": side, "wave_drag": 0.75},
+            ["--cl=0.4", "--mach=0.7", f"--polars={side}", "--wave-drag=0.75"],
+            ["alpha", "elevator"],
+        ),
+    ]:
+        program = derivs_json(path, "--case", str(case), "--trim-convergence", *flags, command="trim")["cases"][0]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            got = volar.solve(path, case, trim_convergence=True, **kwargs)
+            without = volar.solve(path, case, **kwargs)
+        found = got.pop("trim_convergence")
+        assert found == program["trim_convergence"], flags
+        assert got == without, flags
+        names = [of["name"] for of in found["moved"]]
+        assert names[0] == "alpha" and (moved is None or names == moved), names
+        assert found["CL"]["mesh"] == got["totals"]["CL"]
+        # The finer mesh was trimmed again: it needs another angle.
+        assert found["moved"][0]["mesh"] != found["moved"][0]["twice"]
+    # In a list each case has its own; nothing moves where the angle is given.
+    several = volar.solve(RUNS / "vanilla.avl", [1, 3], trim_convergence=True)
+    assert several[1]["trim_convergence"] == volar.solve(RUNS / "vanilla.avl", 3, trim_convergence=True)["trim_convergence"]
+    still = volar.solve(RUNS / "testdes.avl", alpha=4, trim_convergence=True)["trim_convergence"]
+    assert still["moved"] == [] and still["CL"]["mesh"] != still["CL"]["twice"]
+    dicts = _stub_dicts()
+    case = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["case"]["properties"]
+    schema = case["trim_convergence"]
+    assert dicts["_TrimConvergence"][0] == set(schema["required"])
+    assert dicts["_MovedEstimate"][0] | dicts["_Estimate"][0] == set(schema["properties"]["moved"]["items"]["required"])
+
+
+def test_solve_trim_convergence_names_the_finer_mesh():
+    """What fails on the finer mesh alone is said to be there, in the
+    program's words."""
+    run = re.escape(str(RUNS / "bd.run"))
+    why = f"^run case 1 of {run}: trim_convergence: with twice the vortices: Trim convergence failed"
+    assert volar.solve(RUNS / "bd.avl", cl=4.267)["totals"]["CL"] == pytest.approx(4.267)
+    with pytest.raises(ValueError, match=why):
+        volar.solve(RUNS / "bd.avl", cl=4.267, trim_convergence=True)
+    run = re.escape(str(RUNS / "d81.avl"))
+    why = f"^run case 1 of {run} .*: trim_convergence: mesh: surface 'Fuselage': twice its Nchordwise is 64"
+    with pytest.raises(ValueError, match=why):
+        volar.solve(RUNS / "d81.avl", trim_convergence=True)
+
+
 # T2677: the strips' critical Mach numbers.
 
 

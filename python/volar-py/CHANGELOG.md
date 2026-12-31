@@ -36,6 +36,8 @@ New functions:
 New options:
 
 - `volar.solve(convergence=True)` goes with `polars=`.
+- `volar.solve(trim_convergence=True)`: how far a trim's own angles, rates and
+  deflections are from an endlessly fine mesh's.
 - `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
   drag of the strips' lift, `CDind`. `Prepared.stall` then also says at which
   angle the glide is best, `best_glide`, and with `refine=True` where it is

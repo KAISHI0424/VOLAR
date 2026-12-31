@@ -79,6 +79,9 @@ def main(folder: pathlib.Path) -> None:
     stalling = volar.solve("test.avl", polars="test.polars", decamber=True, whole_angles=True)
     margins = [s["margin"] for s in stalling["decambered"]["strips"] if s["margin"] is not None]
     print(min(margins) > 0.5, stalling["whole_angles_decambered"]["stalled"][0] + 1)
+    trims = volar.solve("test.avl", cl=0.4, trim_convergence=True)["trim_convergence"]
+    shifts: dict[str, float] = {of["name"]: of["error"] for of in trims["moved"]}
+    print(shifts, trims["CL"]["twice"] - trims["CDind"]["extrapolated"])
     carried = volar.solve("test.avl", polars="deep.polars", decamber=True, extend_polars=True)
     print(carried["extended_polars"]["left"] + 1, carried["decambered"]["made_up"][0] + 1)
     print(volar.loads("test.avl", polars="test.polars", wave_drag=0.9)["cdw"])

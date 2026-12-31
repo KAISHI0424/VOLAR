@@ -5286,6 +5286,65 @@ impl SolvedRun {
     }
 }
 
+impl SolvedRun {
+    /// `volar trim --trim-convergence`'s object (T3767) of run case `case` of
+    /// `m`: the case trimmed again, as this one was, on the mesh with twice the
+    /// vortices.
+    fn trim_convergence(
+        &self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::trim_convergence::TrimConvergence;
+        let name = run_name(path, &m.case.run);
+        let because = |why: &str| {
+            PyValueError::new_err(format!(
+                "run case {case} of {name}: trim_convergence: {why}"
+            ))
+        };
+        let mesh_error = |why: String| because(&format!("mesh: {why}"));
+        let dir = path.parent().unwrap_or(std::path::Path::new(""));
+        let mut files = m.case.clone();
+        files.avl = volar_aero::convergence::doubled(&m.case.avl).map_err(mesh_error)?;
+        let mesh = Mesh::from_avl_past_limits(&files.avl, dir, false)
+            .map_err(|e| mesh_error(e.to_string()))?;
+        let polars = (self.side.as_ref())
+            .map(|s| s.polars.on_mesh(&files.avl, &mesh, dir))
+            .transpose()
+            .map_err(mesh_error)?
+            .map(Arc::new);
+        let finer = Model {
+            inner: Arc::new(Loaded {
+                case: files,
+                mesh,
+                deldes: m.deldes.clone(),
+                forces: m.forces,
+            }),
+        };
+        let r = solved_case(py, path, &finer, case, None, &self.targets, polars.as_ref());
+        let r = r.map_err(|e| {
+            let why = e.value(py).to_string();
+            let own = format!("run case {case} of {name}: ");
+            let why = why.strip_prefix(&own).unwrap_or(&why);
+            because(&format!("with twice the vortices: {why}"))
+        })?;
+        let refs = volar_aero::references(&m.case.avl.header);
+        let of = |t: &Trimmed| {
+            volar_aero::total_force_values(&t.point, &t.solution, refs, AxisOptions::default())
+        };
+        let (a, b) = (of(&self.solved), of(&r.solved));
+        Ok(TrimConvergence::new(
+            &self.run.icon,
+            &m.case.avl.control_names(),
+            (&a, &self.solved.point.delcon),
+            (&b, &r.solved.point.delcon),
+        )
+        .json())
+    }
+}
+
 /// The section polars a run case was solved with (T2641), its strips'
 /// Reynolds numbers and those read past a table's edge at its state.
 struct SideRun {
@@ -5595,6 +5654,20 @@ impl SolvedRun {
     }
 }
 
+/// How messages name the run cases of the model at `path`: by its run file,
+/// or as AVL's default case.
+fn run_name(path: &std::path::Path, run: &RunFile) -> String {
+    match run {
+        RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
+            .display()
+            .to_string(),
+        _ => format!(
+            "{} (no run-case file read: AVL's one default case)",
+            path.display()
+        ),
+    }
+}
+
 /// Run case `case` (from 1) of `model`, read from `path`, solved as `volar
 /// solve` and its listings solve it: directly when the case sets every
 /// variable itself, else trimmed from a fresh state. `earlier` is another
@@ -5616,15 +5689,7 @@ fn solved_case(
     }
     let (file, run_file) = (&model.inner.case.avl, &model.inner.case.run);
     let n_controls = model.inner.mesh.n_controls;
-    let run_name = match run_file {
-        RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
-            .display()
-            .to_string(),
-        _ => format!(
-            "{} (no run-case file read: AVL's one default case)",
-            path.display()
-        ),
-    };
+    let run_name = run_name(path, run_file);
     let mut run = case_constraints(run_file, &file.header, n_controls, case - 1)
         .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
     let mut direct = operating_point(
@@ -6166,6 +6231,11 @@ impl ElementsArg {
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (with `polars`, that mesh's strips take them
 /// too).
+/// `trim_convergence=True` trims each case again to the same targets on that
+/// mesh and adds `trim_convergence`, as `volar trim --trim-convergence` does:
+/// `moved`, a dict like `convergence`'s with a `name` for each angle, rate and
+/// control that a target moves (angles in degrees), and `CL` and `CDind` (with
+/// `polars` too).
 /// `whole_angles=True` solves each case's state once more with the controls
 /// and design variables turned by their whole angles, where AVL takes a
 /// deflection as a straight-line change, and adds `whole_angles`, a dict with
@@ -6181,7 +6251,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -6207,6 +6277,7 @@ fn solve<'py>(
     decamber: bool,
     extend_polars: bool,
     convergence: bool,
+    trim_convergence: bool,
     whole_angles: bool,
     whole_angle_trim: bool,
     trailing_legs: bool,
@@ -6317,6 +6388,9 @@ fn solve<'py>(
                 })
                 .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
             value["convergence"] = convergence_json(&c);
+        }
+        if trim_convergence {
+            value["trim_convergence"] = r.trim_convergence(py, &path, m, case)?;
         }
         let polars = r.side.as_ref().map(|s| (&s.polars.span, &s.reynolds[..]));
         let spacing =
