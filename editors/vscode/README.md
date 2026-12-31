@@ -169,9 +169,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 **All models at once:**
 
 - **VOLAR: Check All Models** (the command palette, or `...` above the VOLAR
-  Model tree) marks every `.avl` file of the workspace, open or not, and
-  lists what is wrong in the Problems panel. The marks follow the files on
-  disk from then on.
+  Model tree) marks every `.avl` file of the workspace, open or not, with the
+  mass, run and section polars files beside it, and every sweep file. The
+  Problems panel lists what is wrong, and a message counts the files. The
+  marks follow the files on disk from then on.
 
 **Run files:**
 

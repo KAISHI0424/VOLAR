@@ -670,25 +670,28 @@ The root locus plot's overlay. Parameters: `{"text": ...}`, the file's text
 why there are no roots (AVL's "File READ error", a file without its three
 heading lines, or none in it), else `null`.
 
-# `volar/checkFiles`: models that are not open (T3218)
+# `volar/checkFiles`: files that are not open (T3218)
 
 "Check All Models" sends `{"uris": [...]}`, the `.avl` files of the
-workspace. The server publishes the diagnostics of each one that no editor
-has open, as it is on disk, and answers
+workspace, and (T3233) its sweep files and the `.mass`, `.run` and `.polars`
+files that stand beside a model. The end of the name says what a file is, and
+any other name is a model's. The server publishes the diagnostics of each one
+that no editor has open, as it is on disk, and answers
 `{"files": [{"uri", "errors", "warnings"}]}` in the same order: how many
 errors and warnings each has (hints are not counted), both null for a file
-that can't be read. An open model is counted as its editor has it.
+that can't be read. An open one is counted as its editor has it.
 
 The marks stay until the next `volar/checkFiles`: they are published again
-when an `.avl` or `.dat` file changes on disk, and when an editor closes the
-model. Models the next request leaves out lose their marks.
+when one of these files or a `.dat` file changes on disk (those of the
+`.polars` files also when a `.csv`, `.pol` or `.txt` file does), and when an
+editor closes the file. Files the next request leaves out lose their marks.
 
 # Files changed on disk (T2383)
 
 The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
 airfoil and body files, (T2994) section polar side files and (T3066) the
 polar files these name, of the workspace
-(`**/*.{avl,mass,run,dat,polars,csv,pol,txt}`, T2384) and, for an open sweep file outside it, that file's folder
+(`**/*.{avl,mass,run,dat,polars,csv,pol,txt,sweep.toml}`, T2384) and, for an open sweep file outside it, that file's folder
 (`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,

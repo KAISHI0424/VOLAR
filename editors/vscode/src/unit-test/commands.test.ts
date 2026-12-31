@@ -36,7 +36,9 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  CHECKED_FILES,
   checkedModels,
+  filesToCheck,
   holdsModels,
   modelsCommand,
   modelsDone,
@@ -281,7 +283,7 @@ test("T3218: what Check All Models says", () => {
     const { text, marked } = checkedModels(files);
     return [text, marked];
   };
-  assert.deepStrictEqual(said(), ["VOLAR: the workspace has no .avl file.", false]);
+  assert.deepStrictEqual(said(), ["VOLAR: the workspace has no .avl or sweep file.", false]);
   assert.deepStrictEqual(said(file("a.avl", 0, 0)), ["VOLAR: checked 1 model: no errors or warnings.", false]);
   assert.deepStrictEqual(said(file("a.avl", 0, 0), file("b.avl", 0, 0)), [
     "VOLAR: checked 2 models: no errors or warnings.",
@@ -295,6 +297,39 @@ test("T3218: what Check All Models says", () => {
     "VOLAR: checked 1 model: 1 that can't be read (a.avl).",
     false,
   ]);
+  // T3233: the files of each kind counted, in one order.
+  assert.deepStrictEqual(said(file("a.mass", 0, 1), file("a.avl", 0, 0)), [
+    "VOLAR: checked 1 model and 1 mass file: 1 with warnings (a.mass).",
+    true,
+  ]);
+  assert.deepStrictEqual(
+    said(
+      ...["b.sweep.toml", "a.sweep.toml", "a.polars", "A.RUN", "b.run", "a.mass", "b.avl", "a.avl"].map((n) =>
+        file(n, 0, 0),
+      ),
+    ),
+    [
+      "VOLAR: checked 2 models, 1 mass file, 2 run files, 1 section polars file and 2 sweep files: no errors or warnings.",
+      false,
+    ],
+  );
+  assert.strictEqual(
+    CHECKED_FILES,
+    "**/*{.[aA][vV][lL],.[mM][aA][sS][sS],.[rR][uU][nN],.[pP][oO][lL][aA][rR][sS],.[sS][wW][eE][eE][pP].[tT][oO][mM][lL]}",
+  );
+  // A mass, run or polars file without a model in its folder is left out.
+  assert.deepStrictEqual(
+    filesToCheck([
+      "file:///w/b.run",
+      "file:///w/B.AVL",
+      "file:///w/x.polars",
+      "file:///tools/driver.run",
+      "file:///w/sub/a.mass",
+      "file:///sweeps/a.sweep.toml",
+    ]),
+    ["file:///sweeps/a.sweep.toml", "file:///w/B.AVL", "file:///w/b.run", "file:///w/x.polars"],
+  );
+  assert.deepStrictEqual(filesToCheck(["file:///w/b.run"]), []);
   // At most four names of each kind.
   assert.deepStrictEqual(said(...[..."abcdef"].map((n) => file(`${n}.avl`, 2, 0)), file("g.avl", 0, 1)), [
     "VOLAR: checked 7 models: 6 with errors (a.avl, b.avl, c.avl, d.avl and 2 more), 1 with warnings (g.avl).",

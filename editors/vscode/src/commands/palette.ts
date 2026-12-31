@@ -39,7 +39,9 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  CHECKED_FILES,
   checkedModels,
+  filesToCheck,
   type CheckedModel,
   holdsModels,
   MODELS_INDEX,
@@ -1184,11 +1186,11 @@ export function registerCommands(
       });
     }),
     // T3218: every .avl file of the workspace, open or not, marked by the
-    // server; it follows them on disk from then on.
+    // server; it follows them on disk from then on. T3233: and the files
+    // beside them and the sweep files.
     vscode.commands.registerCommand(COMMANDS.checkModels, async (): Promise<CheckedModel[]> => {
-      const found = await vscode.workspace.findFiles("**/*.[aA][vV][lL]");
-      const uris = found.filter((u) => u.scheme === "file").map(String);
-      const params = { uris: uris.sort() };
+      const found = await vscode.workspace.findFiles(CHECKED_FILES);
+      const params = { uris: filesToCheck(found.filter((u) => u.scheme === "file").map(String)) };
       const { files } = await client.sendRequest<{ files: CheckedModel[] }>("volar/checkFiles", params);
       const { text, marked } = checkedModels(files);
       if (marked) {
