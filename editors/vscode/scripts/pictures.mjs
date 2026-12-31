@@ -5,7 +5,7 @@
 //
 // Each is a plot's own "Save plot" file (media/) of numbers the program gave
 // (tests/data/plots/), turned into a PNG by a Chrome or Chromium without a
-// window. The PNG keeps the texts and the lines drawn on it, so that a unit test
+// window; the 3D view (T2890, after `npm run compile`) is its panel's page there. The PNG keeps the texts and the lines drawn on it, so that a unit test
 // (src/unit-test/pictures.test.ts) can tell a picture that no longer shows what
 // the panel draws without one. So does --check (T3468), which names those
 // pictures, draws nothing, and ends with 1 if there is one.
@@ -16,6 +16,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 import { bodeData, bodeFile } from "../media/bode.js";
+import {
+  autoRange,
+  buildScene,
+  fittedView,
+  legendTitle,
+  panelValues,
+  summary,
+  VIEWS,
+} from "../media/geometry-scene.js";
+import { colourRange, cssColour, fraction, legendSvg } from "../media/legend.js";
 import { pictureFile } from "../media/plot-frame.js";
 import { rootCases, sweepCurves } from "../media/roots.js";
 import { rootsStyles, rootsSvg } from "../media/roots-view.js";
@@ -109,6 +119,42 @@ export const PICTURES = {
   "yaw-damper": yawDamperPicture,
 };
 
+/** The panel's page that a run has coloured, for its picture (T2890). */
+const VIEW = { model: "bd/case-1.json", width: 1200, height: 560, map: "rainbow", quantity: "cl" };
+
+/**
+ * What the 3D view of VIEW is made of, as an SVG file to compare: the counts
+ * above the drawing, its colour scale, where its camera is and every panel with
+ * its colour. The page itself needs a browser; what this leaves out, the
+ * buttons' look and the light, a picture does not go out of date for.
+ */
+function viewParts() {
+  const { geometry, case: run } = plotData(VIEW.model);
+  const counts = summary(buildScene(geometry));
+  const data = panelValues(geometry, { cases: [run] }, VIEW.quantity);
+  const { min, max } = colourRange(data.min, data.max, autoRange(VIEW.quantity, data.max));
+  const { target, distance } = fittedView(geometry, new Set(), VIEWS.iso, 40, VIEW.width / VIEW.height, false);
+  const panels = geometry.surfaces.flatMap((s, i) =>
+    s.panels.map((corners, k) => {
+      const colour = cssColour(VIEW.map, fraction(data.values[i][k], min, max));
+      return `<path d="M${corners.flat().join(" ")}" fill="${colour}"/>`;
+    }),
+  );
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${VIEW.width}" height="${VIEW.height}">`,
+    `<text>${counts.sources} surfaces, ${counts.surfaces} with images, ${counts.panels} panels, ${counts.bodies} bodies</text>`,
+    legendSvg({ title: legendTitle(VIEW.quantity), min, max, map: VIEW.map }),
+    `<g data-camera="${[...target, distance].join(" ")}"></g>`,
+    ...panels,
+    "</svg>",
+  ].join("\n");
+}
+
+/** The pictures of a panel's page: what each one shows, to compare. */
+export const VIEWS_OF = { "3d-view": viewParts };
+/** Every picture's name and what it is compared by. */
+const ALL = { ...PICTURES, ...VIEWS_OF };
+
 const UNESCAPED = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };
 /** The texts that the SVG file `svg` draws, in its order, one a line. */
 export const textsOf = (svg) =>
@@ -175,7 +221,7 @@ export function outOfDate(name) {
   if (kept === null || lines === null) {
     return "it keeps no texts";
   }
-  const svg = PICTURES[name]();
+  const svg = ALL[name]();
   const [before, now] = [kept, textsOf(svg)].map((texts) => texts.split("\n"));
   const at = now.findIndex((text, k) => text !== before[k]);
   if (at === -1 && before.length === now.length) {
@@ -188,14 +234,13 @@ export function outOfDate(name) {
   return `it shows ${said(before)} where the plot now has ${said(now)}`;
 }
 
-/** `svg` drawn by the browser `chrome`, two pixels to each of its own. */
-function drawn(svg, chrome) {
-  const [, width, height] = SIZE.exec(svg);
+/** The page that `write` puts in a folder and names, `width` by `height`, drawn by the browser `chrome`, two pixels to each of its own. */
+function shot(write, width, height, chrome, more = []) {
   const folder = mkdtempSync(join(tmpdir(), "volar-pictures-"));
   try {
-    const [page, png] = [join(folder, "page.html"), join(folder, "picture.png")];
-    writeFileSync(page, `<!DOCTYPE html><meta charset="utf-8"><style>*{margin:0}svg{display:block}</style>${svg}`);
+    const [page, png] = [write(folder), join(folder, "picture.png")];
     execFileSync(chrome, [
+      ...more,
       "--headless",
       "--no-sandbox",
       "--hide-scrollbars",
@@ -210,15 +255,39 @@ function drawn(svg, chrome) {
   }
 }
 
+/** The SVG file `svg` as a PNG. */
+function drawn(svg, chrome) {
+  const [, width, height] = SIZE.exec(svg);
+  const write = (folder) => {
+    const page = join(folder, "page.html");
+    writeFileSync(page, `<!DOCTYPE html><meta charset="utf-8"><style>*{margin:0}svg{display:block}</style>${svg}`);
+    return page;
+  };
+  return shot(write, width, height, chrome);
+}
+
+/** The 3D panel's page of VIEW as a PNG. */
+function drawnView(chrome) {
+  const write = (folder) => {
+    const script = join(REPOSITORY, "editors", "vscode", "scripts", "geometry-page.mjs");
+    const model = join(REPOSITORY, "tests", "data", "plots", VIEW.model);
+    execFileSync(process.execPath, [script, folder, model, "--light", "--run"]);
+    return join(folder, "index.html");
+  };
+  // Modules from files, WebGL without a graphics card, and time for the page to draw.
+  const more = ["--allow-file-access-from-files", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  return shot(write, VIEW.width, VIEW.height, chrome, [...more, "--virtual-time-budget=4000"]);
+}
+
 // The module's own path has no links in it (macOS's folder for temporary files is one).
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const check = process.argv[2] === "--check";
   const named = process.argv.slice(check ? 3 : 2);
-  const names = named.length > 0 ? named : Object.keys(PICTURES);
-  const unknown = names.filter((n) => !Object.hasOwn(PICTURES, n));
+  const names = named.length > 0 ? named : Object.keys(ALL).sort();
+  const unknown = names.filter((n) => !Object.hasOwn(ALL, n));
   const chrome = process.env.CHROME;
   if ((chrome === undefined && !check) || unknown.length > 0) {
-    const all = `[${Object.keys(PICTURES).join(" ")}]`;
+    const all = `[${Object.keys(ALL).sort().join(" ")}]`;
     console.error(`usage: CHROME=/path/to/chrome node scripts/pictures.mjs ${all}`);
     console.error(`       node scripts/pictures.mjs --check ${all}`);
     process.exit(2);
@@ -231,9 +300,12 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathS
     process.exit(old.length > 0 ? 1 : 0);
   }
   for (const name of names) {
-    const svg = PICTURES[name]();
+    const svg = ALL[name]();
     const file = join(FOLDER, `${name}.png`);
-    const png = withTexts(drawn(svg.replace(/^<\?xml[^>]*>\s*/, ""), chrome), textsOf(svg));
+    const plain = Object.hasOwn(VIEWS_OF, name)
+      ? drawnView(chrome)
+      : drawn(svg.replace(/^<\?xml[^>]*>\s*/, ""), chrome);
+    const png = withTexts(plain, textsOf(svg));
     writeFileSync(file, withTexts(png, linesOf(svg), "Lines"));
     console.log(file);
   }

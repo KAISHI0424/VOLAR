@@ -749,6 +749,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 In a panel narrower than 480 pixels the view buttons, Save PNG and the like
 are in the **More** menu, so that the drawing keeps its room.
 
+![The 3D view of the Bubble Dancer after a run: each panel in the colour of its strip's lift coefficient, with the colour scale](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/3d-view.png)
+
 Should the graphics card refuse a part of the drawing, the line above it says so and why;
 after a reset of the card (or a laptop's sleep) the view draws itself again. A picture saved
 or copied without that part comes with a warning, and none is made while the whole drawing is gone.
