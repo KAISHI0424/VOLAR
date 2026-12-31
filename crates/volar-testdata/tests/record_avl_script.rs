@@ -42,6 +42,8 @@ fn command(dir: &Path, display: bool, args: &[&str]) -> Command {
         .args(args)
         .current_dir(dir)
         .env("AVL", dir.join("avl"))
+        // No replay, whatever is built here.
+        .env("VOLAR", "")
         .env("PATH", format!("{}:{path}", dir.join("bin").display()));
     if display {
         c.env("DISPLAY", ":99");
@@ -93,6 +95,125 @@ fn a_session_that_quits_is_recorded() {
         assert!(log.starts_with("started with [] "), "{log}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Stands in for `volar`: keeps what it was started with and the files it
+/// finds, and matches a log without the word `new`.
+const VOLAR: &str = r#"#!/bin/sh
+echo "$@" > "$SEEN/args"
+ls > "$SEEN/files"
+echo "the menus' text"
+while [ "$1" != --check ]; do shift; done
+if grep -q new "$2"; then echo "volar replay: line 3 differs" >&2; exit 1; fi
+echo "volar replay: the text matches" >&2
+"#;
+
+/// T3210: a session that quit is replayed in a copy of the files from before
+/// it, and the README's lines are printed.
+#[test]
+fn a_recording_is_checked_at_once() {
+    let dir = folder("checked", "oper\nx\nquit\n");
+    // An AVL that also writes a file.
+    let writes = AVL.replace("echo $$ > pid", "echo $$ > pid\necho forces > out.txt");
+    write_program(&dir.join("avl"), &writes);
+    let session = dir.join("w");
+    let (temp, seen) = (dir.join("temp"), dir.join("seen"));
+    for d in [&session, &temp, &seen] {
+        std::fs::create_dir(d).unwrap();
+    }
+    std::fs::write(session.join("plane.avl"), "plane\n").unwrap();
+    std::fs::write(session.join("plane-x.keys"), "oper\nx\nquit\n").unwrap();
+    std::fs::write(session.join("plane-new.keys"), "new\nquit\n").unwrap();
+    std::fs::write(session.join("menu.keys"), "oper\nfail\n").unwrap();
+    write_program(&dir.join("bin/volar"), VOLAR);
+    let run = |args: &[&str]| {
+        let mut c = command(&dir, true, args);
+        c.current_dir(&session)
+            .env("VOLAR", "../bin/volar")
+            .env("TMPDIR", &temp)
+            .env("SEEN", &seen);
+        let said = said(&c.output().unwrap());
+        // The copy goes.
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0, "{args:?}");
+        said
+    };
+    let seen = |name: &str| std::fs::read_to_string(seen.join(name)).unwrap();
+    let lines = |name: &str, matches: &str| {
+        format!(
+            "Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl plane` in a copy\n\
+             of `reference/avl-3.52/runs`, with the keystrokes in `{name}.keys`;\n\
+             `{name}.log` is the terminal text. {matches}\n\n\
+             ```\n\
+             <repo>/tools/record_avl.sh plane <here>/{name}.keys <here>/{name}.log\n\
+             ```\n"
+        )
+    };
+
+    let (code, out, err) = run(&["plane", "plane-x.keys", "plane-x.log"]);
+    assert_eq!(
+        (code, err.as_str()),
+        (Some(0), "volar replay: the text matches\n")
+    );
+    let same = "`volar replay` prints the same text, round-off aside.";
+    assert_eq!(out, lines("plane-x", same));
+    assert_eq!(
+        seen("files"),
+        "menu.keys\nplane-new.keys\nplane-x.keys\nplane.avl\n",
+        "neither the log nor what AVL wrote"
+    );
+    let whole = std::fs::canonicalize(&session).unwrap();
+    let whole = whole.display();
+    assert_eq!(
+        seen("args"),
+        format!(
+            "replay plane {whole}/plane-x.keys --start-up --round-off --skip-mode-shapes \
+             --check {whole}/plane-x.log\n"
+        )
+    );
+
+    // Another text than AVL's: the recording is good all the same.
+    let (code, out, err) = run(&["plane", "plane-new.keys", "plane-new.log"]);
+    assert_eq!(
+        (code, err.as_str()),
+        (Some(0), "volar replay: line 3 differs\n")
+    );
+    let other = "`volar replay` does not print the same text yet.";
+    assert_eq!(out, lines("plane-new", other));
+
+    // Names that no test would find.
+    for (sample, keys, log, note) in [
+        ("plane", "plane-x.keys", "x.log", "NAME.keys and NAME.log"),
+        (
+            "glider",
+            "plane-x.keys",
+            "plane-x.log",
+            "glider.avl is no sample of",
+        ),
+        (
+            "vanilla.avl",
+            "plane-x.keys",
+            "plane-x.log",
+            "vanilla-WHAT.keys and vanilla-WHAT.log",
+        ),
+    ] {
+        let (code, _, err) = run(&[sample, keys, log]);
+        assert_eq!(code, Some(0), "{err}");
+        let notes: Vec<&str> = err.lines().filter(|l| l.starts_with("note: ")).collect();
+        assert_eq!(notes.len(), 1, "{err}");
+        assert!(notes[0].contains(note), "{err}");
+    }
+
+    // Nothing to check: no model, no log, a session that did not quit.
+    for (args, code) in [
+        (["", "plane-x.keys", "a.log"], 0),
+        (["plane", "plane-x.keys", "/dev/null"], 0),
+        (["plane", "menu.keys", "a.log"], 1),
+    ] {
+        let (got, out, err) = run(&args);
+        assert_eq!((got, out.as_str()), (Some(code), ""), "{args:?}: {err}");
+        assert!(!err.contains("volar replay"), "{args:?}: {err}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
