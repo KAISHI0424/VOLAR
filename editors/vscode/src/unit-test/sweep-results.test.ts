@@ -156,6 +156,18 @@ test("cells show 6 digits; texts and empty cells stay", async () => {
   );
 });
 
+test("a cell and the programs round to six digits alike", async () => {
+  const r = await results();
+  // The programs' side of the same file: volar-io's text.rs (T3869).
+  const file = path.resolve(ROOT, "..", "..", "tests", "data", "sweep-where", "six-digits.txt");
+  const rows = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.strictEqual(rows.length, 19);
+  for (const row of rows) {
+    const [cell = "", want = ""] = row.split(" ");
+    assert.strictEqual(Number(r.cellText(cell)), Number(want), row);
+  }
+});
+
 test("the table sorts by any column: up, down, then the file's order", async () => {
   const r = await results();
   assert.deepStrictEqual(r.nextSort(null, 3), { column: 3, down: false });

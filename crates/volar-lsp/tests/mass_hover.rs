@@ -88,7 +88,7 @@ fn exact_hover_text_on_b737() {
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
             "28:5 none",
-            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg.",
+            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.63 kg.",
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
             // T2441: the row's label gives the item as AVL keeps it.
@@ -344,8 +344,8 @@ fn mass_file_outline() {
             (18, "rho", "0.38"),
             // The * line multiplies by 1.25: 3000 -> 3750, x 8 -> 10, z 5 -> 6.25.
             // T2519: then scaled by Munit 0.4535 kg and Lunit 0.3048 m
-            // (3750 * 0.4535 is just below 1700.625 in binary).
-            (31, "cockpit", "1700.62 kg at (3.048, 0, 1.905) m"),
+            // (3750 * 0.4535 is 1700.625 in binary: a half goes up, T3869).
+            (31, "cockpit", "1700.63 kg at (3.048, 0, 1.905) m"),
             (32, "wing", "11008.7 kg at (22.098, 0, -0.381) m"),
         ]
     );

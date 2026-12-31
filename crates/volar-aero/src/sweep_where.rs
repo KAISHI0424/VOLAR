@@ -2,6 +2,8 @@
 //! --summary CSV --where "Mach = 0.3"`, as the sweep editor's filter box
 //! keeps them. A VOLAR addition.
 
+use volar_io::text::six_digits;
+
 use crate::sweep::{SweepFileRow, SweepFileTable};
 
 /// How a [`Condition`] compares.
@@ -76,21 +78,6 @@ impl std::str::FromStr for Condition {
             _ => Err(format!("`{value}` is not a finite number")),
         }
     }
-}
-
-/// The finite `v` to six digits, half of the last one away from zero: the page
-/// shows 100000.5 as 100001, and Rust's own format takes the even digit.
-fn six_digits(v: f64) -> String {
-    // A half has at most 17 digits, so 40 tell it from its neighbours.
-    let exact = format!("{:.40e}", v.abs());
-    let half = exact[7..].starts_with('5') && exact[8..41].bytes().all(|d| d == b'0');
-    // The next number away from zero is above the half.
-    let v = if half {
-        f64::from_bits(v.to_bits() + 1)
-    } else {
-        v
-    };
-    format!("{v:.5e}")
 }
 
 impl Condition {

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 use volar_aero::sweep::{SweepFileTable, read_sweep_file_csv};
-use volar_io::text::csv_number;
+use volar_io::text::{csv_number, six_digits};
 
 use crate::compare::{change, list, number, text_of};
 
@@ -239,12 +239,6 @@ fn same(largest: &Value) -> bool {
     change.is_empty() && first == second
 }
 
-/// `x` with six significant digits.
-fn six_digits(x: f64) -> String {
-    let rounded = format!("{x:.5e}").parse::<f64>().unwrap_or(x);
-    rounded.to_string()
-}
-
 /// `rows` as `row 3` or `rows 3, 5, 8`, the first ten with the number left.
 fn rows_text(rows: &[Value]) -> String {
     let shown: Vec<String> = rows.iter().take(10).map(Value::to_string).collect();
@@ -293,7 +287,7 @@ pub fn text(c: &Value, names: [&str; 2], changed: bool) -> String {
             let at: Vec<String> = list(&most["at"])
                 .iter()
                 .map(|p| {
-                    let value = p["value"].as_f64().map(six_digits);
+                    let value = p["value"].as_f64().map(|x| six_digits(x).to_string());
                     let value = value.unwrap_or_else(|| text_of(&p["value"]).to_string());
                     format!("{} {value}", text_of(&p["name"]))
                 })

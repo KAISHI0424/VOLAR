@@ -226,7 +226,7 @@ impl OtherMass {
     /// `run case 1 has mass 1.2 and Ixx 0.5, not supra.mass's 1.3 and 0.6;
     /// AVL 3.52 uses the run case's until `MSET 0``.
     pub fn message(&self, mass: &str) -> String {
-        let six = |x: f64| format!("{x:.5e}").parse().unwrap_or(x).to_string();
+        let six = |x: f64| crate::text::six_digits(x).to_string();
         let name = |p: Parameter| String::from_utf8_lossy(&p.name()).trim_end().to_string();
         let parts = self.parameters.iter();
         let run = parts

@@ -111,7 +111,7 @@ suite("mass hover and hints", () => {
         ["Tunit", "1.0 s"],
         ["g", "9.81"],
         ["rho", "0.38"],
-        ["cockpit", "1700.62 kg at (3.048, 0, 1.905) m"],
+        ["cockpit", "1700.63 kg at (3.048, 0, 1.905) m"],
         ["wing", "11008.7 kg at (22.098, 0, -0.381) m"],
       ],
     );
@@ -402,7 +402,7 @@ suite("mass hover and hints", () => {
     const si = await hoverAt("plane.mass", 23, 2, "In SI units");
     assert.ok(si.includes("In SI units, after the `*` and `+` lines: 2.5875 kg"), si);
     const kept = await hoverAt("b737.mass", 30, 2, "keeps");
-    assert.ok(kept.includes("Applies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg."), kept);
+    assert.ok(kept.includes("Applies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.63 kg."), kept);
   });
 
   // T2527: the total tooltip's SI values on plane.mass (T2523).

@@ -12,7 +12,7 @@ use lsp_types::{
     Hover, HoverContents, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip,
     MarkupContent, MarkupKind, Position, Range,
 };
-use volar_math::Portable;
+use volar_io::text::six_digits;
 
 use crate::hover::utf16_column;
 use crate::layout::{Column, lsp_lines};
@@ -1455,17 +1455,9 @@ pub fn short_number(x: f64) -> String {
     }
     let a = x.abs();
     if !(1e-4..1e9).contains(&a) {
-        let s = format!("{x:.5e}");
-        let (mant, exp) = s.split_once('e').unwrap_or((&s, "0"));
-        let mant = mant.trim_end_matches('0').trim_end_matches('.');
-        return format!("{mant}e{exp}");
+        return format!("{:e}", six_digits(x));
     }
-    let digits = (5 - a.plog10().floor() as i32).max(0) as usize;
-    let s = format!("{x:.digits$}");
-    let s = if s.contains('.') {
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
-    } else {
-        s
-    };
-    if s == "-0" { "0".into() } else { s }
+    // Every digit before the point stays.
+    let rounded = if a < 1e5 { six_digits(x) } else { x.round() };
+    rounded.to_string()
 }

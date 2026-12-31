@@ -1163,7 +1163,7 @@ pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
     );
     // Six significant digits, in the shortest form that shows them.
     let short = |v: f64| -> String {
-        let r: f64 = format!("{v:.5e}").parse().unwrap_or(v);
+        let r = volar_io::text::six_digits(v);
         if r == 0.0 {
             "0".to_string()
         } else if (1e-4..1e15).contains(&r.abs()) {
