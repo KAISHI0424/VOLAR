@@ -50,6 +50,9 @@ export const CHART = { width: 360, height: 160, pad: 30 };
 /** T3449: the chart's size where the panel has `room` pixels across. */
 export const chartSize = (room) => ({ ...CHART, width: Math.min(560, Math.max(240, Math.floor(room))) });
 
+/** T3890: the height of a line of the legend under the chart, and the room below the last one. */
+const LEGEND = { line: 12, below: 4 };
+
 /** The width of a letter of the chart's 10 pixel text, on average. */
 const LETTER = 5.6;
 
@@ -211,6 +214,26 @@ const escape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
+ * T3890: the legend of the chart's `lines`, `[class, text]` each: their labels
+ * when there are two or more, the run compared with (T2906) and that a
+ * strip's lower side is dashed (T3650).
+ */
+function legendOf(lines) {
+  const thin = lines.find((l) => l.was !== undefined)?.was.name;
+  return [
+    ...(lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label])),
+    ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]]),
+    ...(lines.some((l) => l.lower !== undefined) ? [["sides", "Dashed: lower side"]] : []),
+  ];
+}
+
+/** T3890: the size of the picture of `lines` whose chart alone has `size`: the legend stands under it. */
+export function drawnSize(lines, size = CHART) {
+  const n = legendOf(lines).length;
+  return n === 0 ? size : { ...size, height: size.height + LEGEND.line * n + LEGEND.below };
+}
+
+/**
  * The chart of `points` as SVG markup, labelled `title`, or "" when no
  * point is finite: a frame, the zero line, the path with a dot per point,
  * and the ends of both axes.
@@ -221,8 +244,9 @@ export function chartSvg(points, title, size = CHART) {
 
 /**
  * T1700: the chart of several `lines` ({label, points}, one colour each:
- * classes line-0 to line-3) on one range, with a legend of their labels at
- * the top right when there are two or more; "" when no point is finite.
+ * classes line-0 to line-3) on one range, with a legend of their labels
+ * under it when there are two or more (T3890: beside the lines it hid some of
+ * them); "" when no point is finite.
  * T2906: a line's `was` ({name, points}: the same strip in the run compared
  * with) is drawn thin behind it, and the legend names that run. T3650: a
  * line's `lower` (its strip's lower side) is dashed, as the legend says.
@@ -264,23 +288,14 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
   // T3449: a title longer than the chart is cut; the whole one shows on hover.
   const letters = Math.floor((width - left) / LETTER);
   const heading = title.length > letters ? `${title.slice(0, letters - 1).trimEnd()}…` : title;
-  const names = lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label]);
-  const thin = lines.find((l) => l.was !== undefined)?.was.name;
-  const notes = [
-    ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]]),
-    ...(lines.some((l) => l.lower !== undefined) ? [["sides", "Dashed: lower side"]] : []),
-  ];
-  const legend =
-    names.length === 0 && notes.length === 0
-      ? ""
-      : `<g class="legend">${[...names, ...notes]
-          .map(
-            ([name, text], k) =>
-              `<text class="${name}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(text)}</text>`,
-          )
-          .join("")}</g>`;
+  const names = legendOf(lines).map(
+    ([name, text], k) =>
+      `<text class="${name}" x="${left}" y="${height + LEGEND.line * (k + 1) - 2}">${escape(text)}</text>`,
+  );
+  const legend = names.length === 0 ? "" : `<g class="legend">${names.join("")}</g>`;
+  const whole = drawnSize(lines, size).height;
   return (
-    `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t}">` +
+    `<svg class="chart" width="${width}" height="${whole}" viewBox="0 0 ${width} ${whole}" role="img" aria-label="${t}">` +
     `<title>${t}</title>` +
     `<rect class="frame" x="${left}" y="${pad}" width="${width - left - pad}" height="${height - 2 * pad}"/>` +
     `<line class="zero" x1="${left}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
@@ -351,7 +366,7 @@ export function chartFile(lines, heading, title, colours = {}, size = CHART, fli
   }
   return pictureFile({
     svg,
-    size,
+    size: drawnSize(lines, size),
     heading,
     texts: [],
     styles: (colour) => [
