@@ -35,6 +35,7 @@ import {
   POLARS_TABLE,
   WHOLE_ANGLES_TABLE,
   FORMULAS_TABLE,
+  MARGINS_TABLE,
   MODES_TABLE,
   NO_APPARENT_MASS,
   SHEAR_TABLE,
@@ -1426,6 +1427,58 @@ test("T3781: the textbook's formulas of the modes, a pair once", () => {
   const lost = modesOf("bd-modes");
   lost.cases[0].modes[0].closed_form = { re: "NaN", im: "NaN", off_by: "NaN" };
   assert.deepStrictEqual(table(lost)?.rows[0], ["roll", "-", "-", "-"]);
+});
+
+// T3153: plane's `volar modes --margins 1,0` and `1,3`
+// (crates/volar-lsp/tests/run/plane-margins.json).
+test("T3153: the derivatives that turn a mode, the nearest to their value first", () => {
+  type Row = Record<"scale" | "stop_scale", number | null> & { derivative: string };
+  const { margins } = load("plane-margins") as unknown as { margins: { down: Row[]; up: Row[] } };
+  const modes = (load("bd-modes") as unknown as { modes: unknown }).modes;
+  const tables = (m: unknown) => resultTables({ ...load("bd"), modes, margins: m } as unknown as RunAnswer, 1).tables;
+  const table = (m: unknown) => tables(m).find((t) => t.title === MARGINS_TABLE);
+  const plain = table(margins);
+  assert.deepStrictEqual(plain?.columns, [
+    "derivative",
+    "value",
+    "of its value",
+    "value there",
+    "rad/s",
+    "a mode turns",
+  ]);
+  assert.deepStrictEqual(plain.rows, [
+    ["Cl_r", "0.82869", "71.4 %", "0.59169", "0.0000", "stable"],
+    ["Cn_v", "0.03070", "71.4 %", "0.02192", "0.0000", "stable"],
+    ["Cm_q", "-21.18217", "69.8 %", "-14.78877", "0.5664", "unstable"],
+    ["Cl_v", "-0.08066", "140.1 %", "-0.11296", "0.0000", "stable"],
+    ["Cn_r", "-0.22524", "140.1 %", "-0.31545", "0.0000", "stable"],
+    ["CX_u", "0.02331", "56.3 %", "0.01313", "0.5207", "unstable"],
+    ["CX_w", "-0.29003", "47.8 %", "-0.13851", "0.5207", "unstable"],
+    ["Cl_p", "-5.41640", "27.0 %", "-1.46419", "2.3764", "unstable"],
+    ["CZ_u", "0.79690", "175.8 %", "1.40060", "0.6924", "unstable"],
+    ["CZ_w", "6.27447", "5.5 %", "0.34699", "0.7368", "unstable"],
+    ["CZ_u", "0.79690", "2.0 %", "0.01593", "0.0000", "unstable"],
+    ["Cm_w", "-2.77715", "2.0 %", "-0.05553", "0.0000", "unstable"],
+  ]);
+  assert.strictEqual(plain.folded, true);
+  assert.ok(plain.caption !== undefined && !plain.caption.includes("\n"));
+  // Folded under the formulas, before the shapes of the modes.
+  const titles = tables(margins).map((t) => t.title);
+  assert.strictEqual(titles.indexOf(MARGINS_TABLE), titles.indexOf(FORMULAS_TABLE) + 1);
+  // A search that ended early says where.
+  const early = structuredClone(margins);
+  early.up[0].stop_scale = 2.05;
+  early.down[1].stop_scale = 0.25;
+  const [of, to] = [early.down[1].derivative, early.up[0].derivative];
+  assert.strictEqual(
+    table(early)?.caption,
+    `${plain.caption}\nThe search ended early, where the number of modes changes: ${of} at 25.0 %, ${to} at 205.0 %`,
+  );
+  // Nothing crosses, no modes, or an older server: no table.
+  const none = (rows: Row[]) => rows.map((r) => ({ ...r, scale: null }));
+  for (const m of [{ down: none(margins.down), up: none(margins.up) }, null, undefined, {}]) {
+    assert.strictEqual(table(m), undefined);
+  }
 });
 
 // T1634: bd case 1's mode shapes (crates/volar-lsp/tests/run/bd-mode-shapes.json,

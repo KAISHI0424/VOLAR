@@ -15,6 +15,7 @@ import {
   CONVERGENCE_TABLE,
   DOWNWASH_TABLE,
   FORMULAS_TABLE,
+  MARGINS_TABLE,
   MODES_TABLE,
   SHEAR_TABLE,
   WHOLE_ANGLES_TABLE,
@@ -74,6 +75,17 @@ suite("commands", () => {
           ["Dutch roll", "101.8 %"],
           ["Dutch roll with roll", "20.5 %"],
         ],
+      );
+      // T3153: and how far a derivative may be off before a mode turns.
+      const found = modes.margins as Record<"down" | "up", { scale: number | null }[]>;
+      const crossed = [...found.down, ...found.up].filter((m) => m.scale !== null).length;
+      const margins = tables.find((t) => t.title === MARGINS_TABLE)?.rows ?? [];
+      assert.deepStrictEqual([found.down.length, found.up.length, margins.length], [36, 36, crossed]);
+      assert.ok(crossed > 3, String(crossed));
+      const away = margins.map((row) => Math.abs(parseFloat(row[2]) - 100));
+      assert.ok(
+        away.every((x, i) => i === 0 || x >= away[i - 1] - 0.11),
+        away.join(" "),
       );
     }
     // T3271: the modes as AVL's eigenvalue file, over one that is there: the program's own, of a trim too.

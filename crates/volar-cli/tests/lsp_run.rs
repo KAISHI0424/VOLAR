@@ -1579,6 +1579,82 @@ fn convergence_is_volar_solves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3153: with `"modes": true` come the `margins` of `volar modes --margins`,
+/// `1,0` as `down` and `1,3` as `up`, of a trim's targets too; plane's are
+/// crates/volar-lsp/tests/run/plane-margins.json. Without the modes there is
+/// no key, and where a case has no modes they are null without a word of
+/// their own.
+#[test]
+fn margins_are_volar_modes_and_the_panel_fixture() {
+    let mut fixture = Value::Null;
+    for (name, case, asked, targets) in [
+        ("plane", 1, json!({"modes": true}), &[][..]),
+        (
+            "bd",
+            2,
+            json!({"modes": true, "trimCl": 0.5}),
+            &["--cl=0.5"],
+        ),
+    ] {
+        let (mut s, uri) = server_with(name);
+        let mut ask = |more: &Value| {
+            let mut p = more.clone();
+            p["textDocument"] = json!({"uri": uri});
+            p["case"] = json!(case);
+            let id = RequestId::from(6);
+            let r = Request::new(id, volar_lsp::run::METHOD.to_string(), p);
+            s.handle_request(r).response_result.unwrap()
+        };
+        let got = ask(&asked);
+        assert_eq!(got["error"], Value::Null, "{name}");
+        for (key, range) in [("down", "--margins=1,0"), ("up", "--margins=1,3")] {
+            let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+                .current_dir(runs_dir())
+                .arg("modes")
+                .arg(served_path(name))
+                .args(["--case", &case.to_string(), "--json", "--quiet", range])
+                .args(targets)
+                .output()
+                .unwrap();
+            let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let want = &want["cases"][0]["margins"];
+            assert_eq!(want.as_array().unwrap().len(), 36, "{name} {key}");
+            assert_eq!(got["margins"][key], *want, "{name} {key}");
+        }
+        assert_eq!(got["margins"].as_object().unwrap().len(), 2);
+        assert!(ask(&json!({})).get("margins").is_none(), "{name}");
+        if name == "plane" {
+            fixture = json!({"margins": got["margins"]});
+        }
+    }
+    // d81's run case has no mass: a solve without modes.
+    let (mut s, uri) = server_with("d81");
+    let p = json!({"textDocument": {"uri": uri}, "case": 1, "modes": true});
+    let r = Request::new(RequestId::from(6), volar_lsp::run::METHOD.to_string(), p);
+    let got = s.handle_request(r).response_result.unwrap();
+    assert_eq!((&got["ok"], &got["modes"]), (&json!(true), &Value::Null));
+    assert_eq!(got["margins"], Value::Null);
+    let said = got["error"].as_str().unwrap();
+    assert!(
+        said.contains("volar modes: ") && !said.contains("--margins"),
+        "{said}"
+    );
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/plane-margins.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(
+            &snap,
+            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+    let want: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(fixture, want),
+        Some(rel) => assert_close(&fixture, &want, rel * peak(&want), "plane's margins"),
+    }
+}
+
 /// T3791: with `"convergence": true` comes the `trim_convergence` object of
 /// `volar trim --trim-convergence --json`: of a trim's targets, which is
 /// crates/volar-lsp/tests/run/vanilla-trim-convergence.json, of the run case's

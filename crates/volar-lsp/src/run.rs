@@ -393,6 +393,9 @@ pub fn run_case_opts(
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
+    // T3153: the editor's folded table of how far each derivative can change.
+    let mut margin_args = modes_args.clone();
+    margin_args.extend(fresh_arg(opts.fresh, &margin_args));
     // T2821: the line under the editor's modes table.
     modes_args.push("--cg-margin".to_string());
     // T3781: the editor's folded table of the textbook's formulas.
@@ -434,6 +437,17 @@ pub fn run_case_opts(
             }
         }
         answer[key] = v;
+    }
+    if opts.modes {
+        answer["margins"] = match cli {
+            Some(cli) if answer["modes"]["cases"][0].is_object() => {
+                margins(cli, avl, case, &margin_args).unwrap_or_else(|e| {
+                    errors.push(e);
+                    Value::Null
+                })
+            }
+            _ => Value::Null,
+        };
     }
     if opts.convergence {
         let (mut v, mut again) = (Value::Null, Value::Null);
@@ -799,6 +813,27 @@ fn solve_case(
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
+}
+
+/// `{"down", "up"}` (T3153): the case's `margins` of `volar modes --margins
+/// 1,0`, each derivative shrinking to nothing, and of `1,3`, growing to three
+/// times its value, side by side; `Err` with the command and its message.
+fn margins(cli: &Path, avl: &Path, case: usize, args: &[String]) -> Result<Value, String> {
+    let one = |range: &str| {
+        let args = [args, &[format!("--margins={range}")]].concat();
+        let why = |e: String| format!("volar modes --margins {range}: {e}");
+        match volar_json(cli, "modes", avl, case, &args) {
+            Ok((true, got, _)) => Ok(got["cases"][0]["margins"].clone()),
+            Ok((false, got, e)) => Err(why(with_skipped(&e, &got))),
+            Err(e) => Err(why(e)),
+        }
+    };
+    let (down, up) = std::thread::scope(|s| {
+        let down = s.spawn(|| one("1,0"));
+        let up = one("1,3");
+        (down.join().expect("no panic"), up)
+    });
+    Ok(json!({"down": down?, "up": up?}))
 }
 
 /// The copies of the companion files' open editors `run_text` and

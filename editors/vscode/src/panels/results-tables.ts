@@ -1119,6 +1119,46 @@ export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number)
   });
 }
 
+/** T3153: the title of the folded table of how far each derivative can change. */
+export const MARGINS_TABLE = "How far a derivative may be off";
+
+/**
+ * T3153: the derivatives that make a mode cross neutral stability between none
+ * and three times their value, `margins` of the server's answer (which an older
+ * one lacks), the nearest first; undefined where none does.
+ */
+function marginsTable(margins: unknown, num: (x: unknown, d: number) => string): Table | undefined {
+  const of = (key: string) => (Array.isArray(obj(margins)[key]) ? (obj(margins)[key] as unknown[]) : []).map(obj);
+  const all = [...of("down"), ...of("up")];
+  const crossed = all.filter((m) => typeof m.scale === "number");
+  crossed.sort((a, b) => Math.abs(Number(a.scale) - 1) - Math.abs(Number(b.scale) - 1));
+  if (crossed.length === 0) {
+    return undefined;
+  }
+  const ended = all.filter((m) => typeof m.stop_scale === "number");
+  return {
+    title: MARGINS_TABLE,
+    columns: ["derivative", "value", "of its value", "value there", "rad/s", "a mode turns"],
+    rows: crossed.map((m) => [
+      String(m.derivative),
+      num(m.value, 5),
+      `${num(100 * Number(m.scale), 1)} %`,
+      num(m.at_value, 5),
+      num(m.frequency, 4),
+      String(m.turns),
+    ]),
+    caption: [
+      "Where a mode crosses neutral stability when the derivative alone shrinks to nothing or grows to three times its value (volar modes --margins 1,0 and 1,3), the nearest first; those that aren't here can change that far. At 0 rad/s it is a mode without oscillation.",
+      ...(ended.length === 0
+        ? []
+        : [
+            `The search ended early, where the number of modes changes: ${ended.map((m) => `${String(m.derivative)} at ${num(100 * Number(m.stop_scale), 1)} %`).join(", ")}`,
+          ]),
+    ].join("\n"),
+    folded: true,
+  };
+}
+
 /**
  * T3792: why a run case's formulas are of little use, as `volar modes
  * --closed-forms` says below them (`closed_form_limits`, which an older `volar`
@@ -1746,6 +1786,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ].join("\n"),
         folded: true,
       });
+    }
+    const margins = marginsTable(a.margins, said);
+    if (margins !== undefined) {
+      tables.push(margins);
     }
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {
