@@ -6,7 +6,8 @@
 //!   `--system` gives it): the block, the polynomial or the one element of
 //!   it that the textbook takes; every other key is as without the option.
 //! - Below the table a line per mode (a pair once) with the JSON's numbers
-//!   rounded, and a second one for the phugoid; all else unchanged.
+//!   rounded, and a second one for the phugoid and the Dutch roll (T3783); all
+//!   else unchanged.
 //! - With `--approximate` the forms are those of that system.
 //! - It needs `--table` or `--json`.
 
@@ -62,6 +63,25 @@ fn inverse(m: [[f64; 2]; 2]) -> [[f64; 2]; 2] {
     ]
 }
 
+/// Whether det(right - s left) is zero next to its terms at `s`: its value over
+/// that of the sum of its six products' sizes.
+fn is_a_root([right, left]: &[[[f64; 3]; 3]; 2], s: C) -> bool {
+    let m: [[C; 3]; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| (right[i][j] - s.0 * left[i][j], -s.1 * left[i][j]))
+    });
+    let by = |x: C, y: C| (x.0 * y.0 - x.1 * y.1, x.0 * y.1 + x.1 * y.0);
+    let (mut sum, mut size) = ((0.0, 0.0), 0.0);
+    for (k, sign) in [([0, 1, 2], 1.0), ([1, 2, 0], 1.0), ([2, 0, 1], 1.0)]
+        .into_iter()
+        .chain([([0, 2, 1], -1.0), ([2, 1, 0], -1.0), ([1, 0, 2], -1.0)])
+    {
+        let x = by(by(m[0][k[0]], m[1][k[1]]), m[2][k[2]]);
+        sum = (sum.0 + sign * x.0, sum.1 + sign * x.1);
+        size += x.0.hypot(x.1);
+    }
+    sum.0.hypot(sum.1) <= 1e-12 * size
+}
+
 fn distance(a: C, b: C) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
@@ -102,6 +122,14 @@ fn the_forms_are_the_textbooks_of_the_cases_matrix() {
                     }
                 }
                 let with_lag = roots(times(inverse(left), reduced));
+                // v, r and phi, with p after them by its lag to first order:
+                // the roots of det(right - s left) (T3783).
+                let slow = ["v", "r", "phi"];
+                let along = |i: &str, j: &str| a(i, "p") * a("p", j) / a("p", "p");
+                let right = slow.map(|i| slow.map(|j| a(i, j) - along(i, j)));
+                let left = slow
+                    .map(|i| slow.map(|j| f64::from(u8::from(i == j)) + along(i, j) / a("p", "p")));
+                let rolling = [right, left];
                 for mode in case["modes"].as_array_mut().unwrap() {
                     let form = mode.as_object_mut().unwrap().remove("closed_form").unwrap();
                     let (full, name) = (of(mode), mode["name"].as_str().unwrap().to_string());
@@ -130,6 +158,11 @@ fn the_forms_are_the_textbooks_of_the_cases_matrix() {
                     assert_eq!(form.get("with_lag").is_some(), name == "phugoid");
                     if let Some(l) = form.get("with_lag") {
                         same(l, nearest(with_lag));
+                    }
+                    assert_eq!(form.get("with_roll").is_some(), name == "dutch_roll");
+                    if let Some(l) = form.get("with_roll") {
+                        same(l, of(l));
+                        assert!(is_a_root(&rolling, of(l)), "{file}: {l}");
                     }
                     *seen.entry(name).or_default() += 1;
                 }
@@ -166,8 +199,10 @@ fn the_table_gains_the_same_numbers() {
                         n => n.replace('_', " "),
                     };
                     want.push((name, m["closed_form"].clone()));
-                    if let Some(l) = m["closed_form"].get("with_lag") {
-                        want.push(("  with lag".to_string(), l.clone()));
+                    for what in ["lag", "roll"] {
+                        if let Some(l) = m["closed_form"].get(format!("with_{what}")) {
+                            want.push((format!("  with {what}"), l.clone()));
+                        }
                     }
                 }
             }

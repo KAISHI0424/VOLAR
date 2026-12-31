@@ -871,7 +871,8 @@ pub enum Command {
         /// (Etkin and Reid, Dynamics of Flight, sections 6.3 and 6.4), made
         /// of a few terms of the case's system, and how far off that is; the
         /// phugoid also beside a form that counts the lag of the angle of
-        /// attack and the pitch rate (a VOLAR addition)
+        /// attack and the pitch rate, the Dutch roll beside one that counts
+        /// the airplane's roll (a VOLAR addition)
         #[arg(long = "closed-forms", requires = "listed")]
         closed_forms: bool,
         /// Take the air's apparent inertia about each case's CG, as its own

@@ -1264,6 +1264,7 @@ test("T3781: the textbook's formulas of the modes, a pair once", () => {
     ["phugoid", "-0.05135", "0.23388", "11.3 %"],
     ["phugoid with lag", "-0.02467", "0.24273", "1.9 %"],
     ["Dutch roll", "0.29531", "0.00000", "101.8 %"],
+    ["Dutch roll with roll", "0.15501", "1.30063", "20.5 %"],
   ]);
   // Every number is a distance that the mode's own row gives again.
   for (const name of ["bd-modes", "vanilla-modes"]) {

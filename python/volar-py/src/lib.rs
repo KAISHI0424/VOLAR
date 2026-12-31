@@ -2404,7 +2404,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `closed_form`, the eigenvalue by the textbook's formula for a mode of its
 /// name (`re`, `im`) and its distance from the mode's over that one's size
 /// (`off_by`); the phugoid's has `with_lag` too, those of a formula that counts
-/// the lag of the angle of attack and the pitch rate, as `volar modes
+/// the lag of the angle of attack and the pitch rate, and the Dutch roll's
+/// `with_roll`, of one that counts the airplane's roll, as `volar modes
 /// --closed-forms` gives them.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once

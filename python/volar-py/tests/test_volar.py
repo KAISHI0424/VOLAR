@@ -3093,6 +3093,7 @@ def test_modes_equal_the_cli(kwargs, flags):
             assert ("closed_form" in m) == ("closed_forms" in kwargs), (sample, mode_keys)
             if "closed_form" in m:
                 assert ("with_lag" in m["closed_form"]) == (m["name"] == "phugoid"), sample
+                assert ("with_roll" in m["closed_form"]) == (m["name"] == "dutch_roll"), sample
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)

@@ -801,7 +801,9 @@ and `shape` itself is `null` when the angle does not move in the mode. With
 mode of its name: `re`, `im` and `off_by`, its distance from the mode's
 eigenvalue over that one's size; a phugoid's also has `with_lag`, the same three
 of the form that counts the lag of the angle of attack and the pitch rate
-([The phugoid in closed form](dynamics.md#the-phugoid-in-closed-form)). In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+([The phugoid in closed form](dynamics.md#the-phugoid-in-closed-form)), and a Dutch
+roll's `with_roll`, those of the form that counts the airplane's roll
+([The Dutch roll in closed form](dynamics.md#the-dutch-roll-in-closed-form)). In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

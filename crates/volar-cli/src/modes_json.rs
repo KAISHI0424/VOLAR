@@ -312,34 +312,37 @@ pub struct CaseOptions {
 }
 
 /// The closed forms of a mode (T3780): `volar_dyn::approx`'s, and for the
-/// phugoid the one with the lag; each with its distance from the mode over the
-/// mode's size.
+/// phugoid the one with the lag, for the Dutch roll the one with the roll
+/// (T3783); each with its distance from the mode over the mode's size.
 fn closed_forms(
     mode: &Mode,
     info: &ModeInfo,
     ap: &volar_dyn::approx::Approximations,
 ) -> ((Eigenvalue, f64), Option<(Eigenvalue, f64)>) {
-    use volar_dyn::approx::{Approximations, approximation_of, off_by};
+    use volar_dyn::approx::{approximation_of, nearer_form_of, off_by};
     let full = mode.value;
-    let of = |ap: &Approximations| {
-        let a = approximation_of(ap, info.name, full);
-        (a, off_by(a, full))
-    };
-    let with_lag = Approximations {
-        phugoid: ap.phugoid_with_lag,
-        ..*ap
-    };
-    let phugoid = info.name == volar_dyn::ModeName::Phugoid;
-    (of(ap), phugoid.then(|| of(&with_lag)))
+    let of = |a: Eigenvalue| (a, off_by(a, full));
+    (
+        of(approximation_of(ap, info.name, full)),
+        nearer_form_of(ap, info.name, full).map(of),
+    )
+}
+
+/// What the nearer form of a mode counts: `with roll`, `with lag`.
+fn what_it_counts(info: &ModeInfo) -> &'static str {
+    match info.name {
+        volar_dyn::ModeName::DutchRoll => "roll",
+        _ => "lag",
+    }
 }
 
 /// A mode's `closed_form` in `volar modes --closed-forms --json`.
 fn closed_form_json(mode: &Mode, info: &ModeInfo, ap: &volar_dyn::approx::Approximations) -> Value {
     let one = |(a, off): (Eigenvalue, f64)| serde_json::json!({"re": number(a.re), "im": number(a.im), "off_by": number(off)});
-    let (own, with_lag) = closed_forms(mode, info, ap);
+    let (own, nearer) = closed_forms(mode, info, ap);
     let mut v = one(own);
-    if let Some(l) = with_lag {
-        v["with_lag"] = one(l);
+    if let Some(n) = nearer {
+        v[format!("with_{}", what_it_counts(info))] = one(n);
     }
     v
 }
@@ -369,10 +372,10 @@ pub fn closed_forms_text(
         );
     };
     for (m, i) in modes.iter().zip(infos).filter(|(m, _)| m.value.im >= 0.0) {
-        let (own, with_lag) = closed_forms(m, i, &ap);
+        let (own, nearer) = closed_forms(m, i, &ap);
         line(i.name.label(), own);
-        if let Some(l) = with_lag {
-            line("  with lag", l);
+        if let Some(n) = nearer {
+            line(&format!("  with {}", what_it_counts(i)), n);
         }
     }
     out

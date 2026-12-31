@@ -744,10 +744,11 @@ other, the roll mode of the roll damping alone), and how far off it is:
 $ volar modes plane.avl --table --closed-forms
 ```
 
-On this airplane they are within 0.3 percent, but for the Dutch roll (12 percent,
-since it also rolls) and the phugoid, whose damping the formula puts four times
-too high; the line `with lag` below it is right to 0.2 percent
-([why](dynamics.md#the-phugoid-in-closed-form)).
+On this airplane they are within 0.3 percent, but for two modes. The phugoid's
+damping comes out four times too high; the line `with lag` below it is right to
+0.2 percent ([why](dynamics.md#the-phugoid-in-closed-form)). The Dutch roll is 12
+percent off, since the airplane also rolls in it, which the line `with roll`
+counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)).
 
 ## How far a derivative may be off
 

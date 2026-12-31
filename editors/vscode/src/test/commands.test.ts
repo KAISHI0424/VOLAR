@@ -72,6 +72,7 @@ suite("commands", () => {
           ["phugoid", "11.3 %"],
           ["phugoid with lag", "1.9 %"],
           ["Dutch roll", "101.8 %"],
+          ["Dutch roll with roll", "20.5 %"],
         ],
       );
     }

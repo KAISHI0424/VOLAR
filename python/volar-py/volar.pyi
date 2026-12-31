@@ -560,6 +560,8 @@ class _FormValue(TypedDict):
 class _ClosedForm(_FormValue, total=False):
     # Only on a phugoid.
     with_lag: _FormValue
+    # Only on a Dutch roll.
+    with_roll: _FormValue
 
 class _Mode(_ModeBase, total=False):
     # Only with rate_terms=True: the same mode without those terms, None when

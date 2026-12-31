@@ -405,7 +405,8 @@ them, and the headings name them; the mesh convergence doesn't.
 **Textbook formulas:** a folded table under the Modes table has each mode by the
 textbook's formula and how far that is from the mode, as `volar modes
 --closed-forms` gives them. The phugoid's second line, `with lag`, counts the lag
-of the angle of attack and the pitch rate too.
+of the angle of attack and the pitch rate too, and the Dutch roll's, `with roll`,
+the airplane's roll.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.

@@ -35,6 +35,13 @@ pub struct Approximations {
     pub spiral: Eigenvalue,
     /// Roots of the `v`, `r` block.
     pub dutch_roll: [Eigenvalue; 2],
+    /// The same with the airplane's roll (T3783): `p` follows the sideslip, the
+    /// yaw rate and the bank with its lag to first order, as `w` and `q` do in
+    /// `phugoid_with_lag`. Of the three roots of
+    /// `(I + A_sp A_ps / A_pp^2)^-1 (A_ss - A_sp A_ps / A_pp)`, `s` for `v`, `r`
+    /// and `phi`, the two besides the spiral: the real root beside a pair, or
+    /// the one of three nearest zero.
+    pub dutch_roll_with_roll: [Eigenvalue; 2],
 }
 
 /// The roots of `s^2 - trace s + det`: a complex pair (positive imaginary
@@ -69,6 +76,66 @@ pub fn quadratic_roots(trace: f64, det: f64) -> [Eigenvalue; 2] {
 /// The roots of a 2 by 2 matrix.
 fn roots2(m: [[f64; 2]; 2]) -> [Eigenvalue; 2] {
     quadratic_roots(m[0][0] + m[1][1], m[0][0] * m[1][1] - m[0][1] * m[1][0])
+}
+
+/// The roots of `s^3 + c2 s^2 + c1 s + c0` but one: the complex pair, or of three
+/// real roots the two farther from zero, larger first.
+fn cubic_pair([c0, c1, c2]: [f64; 3]) -> [Eigenvalue; 2] {
+    // From beyond the outermost root on the side of the inflection point where
+    // it lies, Newton's steps go to it without passing it.
+    let value = |s: f64| ((s + c2) * s + c1) * s + c0;
+    let middle = -c2 / 3.0;
+    let at_middle = value(middle);
+    // The depressed cubic t^3 + p t + q: |t| <= 1 + max(|p|, |q|).
+    let far = 1.0 + (c1 - c2 * c2 / 3.0).abs().max(at_middle.abs());
+    let mut root = if at_middle > 0.0 {
+        middle - far
+    } else if at_middle < 0.0 {
+        middle + far
+    } else {
+        middle
+    };
+    for _ in 0..500 {
+        let step = value(root) / ((3.0 * root + 2.0 * c2) * root + c1);
+        let next = root - step;
+        // The last step is rounding, back or none.
+        if next == root || (next > root) != (at_middle > 0.0) || !next.is_finite() {
+            break;
+        }
+        root = next;
+    }
+    let b = c2 + root;
+    let [x, y] = quadratic_roots(-b, c1 + root * b);
+    if x.im != 0.0 {
+        return [x, y];
+    }
+    let mut real = [root, x.re, y.re];
+    real.sort_by(|s, t| t.abs().total_cmp(&s.abs()));
+    let e = |re| Eigenvalue { re, im: 0.0 };
+    [e(real[0].max(real[1])), e(real[0].min(real[1]))]
+}
+
+/// The Dutch roll with the roll rate eliminated to first order in its lag.
+fn dutch_roll_with_roll(a: &[[f64; NSYS]; NSYS]) -> [Eigenvalue; 2] {
+    let p = je::P;
+    let slow = [je::V, je::R, je::PH];
+    let from_p = slow.map(|i| a[i][p]);
+    let to_p = slow.map(|j| a[p][j] / a[p][p]);
+    let reduced: [[f64; 3]; 3] =
+        std::array::from_fn(|i| std::array::from_fn(|j| a[slow[i]][slow[j]] - from_p[i] * to_p[j]));
+    // (I + from_p to_p / A_pp)^-1 = I - from_p to_p / (A_pp + to_p . from_p)
+    let size = a[p][p] + (0..3).map(|k| to_p[k] * from_p[k]).sum::<f64>();
+    let m: [[f64; 3]; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| {
+            let along: f64 = (0..3).map(|k| to_p[k] * reduced[k][j]).sum();
+            reduced[i][j] - from_p[i] * along / size
+        })
+    });
+    let minor = |i: usize, j: usize| m[i][i] * m[j][j] - m[i][j] * m[j][i];
+    let det = m[0][0] * minor(1, 2) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    let trace = m[0][0] + m[1][1] + m[2][2];
+    cubic_pair([-det, minor(0, 1) + minor(0, 2) + minor(1, 2), -trace])
 }
 
 /// The coefficients `[c0, c1, c2, c3]` of the characteristic polynomial
@@ -158,6 +225,7 @@ pub fn mode_approximations(a: &[[f64; NSYS]; NSYS]) -> Approximations {
             im: 0.0,
         },
         dutch_roll: roots2([[a[v][v], a[v][r]], [a[r][v], a[r][r]]]),
+        dutch_roll_with_roll: dutch_roll_with_roll(a),
     }
 }
 
@@ -185,6 +253,25 @@ pub fn approximation_of(
         ModeName::RollSpiral => near(&[ap.roll, ap.spiral]),
         ModeName::Filter | ModeName::Servo => full,
     }
+}
+
+/// The nearer form of a named mode that counts a coupling the textbook's leaves
+/// out: the phugoid with the lag (T3779), the Dutch roll with the roll (T3783);
+/// `None` for the others.
+#[must_use]
+pub fn nearer_form_of(
+    ap: &Approximations,
+    name: crate::names::ModeName,
+    full: Eigenvalue,
+) -> Option<Eigenvalue> {
+    use crate::names::ModeName;
+    let coupled = Approximations {
+        phugoid: ap.phugoid_with_lag,
+        dutch_roll: ap.dutch_roll_with_roll,
+        ..*ap
+    };
+    matches!(name, ModeName::Phugoid | ModeName::DutchRoll)
+        .then(|| approximation_of(&coupled, name, full))
 }
 
 /// How far the approximation `a` is from the eigenvalue `full`, over the size

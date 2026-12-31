@@ -13,6 +13,7 @@ mode | real | imag | off by
 roll | -22.41350 | 0.00000 | 1.2 %
 short period | -11.00607 | 4.01477 | 1.7 %
 Dutch roll | -1.48805 | 2.00009 | 33.9 %
+Dutch roll with roll | -1.53006 | 3.21112 | 0.7 %
 spiral | -0.20737 | 0.00000 | 5.9 %
 phugoid | -0.20930 | 1.08700 | 8.0 %
 phugoid with lag | -0.12403 | 1.11311 | 1.0 %

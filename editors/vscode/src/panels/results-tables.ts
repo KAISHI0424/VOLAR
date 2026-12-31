@@ -1042,8 +1042,8 @@ export const FORMULAS_TABLE = "Modes by the textbook's formulas";
 
 /**
  * T3781: the rows of `volar modes --closed-forms`' table, `[mode, real, imag,
- * off by]`: a pair once, and under the phugoid its form with the lag; none
- * from an older `volar`.
+ * off by]`: a pair once, under the phugoid its form with the lag, and under
+ * the Dutch roll the one with the roll (T3783); none from an older `volar`.
  */
 export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number) => string): string[][] {
   const row = (label: string, f: Json) => {
@@ -1055,8 +1055,11 @@ export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number)
       return [];
     }
     const form = obj(k.closed_form);
-    const lag = typeof form.with_lag === "object" && form.with_lag !== null ? obj(form.with_lag) : null;
-    return [row(modeLabel(k.name), form), ...(lag === null ? [] : [row(`${modeLabel(k.name)} with lag`, lag)])];
+    const nearer = ["lag", "roll"].flatMap((what) => {
+      const f = form[`with_${what}`];
+      return typeof f === "object" && f !== null ? [row(`${modeLabel(k.name)} with ${what}`, obj(f))] : [];
+    });
+    return [row(modeLabel(k.name), form), ...nearer];
   });
 }
 
@@ -1663,7 +1666,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         rows: formulas,
         caption:
           "Off by: the distance from the mode's own eigenvalue, over that one's size. " +
-          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted.",
+          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
+          "With roll: the Dutch roll with the airplane's roll counted.",
         folded: true,
       });
     }

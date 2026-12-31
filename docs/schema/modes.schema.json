@@ -919,6 +919,30 @@
                 "off_by"
               ],
               "additionalProperties": false
+            },
+            "with_roll": {
+              "description": "Only on a Dutch roll: the form that counts the airplane's roll, whose rate follows with its lag to first order (T3783)",
+              "type": "object",
+              "properties": {
+                "re": {
+                  "description": "The real part, 1/s",
+                  "$ref": "#/$defs/float"
+                },
+                "im": {
+                  "description": "The imaginary part, rad/s",
+                  "$ref": "#/$defs/float"
+                },
+                "off_by": {
+                  "description": "Its distance from the mode's eigenvalue over that one's size",
+                  "$ref": "#/$defs/float"
+                }
+              },
+              "required": [
+                "re",
+                "im",
+                "off_by"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
