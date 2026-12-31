@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use volar_aero::sweep::{SweepFileTable, read_sweep_file_csv};
 use volar_io::text::csv_number;
 
-use crate::compare::{change, list, number, same, text_of};
+use crate::compare::{change, list, number, text_of};
 
 /// Two inputs are the same when they lie this close, as a share of the
 /// column's largest: a trimmed state's differ in their last digits when the
@@ -209,6 +209,36 @@ pub fn differences_csv(
     Ok(out)
 }
 
+/// The size below which an output's two numbers would both read 0.00000, and
+/// the one from which they are no round-off (a trimmed moment is up to about
+/// 1e-9).
+const TINY: std::ops::Range<f64> = 1e-8..5e-6;
+
+/// The texts of an output's two numbers and of their [`change`], blank without
+/// one; of two [`TINY`] numbers with an exponent (T3872).
+fn texts(largest: &Value) -> [String; 3] {
+    let own = |key: &str| largest[key].as_f64();
+    if let (Some(a), Some(b)) = (own("first"), own("second"))
+        && TINY.contains(&a.abs().max(b.abs()))
+    {
+        let text = |x: f64| match x {
+            0.0 => "0.00000".to_string(),
+            x => format!("{x:.4e}"),
+        };
+        let change = format!("{:+.4e}", a - b);
+        let change = if text(a) == text(b) { "" } else { &change };
+        return [text(a), text(b), change.to_string()];
+    }
+    let (first, second) = (number(&largest["first"]), number(&largest["second"]));
+    [first, second, change(largest)]
+}
+
+/// Whether an output's two numbers are the same as [`texts`] has them.
+fn same(largest: &Value) -> bool {
+    let [first, second, change] = texts(largest);
+    change.is_empty() && first == second
+}
+
 /// `x` with six significant digits.
 fn six_digits(x: f64) -> String {
     let rounded = format!("{x:.5e}").parse::<f64>().unwrap_or(x);
@@ -268,10 +298,9 @@ pub fn text(c: &Value, names: [&str; 2], changed: bool) -> String {
                     format!("{} {value}", text_of(&p["name"]))
                 })
                 .collect();
-            let (first, second) = (number(&most["first"]), number(&most["second"]));
+            let [first, second, change] = texts(most);
             let line = format!(
-                "  {name:<width$}{first:>12}{second:>12}{:>12}{:>7}  {}",
-                change(most),
+                "  {name:<width$}{first:>12}{second:>12}{change:>12}{:>7}  {}",
                 most["row"].to_string(),
                 at.join(", ")
             );
