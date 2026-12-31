@@ -2385,6 +2385,15 @@ pub enum Command {
         /// a list in --json
         #[arg(long = "at-cl", value_name = "LIST", value_parser = angles_arg, allow_hyphen_values = true)]
         at_cl: Option<AngleList>,
+        /// Also look for the angle of attack that carries the airplane in
+        /// level flight at this speed (in the .mass file's units), as --at-cl
+        /// does for the lift coefficient there: it comes from the run case's
+        /// mass, gravity, density and bank angle, as volar trim --velocity
+        /// takes them. The polars stay those of the run case's own Reynolds
+        /// numbers. Several, as --alpha takes them, such as 20:40:5: a line
+        /// for each, and a list in --json
+        #[arg(long = "at-speed", value_name = "LIST", value_parser = speeds_arg, allow_hyphen_values = true)]
+        at_speed: Option<AngleList>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
@@ -2795,6 +2804,16 @@ fn angles_arg(s: &str) -> Result<AngleList, String> {
         }
     }
     Ok(AngleList(out))
+}
+
+/// Speeds above zero, as [`angles_arg`] takes its numbers, for `volar stall
+/// --at-speed` (T3788).
+fn speeds_arg(s: &str) -> Result<AngleList, String> {
+    let speeds = angles_arg(s)?;
+    match speeds.0.iter().find(|v| **v <= 0.0) {
+        Some(v) => Err(format!("{v}: a speed must be above zero")),
+        None => Ok(speeds),
+    }
 }
 
 /// `volar bode --frequency`'s frequencies (rad/s), in the order given.

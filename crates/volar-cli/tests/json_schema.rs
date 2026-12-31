@@ -3269,6 +3269,37 @@ fn stall_output() {
         one.pointer_mut(at).unwrap().as_array_mut().unwrap().pop();
         assert!(check_against(&one, &s).is_some(), "one lift is no list");
     }
+    // T3788: the same for the speeds of level flight, each with its speed.
+    for more in [&[][..], &["--control=flap=0,10"], &["--cg=0.4,0.5"]] {
+        let own = match more {
+            [] => "",
+            [one] if one.contains("cg") => "/places/0",
+            _ => "/deflections/0",
+        };
+        let at = format!("{own}/at_speed");
+        let v = trimmed(&[&["--alpha=-6:8:8", "--at-speed=0.5,0.1"], more].concat());
+        assert_eq!(check_against(&v, &s), None);
+        let alphas = [0, 1].map(|k| v.pointer(&at).unwrap()[k]["alpha"].is_number());
+        assert_eq!(alphas, [true, false], "{v}");
+        let one = trimmed(&[&["--alpha=-6:8:8", "--at-speed=0.5"], more].concat());
+        assert_eq!(check_against(&one, &s), None);
+        for k in ["/0", "/1", ""] {
+            let from = if k.is_empty() { &one } else { &v };
+            for key in ["speed", "CL", "message"] {
+                let mut bad = from.clone();
+                let entry = bad.pointer_mut(&format!("{at}{k}")).unwrap();
+                entry.as_object_mut().unwrap().remove(key).unwrap();
+                assert!(check_against(&bad, &s).is_some(), "{at}{k} {key}");
+            }
+            let mut bad = from.clone();
+            bad.pointer_mut(&format!("{at}{k}")).unwrap()["speed"] = json!("30");
+            assert!(check_against(&bad, &s).is_some(), "{at}{k}");
+        }
+        let mut short = v.clone();
+        let list = short.pointer_mut(&at).unwrap().as_array_mut().unwrap();
+        list.pop();
+        assert!(check_against(&short, &s).is_some(), "one speed is no list");
+    }
     // T3734, T3735: the best glide, and that between the angles.
     let glide = |more: &[&str]| trimmed(&[&["--alpha=-7:8:6", "--induced-drag"], more].concat());
     let fine = glide(&["--refine"]);

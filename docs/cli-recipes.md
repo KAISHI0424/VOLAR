@@ -2426,7 +2426,8 @@ degrees between the two. If the sample's lengths are metres, with its 8 m² and
 36.6 m/s. The drag there is 183 N, the weight times the two drags over `CL`: the
 thrust of a level approach. `--at-cl 0.5,0.671,0.9` gives the
 angles of three speeds in one run; a `CL` above 1.134 has none, and the message
-says so.
+says so. Where the run case or the mass file gives the airplane's mass, `--at-speed 30,36.6`
+takes the speeds themselves and works `CL` out.
 
 ## What happens far past the stall?
 

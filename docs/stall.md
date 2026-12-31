@@ -6,6 +6,7 @@
 |---|---|
 | the largest lift and where stall starts | [`--alpha`](#reading-the-table), and [`--refine`](#the-largest-lift-by-the-step-of-the-angles) to be free of the step of the angles |
 | the angle that carries a given lift, with its drag and moment | [`--at-cl`](#the-angle-for-a-given-lift) |
+| the angle that carries the airplane at a given speed | [`--at-speed`](#the-angle-for-a-given-lift) |
 | the lift with the elevator holding the moment | [`--cm-zero`](#the-lift-that-the-airplane-can-hold), `--cg` |
 | angles past the end of the polars | [`--extend-polars`](#past-the-end-of-the-polars) |
 | flaps up and down | [`--control flap=0,10,20`](#flaps) |
@@ -229,6 +230,15 @@ CL 0.8000 at alpha -0.5056 deg, held by elevator 12.7066 deg: CDvis 0.01821, CDi
 It is solved between the two of your angles that have the lift between them, to 1e-9 in `CL`, so their step doesn't matter. The search goes up from the angle nearest to 0, or down where that one lifts more already: a lift that the wing has once before the stall and once past it is found before. A lift above `CLmax` is told as such, with the largest of your angles' states, and so is one that the lift jumps past at a sharp stall. With `--json` it is `at_CL` ([cli-json.md](cli-json.md)); a table over deflections or places has a line and an `at_CL` for each.
 
 Several lifts, `--at-cl 0.4,0.6,0.8`, or a range as `--alpha` takes it (T3753), give the angles of several speeds in one run: a line for each, in the order given, and with `--json` `at_CL` is then a list of what each has alone.
+
+`--at-speed 30,40` (T3788) takes the speeds themselves, above zero and in the units of the mass file: `CL` is then that of level flight, 2 m g / (ρ V² S), or that over the cosine of the run case's bank angle in a level turn, from the run case's mass, gravity and density as `volar trim --velocity` takes them (a mass or gravity of zero is the mass file's). `volar stall vanilla.avl --polars vanilla.polars --alpha=-6:18:13 --cm-zero elevator --at-speed 36,20`, with a made-up polar that stalls at 14 degrees on both sections of the wing, adds a line for each:
+
+```text
+at speed 36: CL 0.8573 at alpha 5.6148 deg, held by elevator 8.9570 deg: CDvis 0.01840, Cm 0.00000, no strip stalled
+at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1222 at alpha 14.0000 deg
+```
+
+At 20 the airplane needs more lift than it has: that speed is below its stall speed. The polars stay those of the Reynolds numbers at the run case's own speed, and so does its Mach number. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too.
 
 ## Roll damping past stall
 

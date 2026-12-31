@@ -86,6 +86,9 @@
     "at_CL": {
       "$ref": "#/$defs/at_CL"
     },
+    "at_speed": {
+      "$ref": "#/$defs/at_speed"
+    },
     "best_glide": {
       "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
       "oneOf": [
@@ -1009,6 +1012,93 @@
         }
       ]
     },
+    "at_speed": {
+      "description": "Only with --at-speed (T3788): what carries the airplane in level flight at the speed asked for; a list, in the order given, for several",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/level_flight"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/level_flight"
+          },
+          "minItems": 2
+        }
+      ]
+    },
+    "level_flight": {
+      "description": "As an at_lift: the state at which the strips on their polars carry the lift of level flight at a speed, the one nearest to 0 degrees, or why there is none",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "speed": {
+              "description": "The speed asked for, in the units of the mass file",
+              "$ref": "#/$defs/number"
+            },
+            "CL": {
+              "description": "The lift coefficient of level flight at it",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "The angle of attack that has it, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "CDvis": {
+              "description": "The profile drag coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "CDind": {
+              "description": "Only with --induced-drag: the induced drag coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "Cm": {
+              "description": "The pitching moment coefficient there",
+              "$ref": "#/$defs/number"
+            },
+            "stalled": {
+              "description": "How many strips are past their section's largest lift there (or its least, upside down)",
+              "type": "integer",
+              "minimum": 0
+            },
+            "trim": {
+              "description": "Only with --cm-zero: the control's deflection there, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "message": {
+              "description": "null: a state has the lift",
+              "const": null
+            }
+          },
+          "required": ["speed", "CL", "alpha", "CDvis", "Cm", "stalled", "message"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "speed": {
+              "description": "The speed asked for, in the units of the mass file",
+              "$ref": "#/$defs/number"
+            },
+            "CL": {
+              "description": "The lift coefficient of level flight at it",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "null: no angle found has it",
+              "const": null
+            },
+            "message": {
+              "description": "Why: the largest (or least) lift of the angles given, or the angle where the lift jumps past it or has no solution",
+              "type": "string"
+            }
+          },
+          "required": ["speed", "CL", "alpha", "message"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "at_lift": {
       "description": "The state between the angles given at which the strips on their polars carry this lift, the one nearest to 0 degrees, or why there is none",
       "oneOf": [
@@ -1228,6 +1318,9 @@
         "at_CL": {
           "$ref": "#/$defs/at_CL"
         },
+        "at_speed": {
+          "$ref": "#/$defs/at_speed"
+        },
         "no_flap_table": {
           "$ref": "#/$defs/no_flap_table"
         },
@@ -1315,6 +1408,9 @@
         },
         "at_CL": {
           "$ref": "#/$defs/at_CL"
+        },
+        "at_speed": {
+          "$ref": "#/$defs/at_speed"
         },
         "no_flap_table": {
           "$ref": "#/$defs/no_flap_table"

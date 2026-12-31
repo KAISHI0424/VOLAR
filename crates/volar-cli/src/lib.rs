@@ -54,6 +54,7 @@ pub mod sensitivities;
 pub mod shear_json;
 pub mod solve_json;
 pub mod stall_at_cl;
+pub mod stall_at_speed;
 pub mod stall_deflections;
 pub mod stall_table;
 pub mod stall_yaw;
