@@ -772,7 +772,8 @@ or a file with x y z on each line (`volar survey` takes the same).
 **M - Mcr:** how far the flight Mach number is above each strip's critical
 Mach number, for a case at a Mach number above 0: red strips are past it (wave
 drag has begun), white is at it and blue below. The `auto` range reaches as far
-either way as the strip furthest past it, at least 0.05.
+either way as the strip furthest past it, at least 0.05. No strip is grey: each
+strip of a solved model has a critical Mach number.
 
 **Angle past stall:** with the section polars on, how many degrees each strip's
 angle is past its section's stall angle: red strips are stalled, white is at

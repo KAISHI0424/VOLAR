@@ -483,7 +483,8 @@ Each case holds:
   with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
-  from Korn's equation at its `cl` with the top-level `kappa`; with
+  from Korn's equation at its `cl` with the top-level `kappa` (a number for
+  every strip: a model with a strip without chord is not solved); with
   `--polars` (T3001) also `drag_source`, where its profile drag comes from:
   `"polar"` (a section polar of either of its two sections), `"cdcl"` (its
   own `CDCL` line, where no section polar covers it) or `null` (neither).
