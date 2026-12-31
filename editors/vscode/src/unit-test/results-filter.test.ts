@@ -549,6 +549,17 @@ test("the Delta Cp chart's state round trip", async () => {
   for (const broken of ["x", [], [null], [{ table: "T", row: -1 }], [{ table: 1, row: 1 }], [...dots, ...dots]]) {
     assert.deepStrictEqual(back({ dots: broken }), { table: "T", lines: [shear] });
   }
+  // T3891: where it starts anew.
+  const pair = {
+    points: [
+      [-1, 0],
+      [1, 0],
+    ],
+  };
+  assert.deepStrictEqual(back({ ...pair, gap: 1 }), { table: "T", lines: [{ ...shear, ...pair, gap: 1 }] });
+  for (const gap of [0, 2, 0.5, "1", null]) {
+    assert.deepStrictEqual(back({ ...pair, gap }), { table: "T", lines: [{ ...shear, ...pair }] });
+  }
   // T2906: the compared run's curve behind it; a broken one is left out.
   const was = { name: "run case 2", points: [[-1, 0.5]] };
   assert.deepStrictEqual(back({ was }), { table: "T", lines: [{ ...shear, was }] });
