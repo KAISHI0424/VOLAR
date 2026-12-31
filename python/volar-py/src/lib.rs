@@ -1562,6 +1562,7 @@ fn stall_tables(
         let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
         let notes = [
             table.clamp_note(),
+            table.speed_clamp_note(),
             table.bare_flap_note(),
             table.spin_note(&degrees),
             table.held_line(),
@@ -3928,7 +3929,8 @@ fn strip_polars<'py>(
 /// is `volar stall --at-speed 30`: the same at the lift coefficient of level
 /// flight at that speed (at the run case's bank angle), from the mass, gravity
 /// and density of the run case or the mass file and in the mass file's units,
-/// as the item `at_speed` with the `speed`. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// as the item `at_speed` with the `speed`; its polars are read at that speed's
+/// Reynolds numbers. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall

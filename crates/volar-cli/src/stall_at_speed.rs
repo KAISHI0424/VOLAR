@@ -11,6 +11,18 @@ use volar_io::run::flight::{FlightReferences, level_flight};
 use volar_io::run::mass::MassValues;
 use volar_io::run::tables::{ICTOT, IPTOT, IVTOT, Parameter};
 
+/// A speed asked for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtSpeed {
+    /// The speed, in the units of the mass file.
+    pub speed: f64,
+    /// The lift coefficient of level flight at it.
+    pub cl: f64,
+    /// The speed over the run case's: that of the strips' Reynolds numbers too
+    /// (T3808). 1 for a run case without a velocity, which has none.
+    pub over: f64,
+}
+
 /// Each speed with the lift coefficient of level flight at it, in the units of
 /// the mass file: that of run case `k` (from 1) of `case`, whose run file goes
 /// by `run_name`; without one, of the default run case.
@@ -22,7 +34,7 @@ pub fn case_lifts(
     case: &Case,
     k: usize,
     run_name: &str,
-) -> Result<Vec<(f64, f64)>, String> {
+) -> Result<Vec<AtSpeed>, String> {
     let (values, which) = match &case.run {
         RunFile::Read { tables, .. } => {
             (tables.parval[k - 1], format!("run case {k} of {run_name}"))
@@ -36,7 +48,14 @@ pub fn case_lifts(
         bref: r.bref,
     };
     let mass = (case.mass.as_ref(), &*case.mass_path);
-    level_lifts(speeds, (&values, &which), refs, mass)
+    let own = values[Parameter::Velocity as usize];
+    let of = |(speed, cl): (f64, f64)| AtSpeed {
+        speed,
+        cl,
+        over: if own > 0.0 { speed / own } else { 1.0 },
+    };
+    let lifts = level_lifts(speeds, (&values, &which), refs, mass)?;
+    Ok(lifts.into_iter().map(of).collect())
 }
 
 /// Each speed with the lift coefficient of level flight at it. `values` are

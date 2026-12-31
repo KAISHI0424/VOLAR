@@ -2389,7 +2389,7 @@ pub enum Command {
         /// level flight at this speed (in the .mass file's units), as --at-cl
         /// does for the lift coefficient there: it comes from the run case's
         /// mass, gravity, density and bank angle, as volar trim --velocity
-        /// takes them. The polars stay those of the run case's own Reynolds
+        /// takes them. The polars are read at the speed's own Reynolds
         /// numbers. Several, as --alpha takes them, such as 20:40:5: a line
         /// for each, and a list in --json
         #[arg(long = "at-speed", value_name = "LIST", value_parser = speeds_arg, allow_hyphen_values = true)]
@@ -3578,7 +3578,9 @@ mod tests {
                         assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_STALL_HELP));
                         continue;
                     }
-                    // `volar check --polars` only checks the side file.
+                    // `volar check --polars` only checks the side file, and
+                    // `volar replay --polars` (T3771) takes it as OPER's PO
+                    // does, which has no such options.
                     if help(c, "karman-tsien").is_none() {
                         side_file_only.push(name.to_string());
                         continue;
@@ -3602,7 +3604,7 @@ mod tests {
                         "{name}"
                     );
                 }
-                assert_eq!(side_file_only, ["check"]);
+                assert_eq!(side_file_only, ["check", "replay"]);
                 with.sort();
                 assert_eq!(
                     with,

@@ -185,6 +185,93 @@ fn the_lift_is_the_trims() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3808: with polars at two Reynolds numbers the state of a speed is that of
+/// the run case flown at it, with the lift of level flight there.
+#[test]
+fn the_polars_are_those_of_the_speeds_own_reynolds_numbers() {
+    let dir = folder("reynolds");
+    let one = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
+    // Less lift and more drag at the lower Reynolds number.
+    let mut two = String::from("re,mach,alpha,cl,cd,cm\n");
+    for (re, lift, drag) in [("2e5", 0.9, 1.5), ("8e5", 1.1, 1.0)] {
+        for row in one.lines().skip(1) {
+            let of: Vec<&str> = row.split(',').collect();
+            let times = |k: usize, by: f64| of[k].parse::<f64>().unwrap() * by;
+            let (cl, cd) = (times(3, lift), times(4, drag));
+            two += &format!("{re},0,{},{cl},{cd},{}\n", of[2], of[5]);
+        }
+    }
+    std::fs::write(dir.join("stall.csv"), two).unwrap();
+    let speeds = ["30.8633", "36", "45", "90"];
+    // Light enough to fly at the run case's own speed.
+    let light = |line: &str| {
+        let own = gives(line, "mass").then(|| " mass = 80.0".to_string());
+        Some(own.unwrap_or_else(|| line.to_string()))
+    };
+    edited(&dir, "light.run", light);
+    std::fs::rename(dir.join("light.run"), dir.join("vanilla.run")).unwrap();
+    let level = |v: &str| 2.0 * 80.0 * 10.0 / (0.2 * SREF) / v.parse::<f64>().unwrap().powi(2);
+    for more in [
+        &["--control=elevator=0"][..],
+        &["--cm-zero=elevator", "--induced-drag"],
+        &["--case=3", "--cg=0.5,0.6"],
+    ] {
+        let base = [&["--alpha=-6:14:11"][..], more].concat();
+        let asked = format!("--at-speed={}", speeds.join(","));
+        let (mut got, err) = stall(&dir, &[&base[..], &[&asked]].concat());
+        // Its own Reynolds numbers read past the tables at the highest speed.
+        let past: Vec<&str> = (err.lines())
+            .filter(|l| l.contains("tables' Reynolds numbers"))
+            .collect();
+        assert_eq!(past.len(), 1, "{err}");
+        let start = "volar stall: warning: section polars read past their tables' Reynolds \
+                     numbers at speed 90 on strips ";
+        assert!(past[0].starts_with(start), "{}", past[0]);
+        let places = got.get("places").is_some();
+        let count = if places { 2 } else { 1 };
+        let at = |v: &mut Value, table: usize, key: &str| {
+            let v = if places { &mut v["places"][table] } else { v };
+            v.as_object_mut().unwrap().remove(key).unwrap()
+        };
+        let mut found = Vec::new();
+        for table in 0..count {
+            found.push(at(&mut got, table, "at_speed"));
+        }
+        let (alone, _) = stall(&dir, &base);
+        assert_eq!(got, alone, "{more:?}: the curve stays the run case's");
+        for (k, speed) in speeds.iter().enumerate() {
+            let flown = |line: &str| {
+                let own = gives(line, "velocity").then(|| format!(" velocity = {speed}"));
+                Some(own.unwrap_or_else(|| line.to_string()))
+            };
+            edited(&dir, "flown.run", flown);
+            let cl = format!("--at-cl={}", level(speed));
+            let (mut want, _) = stall(&dir, &[&base[..], &["--run=flown.run", &cl]].concat());
+            let (mut still, _) = stall(&dir, &[&base[..], &[&cl]].concat());
+            for (table, found) in found.iter().enumerate() {
+                let got = found[k].as_object().unwrap();
+                assert_eq!(got["speed"], json!(speed.parse::<f64>().unwrap()));
+                let (want, still) = (
+                    at(&mut want, table, "at_CL"),
+                    at(&mut still, table, "at_CL"),
+                );
+                assert_eq!(got["message"], Value::Null, "{more:?} {speed}");
+                assert_eq!(got.len(), want.as_object().unwrap().len() + 1);
+                for (key, value) in want.as_object().unwrap() {
+                    let off = got[key].as_f64().unwrap_or(0.0) - value.as_f64().unwrap_or(0.0);
+                    assert!(off.abs() < 1e-7, "{more:?} {speed} {key}: {off:e}");
+                }
+                // The run case's own polars give another angle, but at its own speed
+                // (a small one at the light lift of the highest).
+                let off = got["alpha"].as_f64().unwrap() - still["alpha"].as_f64().unwrap();
+                let same = if k == 0 { 0.0..1e-7 } else { 1e-4..5.0 };
+                assert!(same.contains(&off.abs()), "{more:?} {speed}: {off}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn both_options_and_a_speed_below_the_stall() {
     let dir = folder("both");
