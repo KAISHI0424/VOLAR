@@ -5,10 +5,39 @@
 
 use std::path::Path;
 
+use volar_io::case::{Case, RunFile};
 use volar_io::mass::MassFile;
 use volar_io::run::flight::{FlightReferences, level_flight};
 use volar_io::run::mass::MassValues;
 use volar_io::run::tables::{ICTOT, IPTOT, IVTOT, Parameter};
+
+/// Each speed with the lift coefficient of level flight at it, in the units of
+/// the mass file: that of run case `k` (from 1) of `case`, whose run file goes
+/// by `run_name`; without one, of the default run case.
+///
+/// # Errors
+/// A message that names what neither the run case nor the mass file gives.
+pub fn case_lifts(
+    speeds: &[f64],
+    case: &Case,
+    k: usize,
+    run_name: &str,
+) -> Result<Vec<(f64, f64)>, String> {
+    let (values, which) = match &case.run {
+        RunFile::Read { tables, .. } => {
+            (tables.parval[k - 1], format!("run case {k} of {run_name}"))
+        }
+        _ => ([0.0; IPTOT], "the default run case".to_string()),
+    };
+    let r = volar_aero::references(&case.avl.header);
+    let refs = FlightReferences {
+        sref: r.sref,
+        cref: r.cref,
+        bref: r.bref,
+    };
+    let mass = (case.mass.as_ref(), &*case.mass_path);
+    level_lifts(speeds, (&values, &which), refs, mass)
+}
 
 /// Each speed with the lift coefficient of level flight at it. `values` are
 /// the run case's parameters, all zero without a run file; a mass, gravity or
@@ -19,7 +48,7 @@ use volar_io::run::tables::{ICTOT, IPTOT, IVTOT, Parameter};
 /// # Errors
 /// A message that names what neither the run case (`case` says which) nor the
 /// mass file gives.
-pub fn level_lifts(
+fn level_lifts(
     speeds: &[f64],
     (values, case): (&[f64; IPTOT], &str),
     refs: FlightReferences,

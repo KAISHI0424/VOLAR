@@ -238,7 +238,7 @@ at speed 36: CL 0.8573 at alpha 5.6148 deg, held by elevator 8.9570 deg: CDvis 0
 at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1222 at alpha 14.0000 deg
 ```
 
-At 20 the airplane needs more lift than it has: that speed is below its stall speed. The polars stay those of the Reynolds numbers at the run case's own speed, and so does its Mach number. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too.
+At 20 the airplane needs more lift than it has: that speed is below its stall speed. The polars stay those of the Reynolds numbers at the run case's own speed, and so does its Mach number. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too; so it is with `volar.stall_polar(..., at_speed=[36, 20])` in Python.
 
 ## Roll damping past stall
 

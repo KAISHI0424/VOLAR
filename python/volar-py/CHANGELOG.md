@@ -44,7 +44,8 @@ New options:
   between the angles given (`refined` in it).
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of
-  lifts gives a list.
+  lifts gives a list. `volar.stall_polar(..., at_speed=30)` does so for the lift
+  of level flight at that speed.
 - `volar.solve(decamber=True)` has the same `CDind` in `decambered`, and the
   pitching moment `Cm` of `Prepared.stall`.
 - `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of

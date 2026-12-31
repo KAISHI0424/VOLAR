@@ -11,7 +11,7 @@ use serde_json::Value;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_io::case::{Case, RunFile, companion_path};
-use volar_io::run::tables::{IPTOT, Parameter};
+use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
@@ -332,27 +332,8 @@ fn table(
         ((polars.span.clone(), polars.flaps.clone()), None)
     };
     // T3788: a place of the center of gravity changes no weight.
-    let at_speed = {
-        let (values, which) = match &case.run {
-            RunFile::Read { tables, .. } => (
-                tables.parval[k - 1],
-                format!("run case {k} of {}", loaded.run_name),
-            ),
-            _ => ([0.0; IPTOT], "the default run case".to_string()),
-        };
-        let r = volar_aero::references(&file.header);
-        let refs = volar_io::run::flight::FlightReferences {
-            sref: r.sref,
-            cref: r.cref,
-            bref: r.bref,
-        };
-        volar_cli::stall_at_speed::level_lifts(
-            state.at_speed,
-            (&values, &which),
-            refs,
-            (case.mass.as_ref(), &case.mass_path),
-        )?
-    };
+    let speeds = state.at_speed;
+    let at_speed = volar_cli::stall_at_speed::case_lifts(speeds, &case, k, &loaded.run_name)?;
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
