@@ -132,6 +132,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A unit line whose value is the SI size of the unit it names
   (`Lunit = 0.3048 ft`) gets a note, with quick fixes that write `1 ft`
   or `0.3048 m`.
+- A `.mass` file that names its units and has no `g` or no `rho` line gets a
+  note: AVL then takes 1 of those units, such as 1 m/s^2.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.

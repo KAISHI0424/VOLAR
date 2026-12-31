@@ -920,6 +920,13 @@ pub struct UnitMixup {
     pub si: &'static str,
 }
 
+/// T3858: the 1-based line of the file's first `name = value`; 0 for none.
+pub fn first_parameter(text: &str) -> usize {
+    (lsp_lines(text).into_iter())
+        .position(|line| matches!(mass_role(line), MassRole::Parameter(_)))
+        .map_or(0, |row| row + 1)
+}
+
 /// T2536: every [`UnitMixup`] of the file.
 pub fn unit_mixups(text: &str) -> Vec<UnitMixup> {
     let mut out = Vec::new();

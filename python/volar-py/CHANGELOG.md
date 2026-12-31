@@ -5,7 +5,8 @@
 New functions:
 
 - `volar.mass`: a mass file's total mass, center of gravity and inertia, and
-  with `apparent=True` the mass of the air that moves with the wings.
+  with `apparent=True` the mass of the air that moves with the wings. `not_set`
+  names a gravity or an air density that the file leaves out, which AVL takes as 1.
 - `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a

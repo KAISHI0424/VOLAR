@@ -31,7 +31,14 @@ suite("mass checks", () => {
     }
     assert.deepStrictEqual(
       got.map((d) => [d.range.start.line, d.severity, d.source, d.message]),
-      [[2, vscode.DiagnosticSeverity.Warning, "volar", "bad data line ignored: expected a number, found 'x'"]],
+      [
+        [2, vscode.DiagnosticSeverity.Warning, "volar", "bad data line ignored: expected a number, found 'x'"],
+        // T3858: the file sets no gravity and no air density.
+        ...[
+          "no `g` line: AVL takes a gravity of 1 m/Tunit^2, and `MSET` writes it into the run cases",
+          "no `rho` line: AVL takes an air density of 1 Munit/m^3, and `MSET` writes it into the run cases",
+        ].map((m) => [0, vscode.DiagnosticSeverity.Information, "volar", m]),
+      ],
     );
   });
 });
@@ -493,7 +500,10 @@ suite("mass hover and hints", () => {
         .filter((d) => d.severity === vscode.DiagnosticSeverity.Information);
       await new Promise((r) => setTimeout(r, 250));
     }
-    assert.strictEqual(notes.length, 1);
+    assert.deepStrictEqual(
+      notes.map((n) => n.message.split(" ").slice(0, 2).join(" ")),
+      ["Lunit =", "no `g`", "no `rho`"],
+    );
     assert.ok(notes[0].message.startsWith("Lunit = 0.3048 ft makes one unit 0.3048 ft"), notes[0].message);
     const actions =
       (await vscode.commands.executeCommand<vscode.CodeAction[]>(

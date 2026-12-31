@@ -203,14 +203,19 @@ fn control_notes(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
 
 /// Diagnostics for the text of a `.mass` file at `path` (if it has one on
 /// disk): the lines AVL skips and the text it drops, as warnings
-/// ([`volar_io::mass::parse_mass_bytes`], which never fails).
+/// ([`volar_io::mass::parse_mass_bytes`], which never fails), and as
+/// information a unit's name with another one's size and (T3858) a `g` or
+/// `rho` that a file with named units doesn't set.
 pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let bytes = load_bytes(text, path);
     let latin1 = decode(&bytes).latin1;
     let uri = path.and_then(path_to_uri);
     let mixups = volar_io::text::with_latin1_widths(latin1, || crate::mass::unit_mixups(text));
-    volar_io::mass::parse_mass_bytes(&bytes)
-        .warnings
+    let file = volar_io::mass::parse_mass_bytes(&bytes);
+    // T3858: at the first line that sets anything, as the missing one has none.
+    let first = volar_io::text::with_latin1_widths(latin1, || crate::mass::first_parameter(text));
+    let not_set = file.not_set();
+    file.warnings
         .iter()
         .map(|w| {
             let mut d = diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message);
@@ -240,6 +245,9 @@ pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 DiagnosticSeverity::INFORMATION,
                 &crate::mass::unit_mixup_message(m),
             )
+        }))
+        .chain(not_set.iter().map(|(_, message)| {
+            diagnostic(text, first, 1, DiagnosticSeverity::INFORMATION, message)
         }))
         .collect()
 }

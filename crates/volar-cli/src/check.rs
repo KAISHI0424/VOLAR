@@ -1147,7 +1147,8 @@ pub fn beside_mass(path: &Path) -> Option<(String, volar_io::mass::MassFile)> {
 /// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
 /// <unit>, N items, W warnings` (the numbers in the named units, to six
 /// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
-/// so AVL gets no C.G. (N items, W warnings)`.
+/// so AVL gets no C.G. (N items, W warnings)`, then (T3858) a note for each
+/// of `g` and `rho` that a file with named units doesn't set.
 pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
     let mut out = String::new();
     for w in &m.warnings {
@@ -1191,6 +1192,9 @@ pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
         None => out.push_str(&format!(
             "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
         )),
+    }
+    for (_, message) in m.not_set() {
+        out.push_str(&format!("{mass_name}: note: {message}\n"));
     }
     out
 }

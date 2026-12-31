@@ -972,7 +972,13 @@ class _MassBase(TypedDict):
     latin1: bool
     warnings: list[_FileWarning]
 
+class _NotSet(TypedDict):
+    name: Literal["g", "rho"]
+    message: str
+
 class _Mass(_MassBase, total=False):
+    # Only for a file that names its units and leaves one of them out.
+    not_set: list[_NotSet]
     # Only with apparent=True.
     apparent: _Apparent
 

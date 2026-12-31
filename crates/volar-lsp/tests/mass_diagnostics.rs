@@ -47,16 +47,22 @@ fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
     assert_eq!(samples.len(), 10);
     assert!(quirks.len() >= 10, "{}", quirks.len());
     let mut warned = 0;
-    let mut quirk_warnings = 0;
+    let (mut quirk_warnings, mut noted) = (0, 0);
     for p in samples.iter().chain(&quirks) {
         let in_runs = p.starts_with(runs_dir());
         let bytes = std::fs::read(p).unwrap();
         let text = volar_io::text::decode(&bytes).text.into_owned();
-        let want: Vec<(u32, String)> = volar_io::mass::parse_mass_bytes(&bytes)
-            .warnings
-            .iter()
+        let file = volar_io::mass::parse_mass_bytes(&bytes);
+        let want: Vec<(u32, String)> = (file.warnings.iter())
             .map(|w| (w.line.saturating_sub(1) as u32, w.message.clone()))
             .collect();
+        // T3858: then a `g` or `rho` that it doesn't set, as information.
+        let first = volar_lsp::mass::first_parameter(&text).saturating_sub(1) as u32;
+        let notes: Vec<(u32, String)> = (file.not_set().into_iter())
+            .map(|(_, message)| (first, message))
+            .collect();
+        noted += usize::from(!notes.is_empty());
+        assert!(notes.is_empty() || !in_runs, "{p:?}");
         if in_runs {
             warned += usize::from(!want.is_empty());
         } else {
@@ -68,18 +74,26 @@ fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
         let out = open(&mut s, uri.as_str(), "avl-mass", &text);
         assert_eq!(out.len(), 1, "{p:?}");
         let got: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
-        let got: Vec<(u32, String)> = got
+        let mut got: Vec<(u32, String)> = got
             .diagnostics
             .iter()
-            .map(|d| {
+            .enumerate()
+            .map(|(k, d)| {
                 assert_eq!(d.source.as_deref(), Some(SOURCE));
-                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+                let severity = if k < want.len() {
+                    lsp_types::DiagnosticSeverity::WARNING
+                } else {
+                    lsp_types::DiagnosticSeverity::INFORMATION
+                };
+                assert_eq!(d.severity, Some(severity));
                 assert_eq!(d.range.start.character, 0);
                 (d.range.start.line, d.message.clone())
             })
             .collect();
+        assert_eq!(got.split_off(want.len()), notes, "{p:?}");
         assert_eq!(got, want, "{p:?}");
     }
+    assert!(noted >= 5, "{noted}");
     // AVL's own samples are all clean; the quirk files are not.
     assert_eq!(warned, 0);
     assert!(quirk_warnings >= 5, "{quirk_warnings}");
@@ -107,6 +121,8 @@ fn three_bad_lines_get_three_exact_diagnostics() {
             "4:0-4:18 bad data line ignored: expected a number, found 'x'",
             "5:0-5:6 bad data line ignored: expected a number, found 'oops'",
             "6:0-6:31 bad data line ignored: expected a number, found 'abc'",
+            "0:0-0:16 no `g` line: AVL takes a gravity of 1 m/Tunit^2, and `MSET` writes it into the run cases",
+            "0:0-0:16 no `rho` line: AVL takes an air density of 1 kg/m^3, and `MSET` writes it into the run cases",
         ]
     );
 }
@@ -249,11 +265,18 @@ fn a_parameter_set_again_points_at_the_earlier_line() {
                 "Lunit is set again (before on line 4); AVL keeps this value".to_string(),
                 rel(3, "Lunit")
             ),
+            // T3858: the file has no `rho`.
+            (
+                0,
+                "no `rho` line: AVL takes an air density of 1 Munit/ft^3, and `MSET` writes it into the run cases"
+                    .to_string(),
+                vec![]
+            ),
         ]
     );
     // Without a path there is nowhere to point: the same marks, no links.
     let bare = mass_diagnostics(text, None);
-    assert_eq!(bare.len(), 3);
+    assert_eq!(bare.len(), 4);
     assert!(bare.iter().all(|d| d.related_information.is_none()));
     // Other warnings carry none.
     let other = mass_diagnostics(" 5 1\n", Some(&path));
@@ -347,7 +370,10 @@ fn unit_value_mixups() {
                 .to_string()
         )
     );
-    assert_eq!(notes.len(), 3);
+    // And (T3858) the two for `g` and `rho`, which the file doesn't set.
+    assert_eq!(notes.len(), 5);
+    assert!(notes[3].1.starts_with("no `g` line: "));
+    assert!(notes[4].1.starts_with("no `rho` line: "));
     // The fixes on line 0: value and unit replaced, nothing else.
     let fixes = unit_mixup_fixes(t, &uri, (0, 0));
     let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
@@ -371,5 +397,34 @@ fn unit_value_mixups() {
             let text = std::fs::read_to_string(&p).unwrap();
             assert!(unit_mixups(&text).is_empty(), "{p:?}");
         }
+    }
+}
+
+/// T3858: a file that names its units and leaves `g` or `rho` out is told so,
+/// at its first line that sets anything; one without unit names is not.
+#[test]
+fn a_missing_gravity_or_density_is_told() {
+    let rows = "#  mass x y z\n  1.0  2.0  3.0  4.0\n";
+    let marks = |head: &str| -> Vec<(u32, Option<lsp_types::DiagnosticSeverity>, String)> {
+        mass_diagnostics(&format!("# units\n\n{head}{rows}"), None)
+            .into_iter()
+            .map(|d| (d.range.start.line, d.severity, d.message))
+            .collect()
+    };
+    let g = "no `g` line: AVL takes a gravity of 1 m/s^2, and `MSET` writes it into the run cases";
+    let rho = "no `rho` line: AVL takes an air density of 1 kg/m^3, and `MSET` writes it into the run cases";
+    let units = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\n";
+    let info = Some(lsp_types::DiagnosticSeverity::INFORMATION);
+    for (set, want) in [
+        ("", vec![g, rho]),
+        ("g = 9.81\n", vec![rho]),
+        ("rho = 1.225\n", vec![g]),
+        ("g = 9.81\nrho = 1.225\n", vec![]),
+    ] {
+        let want: Vec<_> = (want.iter()).map(|m| (2, info, (*m).to_string())).collect();
+        assert_eq!(marks(&format!("{units}{set}")), want, "{set:?}");
+        assert_eq!(marks(set), [], "{set:?}, no units");
+        let sizes = "Lunit = 0.0254\nMunit = 2\n";
+        assert_eq!(marks(&format!("{sizes}{set}")), [], "{set:?}, no names");
     }
 }

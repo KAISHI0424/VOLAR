@@ -2803,6 +2803,7 @@ def test_mass_stubs_follow_the_schema():
     loaded = follows(schema["loaded"], "_Mass")
     follows(loaded["warnings"]["items"], "_FileWarning")
     follows(loaded["inertia"], "_MassInertia")
+    follows(loaded["not_set"]["items"], "_NotSet")
     for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
         for q in follows(loaded[key], stub).values():
             follows(q, "_MassQuantity")

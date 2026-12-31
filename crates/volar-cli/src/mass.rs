@@ -91,6 +91,12 @@ pub fn json_report(
             .map(|w| json!({"line": w.line, "message": w.message}))
             .collect::<Vec<_>>(),
     });
+    let not_set = file.not_set();
+    if !not_set.is_empty() {
+        v["not_set"] = (not_set.iter())
+            .map(|(name, message)| json!({"name": name, "message": message}))
+            .collect();
+    }
     if let Some(a) = apparent {
         v["apparent"] = a.json(file.density.value);
     }

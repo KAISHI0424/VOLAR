@@ -147,6 +147,10 @@ text output lists the mass file's warnings and one summary line after the
 plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
 ```
 
+A file that names its units and has no `g` or no `rho` line gets a note after
+that line (T3858), because AVL then takes 1 of those units, and `MSET` writes it
+into the run cases: an airplane in m and kg would fly at 1 m/s^2.
+
 ## `volar check --json --polars <side file> <file.avl>` (T1161)
 
 With `--polars FILE`, a file that loads also gets a `polars` object: the
@@ -241,6 +245,7 @@ beside `plane.avl`:
 | `avl` | string or `null` | The `.avl` file that gave the reference point: `--avl`, or `<name>.avl` beside the mass file; `null` when there is none (the reference point is then 0 0 0; the text output's note) |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 |
 | `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or text it drops, in file order (the text output's `file:n: warning: text` lines) |
+| `not_set` | array | Only for a file that names its units and has no `g` or no `rho` line (T3858): each one's `name` and the `message` that `volar check` prints; AVL then takes 1 of the file's units |
 | `mass` | number | Total mass (`RMASS0`), in the named mass unit (`Munit` times the table's sum) |
 | `cg` | array | CG x, y, z (`XYZMASS0`), in the named length unit |
 | `inertia` | object | `ixx`, `iyy`, `izz`, `ixy`, `ixz`, `iyz` about the CG, in the named inertia unit. The products are the sums of `m x y` (and so on) as in the file: AVL's tensor `RINER0`, which the text output prints, has them negated |
