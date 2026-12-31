@@ -4216,6 +4216,40 @@ pub fn rerun_json_rows(stdout: &str) -> Option<Vec<usize>> {
         .collect()
 }
 
+/// The request for the model of one row of a sweep's results (T3143).
+pub const ROW_MODEL_METHOD: &str = "volar/sweepRowModel";
+
+/// The answer to [`ROW_MODEL_METHOD`] for row `row` (from 1) of `csv`, a file
+/// that the sweep file at `path` names and wrote: `{"path", "text"}`, the
+/// model `volar sweep --models` writes for the point as `model-N.avl`, here
+/// for the folder of the sweep's own model, where its airfoil files are.
+/// `text` is `null` where nothing of the model is swept: `path` is the
+/// sweep's model then. `{"error"}` when the saved sweep file is not the one
+/// that wrote the CSV.
+pub fn sweep_row_model(path: &std::path::Path, csv: &str, row: usize) -> Value {
+    let file = path.parent().unwrap_or(std::path::Path::new("")).join(csv);
+    let found = std::fs::read(&file)
+        .map_err(|e| volar_io::text::missing(std::path::Path::new(""), &file, &e))
+        .and_then(|bytes| {
+            let text = volar_io::text::decode(&bytes).text.into_owned();
+            volar_aero::sweep::row_model(path, &text, row).map_err(|e| e.to_string())
+        });
+    let model = match found {
+        Ok(model) => model,
+        Err(e) => return json!({ "error": format!("{csv}: {e}") }),
+    };
+    if !model.swept {
+        return json!({ "path": model.model.to_string_lossy(), "text": null });
+    }
+    match volar_io::avl::write_avl(&model.file) {
+        Ok(text) => json!({
+            "path": model.model.with_file_name(format!("model-{}.avl", model.number)).to_string_lossy(),
+            "text": text,
+        }),
+        Err(e) => json!({ "error": e.to_string() }),
+    }
+}
+
 /// `volar sweep FILE --rerun-failed CSV --output CSV --force --json` for the sweep
 /// file at `path` (whose editor text is `text`) and the CSV its `csv` key
 /// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,

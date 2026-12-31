@@ -43,7 +43,7 @@ import {
   solveJsonText,
   leastMarginStrip,
   pickedTableTitle,
-  shearTableTitle,
+  dcpTableTitle,
   stallTableTitle,
   stripOfRow,
   trimmedAs,
@@ -52,7 +52,6 @@ import {
 } from "./results-tables";
 
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
-import { numberedPath } from "./file-names";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { loadPage, pageScript } from "./page-load";
 import {
@@ -65,21 +64,13 @@ import {
   type ShownPlot,
 } from "./save-plot";
 import { saveFile } from "../save-file";
+import { fileText, sameText, unsavedText } from "../unsaved";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
 
-/** The text of the file `uri`, if it can be read. */
-async function fileText(uri: vscode.Uri): Promise<string | undefined> {
-  try {
-    return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
-  } catch {
-    return undefined;
-  }
-}
-
 /** T2671: what the chart shows, in its file's name. */
-const CHART_KINDS = ["delta-cp", "cp", "shear", "bending", "torsion"] as const;
+const CHART_KINDS = ["delta-cp", "cp", "shear", "bending", "torsion", "downwash"] as const;
 type ChartKind = (typeof CHART_KINDS)[number];
 
 function chartKind(kind: unknown): ChartKind {
@@ -342,8 +333,8 @@ export class ResultsPanel implements vscode.Disposable {
   } | null>();
   /**
    * T1710: fires with the vortex (from 0, front to back) of the Delta Cp
-   * chart's dot under the mouse, T2891: or the strip of a shear curve's (no
-   * vortex); null when it leaves.
+   * chart's dot under the mouse, or the strip of a shear curve's (T2891) or
+   * a downwash's (T3254), without a vortex; null when it leaves.
    */
   readonly onDidHoverVortex = this.hoveredVortex.event;
   private readonly pickedCase = new vscode.EventEmitter<{
@@ -360,6 +351,9 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidAskColumns = this.askedColumns.event;
   /** T1912: fires when the Modes table's Options... button was pressed. */
   readonly onDidAskModesOptions = this.askedModesOptions.event;
+  private readonly askedMassFile = new vscode.EventEmitter<string>();
+  /** T3882: the Modes table's New mass file button, with the model's URI. */
+  readonly onDidAskMassFile = this.askedMassFile.event;
   private readonly askedAlone = new vscode.EventEmitter<RunEvent>();
   /** T3298: fires with the run shown when its modes are asked for with its case by itself. */
   readonly onDidAskAlone = this.askedAlone.event;
@@ -708,7 +702,7 @@ export class ResultsPanel implements vscode.Disposable {
               : {
                   uri: this.last.uri,
                   ...strip,
-                  ...(at.title.startsWith(shearTableTitle("")) ? {} : { vortex: at.column - 1 }),
+                  ...(at.title.startsWith(dcpTableTitle("")) ? { vortex: at.column - 1 } : {}),
                 },
           );
         } else if (m.type === "chart") {
@@ -836,6 +830,10 @@ export class ResultsPanel implements vscode.Disposable {
           this.askedColumns.fire();
         } else if (m.type === "modes-options") {
           this.askedModesOptions.fire();
+        } else if (m.type === "new-mass-file") {
+          if (this.last !== undefined) {
+            this.askedMassFile.fire(this.last.uri);
+          }
         } else if (m.type === "alone") {
           if (this.last !== undefined) {
             this.askedAlone.fire(this.last);
@@ -1409,34 +1407,12 @@ export class ResultsPanel implements vscode.Disposable {
       return undefined;
     }
     const { text, offered } = json;
-    // On Windows an editor and its file have the text's lines end in CR LF.
-    const same = (t: string | undefined) => t?.replace(/\r\n/g, "\n") === text;
-    const show = (d: vscode.TextDocument) => vscode.window.showTextDocument(d, { preview: false });
-    if (this.savedJson !== undefined && same(await fileText(this.savedJson))) {
-      return show(await vscode.workspace.openTextDocument(this.savedJson));
-    }
-    for (let k = 1; ; k++) {
-      const file = k === 1 ? offered : offered.with({ path: numberedPath(offered.path, k) });
-      const there = await fileText(file);
-      if (same(there)) {
-        return show(await vscode.workspace.openTextDocument(file));
-      }
-      if (there !== undefined) {
-        continue;
-      }
-      const uri = file.with({ scheme: "untitled" });
-      const open = vscode.workspace.textDocuments.find((d) => !d.isClosed && d.uri.toString() === uri.toString());
-      if (open !== undefined && open.getText() !== "" && !same(open.getText())) {
-        continue;
-      }
-      const doc = await vscode.workspace.openTextDocument(uri);
-      if (!same(doc.getText())) {
-        const edit = new vscode.WorkspaceEdit();
-        edit.insert(uri, new vscode.Position(0, 0), text);
-        await vscode.workspace.applyEdit(edit);
-      }
-      return show(doc);
-    }
+    const kept = this.savedJson;
+    const doc =
+      kept !== undefined && sameText(await fileText(kept), text)
+        ? await vscode.workspace.openTextDocument(kept)
+        : await unsavedText(offered, text);
+    return vscode.window.showTextDocument(doc, { preview: false });
   }
 
   /** T1736, for tests: where the next Save chart writes, without asking. */
@@ -1456,7 +1432,7 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1736: write the chart to `target`, or to a file the user picks
    * (offered beside the .avl file as NAME-case-N.delta-cp.svg, T2671: or
-   * .shear.svg, .bending.svg, .torsion.svg, T3650: .cp.svg); the file written, if any.
+   * .shear.svg, .bending.svg, .torsion.svg, T3650: .cp.svg, T3254: .downwash.svg); the file written, if any.
    */
   private async writeChart(
     plot: PlotFile,
@@ -1541,6 +1517,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "columns"
       | "options"
       | "over-speed"
+      | "new-mass"
       | "alone"
       | "run-failed",
     title?: string,
@@ -1765,6 +1742,7 @@ ${pageScript(nonce, main.toString())}
     this.pickedCase.dispose();
     this.askedColumns.dispose();
     this.askedModesOptions.dispose();
+    this.askedMassFile.dispose();
     this.askedOverSpeed.dispose();
     this.askedAlone.dispose();
     this.askedAnimation.dispose();

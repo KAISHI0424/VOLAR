@@ -10,7 +10,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { FOLDER_FILES, namedFolders } from "../watched";
+import { FOLDER_FILES, namedFolders, readFiles } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { differencesFileName, plotFileName } from "./file-names";
@@ -19,6 +19,7 @@ import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { loadPage, pageScript } from "./page-load";
 import { type NoteAct, type PlotNote } from "./plot";
 import { saveFile } from "../save-file";
+import { unsavedText } from "../unsaved";
 import { reason, writeNewFile } from "../whole-files";
 import { pictureCopied, plotOf, shownPlot, writePlot, type CopiedPicture, type ShownPlot } from "./save-plot";
 import {
@@ -62,6 +63,9 @@ export interface LargestChange {
   } | null;
 }
 
+/** volar-lsp's answer to `volar/sweepRowModel`; `text` null: nothing of the model is swept, `path` is the sweep's own. */
+type RowModel = { readonly path: string; readonly text: string | null } | { readonly error: string };
+
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   /** T3112: `reads`: the line under the model files. */
@@ -83,6 +87,12 @@ export type SweepReport =
       readonly caption: string;
       readonly beyond: number;
       readonly farRight: readonly [number, number, readonly string[]];
+    }
+  | {
+      /** T3881: the line that a file of the sweep is newer than its CSV, "" when it goes. */
+      readonly type: "older";
+      readonly uri: string;
+      readonly text: string;
     }
   | {
       readonly type: "strongest-shown";
@@ -143,7 +153,9 @@ export type SweepReport =
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
-  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
+  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number }
+  /** T3143: `model`: the document with the model of the row's point. */
+  | { readonly type: "model-shown"; readonly uri: string; readonly model: string; readonly row: number };
 
 /** A `volar/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -308,6 +320,29 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
+      read = document.uri.scheme === "file" ? readFiles(answer, path.dirname(document.uri.fsPath)) : [];
+      await sendTimes();
+    };
+    /** T3881: the files that decide the numbers, of the last form. */
+    let read: string[] = [];
+    let timed = 0;
+    // T3881: when they and the CSV were last written: with each form (it follows
+    // them) and each summary or result (those follow the CSV).
+    const sendTimes = async (): Promise<void> => {
+      const turn = ++timed;
+      const time = async (file: string): Promise<number | null> => {
+        try {
+          return (await fs.promises.stat(file)).mtimeMs;
+        } catch {
+          return null;
+        }
+      };
+      const files = await Promise.all(read.map(async (f) => ({ name: path.basename(f), time: await time(f) })));
+      const csv = typeof shownCsv === "string" ? path.resolve(path.dirname(document.uri.fsPath), shownCsv) : null;
+      const written = csv === null ? null : await time(csv);
+      if (turn === timed) {
+        post({ type: "times", files, csv: written, name: csv === null ? null : shownCsv });
+      }
     };
     // T1772: once asked for, the summary follows the CSV file: a run that
     // writes it (or a later one that replaces it) redraws the table. T1617:
@@ -323,6 +358,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (turn === summaries) {
         post({ type: "summary", reply });
         summaryFollows.follow(reply);
+        await sendTimes();
       }
     };
     this.summarisers.set(uri, sendSummary);
@@ -363,6 +399,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         post({ type: "results", reply, other });
         resultsFollow.follow(reply);
         comparedFollows.follow(other);
+        await sendTimes();
       }
     };
     this.resultShowers.set(uri, showResults);
@@ -455,6 +492,21 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
             post({ type: "error", message });
           }
+        } else if (m.type === "open-model") {
+          // T3143: the model of a row's point, in an unsaved editor.
+          const row = Number(m.row);
+          const asked = { csv: String(m.name), row };
+          const got = (await this.ask(document, "volar/sweepRowModel", asked)) as RowModel | null;
+          if (got === null || "error" in got) {
+            post({ type: "error", message: got?.error ?? `no model for row ${row}` });
+          } else {
+            const file = vscode.Uri.file(got.path);
+            const doc =
+              got.text === null ? await vscode.workspace.openTextDocument(file) : await unsavedText(file, got.text);
+            // Beside the results, for the next row's click.
+            await vscode.window.showTextDocument(doc, { viewColumn: (panel.viewColumn ?? 1) + 1, preview: false });
+            this.reports.fire({ type: "model-shown", uri, model: doc.uri.toString(), row });
+          }
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
           post({ type: "points", points });
@@ -475,6 +527,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           post({ type: "strongest", reply });
         } else if (m.type === "cancel-strongest") {
           stop?.cancel();
+        } else if (m.type === "older") {
+          this.reports.fire({ type: "older", uri, text: String(m.text) });
         } else if (m.type === "strongest-shown") {
           this.reports.fire({
             type: "strongest-shown",
@@ -1055,6 +1109,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "note", ...act });
   }
 
+  /** T3143, for tests: click what the selector `at` finds in the open sweep editor of `document`, with Ctrl or without. */
+  pressRow(document: vscode.TextDocument, at: string, ctrl: boolean): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-row", at, ctrl });
+  }
+
   /** T2888, for tests: pick the output `column` to plot in the open sweep editor of `document`. */
   plotColumn(document: vscode.TextDocument, column: string): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "pick-column", column });
@@ -1118,7 +1177,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   table.results td { white-space: nowrap; }
   table.strongest td { white-space: nowrap; }
   /* T3408: a number that twice the vortex counts change. */
-  .strongest-old { color: var(--vscode-editorWarning-foreground); }
+  .strongest-old, .older { color: var(--vscode-editorWarning-foreground); }
   table.strongest td.apart { color: var(--vscode-editorWarning-foreground); }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }

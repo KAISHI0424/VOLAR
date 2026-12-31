@@ -1506,19 +1506,52 @@ export function sensitivityQuestion(answer) {
   };
 }
 
+/** Names as "a", "a and b" or "a, b and c". */
+const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** The hint on what opens the CSV `name` at one of its rows. */
+export function rowTitle(row) {
+  return `Open the CSV at row ${row} (Ctrl+click or Cmd+click: the airplane model of that point)`;
+}
+
+/** T3143: what a click on such a thing asks for: the row, or with Ctrl (Cmd on a Mac) its point's model. */
+export function rowMessage(event, name, row) {
+  return { type: event.ctrlKey || event.metaKey ? "open-model" : "open-row", name, row };
+}
+
+/**
+ * T3881: the line above a summary or results when a file that the sweep reads
+ * was written after its CSV; "" when none was. `times` is `{files: [{name,
+ * time}], csv, name}`, `name` the CSV's and times in milliseconds, null for a
+ * file that is not there.
+ */
+export function newerThanCsv(times) {
+  const newer = times.csv === null ? [] : times.files.filter((f) => f.time !== null && f.time > times.csv);
+  const names = newer.map((f) => f.name);
+  return names.length === 0
+    ? ""
+    : `${listed(names)} ${names.length === 1 ? "was" : "were"} saved after ${times.name} was written: a new run may give other numbers.`;
+}
+
 /**
  * T3870: the note on sensitivities asked for at `question` when the file asks
  * another one now; "" while it is the same, or while the file does not read.
+ * T3881: or when one of the files it reads was written since: `then` and `now`
+ * are their times (`{name, time}`) at the question and now.
  */
-export function oldSensitivities(question, answer) {
-  const now = sensitivityQuestion(answer);
-  if (question === null || now === null) {
+export function oldSensitivities(question, answer, then = [], now = []) {
+  const asks = sensitivityQuestion(answer);
+  if (question === null || asks === null) {
     return "";
   }
-  const changed = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(question[k]));
-  return changed.length === 0
+  const changed = Object.keys(asks).filter((k) => JSON.stringify(asks[k]) !== JSON.stringify(question[k]));
+  if (changed.length > 0) {
+    return `Of the sweep file as it was before its ${changed.join(", ")} changed: press Find for new ones.`;
+  }
+  const written = now.filter((f) => then.some((t) => t.name === f.name && t.time !== f.time)).map((f) => f.name);
+  return written.length === 0
     ? ""
-    : `Of the sweep file as it was before its ${changed.join(", ")} changed: press Find for new ones.`;
+    : `Of ${listed(written)} as ${written.length === 1 ? "it was" : "they were"} before the last change: press Find for new ones.`;
 }
 
 /**

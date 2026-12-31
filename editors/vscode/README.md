@@ -77,7 +77,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   whole airplane, with a comment on each number. The numbers are those of the
   first run case, if that has a mass; otherwise it asks which unit the model's
   lengths are in and makes them up from its size, for you to replace. It never
-  writes over a file.
+  writes over a file. **New mass file** above the Modes table of a model without
+  one does the same.
 - **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
   for each section with a proposed file name for its airfoil's polar, each
   behind a `#` until you have that file. It never writes over a file.
@@ -313,7 +314,9 @@ keeps all of these together:
   surface behind another one, such as a tail, how many degrees of the flow it
   sees come from the flight speed, the controls, each other surface, the
   bodies and itself, on average and at the lowest and highest strip (`volar
-  solve --elements=normalwash`). From the Command Palette with a trimmed run
+  solve --elements=normalwash`). A click on a row charts that source's strips
+  along the span (up to four sources together), and a click on a dot of the
+  chart opens its strip. From the Command Palette with a trimmed run
   shown, it is that run's.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
@@ -1007,7 +1010,8 @@ Its buttons:
   (`CL > 0.5`, `Mach = 0.3`, `row <= 10`, several with spaces between), or whose
   error holds a word (`error` for every failed row): the table, the plot, the range and the
   copies then have these alone. A dot or a row number opens that row of
-  the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
+  the CSV, and with Ctrl (Cmd on a Mac) the airplane model of that point, in an
+  unsaved editor beside the sweep's own model, ready for the 3D view. **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV, or when the sweep file names another one.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
@@ -1022,7 +1026,8 @@ Its buttons:
   **Rerun failed** writes a sweep file of the failed points (or reruns them
   in place), **Copy failed** copies the CSV's header and failed lines, and
   **Copy as parameters** copies the failed points as `[[parameter]]` tables.
-  The caption's row numbers open those rows of the CSV, and a rerun's notice
+  The caption's row numbers open those rows of the CSV (with Ctrl or Cmd, the
+  point's model, as in the results), and a rerun's notice
   has a **Show rows** button for the rows still failing.
 - **Find**, under the summary, tells where an output reaches a value you type,
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
@@ -1050,8 +1055,10 @@ Its buttons:
   arrow and the second: it is the mesh's more than the airplane's. A line above
   the table counts those numbers, and the ones that change sign.
   **Sweep this** adds one as a parameter, one percent either way. A line says
-  so when the sweep file's model, run case or section polars changed since: the
-  numbers are the earlier one's until you press **Find**. It solves the
+  so when the sweep file's model, run case or section polars changed since, or
+  one of those files did: the numbers are the earlier one's until you press
+  **Find**. Above the summary and the results a line says so too when a file was
+  saved after the CSV was written. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with
   hundreds of dimensions, and **Cancel** ends it.
@@ -1143,7 +1150,8 @@ The line under each field while it has no note (T1981):
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
   velocity for level flight, or the run case's own constraints, which it can
-  fly with the center of gravity at another place), then which
+  fly with the center of gravity at another place: an x, or a static margin such as
+  `10 %`, counted from the neutral point of the case's last run), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes, and shows the trimmed answer, its derivatives and (when asked) its
   modes table in the results panel, whose heading names the targets ("...

@@ -31,6 +31,10 @@ import {
 import { tableMarkdown } from "../panels/results-tables";
 
 /** A row of the sweep editor's sensitivities (T3378). */
+interface Saved {
+  name: string;
+  time: number | null;
+}
 interface SensitivityRow {
   path: string;
   value: number;
@@ -117,7 +121,10 @@ interface FormModule {
     failed: { path: string; error: string }[];
   };
   sensitivityQuestion(a: unknown): Record<string, unknown> | null;
-  oldSensitivities(question: unknown, a: unknown): string;
+  oldSensitivities(question: unknown, a: unknown, then?: Saved[], now?: Saved[]): string;
+  rowTitle(row: number): string;
+  rowMessage(e: { ctrlKey: boolean; metaKey: boolean }, name: string, row: number): object;
+  newerThanCsv(times: { files: Saved[]; csv: number | null; name: string | null }): string;
   meshLine(r: unknown): string;
   strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
     header: string[];
@@ -3033,6 +3040,60 @@ test("T3870: which changes of a sweep file make its sensitivities old", async ()
   assert.strictEqual(f.sensitivityQuestion({ sweep: null, error: "line 1" }), null);
   assert.strictEqual(f.oldSensitivities(question, { sweep: null, error: "line 1" }), "");
   assert.strictEqual(f.oldSensitivities(null, full), "");
+});
+
+test("T3143: a click on a row opens it, with Ctrl or Cmd its point's model", async () => {
+  const f = await form();
+  const click = (ctrlKey: boolean, metaKey: boolean) => f.rowMessage({ ctrlKey, metaKey }, "a.csv", 3);
+  assert.deepStrictEqual(click(false, false), { type: "open-row", name: "a.csv", row: 3 });
+  const model = { type: "open-model", name: "a.csv", row: 3 };
+  assert.deepStrictEqual(click(true, false), model);
+  assert.deepStrictEqual(click(false, true), model);
+  assert.strictEqual(
+    f.rowTitle(3),
+    "Open the CSV at row 3 (Ctrl+click or Cmd+click: the airplane model of that point)",
+  );
+  // Every row of the page goes through the two: no other sender, no other words.
+  const page = fs.readFileSync(path.join(__dirname, "..", "..", "media", "sweep.js"), "utf8");
+  assert.ok(!page.includes('"open-row"') && !page.includes("Open the CSV at row"));
+  assert.strictEqual(page.split("rowMessage(e, ").length - 1, 4);
+});
+
+test("T3881: which files are newer than the CSV, or than the sensitivities", async () => {
+  const f = await form();
+  const at = (model: number | null, run: number | null): Saved[] => [
+    { name: "a.avl", time: model },
+    { name: "a.run", time: run },
+  ];
+  const line = (files: Saved[], csv: number | null) => f.newerThanCsv({ files, csv, name: "a.csv" });
+  const says = (what: string) => `${what} saved after a.csv was written: a new run may give other numbers.`;
+  assert.strictEqual(line(at(11, 10), 10), says("a.avl was"));
+  assert.strictEqual(line(at(9, 10.5), 10), says("a.run was"));
+  assert.strictEqual(line(at(11, 12), 10), says("a.avl and a.run were"));
+  const three = [...at(11, 12), { name: "a.mass", time: 13 }];
+  assert.strictEqual(line(three, 10), says("a.avl, a.run and a.mass were"));
+  // As old, older, not there; no CSV yet.
+  assert.strictEqual(line(at(10, 9), 10), "");
+  assert.strictEqual(line(at(null, 9), 10), "");
+  assert.strictEqual(line(at(11, 12), null), "");
+  assert.strictEqual(line([], 10), "");
+
+  const full = answer("full");
+  const question = f.sensitivityQuestion(full);
+  const old = (now: Saved[], then = at(10, 10), a: unknown = full) => f.oldSensitivities(question, a, then, now);
+  assert.strictEqual(old(at(10, 10)), "");
+  assert.strictEqual(old(at(11, 10)), "Of a.avl as it was before the last change: press Find for new ones.");
+  assert.strictEqual(
+    old(at(11, 9)),
+    "Of a.avl and a.run as they were before the last change: press Find for new ones.",
+  );
+  // Gone counts as changed; a file that was not there is another question.
+  assert.strictEqual(old(at(10, null)), "Of a.run as it was before the last change: press Find for new ones.");
+  assert.strictEqual(old(at(10, 12), [{ name: "a.avl", time: 10 }]), "");
+  // The sweep file's own change comes first.
+  const other = structuredClone(full) as unknown as { sweep: { model: string } };
+  other.sweep.model = "b.avl";
+  assert.ok(old(at(11, 10), at(10, 10), other).startsWith("Of the sweep file as it was before its model changed"));
 });
 
 test("T3429: the counts of what the mesh decides, in the program's words", async () => {

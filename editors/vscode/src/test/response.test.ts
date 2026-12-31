@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import type { ResponseDrawn } from "../panels/response";
 import { assertPictureOf, unlike } from "./png";
+import { NO_APPARENT_MASS } from "../panels/results-tables";
 import { removeFolder } from "./folders";
 import { assertRoomy, layout } from "./layout";
 
@@ -75,7 +76,7 @@ suite("Time response panel", () => {
     assert.strictEqual((await roots).note, `${told(2)} (5 more cases too)`);
   });
 
-  test("T3760: wake cores that move the neutral point are told above the responses and the roots", async () => {
+  test("T3760, T3884: a missing mass file and wake cores that move the neutral point are told above the responses and the roots", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.response && api.bode && api.roots);
     const samples = path.join(path.resolve(__dirname, "../../../.."), "reference/avl-3.52/runs");
@@ -95,13 +96,21 @@ suite("Time response panel", () => {
         (d) => d.states.length > 0 && d.title.startsWith("vanilla.avl"),
       );
       assert.strictEqual(await vscode.commands.executeCommand(command, uri, 1), true);
-      assert.match((await plot).note, words);
+      const [mass, cores, ...more] = (await plot).note.split("\n");
+      assert.deepStrictEqual([mass, more], [NO_APPARENT_MASS, []]);
+      assert.match(cores, words);
     }
     const roots = next(api.roots.onDidDraw, "the roots", (d) => d.roots > 0);
     assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
-    const { note } = await roots;
+    const [mass, note, ...more] = (await roots).note.split("\n");
+    assert.deepStrictEqual([mass, more], [NO_APPARENT_MASS, []]);
     assert.ok(note.startsWith("run case 1: "), note);
     assert.match(note.slice("run case 1: ".length), words);
+    // With one it goes.
+    fs.writeFileSync(path.join(dir, "vanilla.mass"), "g = 10\nrho = 0.2\n100 0.65 0 0 400 200 600\n");
+    const again = next(api.roots.onDidDraw, "the roots again", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    assert.ok((await again).note.startsWith("run case 1: "));
   });
 
   test("T3354: bd.avl's response to a step, a doublet and a gust, a hover and the saved files", async () => {

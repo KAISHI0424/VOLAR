@@ -112,10 +112,18 @@ test("two strips share the chart's range, each its own colour, with a legend", a
   assert.strictEqual((svg.match(/<g class="line-0">/g) ?? []).length, 1);
   assert.strictEqual((svg.match(/<g class="line-1">/g) ?? []).length, 1);
   assert.strictEqual((svg.match(/<circle /g) ?? []).length, 14);
-  assert.ok(svg.includes('<text class="line-0" x="330" y="42" text-anchor="end">Wing strip 1</text>'), svg);
-  assert.ok(svg.includes('<text class="line-1" x="330" y="54" text-anchor="end">H-stab strip 3</text>'), svg);
-  // One line: no legend.
+  // T3890: the legend stands under the chart, from the axis' left end, in a picture that much higher.
+  const legend =
+    '<g class="legend"><text class="line-0" x="30" y="170">Wing strip 1</text>' +
+    '<text class="line-1" x="30" y="182">H-stab strip 3</text></g>';
+  assert.ok(svg.includes(legend), svg);
+  assert.ok(svg.startsWith('<svg class="chart" width="360" height="188" viewBox="0 0 360 188" '), svg);
+  const drawn = svg.replace(legend, "").matchAll(/(?:[ML] [\d.]+ | c?y\d?=")([\d.]+)/g);
+  const lowest = Math.max(...[...drawn].map((m) => Number(m[1])));
+  assert.strictEqual(lowest, 156, "the axis' name is the lowest of the rest, 14 pixels above the legend's first line");
+  // One line: no legend, and the picture has the chart's own height.
   assert.ok(!c.linesSvg([wing], "x").includes('class="legend"'));
+  assert.ok(c.linesSvg([wing], "x").startsWith('<svg class="chart" width="360" height="160" viewBox="0 0 360 160" '));
   // Adding: the same label moves to the end; at most MAX_LINES, the oldest dropped.
   const label = (lines: { label: string }[]) => lines.map((l) => l.label);
   let lines: { label: string }[] = [];
@@ -148,13 +156,12 @@ test("T2906: the compared run's curve is thin behind the strip's own", async () 
     assert.ok(svg.includes(`<g class="line-0"><path class="was" d="${on(low)}"/><path class="line" d="${on(one)}"/>`));
     assert.strictEqual(svg.match(/<circle /g)?.length, one.length, "its dots are the run's own");
   }
-  const thin = (y: number) =>
-    `<text class="thin" x="330" y="${y}" text-anchor="end">Thin: run case 2, trimmed to CL 0.5</text>`;
-  assert.ok(c.linesSvg([line], "t").includes(`<g class="legend">${thin(42)}</g>`));
+  const thin = (y: number) => `<text class="thin" x="36" y="${y}">Thin: run case 2, trimmed to CL 0.5</text>`;
+  assert.ok(c.linesSvg([line], "t").includes(`<g class="legend">${thin(170)}</g>`));
   // Beside a strip that the other run doesn't have: named once, after the strips.
   const both = c.linesSvg([{ label: "new", points: two }, line], "t");
   assert.strictEqual(both.match(/class="was"/g)?.length, 1);
-  assert.ok(both.includes(`>Wing strip 1</text>${thin(66)}</g>`), both);
+  assert.ok(both.includes(`>Wing strip 1</text>${thin(194)}</g>`), both);
 
   // Copied beside the strip's own numbers.
   const rows = c.chartText([line]).split("\n");
@@ -427,6 +434,8 @@ test("T1736, T2872: the chart as an SVG file, exact", async () => {
   const flipped = c.chartFile(four, "h", "t", colours, undefined, true);
   assert.strictEqual(body(flipped), body(c.linesSvg(four, "t", undefined, true)));
   assert.strictEqual(flipped.match(/<text class="line-/g)?.length, 4);
+  // T3890: with room for it: 34 pixels of heading, the chart's 160 and 4 lines of 12 and 4 below.
+  assert.ok(flipped.includes('width="360" height="246" viewBox="0 0 360 246"'), flipped);
   // A colour a theme doesn't have, or that isn't one, is the light page's.
   const plain = c.chartFile(lines, "h", "t");
   const names = ["background", "text", ...c.CHART_LINES];
@@ -451,6 +460,7 @@ test("a line with its own axes", async () => {
     chartTitle(lines: unknown, flip?: boolean): string;
     dotTarget(lines: unknown, k: number, dot?: number): unknown;
     dotTitle(label: string, p: number[], axes?: unknown): string;
+    linesRange(lines: unknown): unknown;
     linesSvg(lines: unknown, title: string): string;
   };
   const shear = (label: string, y = "shear") => ({
@@ -486,6 +496,22 @@ test("a line with its own axes", async () => {
   assert.strictEqual(c.dotTarget(two, 1, 2), null);
   assert.strictEqual(c.dotTarget(two, 1, -1), null);
   assert.strictEqual(c.dotTarget(two, 2, 0), null);
+  // T3254: a downwash curve's dots name their strips' rows, in two tables.
+  const dots = [
+    { table: "Strips: Stab (YDUP)", row: 14 },
+    { table: "Strips: Stab", row: 0 },
+  ];
+  const wash = { label: "Stab from Wing", points: two[0].points, axes: { x: "2y/Bref", y: "flow deg" }, dots };
+  assert.deepStrictEqual(c.dotTarget([wash], 0, 0), { ...dots[0], column: 0 });
+  assert.deepStrictEqual(c.dotTarget([wash], 0, 1), { ...dots[1], column: 0 });
+  assert.strictEqual(c.dotTarget([wash], 0, 2), null);
+  assert.strictEqual(c.dotTarget([wash], 0, -1), null);
+  // Its strips fill the chart's width, wherever they stand; one alone is in the middle.
+  const at = (...xs: number[]) => ({ ...wash, points: xs.map((x) => [x, 2]) });
+  assert.deepStrictEqual(c.linesRange([at(12, 30)]), { xmin: 12, xmax: 30, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([at(-0.4, 0.4), at(-0.6, 0.2)]), { xmin: -0.6, xmax: 0.4, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([at(7)]), { xmin: 6.5, xmax: 7.5, ymin: 0, ymax: 2 });
+  assert.deepStrictEqual(c.linesRange([two[0]]), { xmin: -1, xmax: 1, ymin: 0, ymax: 0.5 });
 });
 
 // T2671: the ends of the axis up were cut off at the chart's left edge.

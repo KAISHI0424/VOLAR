@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, oldSensitivities, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, sensitivityQuestion, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, newerThanCsv, offeredFor, oldSensitivities, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, rowMessage, rowTitle, runState, sensitivityPaths, sensitivityQuestion, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, largestChanges, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
@@ -291,8 +291,12 @@ function showPreview(points) {
 // T2643, T3378: the last answer on the sensitivities, kept across redraws, the
 // output it is sorted by, the paths asked for as typed, whether at twice the
 // vortex counts too (T3408), whether all the rows are listed, whether an
-// answer is being worked out, and what the file asked then (T3870).
-let strongest = { shown: false, column: null, paths: "", doubled: false, all: false, reply: null, busy: false, question: null };
+// answer is being worked out, and what the file asked then (T3870), and when the
+// files that it reads were written (T3881).
+let strongest = { shown: false, column: null, paths: "", doubled: false, all: false, reply: null, busy: false, question: null, files: [] };
+
+// T3881: when the files that the sweep reads, and its CSV, were written.
+let times = { files: [], csv: null, name: null };
 
 /** How many of the sensitivities show before "Show all". */
 const STRONGEST_ROWS = 10;
@@ -307,6 +311,28 @@ function reportStrongest() {
     vscode.postMessage({ type: "strongest-shown", caption, mesh, old, columns, dimensions: rows, failed, listed });
   }
 }
+
+/** T3870, T3881: the note that the numbers on show are of something older; none on a refusal. */
+function strongestOld() {
+  return strongest.reply?.json ? oldSensitivities(strongest.question, answer, strongest.files, times.files) : "";
+}
+
+/** T3881: the line above the summary and the results while a file of the sweep is newer than their CSV. */
+function showOlder() {
+  const box = document.getElementById("older");
+  if (box === null) {
+    return;
+  }
+  const shown = (summary !== null || results !== null) && times.name === answer?.sweep?.csv;
+  const text = shown ? newerThanCsv(times) : "";
+  box.hidden = text === "";
+  box.textContent = text;
+  if (text !== olderShown) {
+    olderShown = text;
+    vscode.postMessage({ type: "older", text });
+  }
+}
+let olderShown = "";
 
 /** The sensitivities: the output to sort by, the paths, and the last answer's rows. */
 function showStrongest() {
@@ -364,7 +390,7 @@ function showStrongest() {
     class: "strongest-of",
     onsubmit: (e) => {
       e.preventDefault();
-      strongest = { ...strongest, all: false, reply: null, busy: true, question: sensitivityQuestion(answer) };
+      strongest = { ...strongest, all: false, reply: null, busy: true, question: sensitivityQuestion(answer), files: times.files };
       const { column, paths, doubled } = strongest;
       vscode.postMessage({ type: "strongest", column, paths: sensitivityPaths(paths), doubled });
       showStrongest();
@@ -383,7 +409,7 @@ function showStrongest() {
   const line = el("p", { class: "strongest-caption", role: "status" }, caption);
   box.append(line);
   // T3870: a cancelled or refused question has no numbers to be old.
-  const old = strongest.reply.json ? oldSensitivities(strongest.question, answer) : "";
+  const old = strongestOld();
   if (old !== "") {
     box.append(el("p", { class: "note strongest-old", role: "status" }, old));
   }
@@ -569,8 +595,8 @@ function showLines(cls, lines, csv, again) {
     ? el("p", {}, l.text)
     : el("p", {}, l.text, " ", el("button", {
       class: "open-reached",
-      title: `Open the CSV at row ${l.row}`,
-      onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
+      title: rowTitle(l.row),
+      onclick: (e) => vscode.postMessage(rowMessage(e, csv, l.row)),
     }, "Open row"))));
   const { asked } = cls === "reached" ? reach : best;
   vscode.postMessage({ type: cls, lines: lines.map((l) => l.text), again, asked });
@@ -610,10 +636,10 @@ function showSummary(reply) {
       parts.push(el("a", {
         class: "failed-row",
         href: "#",
-        title: `Open the CSV at row ${row}`,
+        title: rowTitle(row),
         onclick: (e) => {
           e.preventDefault();
-          vscode.postMessage({ type: "open-row", name: summaryCsv(reply), row });
+          vscode.postMessage(rowMessage(e, summaryCsv(reply), row));
         },
       }, String(row)));
     });
@@ -716,7 +742,7 @@ const notes = new Notes(
 sweepPlot.addEventListener("click", (e) => {
   const row = Number(e.target.getAttribute?.("data-row"));
   if (row > 0) {
-    vscode.postMessage({ type: "open-row", name: results.reply.csv, row });
+    vscode.postMessage(rowMessage(e, results.reply.csv, row));
   }
 });
 
@@ -806,7 +832,7 @@ function showResults(reply, other = null) {
   filterKeeps(minus !== null && where?.length !== 0 ? null : where);
   filterSays.textContent = says;
   const only = says === "" || table === whole ? "" : ` (${filterBox.value.trim().replace(/\s+/g, " ")})`;
-  const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
+  const openRow = (e, row) => vscode.postMessage(rowMessage(e, reply.csv, row));
   // T2987: the numbers' range over every row, whatever their order.
   const ranges = resultRanges(table);
   const markAgain = () => {
@@ -939,10 +965,10 @@ function showResults(reply, other = null) {
       const numbers = largest === null ? ["", "", ""] : [largest.first, largest.second, largest.change].map((x) => cellText(String(x)));
       const link = largest === null ? "" : el("a", {
         href: "#",
-        title: `Open the CSV at row ${largest.row}`,
+        title: rowTitle(largest.row),
         onclick: (e) => {
           e.preventDefault();
-          openRow(largest.row);
+          openRow(e, largest.row);
         },
       }, String(largest.row));
       most.append(el("tr", {}, el("td", {}, output), ...numbers.map((v) => el("td", {}, v)), el("td", {}, link)));
@@ -966,9 +992,9 @@ function showResults(reply, other = null) {
   const t = el("table", { class: "preview results" });
   t.append(el("tr", {}, headCell(-1, "Row"), ...table.header.map((h, k) => headCell(k, h))));
   for (const r of rows.slice(0, MAX_ROWS)) {
-    const link = el("a", { href: "#", title: `Open the CSV at row ${r.row}`, onclick: (e) => {
+    const link = el("a", { href: "#", title: rowTitle(r.row), onclick: (e) => {
       e.preventDefault();
-      openRow(r.row);
+      openRow(e, r.row);
     } }, String(r.row));
     // A cell's title is the value in full.
     t.append(el("tr", { "data-row": String(r.row) }, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
@@ -1079,6 +1105,7 @@ function draw() {
   strongestButton.disabled = !trusted;
   root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, strongestButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
+  root.append(el("p", { id: "older", class: "older", role: "status" }));
   root.append(el("div", { id: "summary" }));
   root.append(el("div", { id: "results" }));
   root.append(el("div", { id: "strongest" }));
@@ -1114,12 +1141,22 @@ window.addEventListener("message", (e) => {
     const note = () => document.querySelector("#strongest .strongest-old")?.textContent ?? "";
     const before = note();
     draw();
+    showOlder();
     if (note() !== before) {
       reportStrongest();
     }
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length, reads: readsShown() });
   } else if (m.type === "summary") {
     showSummary(m.reply);
+  } else if (m.type === "times") {
+    const before = strongestOld();
+    times = { files: m.files, csv: m.csv, name: m.name };
+    showOlder();
+    // Only then: a redraw takes the text cursor out of the paths' box.
+    if (strongestOld() !== before) {
+      showStrongest();
+      reportStrongest();
+    }
   } else if (m.type === "strongest") {
     strongest = { ...strongest, shown: true, reply: m.reply, busy: false };
     showStrongest();
@@ -1148,6 +1185,9 @@ window.addEventListener("message", (e) => {
     if (m.paths !== undefined) {
       document.querySelector(".strongest-of button").click();
     }
+  } else if (m.type === "press-row") {
+    // For the tests.
+    document.querySelector(m.at)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: m.ctrl }));
   } else if (m.type === "press-sweep-this") {
     // For the tests.
     document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();

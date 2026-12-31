@@ -6,7 +6,24 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { MODES_TABLE, NO_APPARENT_MASS } from "../panels/results-tables";
 import { removeFolder } from "./folders";
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, 30000);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
 
 suite("mass checks", () => {
   teardown(async () => {
@@ -560,5 +577,37 @@ suite("new mass file", () => {
     assert.strictEqual((await made("alone", "m")).text, "# mine\n");
     const run = vscode.Uri.file(path.join(dir, "vanilla.run"));
     assert.strictEqual(await vscode.commands.executeCommand("volar.newMassFile", run), undefined);
+  });
+
+  test("T3882: the Modes table of a model without a mass file has a button for one", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    for (const name of ["vanilla.avl", "vanilla.run", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, name), path.join(dir, name));
+    }
+    const avl = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    const modes = async () => {
+      // A page that is still being opened hears no button.
+      const drawn = next(results.onDidReport, "the tables", (r) => r.type === "drawn" && r.tables > 0);
+      await vscode.commands.executeCommand("volar.showModes", avl, 1);
+      await drawn;
+      const table = results.current?.tables.find((t) => t.title === MODES_TABLE);
+      assert.ok(table);
+      return { button: table.massButton === true, note: (table.caption ?? "").includes(NO_APPARENT_MASS) };
+    };
+    assert.deepStrictEqual(await modes(), { button: true, note: true });
+    const mass = vscode.Uri.file(path.join(dir, "vanilla.mass")).fsPath;
+    const opened = next(
+      vscode.window.onDidChangeActiveTextEditor,
+      "the mass file's editor",
+      (e) => e?.document.uri.fsPath === mass,
+    );
+    assert.strictEqual(results.press("new-mass", MODES_TABLE), true);
+    await opened;
+    assert.match(fs.readFileSync(mass, "utf8"), /first run case of vanilla\.run/);
+    assert.deepStrictEqual(await modes(), { button: false, note: false });
   });
 });

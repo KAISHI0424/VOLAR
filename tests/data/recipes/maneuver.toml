@@ -1,0 +1,20 @@
+# The b737's elevator in level flight (1 g) and in a pull-up at 2 g, over the
+# place of its center of gravity: each place has a row of both.
+[sweep]
+model = "b737.avl"
+sampling = "zip"
+
+[[parameter]]
+path = "X_cg"
+values = [62, 62, 64, 64, 66, 66, 68, 68, 70, 70]
+
+[[parameter]]
+path = "CL"
+values = [0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888]
+
+[[parameter]]
+path = "qc2V"
+values = [0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4]
+
+[output]
+columns = ["Cma", "Cmd(elevator)"]

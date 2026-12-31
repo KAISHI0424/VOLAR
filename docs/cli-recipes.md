@@ -83,8 +83,13 @@ naca23012.dat
 An aspect-ratio 6 wing then has a lift coefficient of 0.084 at zero angle of
 attack; with the line `NACA` `23012` it has 1.476, in AVL too.
 
-`--thickness 11.5` gives a section between two numbered ones; 4-digit
-numbers work too.
+`--thickness` gives a section between two numbered ones, and `--closed-te`
+closes the trailing edge, which the published sections leave open; 4-digit
+numbers work too:
+
+```console
+$ volar airfoil 23012 --thickness 13.5 --closed-te -o naca23012-13.dat
+```
 
 ## Solve and trim
 
@@ -103,6 +108,49 @@ Trim to a lift coefficient instead of the run case's alpha constraint:
 ```console
 $ volar trim plane.avl --cl 0.5
 $ volar trim plane.avl --cl 0.5 --json --output plane-cl.json
+```
+
+A steady sideslip of 5 degrees, every moment taken out by its own control. On
+this airplane it takes 3.9 degrees of rudder and 0.3 of aileron:
+
+```console
+$ volar trim plane.avl --cl 0.5 --beta 5 --cm-zero elevator --roll-zero aileron --yaw-zero rudder
+```
+
+`--state-from` takes the trimmed state, with its rates and deflections, to
+another command. Here the flow behind the tail in a turn at 10 degrees of bank:
+
+```console
+$ volar trim bd.avl --case 2 --json -o bd-turn.json
+$ volar survey bd.avl --case 2 --state-from bd-turn.json --line 40,0,-5:40,0,5:5
+```
+
+`volar derivs` takes rates by themselves too, as fractions of the flight speed
+(`p'b/2V`, `qc/2V` and `r'b/2V`), without a trim:
+
+```console
+$ volar derivs vanilla.avl --alpha 4 --roll-rate 0.02 --pitch-rate 0.005 --yaw-rate 0.01
+```
+
+`--trace` adds the Newton steps to `volar solve`, `--bodies` the forces of each
+body, and `--listing` prints AVL's listings of these names instead:
+
+```console
+$ volar solve bd.avl --trace --bodies
+$ volar solve b737.avl --listing fn --listing hm
+```
+
+## What AVL leaves out of the forces
+
+Three switches of OPER's `O` menu change which forces AVL counts: `T` adds those
+on the vortices' trailing legs along the surfaces, `N` lets the bound legs feel
+the flow around the bodies, and `V` switched off leaves out the drag of the
+file's `CDCL` lines. Every command that solves has them as options:
+
+```console
+$ volar solve bd.avl --alpha 5 --body-velocity
+$ volar solve bd.avl --alpha 5 --beta 5 --trailing-legs
+$ volar solve testcdcl_surface.avl --alpha 5 --no-profile-drag
 ```
 
 ## Sweep alpha
@@ -751,6 +799,32 @@ percent off, since the airplane also rolls in it, which the line `with roll`
 counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)). Where
 the formulas are of little use, as in a steep turn, a line below them says so.
 
+Ballast changes the modes too. With `--json`, `--mass-sensitivities` says by how
+much each eigenvalue moves per unit of the mass and of each inertia:
+
+```console
+$ volar modes plane.avl --json --mass-sensitivities -o plane-ballast.json
+```
+
+And a stick rap, one way for half a second and then the other, shakes the
+short period and hardly the phugoid; `--dt` sets the time step:
+
+```console
+$ volar response plane.avl --control elevator --step 1 --doublet 0.5 --dt 0.05 --time 3
+```
+
+A root locus over the speed keeps the case's air density, so the lift is the
+weight at one speed only. With `--level` the air gets thinner as the speed
+grows, as on a climb, so that the lift stays the weight:
+
+```console
+$ volar locus plane.avl --speed 50:75:6
+$ volar locus plane.avl --speed 50:75:6 --level --mass-file plane.mass
+```
+
+In the first table this airplane's phugoid grows at 50 and 55 feet per second, where
+the lift is less than the weight. In the second it dies out at every speed.
+
 ## How far a derivative may be off
 
 A vortex-lattice derivative is a few percent off the real one, a damping
@@ -984,6 +1058,19 @@ table) the row with the least drag:
 ```console
 $ volar sweep --summary carpet.csv
 $ volar sweep --summary carpet.csv --best CD --per alpha
+```
+
+`--greatest` looks for the largest value instead, here of the span efficiency:
+
+```console
+$ volar sweep --summary carpet.csv --best e --greatest
+```
+
+The table's `Cl` and `Cn` have the opposite sign of those that AVL prints.
+`--printed-moments` adds AVL's own, in body and in stability axes:
+
+```console
+$ volar grid plane.avl --vary beta=0:10:3 --printed-moments -o sideslip.csv
 ```
 
 ## The trimmed drag polar
@@ -1510,6 +1597,70 @@ The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
+
+## How far forward can the center of gravity go?
+
+The further forward the weight is, the more elevator the airplane needs, and
+most of all in a pull-up. At n times the weight (n g) the lift coefficient is n
+times that of level flight, and the nose turns up at the rate (n - 1) g / V, in
+AVL's numbers qc/2V = (n - 1) g Cref / (2 V^2). For the b737's run case, with
+250 m/s and a `Cref` of 11 feet (3.353 m), that is 0.0002631 at 2 g. This sweep
+trims both, level flight and the pull-up, at each place of the weight:
+
+```toml
+# The b737's elevator in level flight (1 g) and in a pull-up at 2 g, over the
+# place of its center of gravity: each place has a row of both.
+[sweep]
+model = "b737.avl"
+sampling = "zip"
+
+[[parameter]]
+path = "X_cg"
+values = [62, 62, 64, 64, 66, 66, 68, 68, 70, 70]
+
+[[parameter]]
+path = "CL"
+values = [0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888, 0.5444, 1.0888]
+
+[[parameter]]
+path = "qc2V"
+values = [0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4]
+
+[output]
+columns = ["Cma", "Cmd(elevator)"]
+```
+
+```console
+$ volar sweep maneuver.toml -o maneuver.csv
+```
+
+The elevator, in degrees, from the column `trim(elevator)`:
+
+| `X_cg` | at 1 g | at 2 g | for the g more |
+|---|---|---|---|
+| 62 | -1.49 | -6.51 | -5.01 |
+| 64 | -0.03 | -3.53 | -3.50 |
+| 66 | 1.43 | -0.57 | -2.00 |
+| 68 | 2.89 | 2.38 | -0.51 |
+| 70 | 4.35 | 5.33 | 0.98 |
+
+The forward end is where the elevator reaches its stop. If it may go up to 5
+degrees (-5) in this pull-up:
+
+```console
+$ volar sweep --summary maneuver.csv --where "qc2V=0.0002631" --first "trim(elevator)=-5" --between
+```
+
+The weight must stay behind 63.01 feet. A lattice doesn't stall, so ask too
+whether the wing and the tail carry such a lift at all: at 2 g the `CL` is 1.09,
+at Mach 0.7.
+
+The last column of the table goes through zero at 68.68 feet. That is the
+maneuver point, where a pull-up needs no elevator at all. It lies 0.59 feet
+behind the place where the airplane stops being stable, 68.09 feet
+([above](#how-far-aft-can-the-center-of-gravity-go)), because the turning tail
+damps the pull-up. Between the two the pilot still pulls to turn the nose up,
+but the airplane doesn't hold its speed by itself.
 
 ## How much damping can the airplane lose?
 
@@ -2149,6 +2300,14 @@ stderr:
 
 ```console
 $ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control elevator=0 -o test-stall.csv
+```
+
+The largest lift is that of the angles asked for, here one degree apart.
+`--refine` also looks between them, in steps of 0.05 degree. It finds a largest
+CL of 1.23202 at 11.85 degrees, not 1.23185 at 12:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control elevator=0 --refine -o test-peak.csv
 ```
 
 Polar tables measured at low speed (one Mach number, 0) can be read at a

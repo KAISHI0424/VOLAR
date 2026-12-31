@@ -349,6 +349,21 @@ pub fn uri_to_path(uri: &Uri) -> Option<PathBuf> {
     Some(PathBuf::from(decoded))
 }
 
+/// [`uri_to_path`], and for an unsaved editor that has a whole path already
+/// (`untitled:/x/model-2.avl`, as the extension opens a sweep's model, T3143)
+/// the path it will be saved at: the airfoil files are found beside it.
+pub fn saved_path(uri: &Uri) -> Option<PathBuf> {
+    match uri.as_str().strip_prefix("untitled:") {
+        None => uri_to_path(uri),
+        // An empty authority may be written out: `untitled:///x`.
+        Some(rest) => {
+            let rest = rest.strip_prefix("//").unwrap_or(rest);
+            let file = rest.starts_with('/').then(|| format!("file://{rest}"))?;
+            uri_to_path(&file.parse().ok()?)
+        }
+    }
+}
+
 fn percent_decode(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -396,6 +411,20 @@ mod tests {
         ];
         for (u, want) in cases {
             assert_eq!(uri_to_path(&uri(u)), want.map(PathBuf::from), "{u}");
+        }
+    }
+
+    #[test]
+    fn an_unsaved_editor_with_a_path_is_beside_its_files() {
+        for (u, want) in [
+            ("untitled:Untitled-1", None),
+            ("untitled:", None),
+            ("untitled:/tmp/a%20b/m.avl", Some("/tmp/a b/m.avl")),
+            ("untitled:///tmp/m.avl", Some("/tmp/m.avl")),
+            ("untitled:/c%3A/x/m.avl", Some("c:/x/m.avl")),
+            ("file:///tmp/m.avl", Some("/tmp/m.avl")),
+        ] {
+            assert_eq!(saved_path(&uri(u)), want.map(PathBuf::from), "{u}");
         }
     }
 

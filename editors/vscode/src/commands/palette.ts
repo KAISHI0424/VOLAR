@@ -71,6 +71,7 @@ import {
   highAlphaWarning,
   velocityWarning,
   velocityTarget,
+  marginReference,
   placeTarget,
   TRIM_MODES_ITEMS,
   clTarget,
@@ -722,6 +723,9 @@ export function registerCommands(
     return client.sendRequest<RunCases | null>("volar/runCases", { textDocument: { uri: uri.toString() } });
   }
 
+  const modelOf = (uri: vscode.Uri) =>
+    client.sendRequest<Model | null>("volar/model", { textDocument: { uri: uri.toString() } });
+
   /**
    * T1648: Trim's questions; undefined when one is dismissed. T1679: with
    * `cl`, the lift is a CL and its input box starts with that value.
@@ -784,25 +788,33 @@ export function registerCommands(
       const r = velocityTarget(typed);
       lift = "velocity" in r ? { trimVelocity: r.velocity } : {};
     } else if (kind.target === "cg") {
+      // T3318: a static margin counts from the last run's neutral point.
+      const cref = (await modelOf(uri))?.header?.cref;
+      const place = (t: string) => placeTarget(t, marginReference(runner.lastAnswer(uri, n), cref));
       // T3316: the box starts with the run case's own place.
       const own = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.xCg;
       const typed = await vscode.window.showInputBox({
         title: `VOLAR: Trim case ${n}`,
-        prompt: "Put the center of gravity at this x (in the .avl file's lengths); the mass and the inertia stay",
+        prompt:
+          "Put the center of gravity at this x (in the .avl file's lengths), or at this static margin (10 %); " +
+          "the mass and the inertia stay",
         value: own === undefined ? undefined : String(own),
         validateInput: (t) => {
-          const r = placeTarget(t);
-          return "error" in r ? r.error : undefined;
+          const r = place(t);
+          if ("error" in r) {
+            return r.error;
+          }
+          const severity = vscode.InputBoxValidationSeverity.Info;
+          return r.note === undefined ? undefined : { message: r.note, severity };
         },
       });
       if (typed === undefined) {
         return undefined;
       }
-      const r = placeTarget(typed);
+      const r = place(typed);
       lift = "cg" in r ? { trimCg: r.cg } : {};
     }
-    const model = await client.sendRequest<Model | null>("volar/model", { textDocument: { uri: uri.toString() } });
-    const controls = (model?.controls ?? []).map((c) => c.name);
+    const controls = ((await modelOf(uri))?.controls ?? []).map((c) => c.name);
     let opts = lift;
     if (controls.length > 0) {
       const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {

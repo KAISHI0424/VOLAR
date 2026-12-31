@@ -28,6 +28,7 @@ import {
   withoutForces,
   velocityTarget,
   optionsOf,
+  marginReference,
   placeTarget,
   TRIM_KINDS,
   zeroMomentItems,
@@ -371,6 +372,51 @@ test("Trim's velocity, third argument and progress text", () => {
   assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
 });
 
+// T3318: or a static margin, from the neutral point of the case's last run.
+test("Trim's center of gravity as a static margin", () => {
+  const file = path.join(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "b737.json");
+  const last = JSON.parse(fs.readFileSync(file, "utf8")) as RunAnswer;
+  // b737.avl's Cref is 11 ft; AVL prints its neutral point as 68.10878.
+  const b737 = marginReference(last, 11);
+  assert.ok(b737);
+  assert.strictEqual(b737.neutralPoint.toFixed(5), "68.10878");
+  const ten = placeTarget("10 %", b737);
+  assert.deepStrictEqual(ten, {
+    cg: 67.0088,
+    note: "x 67.0088: 10 % of Cref 11 ahead of the last run's neutral point, x 68.1088",
+  });
+  // The static-margin recipe of docs/cli-recipes.md, whose sweep trims at each place.
+  const recipes = path.join(__dirname, "..", "..", "..", "..", "docs", "cli-recipes.md");
+  const answer = /The answer is ([\d.]+) feet: 10 % of 11 feet/.exec(fs.readFileSync(recipes, "utf8"));
+  assert.ok(answer && "cg" in ten && Math.abs(Number(answer[1]) - ten.cg) < 0.1, answer?.[1]);
+
+  const at = { neutralPoint: 2, cref: 0.5 };
+  for (const [text, cg, words] of [
+    ["10%", 1.95, "10 % of Cref 0.5 ahead of"],
+    [" +25 % ", 1.875, "25 % of Cref 0.5 ahead of"],
+    ["0%", 2, "0 % of Cref 0.5 ahead of"],
+    ["-1e1 %", 2.05, "10 % of Cref 0.5 behind"],
+  ] as const) {
+    const got = placeTarget(text, at);
+    assert.deepStrictEqual(got, { cg, note: `x ${cg}: ${words} the last run's neutral point, x 2` }, text);
+  }
+  // A place is a place, with or without a run.
+  assert.deepStrictEqual(placeTarget("10", at), { cg: 10 });
+  const first = "a static margin is measured from the neutral point of this case's last run: run the case first";
+  assert.deepStrictEqual(placeTarget("10 %"), { error: first });
+  for (const bad of ["%", " % ", "ten %", "10 % %", "%10", "1,5 %", "1e999 %"]) {
+    assert.ok(Object.values(placeTarget(bad, at))[0].toString().startsWith("a number, "), bad);
+  }
+  // No run, one without derivatives or without a neutral point, no model; AVL's Cref of 1.
+  const none = { ...last, derivatives: { cases: [{ neutral_point: null }] } };
+  for (const a of [undefined, null, { ...last, derivatives: undefined }, { ...last, derivatives: null }, none]) {
+    assert.strictEqual(marginReference(a, 11), undefined);
+  }
+  assert.strictEqual(marginReference(last, undefined), undefined);
+  assert.strictEqual(marginReference(last, 0)?.cref, 1);
+  assert.strictEqual(marginReference(last, -3)?.cref, 1);
+});
+
 // T3316: Trim's center of gravity: the question, what it takes, the
 // run's parameters and what the run says of itself.
 test("Trim's center of gravity", () => {
@@ -391,7 +437,10 @@ test("Trim's center of gravity", () => {
   ] as const) {
     assert.deepStrictEqual(placeTarget(text), { cg }, text);
   }
-  const error = { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5" };
+  const error = {
+    error:
+      "a number, the center of gravity's x in the .avl file's lengths, such as 0.5, or a static margin, such as 10 %",
+  };
   for (const bad of ["", " ", "abc", "67 ft", "1,5", "0x10", "Infinity", "1e999", "NaN"]) {
     assert.deepStrictEqual(placeTarget(bad), error, bad);
   }

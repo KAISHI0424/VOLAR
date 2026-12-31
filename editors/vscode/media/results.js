@@ -261,6 +261,14 @@ function draw(r) {
       speed.title = "Show this run case's modes over its speed, from half to one and a half times its own, in the root locus plot";
       speed.addEventListener("click", () => vscode.postMessage({ type: "over-speed" }));
       h.append(speed);
+      // T3882: under the note that there is no mass file.
+      if (t.massButton === true) {
+        const mass = el("button", "New mass file");
+        mass.className = "new-mass";
+        mass.title = "Writes the model's mass file, with this run case's mass or one made up from its size, for you to fill in";
+        mass.addEventListener("click", () => vscode.postMessage({ type: "new-mass-file" }));
+        h.append(mass);
+      }
     }
     // T1809: the All cases table runs its failed cases again.
     // T1811: the button says how many failed and its tooltip which.
@@ -1053,7 +1061,7 @@ function renderChart(table, columns) {
   // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
   const save = el("button", "Save chart");
   save.className = "chart-save";
-  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0].toLowerCase();
+  const kind = { "Delta Cp": "delta-cp", "flow deg": "downwash" }[y] ?? y.split(" ")[0].toLowerCase();
   save.title = `Save the chart as an SVG or PNG file (NAME-case-N.${kind}.svg)`;
   // T2872: with the run's heading, as the plot panels' files have.
   const svg = () =>

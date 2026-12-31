@@ -1946,8 +1946,8 @@ fn conditions_go_to_volar_modes() {
 /// T3250: `"downwash": true` adds `--elements=normalwash` to the solve or the
 /// trim, beside `forces` too, and nothing without it. The panel's fixture
 /// crates/volar-lsp/tests/run/b737-downwash.json is b737's case 1 with two
-/// vortices along the chord: what the Downwash by source table reads, and the
-/// strips' lists that its numbers are the averages of.
+/// vortices along the chord: what the Downwash by source table and its chart
+/// (T3254) read, and the strips' lists that its numbers are the averages of.
 #[test]
 fn downwash_is_the_normalwash_of_the_strips() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-wash-{}", volar_testdata::test_id()));
@@ -2027,7 +2027,8 @@ fn downwash_is_the_normalwash_of_the_strips() {
                 .unwrap()
                 .iter()
                 .map(|t| {
-                    json!({"Xle": t["Xle"], "area": t["area"], "chord": t["chord"],
+                    json!({"Xle": t["Xle"], "Yle": t["Yle"], "Zle": t["Zle"],
+                           "area": t["area"], "chord": t["chord"],
                            "normalwash": t["normalwash"]})
                 })
                 .collect();
@@ -2036,7 +2037,10 @@ fn downwash_is_the_normalwash_of_the_strips() {
         })
         .collect();
     let downwash = &fixture_now["cases"][0]["downwash"];
-    let fixture_now = json!({"cases": [{"downwash": downwash, "surfaces": surfaces}]});
+    let bref = &fixture_now["cases"][0]["reference"]["Bref"];
+    let fixture_now = json!({"cases": [
+        {"downwash": downwash, "reference": {"Bref": bref}, "surfaces": surfaces}
+    ]});
     let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../volar-lsp/tests/run/b737-downwash.json");
     if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {

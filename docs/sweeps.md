@@ -155,7 +155,8 @@ the geometries and design sets the points make (`PointGroups` from
 1 and 1 for a sweep of run-case names only), for the dry run, the
 Python `sweep_points` and the editor's preview. `sweep_models` (T1552)
 gives the points' edited models themselves (`SweepModels`), for
-`volar sweep --models`. With the
+`volar sweep --models`; `row_model` (T3143) gives that of one row of the
+sweep's CSV (`RowModel`), for the editor's Ctrl+click on a row. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them, and `sensitivity_error_column` the
 error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`

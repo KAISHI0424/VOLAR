@@ -29,7 +29,9 @@ export interface ChartLine {
   readonly label: string;
   readonly axes: { readonly x: string; readonly y: string };
   /** The table with a row per dot, and the column (from 0) of the line's number in it. */
-  readonly stations: { readonly table: string; readonly column: number };
+  readonly stations?: { readonly table: string; readonly column: number };
+  /** T3254: the row that each dot is of, where they stand in several tables (a downwash's strips, both halves'). */
+  readonly dots?: readonly { readonly table: string; readonly row: number }[];
 }
 
 /** One table: a title, column headings and rows of text cells. */
@@ -60,7 +62,8 @@ export interface Table {
   /**
    * T1699: per row, the points a click on it charts ([x/c, Delta Cp] for
    * each vortex of the Delta Cp tables' strips, when the run gives x/c;
-   * T2671: [2y/Bref, load] of a shear curve's stations), or null for none.
+   * T2671: [2y/Bref, load] of a shear curve's stations; T3254: [2y/Bref,
+   * degrees] of a downwash source's strips), or null for none.
    */
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
   /** T2906: per row, the points of the same row of the run compared with, or null for none. */
@@ -79,6 +82,8 @@ export interface Table {
   readonly sortable?: boolean;
   /** T1912: the heading has an Options... button (the modes table's). */
   readonly optionsButton?: true;
+  /** T3882: and a New mass file button: the model has none, so its modes lack the air's apparent mass. */
+  readonly massButton?: true;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
   /**
@@ -1012,14 +1017,18 @@ export const DOWNWASH_TABLE = "Downwash by source";
  * T3250: the `downwash` of `volar solve --elements=normalwash` (T3258): a row
  * per source of the flow at each surface that lies behind another one, the
  * angle it makes with the surface in degrees. `null` is a model without such
- * a surface; undefined, a run that didn't ask.
+ * a surface; undefined, a run that didn't ask. T3254: a click on a row
+ * charts the strips of the case `c` along the span.
  */
-function downwashTable(downwash: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+function downwashTable(c: Json, num: (v: unknown, d: number) => string): Table | undefined {
+  const { downwash } = c;
   if (downwash === undefined) {
     return undefined;
   }
   const sources = Array.isArray(downwash) ? (downwash as Json[]) : [];
   const cell = (v: unknown) => num(Math.abs(Number(v)) < 5e-4 ? 0 : v, 3);
+  const curves = sources.map((s) => downwashCurve(c, sources, s));
+  const lines = curves.flatMap((k) => (k === null ? [] : [k.chart]));
   return {
     title: DOWNWASH_TABLE,
     columns: ["", "average deg", "lowest", "highest"],
@@ -1027,13 +1036,78 @@ function downwashTable(downwash: unknown, num: (v: unknown, d: number) => string
       `${String(s.surface)} from ${String(s.from)}`,
       ...[s.average, s.lowest, s.highest].map(cell),
     ]),
+    // The chart's row is looked up by the table's, so a row without a curve has the others' axes.
+    ...(lines.length === 0
+      ? {}
+      : { points: curves.map((k) => k?.points ?? null), charts: curves.map((k) => k?.chart ?? lines[0]) }),
     caption:
       sources.length > 0
         ? "The flow at each surface that lies behind another one, by where it comes from: the angle it adds along the surface's own normal (a wing's downwash on a tail is negative), averaged over the surface and at its lowest and highest strip. " +
-          "The averages add up to 0, since no flow goes through a surface; sources that read 0 are left out (volar solve --elements=normalwash)"
+          "The averages add up to 0, since no flow goes through a surface; sources that read 0 are left out (volar solve --elements=normalwash)" +
+          (lines.length === 0 ? "" : ". Click a row to chart its strips along the span.")
         : downwash === null
           ? "Nothing upstream: no surface of this model lies behind another one"
           : "Every source reads 0 at the surfaces that lie behind another one",
+  };
+}
+
+/**
+ * T3254: the strips behind the row `source` of the `downwash` of case `c`,
+ * from tip to tip: where each stands along the span (2y/Bref, or z on a fin)
+ * and its average over the chord, in degrees, of the flow from that source.
+ * A mirrored surface counts with its original, as in the table: as a source
+ * always, and with its strips unless `sources` has a row of its own for it.
+ * `null` without the strips' numbers, or when two surfaces share a name, as
+ * the row doesn't tell which of them it is of.
+ */
+function downwashCurve(
+  c: Json,
+  sources: readonly Json[],
+  source: Json,
+): { points: [number, number][]; chart: ChartLine } | null {
+  const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  const names = surfaces.map((f) => String(f.name));
+  const at = names.indexOf(String(source.surface));
+  const from = names.indexOf(String(source.from));
+  const twice = [at, from].some((k) => k >= 0 && names.lastIndexOf(names[k]) !== k);
+  if (at < 0 || twice) {
+    return null;
+  }
+  const original = (k: number) => (typeof surfaces[k].image_of === "number" ? surfaces[k].image_of : k);
+  const pair = (of: number) => surfaces.flatMap((_, k) => (original(k) === of ? [k] : []));
+  // The lists of the source's flow through a strip's vortices, in the strip's `normalwash`.
+  const lists = (wash: Json): unknown[] => {
+    const own = { "the flight speed": wash.onset, "the controls": wash.controls, "the bodies": wash.bodies };
+    const name = String(source.from);
+    return name in own
+      ? [own[name as keyof typeof own]]
+      : pair(name === "itself" ? original(at) : from).map((k) => (wash.surfaces as unknown[] | undefined)?.[k]);
+  };
+  const shown = [at, ...pair(at).filter((k) => k !== at && !sources.some((s) => s.surface === names[k]))];
+  const strips = shown.flatMap((k) =>
+    (Array.isArray(surfaces[k].strips) ? (surfaces[k].strips as Json[]) : []).map((s, row) => {
+      const flow = lists(obj(s.normalwash)).map((l) => (Array.isArray(l) ? l.map(Number) : []));
+      const degrees = flow.reduce((sum, l) => sum + (l.reduce((a, b) => a + b, 0) / l.length) * (180 / Math.PI), 0);
+      return { y: Number(s.Yle), z: Number(s.Zle), degrees, dot: { table: stripTableTitle(names[k]), row } };
+    }),
+  );
+  const width = (key: "y" | "z") => Math.max(...strips.map((s) => s[key])) - Math.min(...strips.map((s) => s[key]));
+  const upright = width("z") > width("y");
+  const bref = Number(obj(c.reference).Bref);
+  const place = (s: { y: number; z: number }) => (upright ? s.z : (2 * s.y) / bref);
+  // Along the span: each half's strips are numbered from its own first section.
+  strips.sort((a, b) => place(a) - place(b));
+  const points = strips.map((s): [number, number] => [place(s), s.degrees]);
+  if (points.length === 0 || !points.every((p) => p.every(Number.isFinite))) {
+    return null;
+  }
+  return {
+    points,
+    chart: {
+      label: `${names[at]} from ${String(source.from)}`,
+      axes: { x: upright ? "z" : "2y/Bref", y: "flow deg" },
+      dots: strips.map((s) => s.dot),
+    },
   };
 }
 
@@ -1693,7 +1767,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     if (onPolars !== undefined) {
       tables.push(onPolars);
     }
-    const downwash = downwashTable(c.downwash, num);
+    const downwash = downwashTable(c, num);
     if (downwash !== undefined) {
       tables.push(downwash);
     }
@@ -1756,10 +1830,11 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     // T2757: a caption says "-" for a number the run could not give (T3098: and the damping column).
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
+    const noMassFile = obj((a as unknown as Json).modes).no_apparent_mass === true;
     const notes = [
       missingModesNote(m.modes as Json[]),
       ...sameNameNotes(m.same_name),
-      obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
+      noMassFile ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
@@ -1780,6 +1855,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     tables.push({
       title: MODES_TABLE,
       optionsButton: true,
+      ...(noMassFile ? { massButton: true } : {}),
       columns: [
         "mode",
         "real",
