@@ -422,6 +422,10 @@
             "destabilizing": {
               "description": "True when one more mode is unstable past it, false when one fewer is",
               "type": "boolean"
+            },
+            "mode": {
+              "description": "Which mode turns there, named as in modes from its shape a ten thousandth of Cref past it (T3833); null when its name can't be told",
+              "enum": ["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral", null]
             }
           },
           "required": [
@@ -429,7 +433,8 @@
             "offset_cref",
             "xcg",
             "frequency",
-            "destabilizing"
+            "destabilizing",
+            "mode"
           ],
           "additionalProperties": false
         },

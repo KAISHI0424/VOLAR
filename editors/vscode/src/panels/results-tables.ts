@@ -734,7 +734,12 @@ export function cgMarginNote(margin: unknown, text: (x: unknown) => string): str
   }
   const kind = m.frequency === 0 ? "mode" : "oscillation";
   const change = m.destabilizing === true ? "more" : "fewer";
-  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it one ${change} ${kind} is unstable`;
+  // T3833: an older `volar` doesn't say which mode.
+  const past =
+    typeof m.mode === "string"
+      ? `the ${modeLabel(m.mode)} is ${m.destabilizing === true ? "unstable" : "stable"}`
+      : `one ${change} ${kind} is unstable`;
+  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it ${past}`;
 }
 
 /**

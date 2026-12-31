@@ -209,7 +209,7 @@ and `--cl` do, so a loop over speeds needs no run files
 from which, for a root-locus plot, and `volar.write_eig(answers, "cg.eig")`
 writes them as AVL's eigenvalue file, for the `D` of AVL's MODE menu);
 `cg_margin=True` adds how far aft the CG can move before another mode
-turns unstable, as `volar modes --cg-margin` finds it, and
+turns unstable, and which `mode`, as `volar modes --cg-margin` finds it, and
 `margins=(1, 0)` how far each derivative can shrink before one does, and which
 `mode`, as `volar modes --margins 1,0`;
 `apparent_about_cg=True` takes the air's apparent inertia about the

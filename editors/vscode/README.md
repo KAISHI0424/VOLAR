@@ -425,7 +425,8 @@ stability, and which mode, down to nothing and up to three times its value, the
 nearest first, as `volar modes --margins` finds them.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
-before another mode turns unstable, as `volar modes --cg-margin` finds it.
+before another mode turns unstable, and which, as `volar modes --cg-margin`
+finds it.
 
 ## Results panel
 

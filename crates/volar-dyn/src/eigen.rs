@@ -1668,9 +1668,8 @@ pub struct StabilityMargin {
     pub frequency: f64,
     /// True when the mode turns unstable as the scale grows.
     pub destabilizing: bool,
-    /// The mode's name there ([`crate::names::mode_infos`], T3832). `None` from
-    /// [`cg_margin`], which counts modes, or where the system next to the
-    /// crossing has none.
+    /// The mode's name there ([`crate::names::mode_infos`], T3832). `None` where the
+    /// system next to the crossing has none.
     pub mode: Option<ModeName>,
 }
 
@@ -1788,9 +1787,9 @@ pub fn mass_margin(
 /// `CREF` (a real root so close to zero is in the round-off of the
 /// position and heading, whose four roots are zero); `None` when it never does. `scale` in the answer is the offset,
 /// `value` the CG's x there, `frequency` that of the mode on the imaginary
-/// axis (0 for a real root, the static limit, next to the neutral point)
-/// and `destabilizing` whether there are more unstable modes past it. A
-/// VOLAR addition (T1242).
+/// axis (0 for a real root, the static limit, next to the neutral point),
+/// `destabilizing` whether there are more unstable modes past it and `mode`
+/// that mode's name. A VOLAR addition (T1242).
 ///
 /// It counts modes instead of following them as [`mass_margin`] does: near
 /// the neutral point the phugoid splits into two real roots.
@@ -1838,7 +1837,13 @@ pub fn cg_margin(
                 value: inp.parval[ip::XCG] + scale,
                 frequency,
                 destabilizing,
-                mode: None,
+                // T3833: a ten thousandth of `CREF` past it, where the mode is
+                // far larger than what the round-off of the position's zeros is.
+                mode: {
+                    let past = scale + (1e-4 * inp.cref).copysign(w[1] - w[0]);
+                    let p = inp.with_cg_moved([past, 0.0, 0.0]);
+                    crossing_name(&p.with_moments_held(inp.cmtot), frequency)
+                },
             }));
         }
     }

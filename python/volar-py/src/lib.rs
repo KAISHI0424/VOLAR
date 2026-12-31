@@ -2466,7 +2466,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `states` and `controls` name the rows and columns of the lists `a` and
 /// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
 /// the case's `cg_margin`, how far aft its CG can move before the number of
-/// its unstable modes changes, or None, as `volar modes --cg-margin` finds
+/// its unstable modes changes and which `mode` turns there, or None, as `volar modes --cg-margin` finds
 /// it (not with `rate_terms` or `approximate`). `margins=(1, 3)` adds the
 /// case's `margins`, how far each force and moment derivative can be scaled
 /// on the way from the first scale to the second before a mode crosses

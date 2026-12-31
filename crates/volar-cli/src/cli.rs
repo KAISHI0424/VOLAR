@@ -849,7 +849,8 @@ pub enum Command {
         mass_sensitivities: bool,
         /// With --table or --json: how far aft each case's CG can move, its
         /// trim held by a couple, before the number of its unstable modes
-        /// changes, looked for up to one Cref (a VOLAR addition)
+        /// changes, and which mode turns there, looked for up to one Cref (a
+        /// VOLAR addition)
         #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         cg_margin: bool,
         /// With --table or --json: how far each of the 36 force and moment

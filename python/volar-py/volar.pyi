@@ -650,6 +650,7 @@ class _CgMargin(TypedDict):
     xcg: float
     frequency: float
     destabilizing: bool
+    mode: Optional[Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]]
 
 class _DerivativeMargin(TypedDict):
     derivative: str

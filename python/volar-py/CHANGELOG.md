@@ -129,7 +129,7 @@ New options:
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
 - `volar.modes`: how far each derivative can change before a mode turns, and
-  which (`margins=`), the size and phase of every state in each mode (`shapes=`),
+  which (`margins=`, and `mode` in `cg_margin`), the size and phase of every state in each mode (`shapes=`),
   the textbook's formula for each mode (`closed_forms=`, with
   `closed_form_limits` where the formulas are of little use), each case from a
   session of its own (`fresh=`), and with `rate_terms=` each mode before its

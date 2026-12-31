@@ -729,7 +729,8 @@ pub fn cg_margin(cs: &CaseSystem) -> Result<Option<volar_dyn::eigen::StabilityMa
 
 /// [`cg_margin`]'s answer as `--json`'s `cg_margin`: `null`, or `offset`
 /// and `xcg` (the `.avl` file's length unit), `offset_cref` (over `CREF`),
-/// `frequency` (rad/s, 0 for a real root) and `destabilizing`.
+/// `frequency` (rad/s, 0 for a real root), `destabilizing` and the `mode`
+/// that turns there (T3833).
 #[must_use]
 pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> Value {
     m.map_or(Value::Null, |m| {
@@ -739,6 +740,7 @@ pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
             "xcg": number(m.value),
             "frequency": number(m.frequency),
             "destabilizing": m.destabilizing,
+            "mode": m.mode,
         })
     })
 }
@@ -749,17 +751,24 @@ pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
     let Some(m) = m else {
         return "   CG margin: no change in stability up to one Cref aft\n".into();
     };
-    let kind = if m.frequency == 0.0 {
-        "mode"
-    } else {
-        "oscillation"
+    let past = match (m.mode, m.destabilizing) {
+        (Some(mode), true) => format!("the {} is unstable", mode.label()),
+        (Some(mode), false) => format!("the {} is stable", mode.label()),
+        (None, more) => format!(
+            "one {} {} is unstable",
+            if more { "more" } else { "fewer" },
+            if m.frequency == 0.0 {
+                "mode"
+            } else {
+                "oscillation"
+            }
+        ),
     };
     format!(
-        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it one {} {kind} is unstable\n",
+        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it {past}\n",
         m.scale,
         m.scale / cs.inputs.cref,
         m.value,
-        if m.destabilizing { "more" } else { "fewer" },
     )
 }
 

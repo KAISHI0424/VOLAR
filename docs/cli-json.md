@@ -794,8 +794,8 @@ OPER's `DE` command sets them for MODE too; with `--trailing-legs`,
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
-(rad/s; 0 for a real root, the static limit next to the neutral point) and
-`destabilizing`. With `--margins FROM,TO` (T3126) each case holds `margins`:
+(rad/s; 0 for a real root, the static limit next to the neutral point),
+`destabilizing` and `mode` (T3833), the name of the mode that turns there. With `--margins FROM,TO` (T3126) each case holds `margins`:
 for each of the 36 force and moment derivatives (`derivative`, its `value`)
 the first place between the scales `FROM` and `TO` where a mode crosses
 neutral stability: `scale`, the derivative `at_value` there, the mode's

@@ -393,6 +393,17 @@ test("modes table shows how far aft the CG can move", () => {
     caption({ cg_margin: { ...m, frequency: 0.3, destabilizing: false } }),
     "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one fewer oscillation is unstable",
   );
+  // T3833: which mode it is.
+  for (const [mode, destabilizing, past] of [
+    ["phugoid", true, "the phugoid is unstable"],
+    ["dutch_roll", false, "the Dutch roll is stable"],
+    [null, true, "one more mode is unstable"],
+  ] as const) {
+    assert.strictEqual(
+      caption({ cg_margin: { ...m, mode, destabilizing } }),
+      `CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it ${past}`,
+    );
+  }
   assert.strictEqual(caption({ cg_margin: null }), "CG margin: no change in stability up to one Cref aft");
 });
 
