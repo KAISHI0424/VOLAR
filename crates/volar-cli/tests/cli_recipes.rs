@@ -196,7 +196,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 188);
+    assert_eq!(list.len(), 189);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -810,7 +810,10 @@ fn flap_polars(page: &str, dir: &Path) {
         );
         assert!(page.contains(&line), "{line}");
         // T2601: `--best` finds the same row.
-        assert!(found.contains(best), "{cl}");
+        let same = |r: &&volar_aero::sweep::SweepFileRow| {
+            r.values == best.values && r.result == best.result
+        };
+        assert_eq!(found.iter().filter(same).count(), 1, "{cl}");
         // The rest of CD is the run case's CDo, the same at every point.
         for r in rows {
             let v = r.result.as_ref().unwrap();
@@ -865,6 +868,38 @@ fn flap_polars(page: &str, dir: &Path) {
         "It gives {:.2}, {:.2} and {:.2} degrees at the three lift coefficients in the\n\
          middle, and a sweep in steps of 0.05 degrees finds the least drag at {}, {}\nand {}.",
         flaps[1], flaps[2], flaps[3], fine[0], fine[1], fine[2]
+    );
+    assert!(page.contains(&said), "{said}");
+    // T3811: the lift without elevator at no flap, here and in finer steps.
+    let line = "volar sweep --summary flap-polars.csv --where \"flap=0\" \
+                --first \"trim(elevator)=0\" --between";
+    assert!(page.contains(&format!("$ {line}\n")));
+    let steps: Vec<String> = (0..=20)
+        .map(|k| (0.4 + 0.005 * f64::from(k)).to_string())
+        .collect();
+    let text = sweep.replace("[-3, 0, 3, 6]", "[0]").replace(
+        "[0.2, 0.4, 0.6, 0.8, 1]",
+        &format!("[{}]", steps.join(", ")),
+    );
+    std::fs::write(dir.join("flap-fine.toml"), text).unwrap();
+    let made = run(dir, "volar sweep flap-fine.toml -o flap-fine.csv --force");
+    assert!(made.status.success(), "{made:?}");
+    let level = |csv: &str, more: &[&str]| -> f64 {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(dir)
+            .args(["sweep", "--summary", csv, "--first=trim(elevator)=0"])
+            .arg("--between")
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let row = text.lines().nth(1).unwrap_or_else(|| panic!("{text}"));
+        row.split(',').next().unwrap().parse().unwrap()
+    };
+    let said = format!(
+        "It gives {:.2}, and a sweep in steps of 0.005 gives {:.2}.\n",
+        level("flap-polars.csv", &["--where=flap=0"]),
+        level("flap-fine.csv", &[])
     );
     assert!(page.contains(&said), "{said}");
 }

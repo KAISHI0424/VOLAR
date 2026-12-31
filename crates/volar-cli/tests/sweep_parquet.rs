@@ -229,10 +229,12 @@ fn an_empty_table_and_odd_names_round_trip() {
     let table = SweepFileTable {
         rows: vec![
             SweepFileRow {
+                number: 0,
                 values: vec![-0.0],
                 result: Ok(vec![f64::MIN_POSITIVE / 4.0, f64::MAX]),
             },
             SweepFileRow {
+                number: 0,
                 values: vec![1e-300],
                 result: Err("geometry: line 3: ä \"quoted\", text".into()),
             },

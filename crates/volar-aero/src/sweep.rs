@@ -3777,6 +3777,9 @@ pub struct SweepFileTable {
 /// One point of a [`SweepFileTable`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SweepFileRow {
+    /// The row's number in the file, from 1 (the header line is 0), which it
+    /// keeps where [`crate::sweep_where::rows_where`] leaves others out.
+    pub number: usize,
     /// The parameters' and derived values, as the file wrote them.
     pub values: Vec<f64>,
     /// The outputs in column order, or the failed state's error text.
@@ -3917,7 +3920,11 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             }
             Err(error.to_string())
         };
-        table.rows.push(SweepFileRow { values, result });
+        table.rows.push(SweepFileRow {
+            number: k + 1,
+            values,
+            result,
+        });
     }
     Ok(table)
 }
@@ -4410,7 +4417,12 @@ pub struct SweepSummary {
 /// # Errors
 /// As [`read_sweep_file_csv`].
 pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
-    let t = read_sweep_file_csv(text)?;
+    Ok(table_summary(&read_sweep_file_csv(text)?))
+}
+
+/// [`sweep_summary`] of the rows that `t` holds, by their numbers in the file.
+#[must_use]
+pub fn table_summary(t: &SweepFileTable) -> SweepSummary {
     let mut columns: Vec<ColumnRange> = t
         .outputs
         .iter()
@@ -4424,9 +4436,9 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
         .collect();
     let mut solved = 0;
     let mut failed_rows = Vec::new();
-    for (k, r) in t.rows.iter().enumerate() {
+    for r in &t.rows {
         let Ok(values) = &r.result else {
-            failed_rows.push(k + 1);
+            failed_rows.push(r.number);
             continue;
         };
         solved += 1;
@@ -4436,10 +4448,10 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
                 continue;
             }
             if c.least.is_none_or(|(m, _)| v < m) {
-                c.least = Some((v, k + 1));
+                c.least = Some((v, r.number));
             }
             if c.greatest.is_none_or(|(m, _)| v > m) {
-                c.greatest = Some((v, k + 1));
+                c.greatest = Some((v, r.number));
             }
             // T1915: a level column's rows at each level.
             if let Some(counts) = &mut c.level_counts
@@ -4449,12 +4461,12 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             }
         }
     }
-    Ok(SweepSummary {
+    SweepSummary {
         solved,
         failed: t.rows.len() - solved,
         failed_rows,
         columns,
-    })
+    }
 }
 
 /// Why [`run_sweep_file`] stopped.

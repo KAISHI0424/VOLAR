@@ -2439,6 +2439,12 @@ pub enum Command {
         /// (see docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
+        /// With --summary: of the CSV's rows only those that fit this
+        /// condition, a column (or row, its number), one of < <= = >= >
+        /// and a number, such as "Mach = 0.3"; several times: that fit all
+        /// of them. --failed, --best and --first then look at these alone
+        #[arg(long = "where", value_name = "CONDITION", requires = "failed_of")]
+        conditions: Vec<volar_aero::sweep_where::Condition>,
         /// With --summary: print only the CSV's failed rows (its header
         /// line and those lines, as in the file) instead of the summary
         #[arg(long, requires = "failed_of", conflicts_with = "json")]

@@ -228,6 +228,7 @@ pub mod side_flaps;
 pub mod strip_sections;
 pub mod strip_stall;
 pub mod sweep;
+pub mod sweep_where;
 pub mod totals;
 pub mod tpforc;
 pub mod trimmenu;

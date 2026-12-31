@@ -87,7 +87,12 @@ row where the output reaches the value or crosses it, with `--per` too;
 `--between` (T2692) prints instead the parameter's value where a straight
 line from the row before meets the value (for `stall_margin`, the line through
 the last two rows before the stall, T3676, and for a value below 0 the one
-from the stall to the row past it, T3683). `volar sweep FILE --rerun-failed CSV` (T1787) solves only
+from the stall to the row past it, T3683). `--where "Mach = 0.3"` (T3811) keeps
+of the CSV's rows only those that fit, for the summary (`3 of 12 points: ...`),
+`--failed`, `--best` and `--first`: a column or `row` (its number), one of `<`,
+`<=`, `=` (the same to six digits), `>=` and `>`, and a number; several times,
+the rows that fit all of them. The rows keep their numbers in the file, and with
+one parameter held this way `--between` works on the other. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-sweep \- Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .SH SYNOPSIS
-\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-models\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-\-doubled\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
+\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-where\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-models\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-\-doubled\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
 .SH DESCRIPTION
 Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .PP
@@ -16,6 +16,9 @@ Instead of running a sweep, print the summary of a CSV it or volar grid wrote (p
 .TP
 \fB\-\-json\fR
 With \-\-summary, \-\-dry\-run, \-\-sensitivities or \-\-rerun\-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli\-json.md)
+.TP
+\fB\-\-where\fR \fI<CONDITION>\fR
+With \-\-summary: of the CSV\*(Aqs rows only those that fit this condition, a column (or row, its number), one of < <= = >= > and a number, such as "Mach = 0.3"; several times: that fit all of them. \-\-failed, \-\-best and \-\-first then look at these alone
 .TP
 \fB\-\-failed\fR
 With \-\-summary: print only the CSV\*(Aqs failed rows (its header line and those lines, as in the file) instead of the summary

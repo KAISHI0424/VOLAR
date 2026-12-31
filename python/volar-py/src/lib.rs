@@ -5098,7 +5098,7 @@ fn sweep_best<'py>(
     let mut json = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
     if between {
         let top = volar_aero::sweep::best_between(&table, column, &found).map_err(refused)?;
-        volar_cli::sweep_best::add_vertex_json(&mut json, column, greatest, &top);
+        volar_cli::sweep_best::add_vertex_json(&mut json, &table, (column, greatest), &top);
     }
     py.import("json")?
         .getattr("loads")?
@@ -5152,7 +5152,7 @@ fn sweep_first<'py>(
     if between {
         let line =
             volar_aero::sweep::between_rows(&table, column, value, &found).map_err(refused)?;
-        volar_cli::sweep_best::add_between_json(&mut json, &line);
+        volar_cli::sweep_best::add_between_json(&mut json, &table, &line);
     }
     py.import("json")?
         .getattr("loads")?

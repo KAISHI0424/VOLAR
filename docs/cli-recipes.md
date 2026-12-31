@@ -1072,6 +1072,16 @@ middle, and a sweep in steps of 0.05 degrees finds the least drag at -1.15, 1.15
 and 3.75. At CL 0.2 and 1 the best setting is an end of the sweep, and a note
 says so.
 
+`--where` looks only at the rows that fit a condition. Here that leaves the lift
+coefficient as the one parameter that varies, so `--between` can say at which one
+the airplane without flap needs no elevator:
+
+```console
+$ volar sweep --summary flap-polars.csv --where "flap=0" --first "trim(elevator)=0" --between
+```
+
+It gives 0.42, and a sweep in steps of 0.005 gives 0.43.
+
 These differences are induced drag only: supra.run's `CDo` is the same at
 every point, so the sections' own drag, which a flap also changes, is not
 in them. The next section shows how to add it to a solve.

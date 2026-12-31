@@ -876,6 +876,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 |--------|-------|---------|---------|
 | `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it or volar grid wrote (points solved and failed, each column's range) on standard output, without solving again; - reads the CSV from standard input |
 | `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
+| `--where` | `<CONDITION>` |  | With --summary: of the CSV's rows only those that fit this condition, a column (or row, its number), one of < <= = >= > and a number, such as "Mach = 0.3"; several times: that fit all of them. --failed, --best and --first then look at these alone |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |
 | `--greatest` |  |  | With --best: the greatest value instead of the least |

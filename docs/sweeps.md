@@ -247,7 +247,11 @@ point of the parabola through each and the two rows beside it (`BestBetween`, a
 output reaches a value (`FirstRows`, with an `Unreached` for each parameter
 value whose rows never do, `sweep_first.rs`); `between_rows` then gives the
 value of the varying parameter where a straight line from the row before
-meets that value (`BetweenRows`, one `Between` per row). With the `serde`
+meets that value (`BetweenRows`, one `Between` per row). `sweep_where::rows_where`
+(T3811) keeps the rows of a table that fit every `Condition` (a column, a
+`Compare` and a number, read from a text such as `Mach = 0.3`), each with its
+`number` in the file, for these searches and for `table_summary`, which is
+`sweep_summary` of a table (`sweep_where.rs`). With the `serde`
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 

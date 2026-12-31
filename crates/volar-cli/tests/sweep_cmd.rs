@@ -990,6 +990,164 @@ fn best_prints_the_best_lines() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T3811: `--where` answers as a CSV of the rows that fit alone would, but
+/// for the rows' numbers, which stay the file's.
+#[test]
+fn where_answers_as_a_csv_of_its_rows() {
+    use serde_json::{Value, json};
+    let dir = folder(&sweep_text());
+    // Three Mach numbers by five angles, in an order that mixes them.
+    let mut csv = "Mach,alpha,CL,CD,error\n".to_string();
+    let mut machs = Vec::new();
+    for alpha in [-2.0, 0.0, 2.0, 4.0, 6.0] {
+        for mach in [0.6, 0.0, 0.3] {
+            let cl = (0.1 * alpha + 0.02) / f64::sqrt(1.0 - mach * mach);
+            let cd = 0.02 + 0.05 * (cl - mach) * (cl - mach);
+            csv += &match (mach == 0.0, alpha == 4.0) {
+                (true, true) => format!("{mach},{alpha},,,no trim\n"),
+                _ => format!("{mach},{alpha},{cl},{cd},\n"),
+            };
+            machs.push((mach, alpha, cl));
+        }
+    }
+    std::fs::write(dir.join("all.csv"), &csv).unwrap();
+    // A number of a row in the part's answer as the file's.
+    fn renumbered(v: &mut Value, rows: &[usize], own: bool) {
+        match v {
+            Value::Number(n) if own => *v = json!(rows[n.as_u64().unwrap() as usize - 1]),
+            Value::Array(a) => a.iter_mut().for_each(|v| renumbered(v, rows, own)),
+            Value::Object(o) => {
+                for (key, v) in o {
+                    if let ("least" | "greatest", Some(pair)) = (key.as_str(), v.as_array_mut()) {
+                        renumbered(&mut pair[1], rows, true);
+                    } else if key == "why" && v.is_string() {
+                        *v = json!(in_words(v.as_str().unwrap(), rows));
+                    } else {
+                        let own =
+                            ["row", "beside", "before", "failed_rows"].contains(&key.as_str());
+                        renumbered(v, rows, own);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn in_words(text: &str, rows: &[usize]) -> String {
+        let mut out = String::new();
+        for (k, part) in text.split("row ").enumerate() {
+            if k == 0 {
+                out += part;
+                continue;
+            }
+            let digits = part.chars().take_while(char::is_ascii_digit).count();
+            let n: usize = part[..digits].parse().unwrap();
+            out += &format!("row {}{}", rows[n - 1], &part[digits..]);
+        }
+        out
+    }
+    let wheres = [
+        (&["Mach = 0.3"][..], 5),
+        (&["Mach=0"], 5),
+        (&["Mach > 0.1", "alpha >= 0"], 8),
+        (&["CL<0.5", "row>2"], 8),
+    ];
+    let mut answered = 0;
+    for (conditions, count) in wheres {
+        let fits = |k: usize| {
+            let (mach, alpha, cl) = machs[k];
+            let failed = mach == 0.0 && alpha == 4.0;
+            match conditions[0] {
+                "Mach = 0.3" => mach == 0.3,
+                "Mach=0" => mach == 0.0,
+                "Mach > 0.1" => mach > 0.1 && alpha >= 0.0,
+                _ => cl < 0.5 && !failed && k + 1 > 2,
+            }
+        };
+        let rows: Vec<usize> = (0..15).filter(|&k| fits(k)).map(|k| k + 1).collect();
+        assert_eq!(rows.len(), count, "{conditions:?}");
+        let part: String = csv
+            .split_inclusive('\n')
+            .enumerate()
+            .filter(|(k, _)| *k == 0 || rows.contains(k))
+            .map(|(_, l)| l)
+            .collect();
+        std::fs::write(dir.join("part.csv"), part).unwrap();
+        for args in [
+            &[][..],
+            &["--failed"],
+            &["--best=CD"],
+            &["--best=CL", "--greatest", "--per=alpha"],
+            &["--best=CD", "--per=Mach", "--between"],
+            &["--best=CL", "--per=Mach", "--between"],
+            &["--best=CD", "--between"],
+            &["--first=CL=0.2"],
+            &["--first=CL=0.2", "--between"],
+            &["--first=CL=0.2", "--between", "--per=Mach"],
+            &["--first=CL=0.5"],
+        ] {
+            for json in [&[][..], &["--json"]] {
+                if !json.is_empty() && args == ["--failed"] {
+                    continue;
+                }
+                let of = |csv: &str, conditions: &[&str]| {
+                    let conditions = conditions.iter().flat_map(|c| ["--where", c]);
+                    let all: Vec<&str> = (["--summary", csv].into_iter())
+                        .chain(conditions)
+                        .chain(args.iter().copied())
+                        .chain(json.iter().copied())
+                        .collect();
+                    let out = volar(&dir, &all);
+                    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+                    (out.status.code(), text(out.stdout), text(out.stderr))
+                };
+                let kept = of("all.csv", conditions);
+                let mut alone = of("part.csv", &[]);
+                alone.2 = in_words(&alone.2, &rows).replace("part.csv", "all.csv");
+                if json.is_empty() {
+                    if args.is_empty() {
+                        alone.1 = in_words(&alone.1.replace("rows: ", "row "), &rows);
+                        alone.1 = alone.1.replace(
+                            &format!(": {count} points"),
+                            &format!(": {count} of 15 points"),
+                        );
+                        alone.1 = alone.1.replace("failed row ", "failed rows: ");
+                    }
+                } else if alone.0 == Some(0) {
+                    let mut v: Value = serde_json::from_str(&alone.1).unwrap();
+                    renumbered(&mut v, &rows, false);
+                    let kept: Value = serde_json::from_str(&kept.1).unwrap();
+                    assert_eq!(kept, v, "{conditions:?} {args:?}");
+                    alone.1 = String::new();
+                }
+                let own = if json.is_empty() || alone.0 != Some(0) {
+                    kept.1
+                } else {
+                    String::new()
+                };
+                assert_eq!((kept.0, own, kept.2), alone, "{conditions:?} {args:?}");
+                answered += usize::from(kept.0 == Some(0));
+            }
+        }
+    }
+    assert_eq!(answered, 74); // The others are refused, both in the same words.
+    let said = |args: &[&str]| {
+        let out = volar(&dir, args);
+        assert!(out.stdout.is_empty(), "{args:?}");
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    let none = said(&["--summary=all.csv", "--where=Mach=0.5", "--best=CD"]);
+    let want = "volar sweep: all.csv: no row has `Mach = 0.5` (it goes from 0 to 0.6)\n";
+    assert_eq!(none, (Some(1), want.to_string()));
+    let (code, unknown) = said(&["--summary=all.csv", "--where=mach=0.6"]);
+    assert_eq!(code, Some(1));
+    assert!(unknown.ends_with("(Mach, alpha, CL, CD, row); did you mean `Mach`?\n"));
+    let (code, shape) = said(&["--summary=all.csv", "--where=Mach"]);
+    assert_eq!(code, Some(2));
+    assert!(shape.contains("one of < <= = >= > and a number"), "{shape}");
+    assert_eq!(said(&["s.toml", "--where=Mach=0.6"]).0, Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2689: `--summary CSV --first COLUMN=VALUE` prints the header and the
 /// first line that reaches the value as it is in the file, names the
 /// parameter values that never do, and fails when none does.

@@ -257,7 +257,7 @@ proptest! {
             outputs: vec!["stall_margin".to_string()],
             rows: xs
                 .iter()
-                .map(|&x| SweepFileRow { values: vec![x], result: Ok(vec![margin(x)]) })
+                .map(|&x| SweepFileRow { number: 0, values: vec![x], result: Ok(vec![margin(x)]) })
                 .collect(),
         };
         let got = line(&t, "stall_margin", 0.0, None).unwrap();
@@ -291,7 +291,7 @@ proptest! {
             outputs: vec!["y".to_string()],
             rows: xs
                 .iter()
-                .map(|&x| SweepFileRow { values: vec![7.0, x], result: Ok(vec![y(x)]) })
+                .map(|&x| SweepFileRow { number: 0, values: vec![7.0, x], result: Ok(vec![y(x)]) })
                 .collect(),
         };
         let other = *xs.iter().find(|x| **x != xs[0]).unwrap();
@@ -337,6 +337,7 @@ proptest! {
             rows: cells
                 .iter()
                 .map(|&(p, x, solved)| SweepFileRow {
+                    number: 0,
                     values: vec![f64::from(p)],
                     result: if solved {
                         Ok(vec![x.map_or(f64::NAN, |x| sign * f64::from(x))])

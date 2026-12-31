@@ -1407,7 +1407,9 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 | `rows` | array | The rows found: `row` (from 1), `parameters` and `outputs` by column name |
 
 Rows that failed and values that are NaN take no part, so a parameter value
-with no others has no row. The first of equal rows is taken.
+with no others has no row. The first of equal rows is taken. With `--where`
+(T3811) only the rows that fit take part, here, with `--first` and in the summary;
+the object has the same keys, and every row number is still the file's.
 
 `--between` (T3283) adds to each row the least or greatest point of the
 parabola through it and the two rows beside it, for a coarse sweep:
