@@ -36,3 +36,7 @@
    Cn_p          -1.6824e0         none
    Cn_q        -1.5819e-14         none
    Cn_r          -2.7245e1   -4.6819e-1     1.2756e1     1.8627e0  stable    Dutch roll
+   mass           7.7146e4         none
+   Ixx            7.0668e5         none
+   Iyy            2.7082e6         none
+   Izz            3.3076e6         none

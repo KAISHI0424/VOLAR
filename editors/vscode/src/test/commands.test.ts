@@ -80,7 +80,7 @@ suite("commands", () => {
       const found = modes.margins as Record<"down" | "up", { scale: number | null }[]>;
       const crossed = [...found.down, ...found.up].filter((m) => m.scale !== null).length;
       const margins = tables.find((t) => t.title === MARGINS_TABLE)?.rows ?? [];
-      assert.deepStrictEqual([found.down.length, found.up.length, margins.length], [36, 36, crossed]);
+      assert.deepStrictEqual([found.down.length, found.up.length, margins.length], [40, 40, crossed]);
       assert.ok(crossed > 3, String(crossed));
       const away = margins.map((row) => Math.abs(parseFloat(row[2]) - 100));
       assert.ok(

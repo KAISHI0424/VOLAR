@@ -766,7 +766,11 @@ $ volar modes plane.avl --table --margins 1,0
 On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is
 down to 0.698 of its value, and the spiral, unstable as it is, turns stable
 with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at
-1.4 times). A row that says `untracked` ends at a scale where a slow mode
+1.4 times).
+The last four rows are the mass and the inertias `Ixx`, `Iyy` and `Izz` in the
+same way: with `1,3` plane's phugoid turns unstable at 1.6 times its mass or its
+`Iyy`, and that of bd in its turn at 50 degrees of bank (`--case 6`) with 4 percent
+more mass. A row that says `untracked` ends at a scale where a slow mode
 falls below the size that AVL's MODE lists and stays there. With `--json` the
 same numbers are the case's `margins`.
 

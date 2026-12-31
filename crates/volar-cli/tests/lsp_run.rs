@@ -1618,7 +1618,7 @@ fn margins_are_volar_modes_and_the_panel_fixture() {
                 .unwrap();
             let want: Value = serde_json::from_slice(&out.stdout).unwrap();
             let want = &want["cases"][0]["margins"];
-            assert_eq!(want.as_array().unwrap().len(), 36, "{name} {key}");
+            assert_eq!(want.as_array().unwrap().len(), 40, "{name} {key}");
             assert_eq!(got["margins"][key], *want, "{name} {key}");
         }
         assert_eq!(got["margins"].as_object().unwrap().len(), 2);

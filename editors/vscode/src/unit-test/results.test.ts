@@ -1466,6 +1466,8 @@ test("T3153: the derivatives that turn a mode, the nearest to their value first"
     ["Cn_r", "-0.22524", "140.1 %", "-0.31545", "0.0000", "spiral", "stable"],
     ["CX_u", "0.02331", "56.3 %", "0.01313", "0.5207", "phugoid", "unstable"],
     ["CX_w", "-0.29003", "47.8 %", "-0.13851", "0.5207", "phugoid", "unstable"],
+    ["Iyy", "0.75090", "159.7 %", "1.19922", "0.5197", "phugoid", "unstable"],
+    ["mass", "0.17730", "160.5 %", "0.28450", "0.4517", "phugoid", "unstable"],
     ["Cl_p", "-5.41640", "27.0 %", "-1.46419", "2.3764", "Dutch roll", "unstable"],
     ["CZ_u", "0.79690", "175.8 %", "1.40060", "0.6924", "phugoid", "unstable"],
     ["CZ_w", "6.27447", "5.5 %", "0.34699", "0.7368", "phugoid", "unstable"],

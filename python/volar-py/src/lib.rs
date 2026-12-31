@@ -2468,7 +2468,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// the case's `cg_margin`, how far aft its CG can move before the number of
 /// its unstable modes changes and which `mode` turns there, or None, as `volar modes --cg-margin` finds
 /// it (not with `rate_terms` or `approximate`). `margins=(1, 3)` adds the
-/// case's `margins`, how far each force and moment derivative can be scaled
+/// case's `margins`, how far each force and moment derivative, and then the
+/// `mass`, `Ixx`, `Iyy` and `Izz`, can be scaled
 /// on the way from the first scale to the second before a mode crosses
 /// neutral stability, and which `mode`, as `volar modes --margins 1,3` finds it (with neither
 /// of those either). `apparent_about_cg=True`

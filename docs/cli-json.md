@@ -796,7 +796,9 @@ changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
 (rad/s; 0 for a real root, the static limit next to the neutral point),
 `destabilizing` and `mode` (T3833), the name of the mode that turns there. With `--margins FROM,TO` (T3126) each case holds `margins`:
-for each of the 36 force and moment derivatives (`derivative`, its `value`)
+for each of the 36 force and moment derivatives (`derivative`, its `value`),
+and then for `mass`, `Ixx`, `Iyy` and `Izz` in the same way (T3834; in the mass
+file's units, over the scales above zero alone),
 the first place between the scales `FROM` and `TO` where a mode crosses
 neutral stability: `scale`, the derivative `at_value` there, the mode's
 `frequency` (rad/s; 0 for a real root), `turns`, `unstable` or `stable`

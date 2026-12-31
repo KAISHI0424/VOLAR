@@ -1155,7 +1155,7 @@ function marginsTable(margins: unknown, num: (x: unknown, d: number) => string):
       String(m.turns),
     ]),
     caption: [
-      "Where a mode crosses neutral stability when the derivative alone shrinks to nothing or grows to three times its value (volar modes --margins 1,0 and 1,3), the nearest first; those that aren't here can change that far. At 0 rad/s it is a mode without oscillation.",
+      "Where a mode crosses neutral stability when the derivative, the mass or an inertia alone shrinks to nothing or grows to three times its value (volar modes --margins 1,0 and 1,3), the nearest first; those that aren't here can change that far. At 0 rad/s it is a mode without oscillation.",
       ...(ended.length === 0
         ? []
         : [

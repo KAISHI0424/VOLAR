@@ -420,8 +420,8 @@ of the angle of attack and the pitch rate too, and the Dutch roll's, `with roll`
 the airplane's roll.
 
 **Derivative margins:** another folded table there says how far each force and
-moment derivative of the case can be off, alone, before a mode crosses neutral
-stability, and which mode, down to nothing and up to three times its value, the
+moment derivative of the case, its mass and each inertia (`Ixx`, `Iyy`, `Izz`) can
+be off, alone, before a mode crosses neutral stability, and which mode, down to nothing and up to three times its value, the
 nearest first, as `volar modes --margins` finds them.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move

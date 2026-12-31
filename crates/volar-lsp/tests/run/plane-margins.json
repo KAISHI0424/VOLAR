@@ -360,6 +360,46 @@
         "stop_scale": null,
         "turns": null,
         "value": -0.22523707167468407
+      },
+      {
+        "at_value": null,
+        "derivative": "mass",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.1773
+      },
+      {
+        "at_value": null,
+        "derivative": "Ixx",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.35
+      },
+      {
+        "at_value": null,
+        "derivative": "Iyy",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.7509
+      },
+      {
+        "at_value": null,
+        "derivative": "Izz",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.095
       }
     ],
     "up": [
@@ -722,6 +762,46 @@
         "stop_scale": null,
         "turns": "stable",
         "value": -0.22523707167468407
+      },
+      {
+        "at_value": 0.28450245006184066,
+        "derivative": "mass",
+        "frequency": 0.45171044118903864,
+        "mode": "phugoid",
+        "scale": 1.6046387482337319,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.1773
+      },
+      {
+        "at_value": null,
+        "derivative": "Ixx",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.35
+      },
+      {
+        "at_value": 1.1992229680039863,
+        "derivative": "Iyy",
+        "frequency": 0.5196501435157851,
+        "mode": "phugoid",
+        "scale": 1.5970475003382425,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.7509
+      },
+      {
+        "at_value": null,
+        "derivative": "Izz",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.095
       }
     ]
   }

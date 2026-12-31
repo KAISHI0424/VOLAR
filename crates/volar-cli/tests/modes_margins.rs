@@ -16,7 +16,7 @@ use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_cli::modes_json::margin_scales;
 use volar_dyn::eigen::Derivative;
 use volar_dyn::eispack::rg_eigenvalues;
-use volar_dyn::listing::{MarginRow, margin_rows, margin_table};
+use volar_dyn::listing::{MARGIN_MASSES, MarginRow, margin_rows, margin_table};
 use volar_dyn::names::ModeName;
 use volar_dyn::sysmat::{SysInputs, sysmat};
 use volar_geom::mesh::Mesh;
@@ -128,7 +128,7 @@ fn the_librarys_margins_in_both_outputs() {
             for (c, inp) in cases.iter_mut().zip(&inputs) {
                 let got = c.as_object_mut().unwrap().remove("margins").unwrap();
                 let rows = margin_rows(inp, &scales).unwrap();
-                assert_eq!(got.as_array().unwrap().len(), 36);
+                assert_eq!(got.as_array().unwrap().len(), 40);
                 for (g, r) in got.as_array().unwrap().iter().zip(&rows) {
                     same(g, r);
                     found += usize::from(r.margin.is_some());
@@ -203,6 +203,52 @@ fn a_mode_crosses_at_each_margin() {
     assert!(checked > 100, "{checked}");
 }
 
+/// T3834: the mass and the principal inertias, the last four rows.
+#[test]
+fn a_mode_crosses_at_each_mass_margin() {
+    let mut found = Vec::new();
+    for (name, count) in SAMPLES {
+        for (case, inp) in inputs(name, count).into_iter().enumerate() {
+            for (_, range) in RANGES {
+                let way = (range.1 - range.0).signum();
+                // `1,0` ends at no mass, where there is no motion: the scales
+                // above zero alone, without an error.
+                let rows = margin_rows(&inp, &margin_scales(range)).unwrap();
+                for ((p, label), r) in MARGIN_MASSES.into_iter().zip(&rows[36..]) {
+                    assert_eq!(r.derivative, label);
+                    let Some(m) = &r.margin else { continue };
+                    let growing = |s: f64| {
+                        let mut q = inp.clone();
+                        q.parval[p.index()] *= s;
+                        let rows = sysmat(&q).unwrap().a.map(|r| r.to_vec());
+                        let values = rg_eigenvalues(&rows).unwrap();
+                        values.iter().filter(|v| v.0 > 0.0).count()
+                    };
+                    let at = format!("{name} {} {range:?} {label}", case + 1);
+                    let [before, after] = [-1e-6, 1e-6].map(|h| growing(m.scale + h * way));
+                    assert_ne!(before, after, "{at}");
+                    assert_eq!(after > before, m.destabilizing, "{at}");
+                    assert_eq!(m.value.to_bits(), (r.value * m.scale).to_bits());
+                    found.push((name, case + 1, range.1, label, m.scale, m.mode));
+                }
+            }
+        }
+    }
+    assert_eq!(found.len(), 23, "{found:?}");
+    let scale = |name: &str, case: usize, to: f64, label: &str| {
+        let of =
+            |f: &&(&str, usize, f64, &str, f64, _)| (f.0, f.1, f.2, f.3) == (name, case, to, label);
+        let f = found.iter().find(of).unwrap();
+        assert_eq!(f.5, Some(ModeName::Phugoid), "{name} {case} {label}");
+        f.4
+    };
+    // The recipe's: plane with 1.6 times the mass or the pitch inertia, bd in
+    // its turn at 50 degrees of bank with 4 percent more.
+    assert!((scale("plane", 1, 3.0, "mass") - 1.60).abs() < 0.005);
+    assert!((scale("plane", 1, 3.0, "Iyy") - 1.60).abs() < 0.005);
+    assert!((scale("bd", 6, 3.0, "mass") - 1.04).abs() < 0.005);
+}
+
 #[test]
 fn the_recipes_numbers() {
     let doc = volar_testdata::doc_text("docs/cli-recipes.md");
@@ -210,6 +256,12 @@ fn the_recipes_numbers() {
                 down to 0.698 of its value, and the spiral, unstable as it is, turns stable\n\
                 with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at\n\
                 1.4 times).";
+    assert!(doc.contains(text));
+    // T3834; `a_mode_crosses_at_each_mass_margin` has the numbers.
+    let text = "The last four rows are the mass and the inertias `Ixx`, `Iyy` and `Izz` in the\n\
+                same way: with `1,3` plane's phugoid turns unstable at 1.6 times its mass or its\n\
+                `Iyy`, and that of bd in its turn at 50 degrees of bank (`--case 6`) with 4 percent\n\
+                more mass.";
     assert!(doc.contains(text));
     let up = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 3.0))).unwrap();
     for name in ["Cl_v", "Cn_r"] {

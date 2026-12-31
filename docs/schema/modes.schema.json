@@ -439,15 +439,15 @@
           "additionalProperties": false
         },
         "margins": {
-          "description": "Only with --margins (T3126): how far each force and moment derivative can be scaled before a mode crosses neutral stability (volar_dyn::listing::margin_rows), on the way from the first scale to the second",
+          "description": "Only with --margins (T3126): how far each force and moment derivative, and then the mass, Ixx, Iyy and Izz (T3834, over the scales above zero), can be scaled before a mode crosses neutral stability (volar_dyn::listing::margin_rows), on the way from the first scale to the second",
           "type": "array",
-          "minItems": 36,
-          "maxItems": 36,
+          "minItems": 40,
+          "maxItems": 40,
           "items": {
             "type": "object",
             "properties": {
               "derivative": {
-                "description": "Its name: the coefficient and the body-axis velocity or rate, such as Cm_w",
+                "description": "Its name: the coefficient and the body-axis velocity or rate, such as Cm_w; or mass, Ixx, Iyy or Izz",
                 "type": "string"
               },
               "value": {

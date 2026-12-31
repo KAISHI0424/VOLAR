@@ -4,7 +4,7 @@ use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
 use volar_io::text::{byte_field, csv_number};
 
-use crate::eigen::Mode;
+use crate::eigen::{MassParameter, Mode};
 use crate::sysmat::{NSYS, je};
 
 /// The parameters of MODE's run-case table, in its column order.
@@ -692,8 +692,10 @@ pub fn read_sweep_sensitivity_csv(
 /// mode's frequency there, `unstable` or `stable` for the side it
 /// crosses to and the mode's name (T3832), or `none` when nothing crosses; when the number of modes
 /// changes along the range (a mode drops under AVL's size filter) and
-/// nothing leads across, the row says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
-/// A VOLAR addition.
+/// nothing leads across, the row says at which scale instead. Below them the
+/// same for the mass and the principal inertias ([`MARGIN_MASSES`], T3834), over
+/// the scales above zero, as there is no motion without a mass. Numbers in
+/// `{:.4e}` form, 13 columns wide. A VOLAR addition.
 ///
 /// # Errors
 /// The first state SYSMAT or the eigensolver refuses
@@ -711,14 +713,21 @@ pub fn margin_table(
         "   {:<10}{:>13}{:>13}{:>13}{:>13}  {:<8}  {}\n",
         "derivative", "value", "scale", "at value", "freq", "turns", "mode"
     ));
-    for d in crate::eigen::Derivative::all() {
-        let value = if d.moment {
-            inp.cmtot_u[d.component][d.axis]
-        } else {
-            inp.cftot_u[d.component][d.axis]
-        };
-        out.push_str(&format!("   {:<10}{}", d.name(), num(value)));
-        match crate::eigen::stability_margin(inp, d, scales) {
+    let positive = above_zero(scales);
+    let of_mass = |(p, name): (MassParameter, &'static str)| {
+        let m = crate::eigen::mass_margin_by(inp, p, &positive, false).map(|(m, _)| m);
+        (name.to_string(), inp.parval[p.index()], m, &positive[..])
+    };
+    let rows = crate::eigen::Derivative::all()
+        .into_iter()
+        .map(|d| {
+            let m = crate::eigen::stability_margin(inp, d, scales);
+            (d.name(), derivative_value(inp, d), m, scales)
+        })
+        .chain(MARGIN_MASSES.into_iter().map(of_mass));
+    for (name, value, margin, scales) in rows {
+        out.push_str(&format!("   {name:<10}{}", num(value)));
+        match margin {
             Err(crate::eigen::MarginError::Tracking(e)) => out.push_str(&format!(
                 "  untracked: scale {} has {} modes, not {}\n",
                 num(scales[e.index]).trim(),
@@ -744,6 +753,26 @@ pub fn margin_table(
     Ok(out)
 }
 
+/// The mass and the principal inertias, whose rows follow the 36 derivatives'
+/// in [`margin_table`], [`margin_rows`] and [`margin_csv`], with their names
+/// there (T3834).
+pub const MARGIN_MASSES: [(MassParameter, &str); 4] = [
+    (MassParameter::Mass, "mass"),
+    (MassParameter::Ixx, "Ixx"),
+    (MassParameter::Iyy, "Iyy"),
+    (MassParameter::Izz, "Izz"),
+];
+
+/// Those of `scales` that a mass can have.
+fn above_zero(scales: &[f64]) -> Vec<f64> {
+    scales.iter().copied().filter(|&s| s > 0.0).collect()
+}
+
+fn derivative_value(inp: &crate::sysmat::SysInputs, d: crate::eigen::Derivative) -> f64 {
+    let of = if d.moment { &inp.cmtot_u } else { &inp.cftot_u };
+    of[d.component][d.axis]
+}
+
 /// The header of [`margin_csv`].
 pub const MARGIN_CSV_HEADER: &str =
     "derivative,value,scale,at_value,frequency,turns,mode,stop_scale";
@@ -751,7 +780,7 @@ pub const MARGIN_CSV_HEADER: &str =
 /// One row of [`margin_csv`], as [`read_margin_csv`] reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarginRow {
-    /// The derivative's name.
+    /// The derivative's name, or that of a mass property ([`MARGIN_MASSES`]).
     pub derivative: String,
     /// Its value in the inputs.
     pub value: f64,
@@ -773,8 +802,9 @@ pub fn margin_scales((from, to): (f64, f64)) -> Vec<f64> {
 }
 
 /// The 36 derivatives' margins ([`crate::eigen::stability_margin_until_drop`]
-/// over `scales`), in the order of [`crate::eigen::Derivative::all`]. A VOLAR
-/// addition.
+/// over `scales`), in the order of [`crate::eigen::Derivative::all`], then the
+/// mass properties' of [`MARGIN_MASSES`] ([`crate::eigen::mass_margin`] over
+/// the scales above zero, T3834). A VOLAR addition.
 ///
 /// # Errors
 /// The first state SYSMAT or the eigensolver refuses.
@@ -784,10 +814,19 @@ pub fn margin_rows(
 ) -> Result<Vec<MarginRow>, crate::eigen::MarginError> {
     let row = |d: crate::eigen::Derivative| {
         let (margin, stop) = crate::eigen::stability_margin_until_drop(inp, d, scales)?;
-        let of = if d.moment { &inp.cmtot_u } else { &inp.cftot_u };
         Ok(MarginRow {
             derivative: d.name(),
-            value: of[d.component][d.axis],
+            value: derivative_value(inp, d),
+            margin,
+            stop,
+        })
+    };
+    let positive = above_zero(scales);
+    let of_mass = |(p, name): (MassParameter, &str)| {
+        let (margin, stop) = crate::eigen::mass_margin(inp, p, &positive)?;
+        Ok(MarginRow {
+            derivative: name.to_string(),
+            value: inp.parval[p.index()],
             margin,
             stop,
         })
@@ -795,6 +834,7 @@ pub fn margin_rows(
     crate::eigen::Derivative::all()
         .into_iter()
         .map(row)
+        .chain(MARGIN_MASSES.into_iter().map(of_mass))
         .collect()
 }
 

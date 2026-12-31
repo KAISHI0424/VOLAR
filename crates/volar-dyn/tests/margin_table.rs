@@ -7,7 +7,7 @@ mod common;
 
 use common::inputs_of;
 use volar_dyn::eigen::{Derivative, MarginError, stability_margin};
-use volar_dyn::listing::margin_table;
+use volar_dyn::listing::{margin_rows, margin_table};
 use volar_dyn::sysmat::{SysInputs, ip};
 use volar_testdata::{GLIBC_MATH, sys_dump, workspace_root};
 
@@ -43,7 +43,7 @@ fn rows_are_margins() {
 fn rows_of(inp: &SysInputs, scales: &[f64]) -> (String, usize) {
     let text = margin_table(inp, scales).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2 + 36);
+    assert_eq!(lines.len(), 2 + 40);
     assert_eq!(
         lines[0],
         " Neutral-stability margins (derivative times scale)"
@@ -87,6 +87,27 @@ fn rows_of(inp: &SysInputs, scales: &[f64]) -> (String, usize) {
                 assert_eq!(w[6..].join(" "), name, "{line}");
             }
             Ok(None) => assert_eq!(w[2..], ["none"], "{line}"),
+        }
+    }
+    // T3834: the mass and the inertias, as `margin_csv` has them.
+    let rows = margin_rows(inp, scales).unwrap();
+    for (r, line) in rows[36..].iter().zip(&lines[38..]) {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(w[0], r.derivative);
+        assert_eq!(w[1].parse::<f64>().unwrap(), rounded(r.value));
+        match (r.margin, r.stop) {
+            (Some(m), _) => {
+                let nums: Vec<f64> = w[2..5].iter().map(|t| t.parse().unwrap()).collect();
+                let want = [m.scale, m.value, m.frequency].map(rounded);
+                assert_eq!(nums, want);
+                assert_eq!(w[5] == "unstable", m.destabilizing);
+                assert_eq!(w[6..].join(" "), m.mode.unwrap().label());
+            }
+            (None, Some(s)) => {
+                let from = format!("untracked: scale {s:.4e} has ");
+                assert!(line.contains(&from), "{line}");
+            }
+            (None, None) => assert_eq!(w[2..], ["none"], "{line}"),
         }
     }
     // Zero derivatives never cross; Cm_w does.

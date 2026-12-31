@@ -1770,13 +1770,24 @@ pub fn mass_margin(
     parameter: MassParameter,
     scales: &[f64],
 ) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    mass_margin_by(inp, parameter, scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+/// [`mass_margin`], or with `cut_at_drop` false an error where the number of
+/// modes changes ([`MarginError::Tracking`]).
+pub(crate) fn mass_margin_by(
+    inp: &crate::sysmat::SysInputs,
+    parameter: MassParameter,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
     let k = parameter.index();
     let scaled = |s: f64| {
         let mut p = inp.clone();
         p.parval[k] *= s;
         p
     };
-    margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+    margin_by(scaled, inp.parval[k], scales, cut_at_drop)
 }
 
 /// How far the CG can move before the stability changes: the CG moved aft
