@@ -192,6 +192,34 @@ phugoid's place (`crates/volar-cli/tests/modes_same_name.rs`). A sweep's
 `dutch_roll.*` columns stay on that one (`volar_dyn::approx::nearest_first`, T3796,
 [sweep.md](sweep.md#mode-columns)).
 
+### A turn too steep for the phugoid
+
+The seven run cases of bd are one glider at one lift coefficient in turns of 0
+to 60 degrees of bank. The steeper the turn past 10 degrees, the less its phugoid
+is damped, and at 50 degrees it grows (T3835). The last four columns are what the
+mass or an inertia alone has to be multiplied by for a mode to cross neutral, the
+nearest one below 1 and the nearest one above it up to 3 (`volar modes bd.avl
+--case all --table --margins=1,0`, then `=1,3`); it is the phugoid but for one:
+
+| Bank, deg | Phugoid, 1/s | Damping ratio | Mass | `Ixx` | `Iyy` | `Izz` |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | -0.1221 | 0.1100 | 2.406 | | | |
+| 10 | -0.1511 | 0.1231 | | | | |
+| 20 | -0.1815 | 0.1194 | | | | |
+| 30 | -0.1577 | 0.0844 | 2.774 | | | |
+| 40 | -0.0819 | 0.0374 | 0.034 | | 2.668 | 2.812 (Dutch roll) |
+| 50 | 0.0011 | -0.0005 | 0.813, 1.040 | 1.083 | 0.977 | 0.285, 1.078 |
+| 60 | 0.0544 | -0.0198 | 0.379, 1.615 | | | |
+
+At 50 degrees the margins are short for almost everything, 36 of the 40
+derivatives and masses when scaled between 0 and 2, because the mode itself is
+next to neutral there: its amplitude takes 10 minutes to double. That is no
+finding about each of them. The strongest, `Cl_v`, moves the real part by 0.0026
+1/s for 1 % of its value, and a degree of bank moves it by 0.005 to 0.008. The
+damping ratio warns a case earlier: at 40 degrees it is Level 2 of
+[MIL-F-8785C](#flying-qualities-levels), at 50 degrees Level 3 and at 60 worse
+(`crates/volar-cli/tests/modes_margins.rs::a_steep_turn_makes_the_phugoid_grow`).
+
 ### The phugoid in closed form
 
 The textbook's reduced phugoid lets the angle of attack and the pitch rate

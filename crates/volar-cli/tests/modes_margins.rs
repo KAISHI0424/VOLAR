@@ -249,6 +249,89 @@ fn a_mode_crosses_at_each_mass_margin() {
     assert!((scale("bd", 6, 3.0, "mass") - 1.04).abs() < 0.005);
 }
 
+/// T3835: bd's turns of 0 to 60 degrees of bank: docs/dynamics.md's table of the
+/// phugoid and of the masses' nearest margins, and its words about the 50 degrees.
+#[test]
+fn a_steep_turn_makes_the_phugoid_grow() {
+    let of = |range: &str| -> Vec<Value> {
+        let args = ["modes", "bd.avl", "--case", "all", "--json", "-q"];
+        let v: Value =
+            serde_json::from_str(&stdout(&[&args[..], &[range, "--levels", "B,I"]].concat()))
+                .unwrap();
+        v["cases"].as_array().unwrap().clone()
+    };
+    let (down, up) = (of("--margins=1,0"), of("--margins=1,3"));
+    let phugoid = |case: &Value| -> Value {
+        let modes = case["modes"].as_array().unwrap().iter();
+        let mut found = modes.filter(|m| m["name"] == "phugoid" && m["im"].as_f64().unwrap() > 0.0);
+        let one = found.next().unwrap().clone();
+        assert!(found.next().is_none());
+        one
+    };
+    let margin = |case: &Value, key: &str| -> Option<(f64, String)> {
+        let rows = case["margins"].as_array().unwrap().iter();
+        let row = rows.into_iter().find(|r| r["derivative"] == key).unwrap();
+        let mode = row["mode"].as_str()?.to_string();
+        Some((row["scale"].as_f64().unwrap(), mode))
+    };
+    let mut table = String::new();
+    let mut growth = Vec::new();
+    for (k, (d, u)) in down.iter().zip(&up).enumerate() {
+        let m = phugoid(u);
+        let re = m["re"].as_f64().unwrap();
+        growth.push(re);
+        let ratio = m["damping_ratio"].as_f64().unwrap();
+        table += &format!("| {} | {re:.4} | {ratio:.4} |", 10 * k);
+        for key in ["mass", "Ixx", "Iyy", "Izz"] {
+            let near: Vec<String> = [margin(d, key), margin(u, key)]
+                .into_iter()
+                .flatten()
+                .map(|(scale, mode)| match mode.as_str() {
+                    "phugoid" => format!("{scale:.3}"),
+                    "dutch_roll" => format!("{scale:.3} (Dutch roll)"),
+                    _ => panic!("{key} {mode}"),
+                })
+                .collect();
+            table += &if near.is_empty() {
+                " |".into()
+            } else {
+                format!(" {} |", near.join(", "))
+            };
+        }
+        table += "\n";
+    }
+    let page = volar_testdata::doc_text("docs/dynamics.md");
+    assert!(page.contains(&format!("---:|\n{table}\n")), "\n{table}");
+    // The page's words about 50 degrees.
+    let at = |case: usize, key: &str| phugoid(&up[case])[key].clone();
+    let levels: Vec<Value> = (0..7).map(|k| at(k, "level")).collect();
+    assert_eq!(
+        levels,
+        ["one", "one", "one", "one", "two", "three", "worse"]
+    );
+    assert!((at(5, "time_to_double").as_f64().unwrap() / 60.0 - 10.0).abs() < 0.5);
+    let keys: Vec<&str> = (up[5]["margins"].as_array().unwrap().iter())
+        .map(|r| r["derivative"].as_str().unwrap())
+        .collect();
+    let within = |key: &&&str| {
+        margin(&down[5], key).is_some() || margin(&up[5], key).is_some_and(|(s, _)| s <= 2.0)
+    };
+    assert_eq!((keys.iter().filter(within).count(), keys.len()), (36, 40));
+    let nearest = |key: &&&str| {
+        [&down[5], &up[5]].map(|c| margin(c, key).map_or(f64::MAX, |(s, _)| (s - 1.0).abs()))
+    };
+    let least = |key: &&&str| nearest(key).into_iter().fold(f64::MAX, f64::min);
+    let strongest = keys
+        .iter()
+        .min_by(|a, b| least(a).total_cmp(&least(b)))
+        .unwrap();
+    assert_eq!(*strongest, "Cl_v");
+    let per_percent = growth[5] / least(&strongest) / 100.0;
+    assert!((per_percent - 0.0026).abs() < 5e-5, "{per_percent}");
+    let per_degree = [5, 6].map(|k| (growth[k] - growth[k - 1]) / 10.0);
+    assert!((per_degree[0] - 0.008).abs() < 5e-4 && (per_degree[1] - 0.005).abs() < 5e-4);
+}
+
 #[test]
 fn the_recipes_numbers() {
     let doc = volar_testdata::doc_text("docs/cli-recipes.md");
