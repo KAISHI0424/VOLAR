@@ -96,7 +96,16 @@ fn each_place_has_the_margins_of_volar_modes() {
             ];
             let v: Value = serde_json::from_str(&volar(&d, &args, 0).0).unwrap();
             let margins = v["cases"][0]["margins"].as_array().unwrap();
-            assert_eq!(margins.len(), 36);
+            // The columns are those of the derivatives; the mass and the
+            // inertias follow them in the program's list (T3834).
+            assert_eq!(margins.len(), 40);
+            let (margins, masses) = margins.split_at(36);
+            assert!(
+                masses
+                    .iter()
+                    .all(|m| !MARGIN_DERIVATIVES.contains(&m["derivative"].as_str().unwrap())),
+                "{masses:?}"
+            );
             for (k, m) in margins.iter().enumerate() {
                 let name = format!("margin({})", m["derivative"].as_str().unwrap());
                 assert_eq!(head[first + k], name);
