@@ -150,6 +150,8 @@ export interface Results {
   readonly comparedAll?: string;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
+  /** T3156: the saved file (its URI) these numbers are read from: no run to pin, compare or plot. */
+  readonly savedIn?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
   readonly json?: boolean;
   /** T3298: the run case has no modes only because of another one: a button finds them by itself. */

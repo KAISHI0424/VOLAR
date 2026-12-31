@@ -47,6 +47,7 @@ import {
 } from "./panels/sweep-files";
 import { SavedFiles, affects, companionRenames, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
+import { COMPARE_SAVED_COMMAND, compareSaved } from "./commands/compare-saved";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_MASS_COMMAND, newMassFile } from "./commands/mass";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
@@ -644,6 +645,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   context.subscriptions.push(
+    // T3156: from the Explorer the file and all that are selected.
+    vscode.commands.registerCommand(COMPARE_SAVED_COMMAND, async (file?: vscode.Uri, selected?: vscode.Uri[]) => {
+      if (results === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return false;
+      }
+      return compareSaved(results, file, selected);
+    }),
     vscode.commands.registerCommand(DUPLICATE_COMMAND, async (arg?: unknown) => {
       // T3510: from the Explorer or an editor its file, from the model tree the model shown there.
       const avl = arg instanceof vscode.Uri || arg === undefined ? avlTarget(arg, tree) : tree?.document;

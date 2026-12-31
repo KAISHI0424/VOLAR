@@ -1176,6 +1176,12 @@ The line under each field while it has no note (T1981):
   table, and one whose name changed says which it was. The charts under the
   tables and the Trefftz plane plot draw the other case's curve thin behind
   the run's own, and the 3D view's **Change** button colours by the difference.
+- **VOLAR: Compare Saved Results** (also in the Explorer's menu of a
+  `NAME.volar-solve.json` file) does the same for two answers that **Save
+  JSON** or `volar solve --json` wrote: select both and right-click the one to
+  show. With one selected it asks for the other. Nothing is solved, so it also
+  works for a model that has changed since. Of files with several run cases it
+  compares the two of one number.
 - Two files' surfaces compare by name, and their strips one by one when both
   have as many (a line under the table says so when they don't). A line under
   the Strips table names the surfaces that only the other file has. Saving
@@ -1256,7 +1262,8 @@ hovers and completion from it.
 Where each command is: the command palette, the editor's title bar, the
 VOLAR Model tree's title bar, and the right-click menu of a tree item.
 **Duplicate Model...** is in the Explorer's menu of an `.avl` file too (see
-[Files of a model](#files-of-a-model)).
+[Files of a model](#files-of-a-model)), and **Compare Saved Results** in that
+of a `.volar-solve.json` file.
 
 | Command | Palette | Editor title | Tree title | Tree item menu |
 | --- | --- | --- | --- | --- |
@@ -1265,6 +1272,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: Duplicate Model...** | yes | yes |  | yes |
+| **VOLAR: Compare Saved Results** | yes |  |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Mass File** | yes | yes |  |  |

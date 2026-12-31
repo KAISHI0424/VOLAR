@@ -238,6 +238,11 @@
         "icon": "$(files)"
       },
       {
+        "command": "volar.compareSaved",
+        "title": "VOLAR: Compare Saved Results",
+        "icon": "$(diff)"
+      },
+      {
         "command": "volar.newSweepFile",
         "title": "VOLAR: New Sweep File",
         "icon": "$(new-file)"
@@ -729,6 +734,11 @@
           "command": "volar.duplicateModel",
           "when": "resourceLangId == avl",
           "group": "5_cutcopypaste@9"
+        },
+        {
+          "command": "volar.compareSaved",
+          "when": "resourceFilename =~ /\\.volar-solve\\.json$/",
+          "group": "3_compare@90"
         }
       ],
       "commandPalette": [

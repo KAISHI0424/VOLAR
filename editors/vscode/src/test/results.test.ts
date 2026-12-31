@@ -2097,6 +2097,84 @@ suite("results panel", () => {
     await removeFolder(dir);
   });
 
+  // T3156: the same two run cases, compared as runs and as saved files.
+  test("T3156: two saved results give the differences that their runs give", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    const results = (await ext?.activate())?.results;
+    assert.ok(results);
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
+    type Whole = { result: { cases: object[] } };
+    const load = (name: string) => JSON.parse(fs.readFileSync(path.join(runs, name), "utf8")) as RunAnswer & Whole;
+    // The records leave out the surfaces, which a solve always gives.
+    const { surfaces } = load("vanilla-strip-table.json").result.cases[0] as { surfaces: unknown };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-saved-"));
+    const uri = vscode.Uri.file(path.join(dir, "bd.avl")).toString();
+    const file = (n: number) => vscode.Uri.file(path.join(dir, `bd-case-${n}.volar-solve.json`));
+    const answers = ["bd.json", "bd-2.json"].map(load).map((run) => {
+      const cases = run.result.cases.map((c) => ({ ...c, surfaces }));
+      return { ...run, result: { ...run.result, cases } };
+    });
+    for (const n of [2, 1]) {
+      results.show({ uri, case: n, answer: answers[n - 1] });
+      assert.ok(await results.saveJson(file(n)));
+    }
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, answers[1]), true);
+    const shown = () => results.current?.tables.map((t) => [t.title, t.columns, t.rows, t.diffs]);
+    const want = shown();
+    assert.ok(want !== undefined && want.some(([, , , diffs]) => diffs !== undefined));
+    const drawn = () =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timed out waiting for the tables")), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn") {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const compare = (...uris: vscode.Uri[]) =>
+      vscode.commands.executeCommand<boolean>("volar.compareSaved", uris[0], uris);
+    let next = drawn();
+    assert.strictEqual(await compare(file(1), file(2)), true);
+    const page = await next;
+    assert.deepStrictEqual(shown(), want);
+    assert.strictEqual(page.comparedText, "Differences from run case 2 of bd-case-2.volar-solve.json");
+    assert.ok(results.current?.heading.endsWith(" (bd-case-1.volar-solve.json)"), results.current?.heading);
+    // Nothing that needs a run: no Pin, Compare... or Trefftz plane.
+    assert.deepStrictEqual(page.buttons, [
+      "report",
+      "save-report",
+      "export",
+      "clear",
+      "diff-mode",
+      "only-changed",
+      "keys",
+    ]);
+    // A file of another kind says so, and the panel keeps what it shows.
+    fs.writeFileSync(path.join(dir, "x.volar-solve.json"), "{}");
+    const said: string[] = [];
+    const { showErrorMessage } = vscode.window;
+    (vscode.window as { showErrorMessage: unknown }).showErrorMessage = (text: string) => {
+      said.push(text);
+      return Promise.resolve(undefined);
+    };
+    try {
+      assert.strictEqual(await compare(file(1), vscode.Uri.file(path.join(dir, "x.volar-solve.json"))), false);
+    } finally {
+      (vscode.window as { showErrorMessage: unknown }).showErrorMessage = showErrorMessage;
+    }
+    assert.deepStrictEqual(said, ["VOLAR: x.volar-solve.json is not a `volar solve --json` file"]);
+    assert.deepStrictEqual(shown(), want);
+    // Clear leaves the saved result alone, not the run shown before it.
+    next = drawn();
+    assert.strictEqual(results.clearDifferences(), true);
+    await next;
+    assert.strictEqual(results.current?.compared, undefined);
+    assert.ok(results.current?.heading.endsWith(" (bd-case-1.volar-solve.json)"));
+    await removeFolder(dir);
+  });
+
   // T3376: every run case of two versions of an airplane at once.
   test("Compare... on the All cases table", async function () {
     const folder = vscode.workspace.workspaceFolders?.[0];
