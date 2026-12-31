@@ -433,8 +433,9 @@ pub fn name_comma(text: &str, surfaces: &[Surface]) -> Option<usize> {
 
 /// The comma that ends the control's name in `rest`, what follows the first
 /// word of a flap line (T3852): the last one that a name of `controls` ends
-/// at; else the line's last, which its deflections and files don't hold, where
-/// a control with a comma has nearly that name; else the first one.
+/// at, a deflection after it; else the line's last, which its deflections and
+/// files don't hold, where a control with a comma has nearly that name; else
+/// the last one after a name, or the first.
 #[must_use]
 pub fn control_comma(rest: &str, controls: &[&str]) -> Option<usize> {
     let first = rest.find(',')?;
@@ -443,9 +444,18 @@ pub fn control_comma(rest: &str, controls: &[&str]) -> Option<usize> {
         .filter(|c| c.contains(','))
         .collect();
     let near = |k: &usize| !crate::sweep::name_hint(name(*k), &commas).is_empty();
-    (rest.match_indices(',').map(|(k, _)| k))
-        .rfind(|&k| controls.contains(&name(k)))
+    let known = (rest.match_indices(',').map(|(k, _)| k)).rfind(|&k| controls.contains(&name(k)));
+    // T3853: `flap,r` is no `flap`: a deflection would follow that with a `=`.
+    let ended = |&k: &usize| {
+        rest[k + 1..]
+            .split(',')
+            .next()
+            .is_some_and(|t| t.contains('='))
+    };
+    known
+        .filter(ended)
         .or_else(|| rest.rfind(',').filter(near))
+        .or(known)
         .or(Some(first))
 }
 

@@ -228,6 +228,14 @@ fn names_with_a_comma() {
     let got = fixes(line, &dir, &control, (0, 0));
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(made(line, &got[0]), "flap ele,vator, 0 = a.csv; 10 = a.csv");
+    // T3853: a name that another control's starts.
+    let text = sample("test.avl").replace("elevator", "rudder,l");
+    let control = parse_avl(&text).unwrap();
+    assert!(control.control_names().contains(&"rudder"));
+    let line = "flap rudder,r, 0 = a.csv";
+    let got = fixes(line, &dir, &control, (0, 0));
+    assert_eq!(got.len(), 1);
+    assert_eq!(made(line, &got[0]), "flap rudder,l, 0 = a.csv");
     let model = sample("test.avl").replacen("Wing \n", "Wing,1\n", 1);
     let got = side_definition(
         "Wing,1, 2, a.csv\n",

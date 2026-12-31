@@ -219,6 +219,7 @@ fn a_control_name_with_commas() {
         }
         file
     };
+    let other = file(&["flap", "a", "a,b"]);
     let dir = folder("comma-controls");
     for name in ["a.csv", "b.csv"] {
         std::fs::write(
@@ -244,6 +245,15 @@ fn a_control_name_with_commas() {
         refused("flap flpa,l, 0 = a.csv; 10 = b.csv", &model),
         "line 1: no control is named flpa,l; did you mean `flap,l`?"
     );
+    // T3853: also where the part before the comma is a control.
+    for (wrong, meant) in [("flap,r", "flap,l"), ("a,b,d", "a,b,c")] {
+        let line = format!("flap {wrong}, 0 = a.csv; 10 = b.csv");
+        let want = format!("line 1: no control is named {wrong}; did you mean `{meant}`?");
+        assert_eq!(refused(&line, &model), want);
+    }
+    // Without a control like it, the line's shape is what is wrong.
+    let line = "flap flap,r, 0 = a.csv";
+    assert_eq!(refused(line, &other), refused("flap flap", &other));
     // A comma for a semicolon says the same with and without such names.
     let line = "flap flap, 0 = a.csv, 10 = b.csv";
     assert_eq!(refused(line, &model), refused(line, &file(&["flap"])));
