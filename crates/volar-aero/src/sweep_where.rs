@@ -78,6 +78,21 @@ impl std::str::FromStr for Condition {
     }
 }
 
+/// The finite `v` to six digits, half of the last one away from zero: the page
+/// shows 100000.5 as 100001, and Rust's own format takes the even digit.
+fn six_digits(v: f64) -> String {
+    // A half has at most 17 digits, so 40 tell it from its neighbours.
+    let exact = format!("{:.40e}", v.abs());
+    let half = exact[7..].starts_with('5') && exact[8..41].bytes().all(|d| d == b'0');
+    // The next number away from zero is above the half.
+    let v = if half {
+        f64::from_bits(v.to_bits() + 1)
+    } else {
+        v
+    };
+    format!("{v:.5e}")
+}
+
 impl Condition {
     /// Whether `v` fits; NaN never does.
     #[must_use]
@@ -86,8 +101,7 @@ impl Condition {
             Compare::Below => v < self.value,
             Compare::AtMost => v <= self.value,
             Compare::Equal => {
-                v == self.value
-                    || v.is_finite() && format!("{v:.5e}") == format!("{:.5e}", self.value)
+                v == self.value || v.is_finite() && six_digits(v) == six_digits(self.value)
             }
             Compare::AtLeast => v >= self.value,
             Compare::Above => v > self.value,

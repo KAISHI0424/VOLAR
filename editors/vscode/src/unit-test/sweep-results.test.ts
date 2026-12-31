@@ -895,6 +895,37 @@ test("T3542: the differences as the program's CSV", async () => {
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });
 
+// T3867: the rows of crates/volar-aero/tests/sweep_where.rs, from the same files.
+test("T3867: infinite cells are filtered, sorted and plotted as the program reads them", async () => {
+  const r = await results();
+  const read = (name: string) =>
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "sweep-where", name), "utf8");
+  const table = r.readResults(read("cells.csv"));
+  const lines = read("rows.txt").trimEnd().split("\n");
+  assert.strictEqual(lines.length, 15);
+  const numbers = (rows: { row: number }[]) => rows.map((row) => row.row);
+  for (const line of lines) {
+    const [condition, rows] = line.split(": ");
+    const kept = numbers(r.filteredResults(table, condition).table.rows);
+    assert.strictEqual(kept.join(" ") || "none", rows, condition);
+  }
+  // Sorted by `e`: -inf first and inf last of the numbers, then the row with NaN and the failed one.
+  assert.deepStrictEqual(
+    numbers(r.sortedRows(table.rows, { column: 2, down: false })),
+    [3, 8, 10, 9, 7, 1, 6, 2, 4, 5],
+  );
+  assert.deepStrictEqual(numbers(r.sortedRows(table.rows, { column: 2, down: true })), [2, 6, 1, 7, 9, 10, 8, 3, 4, 5]);
+  assert.deepStrictEqual(
+    ["inf", "-inf", "NaN"].map((cell) => r.cellText(cell)),
+    ["inf", "-inf", "NaN"],
+  );
+  // The range and the plot are of the finite ones.
+  assert.strictEqual(r.resultRanges(table)[2]?.text, "-5 to 5");
+  const columns = { parameters: 1, inputs: 1 };
+  const drawn = r.plotLines(table, columns, 1, 2).flatMap((l) => l.points.map((point) => point[2]));
+  assert.deepStrictEqual(drawn, [1, 10, 6, 8, 9, 7]);
+});
+
 // T3683: flap-stall.csv is docs/cli-recipes.md's flap table; `at` as
 // `volar sweep --summary flap-stall.csv --first stall_margin=VALUE --per flap
 // --between --json` tells it.

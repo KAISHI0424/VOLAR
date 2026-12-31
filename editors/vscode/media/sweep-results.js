@@ -49,9 +49,9 @@ export function readResults(text) {
   return { header, rows };
 }
 
-/** A cell's value, or NaN for an empty one or a text. */
+/** A cell's value, or NaN for an empty one or a text; the program writes `inf` and `-inf` (T3866, T3867). */
 function valueOf(cell) {
-  return cell === "" ? NaN : Number(cell);
+  return cell === "" ? NaN : Number(cell.replace(/^(-?)inf$/, "$1Infinity"));
 }
 
 /** A cell as the table shows it: numbers to 6 digits, texts as they are. */
@@ -254,13 +254,10 @@ export function decimal(x) {
   return size !== 0 && (size < 1e-5 || size >= 1e16) ? x.toExponential().replace("+", "") : String(x);
 }
 
-/** T3866: the number of a program's cell that isn't empty, its infinities too. */
-const cellNumber = (cell) => Number(cell.replace(/^(-?)inf$/, "$1Infinity"));
-
 /** T3542: a table of {@link comparedTable} as the CSV that `volar compare --output` writes. */
 export const differencesCsv = ({ header, rows }) => {
   const last = header.length - 1;
-  const cell = (c, k) => (k === last || c === "" ? c : decimal(cellNumber(c)));
+  const cell = (c, k) => (k === last || c === "" ? c : decimal(valueOf(c)));
   return [header.join(","), ...rows.map((r) => r.cells.map(cell).join(","))].map((l) => `${l}\n`).join("");
 };
 
@@ -317,7 +314,7 @@ export function comparedTable(table, inputs, csv, other) {
     return refuse(`${name} has none of the same outputs`);
   }
   // T3542: as the program writes them: "NaN" where a number is no number, nothing where there is none.
-  const minus = (x, y) => (x === "" || y === "" ? "" : decimal(cellNumber(x) - cellNumber(y)));
+  const minus = (x, y) => (x === "" || y === "" ? "" : decimal(valueOf(x) - valueOf(y)));
   const rows = table.rows.map((r, i) => {
     const s = b.rows[i].cells;
     const theirs = s[b.header.length - 1];

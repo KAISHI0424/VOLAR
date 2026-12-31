@@ -43,6 +43,52 @@ fn the_rows_that_fit_all_conditions() {
     }
 }
 
+/// T3867: infinite, very large and very small numbers, and a half of the sixth
+/// digit; the sweep editor's filter keeps the same rows of the same file
+/// (`editors/vscode/src/unit-test/sweep-results.test.ts`).
+#[test]
+fn the_rows_that_the_sweep_editor_keeps_too() {
+    let read = |name: &str| {
+        let dir = volar_testdata::workspace_root().join("tests/data/sweep-where");
+        std::fs::read_to_string(dir.join(name)).unwrap()
+    };
+    let table = read_sweep_file_csv(&read("cells.csv")).unwrap();
+    let want = read("rows.txt");
+    assert_eq!(want.lines().count(), 15);
+    for line in want.lines() {
+        let (condition, rows) = line.split_once(": ").unwrap();
+        let kept = rows_where(&table, &[condition.parse().unwrap()]);
+        let got = kept.map_or("none".to_string(), |t| {
+            let rows: Vec<String> = t.rows.iter().map(|r| r.number.to_string()).collect();
+            rows.join(" ")
+        });
+        assert_eq!(got, rows, "{condition}");
+    }
+}
+
+/// T3867: "=" at the halves of the sixth digit, which go away from zero as in
+/// the sweep editor, and at their neighbours.
+#[test]
+fn a_half_of_the_sixth_digit_goes_away_from_zero() {
+    for (v, digits, fits) in [
+        (100_000.5, "100001", true),
+        (100_000.5, "100000", false),
+        (-100_000.5, "-100001", true),
+        (100_001.5, "100002", true),
+        (f64::from_bits(100_000.5_f64.to_bits() - 1), "100000", true),
+        (f64::from_bits(100_000.5_f64.to_bits() + 1), "100001", true),
+        (999_999.5, "1e6", true),
+        (0.500_000_5, "0.500001", false), // The nearest double is below the half.
+        (1_000_005.0, "1.00001e6", true),
+        (0.0, "1e-300", false),
+        (f64::MAX, "1.79769e308", true),
+        (5e-324, "4.94066e-324", true),
+    ] {
+        let c: Condition = format!("x = {digits}").parse().unwrap();
+        assert_eq!(c.fits(v), fits, "{v} = {digits}");
+    }
+}
+
 #[test]
 fn what_can_not_be_kept_says_why() {
     let columns = "(Mach, alpha, CL, CD, row)";
