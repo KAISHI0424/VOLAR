@@ -14,6 +14,7 @@
 //!   checked on every section and on random files (proptest).
 
 use proptest::prelude::*;
+use volar_io::run::mass::OtherMass;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{
     RunGetReport, RunTables, RunWarningKind, left_out, not_for_modes, read_run, read_run_bytes,
@@ -639,4 +640,100 @@ fn the_samples_give_all_that_the_modes_need() {
         }
     }
     assert!(seen >= 14, "{seen} samples");
+}
+
+/// T3855: what [`OtherMass`] says of a run file and a mass file.
+fn other(run: &[u8], mass: &str) -> Option<(usize, usize, String)> {
+    let names = RunNames::new(&[]);
+    let mut tables = RunTables::zeroed(0);
+    let report = read_run_bytes(run, &names, &mut tables);
+    let mass = volar_io::mass::parse_mass(mass);
+    OtherMass::of(run, &names, &report, &tables, &mass)
+        .map(|c| (c.line, c.case, c.message("m.mass")))
+}
+
+/// T3855: a run file none of whose cases has the mass file's masses is named,
+/// with the values that differ by more than a thousandth.
+#[test]
+fn a_run_file_with_other_masses_than_the_mass_file() {
+    let mass = "2 0 0 0 0.5 0.25 0.75\n";
+    let case = |k: usize, lines: &str| format!(" Run case  {k}:  a\n velocity = 1\n{lines}");
+    let of = |lines: &str| other(case(1, lines).as_bytes(), mass);
+    let end = "; AVL 3.52 uses the run case's until `MSET 0`";
+    let same = " mass = 2\n Ixx = 0.5\n Iyy = 0.25\n Izz = 0.75\n";
+    assert_eq!(of(same), None);
+    assert_eq!(
+        of(" mass = 2.123456789\n Ixx = 0.5\n Iyy = 0\n Izz = -0.75\n"),
+        Some((
+            1,
+            1,
+            format!(
+                "run case 1 has mass 2.12346, Iyy 0 and Izz -0.75, not m.mass's 2, 0.25 and 0.75{end}"
+            )
+        ))
+    );
+    // On both sides of a thousandth of the larger value.
+    for (x, differs) in [
+        ("2.00199", false),
+        ("2.00201", true),
+        ("1.99801", false),
+        ("1.99799", true),
+    ] {
+        assert_eq!(of(&format!(" mass = {x}\n")).is_some(), differs, "{x}");
+    }
+    // A value without a line is `NotForModes`' matter; the other values that
+    // `MSET` writes are often a case's own.
+    assert_eq!(of(" mass = 2\n X_cg = 7\n density = 3\n Ixy = 5\n"), None);
+    assert_eq!(of(" X_cg = 7\n"), None);
+    // One case with the file's values is enough; else the first that has any,
+    // on its header's line.
+    let two = |a: &str, b: &str| case(1, a) + &case(2, b);
+    let heavy = " mass = 3\n";
+    assert_eq!(other(two(heavy, same).as_bytes(), mass), None);
+    assert_eq!(other(two(same, heavy).as_bytes(), mass), None);
+    let both = two(" Mach = 0\n", heavy);
+    let want = Some((4, 2, format!("run case 2 has mass 3, not m.mass's 2{end}")));
+    assert_eq!(other(both.as_bytes(), mass), want);
+    assert_eq!(other(both.replace('\n', "\r\n").as_bytes(), mass), want);
+    // The mass file's units count, as AVL takes them.
+    let units = format!("Munit = 0.5 kg\n{mass}");
+    let got = other(case(1, " mass = 2\n").as_bytes(), &units).unwrap();
+    assert_eq!(got.2, format!("run case 1 has mass 2, not m.mass's 1{end}"));
+    // No masses, no run case.
+    assert_eq!(other(case(1, heavy).as_bytes(), "Munit = 1 kg\n"), None);
+    assert_eq!(other(case(1, " mass = x\n").as_bytes(), mass), None);
+}
+
+/// T3855: of AVL's samples the three `supra` ones were saved before their
+/// mass file had its last change (8 percent of the mass).
+#[test]
+fn the_samples_with_other_masses() {
+    let runs = workspace_root().join(format!("reference/avl-{AVL_VERSION}/runs"));
+    let mut found = std::collections::BTreeMap::new();
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let mass = entry.unwrap().path();
+        let run = mass.with_extension("run");
+        if mass.extension().is_none_or(|e| e != "mass") || !run.exists() {
+            continue;
+        }
+        seen += 1;
+        let text = String::from_utf8_lossy(&std::fs::read(&mass).unwrap()).into_owned();
+        if let Some(c) = other(&std::fs::read(&run).unwrap(), &text) {
+            let name = mass.file_stem().unwrap().to_string_lossy().into_owned();
+            found.insert(name, (c.1, c.2));
+        }
+    }
+    assert!(seen >= 9, "{seen}");
+    let names: Vec<&String> = found.keys().collect();
+    assert_eq!(names, ["supra", "supra0", "suprad"]);
+    for (case, message) in found.values() {
+        assert_eq!(*case, 1);
+        assert_eq!(
+            message,
+            "run case 1 has mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz 0.566328, not \
+             m.mass's 1.35785, 0.485764, 0.10082 and 0.582879; AVL 3.52 uses the run case's until \
+             `MSET 0`"
+        );
+    }
 }

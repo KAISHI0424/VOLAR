@@ -194,6 +194,22 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
             assert!(message.contains(name) && message.contains(&value.to_string()));
         }
     }
+    // T3855: only there when no case has the .mass file's masses.
+    let other = run.get("other_mass").map(|c| {
+        let message = c["message"].as_str().unwrap();
+        let (of_run, of_file) = message.split_once(", not ").unwrap();
+        let [mine, theirs] = ["parameters", "mass_file"].map(|k| c[k].as_object().unwrap());
+        assert!(!mine.is_empty() && mine.keys().eq(theirs.keys()));
+        for (name, value) in mine {
+            let value = value.as_f64().unwrap();
+            assert!(of_run.contains(&format!("{name} {value}")), "{message}");
+            // The message has six digits.
+            let six = format!("{:.5e}", theirs[name].as_f64().unwrap());
+            let six: f64 = six.parse().unwrap();
+            assert!(of_file.contains(&six.to_string()), "{message}: {six}");
+        }
+        line(c, "note")
+    });
     // T3842: only there when a case lacks something.
     if let Some(cases) = run.get("not_for_modes") {
         assert!(!cases.as_array().unwrap().is_empty());
@@ -216,7 +232,7 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
             );
         }
     }
-    out
+    out + &other.unwrap_or_default()
 }
 
 fn avl_with_run(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -271,7 +287,24 @@ fn run_lines_equal_runcases_report() {
                 )
             })
             .collect();
-        assert_eq!(notes, left_out, "{}", avl.display());
+        // T3855: the samples saved before their mass file's last change, and
+        // the cases of tests/data/mset, whose run file is another model's.
+        let vanilla = "mass 100, Ixx 400, Iyy 200 and Izz 600";
+        let supra = "mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz 0.566328";
+        let other = match stem {
+            "supra" | "supra0" | "suprad" => (supra, "1.35785, 0.485764, 0.10082 and 0.582879"),
+            "m01_units" => (vanilla, "0.0095, 0.0000465364, 0.000422266 and 0.000432979"),
+            "m05_repeated_units" => (vanilla, "9.5, 7.21221, 61.503 and 63.2315"),
+            _ => ("", ""),
+        };
+        let other = match other {
+            (_, "") => String::new(),
+            (mine, theirs) => format!(
+                "{run}:3: note: run case 1 has {mine}, not {stem}.mass's {theirs}; AVL 3.52 uses the \
+                 run case's until `MSET 0`\n"
+            ),
+        };
+        assert_eq!(notes, left_out + &other, "{}", avl.display());
         // T3566: the files whose cases (at these header lines) lack a
         // constraint; test data for the reader alone, no samples.
         let untrimmed: &[usize] = match stem {

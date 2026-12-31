@@ -2665,6 +2665,11 @@ fn differing_units_are_listed() {
         run_diagnostics(t, Some(p))
             .into_iter()
             .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+            // Not T3855's, of the supra samples.
+            .filter(|d| {
+                !d.message
+                    .ends_with("; AVL 3.52 uses the run case's until `MSET 0`")
+            })
             .collect()
     };
     for entry in std::fs::read_dir(runs()).unwrap() {
@@ -2945,6 +2950,39 @@ fn what_the_modes_lack_is_marked() {
              too; AVL 3.52 takes 0 there"
         );
     }
+}
+
+/// T3855: a run file whose masses are not the mass file's any more has an
+/// information mark on its first case, in `volar check`'s words.
+#[test]
+fn masses_that_are_not_the_mass_files() {
+    let marks = |name: &str, change: &dyn Fn(String) -> String| {
+        let path = runs().join(format!("{name}.run"));
+        let text = change(read(&path));
+        let all = volar_lsp::run::run_diagnostics(&text, Some(&path));
+        all.into_iter()
+            .filter(|d| d.message.contains(".mass's"))
+            .map(|d| (d.range.start.line, d.severity.unwrap(), d.message))
+            .collect::<Vec<_>>()
+    };
+    let end = "; AVL 3.52 uses the run case's until `MSET 0`";
+    let note = lsp_types::DiagnosticSeverity::INFORMATION;
+    assert_eq!(marks("plane", &|t| t), []);
+    assert_eq!(
+        marks("plane", &|t| t.replace("0.177300", "0.187300")),
+        [(
+            2,
+            note,
+            format!("run case 1 has mass 0.1873, not plane.mass's 0.1773{end}")
+        )]
+    );
+    let supra = marks("supra", &|t| t);
+    assert_eq!(supra.len(), 1);
+    assert!(
+        supra[0]
+            .2
+            .starts_with("run case 1 has mass 1.2502, Ixx 0.474178, ")
+    );
 }
 
 /// The text with the one insertion of `action`, and the action's title.

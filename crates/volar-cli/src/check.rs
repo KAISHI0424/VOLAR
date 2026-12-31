@@ -1274,6 +1274,9 @@ struct RunFile {
     left_out: Vec<volar_io::run::read::LeftOut>,
     /// T3842: the cases with a mass that lack another value of `volar modes`.
     not_for_modes: Vec<volar_io::run::read::NotForModes>,
+    /// T3855: the first case, when none has the mass file's masses, and that
+    /// file's name.
+    other_mass: Option<(volar_io::run::mass::OtherMass, String)>,
 }
 
 /// The warnings of a `.run` file, each with its line, in the order of those
@@ -1320,6 +1323,14 @@ impl RunFile {
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
             not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
+            other_mass: {
+                use volar_io::run::mass::OtherMass;
+                let beside = volar_io::case::companion_path(path, "mass");
+                let mass = volar_io::mass::read_mass_file(&beside).ok();
+                let other = mass.and_then(|m| OtherMass::of(&bytes, &names, &report, &tables, &m));
+                let name = beside.file_name().unwrap_or_default().to_string_lossy();
+                other.map(|o| (o, name.into_owned()))
+            },
             report,
         })
     }
@@ -1385,6 +1396,9 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
         for c in &run.not_for_modes {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
         }
+        if let Some((c, mass)) = &run.other_mass {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message(mass)));
+        }
     }
     (text, run.crashes())
 }
@@ -1393,7 +1407,8 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
 /// `warnings`, `left_out` (each case's `line`, `case`, `message` and
 /// `parameters`, the `.avl` file's values by name), an `error` when AVL
 /// reads no run case from it, and `not_for_modes` (each case's `line`, `case`,
-/// `message` and `parameters`, the names; T3842) when there is one.
+/// `message` and `parameters`, the names; T3842) when there is one, and
+/// `other_mass` (T3855) when no case has the `.mass` file's masses.
 fn json_run(run: &RunFile) -> serde_json::Value {
     use serde_json::json;
     let line = |line: usize, message: String| json!({"line": line, "message": message});
@@ -1433,6 +1448,22 @@ fn json_run(run: &RunFile) -> serde_json::Value {
             })
         });
         v["not_for_modes"] = cases.collect::<Vec<_>>().into();
+    }
+    if let Some((c, mass)) = &run.other_mass {
+        let values = |pick: fn(&(_, f64, f64)) -> f64| {
+            let of = c.parameters.iter().map(|p| {
+                let name = String::from_utf8_lossy(&p.0.name()).trim_end().to_string();
+                (name, json!(pick(p)))
+            });
+            of.collect::<serde_json::Map<_, _>>()
+        };
+        v["other_mass"] = json!({
+            "line": c.line,
+            "case": c.case,
+            "message": c.message(mass),
+            "parameters": values(|p| p.1),
+            "mass_file": values(|p| p.2),
+        });
     }
     v
 }

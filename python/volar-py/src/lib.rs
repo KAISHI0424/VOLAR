@@ -4342,7 +4342,8 @@ fn left_out_item(
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, `not_for_modes`, only
 /// when a case with a mass or an inertia lacks another value that `volar
-/// modes` needs, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
+/// modes` needs, `other_mass`, only when no run case has the .mass file's mass
+/// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the

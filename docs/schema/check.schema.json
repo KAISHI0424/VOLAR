@@ -12,6 +12,28 @@
     }
   ],
   "$defs": {
+    "masses": {
+      "type": "object",
+      "properties": {
+        "mass": {
+          "type": "number",
+          "description": "The mass"
+        },
+        "Ixx": {
+          "type": "number",
+          "description": "The roll inertia"
+        },
+        "Iyy": {
+          "type": "number",
+          "description": "The pitch inertia"
+        },
+        "Izz": {
+          "type": "number",
+          "description": "The yaw inertia"
+        }
+      },
+      "additionalProperties": false
+    },
     "airfoil_peak": {
       "type": [
         "object",
@@ -293,6 +315,42 @@
             "error": {
               "$ref": "#/$defs/warning",
               "description": "Only when AVL reads no run case from it: the line and why. AVL then uses its default run case, or stops with a Fortran error (the exit code is then 1)"
+            },
+            "other_mass": {
+              "type": "object",
+              "description": "Only when a .mass file is beside the model and no run case has its mass and moments of inertia (T3855), as after an edit of that file: the first case that gives any of them. AVL uses the run case's values until MSET",
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The line of the case's header"
+                },
+                "case": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The run case"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "The text report's note"
+                },
+                "parameters": {
+                  "$ref": "#/$defs/masses",
+                  "description": "The run case's value of each that differs"
+                },
+                "mass_file": {
+                  "$ref": "#/$defs/masses",
+                  "description": "The .mass file's value of the same"
+                }
+              },
+              "required": [
+                "line",
+                "case",
+                "message",
+                "parameters",
+                "mass_file"
+              ],
+              "additionalProperties": false
             },
             "not_for_modes": {
               "type": "array",

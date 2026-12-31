@@ -2641,6 +2641,17 @@ def test_check_reads_the_run_file(tmp_path, monkeypatch):
     }
     cli = subprocess.run([VOLAR, "check", "--json", "bd.avl"], check=True, capture_output=True).stdout
     assert run == json.loads(cli)["run"]
+    # T3855: the mass file has another mass than every run case.
+    path.write_text(text)
+    pathlib.Path("bd.mass").write_text("Munit = 1 kg\n1 0 0 0 9 9 9\n")
+    run = volar.check("bd.avl")["run"]
+    other = run.pop("other_mass")
+    assert run == want and (other["line"], other["case"]) == (header, 1)
+    assert other["parameters"].keys() == {"mass", "Ixx", "Iyy", "Izz"}
+    assert other["mass_file"] == {"mass": 1.0, "Ixx": 9.0, "Iyy": 9.0, "Izz": 9.0}
+    assert other["message"].endswith(
+        "not bd.mass's 1, 9, 9 and 9; AVL 3.52 uses the run case's until `MSET 0`"
+    )
     path.write_text(" Run case  1:  a\n Mach = x\n")
     run = volar.check("bd.avl")["run"]
     assert (run["cases"], run["left_out"], run["error"]["line"]) == (0, [], 2)
@@ -2666,12 +2677,13 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
+        (loaded["properties"]["run"]["properties"]["other_mass"], "_OtherMass"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    some = {"error", "not_for_modes"}
+    some = {"error", "not_for_modes", "other_mass"}
     assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
     assert set(run["properties"]) == set(run["required"]) | some
 

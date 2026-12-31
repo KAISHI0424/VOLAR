@@ -85,7 +85,10 @@ fn snapshots_show_surfaces_bodies_and_warnings() {
     // T628: the .run file beside the .avl.
     assert!(supra.contains(
         "supra.mass: mass 1.35785 kg, C.G. 0.0952429 0 0.0407305 m, 51 items, 0 warnings\n\
-         supra.run: 5 run cases, 0 warnings\n--- stderr\n"
+         supra.run: 5 run cases, 0 warnings\n\
+         supra.run:3: note: run case 1 has mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz \
+         0.566328, not supra.mass's 1.35785, 0.485764, 0.10082 and 0.582879; AVL 3.52 uses the \
+         run case's until `MSET 0`\n--- stderr\n"
     ));
     let sample = s("sample");
     assert!(sample.starts_with("exit 0\n--- stdout\nsample.avl:52: warning: line ignored: END\n"));

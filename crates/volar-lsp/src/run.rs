@@ -3505,6 +3505,19 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
         }),
     );
+    // T3855: that no case has the masses of the .mass file.
+    let beside = volar_io::case::companion_path(path, "mass");
+    if let Ok(mass) = volar_io::mass::read_mass_file(&beside)
+        && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, &mass)
+    {
+        let message = c.message(&beside.file_name().unwrap_or_default().to_string_lossy());
+        out.push(crate::diagnostics::line_diagnostic(
+            text,
+            c.line,
+            S::INFORMATION,
+            &message,
+        ));
+    }
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));
     out

@@ -114,6 +114,12 @@ plane.run:1: note: run case 1 has a mass or an inertia, but no density line, whi
 
 With a `.mass` file beside the model, AVL's `MSET 0` gives every case the mass, inertias, density and gravity of that file, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
 
+A mass file that was edited after the run file was saved changes nothing by itself. When no case of the run file has the mass file's mass and moments of inertia (to 0.1 percent), `volar check` and the editor say so. AVL's own supra sample is one, 8 percent lighter than its mass file:
+
+```text
+supra.run:3: note: run case 1 has mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz 0.566328, not supra.mass's 1.35785, 0.485764, 0.10082 and 0.582879; AVL 3.52 uses the run case's until `MSET 0`
+```
+
 AVL looks each name up as a part of its own names, and takes the first that has it. So a control `flap` that comes after one named `yawflap` can't be set in a run file, and one named `roll` is taken for `Cl roll mom`. A name with `:`, `=` or `->` in it splits its own line. `volar check` names such controls and the lines that AVL reads as another's; give the control another name in the `.avl` file:
 
 ```text
