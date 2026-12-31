@@ -3291,7 +3291,6 @@ pub(crate) fn fill_left_out(
     (file, mass): (&volar_io::avl::AvlFile, &Path),
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
-    use volar_io::run::lines::{RunLine, RunLines};
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, left_out, read_run_bytes};
     use volar_io::run::tables::UnitNames;
@@ -3302,6 +3301,30 @@ pub(crate) fn fill_left_out(
     let case = left_out(&bytes, &names, &report, &file.header)
         .into_iter()
         .find(|c| c.line == line as usize + 1)?;
+    let units = volar_io::mass::read_mass_file(mass)
+        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    Some(add_parameters(
+        text,
+        uri,
+        line,
+        &case.parameters,
+        &units,
+        "the .avl file",
+    ))
+}
+
+/// The quick fix "Add ... from `source`" that writes `parameters` after the
+/// last parameter line of the run case with its header on `line` (or its last
+/// constraint line, a blank line between).
+fn add_parameters(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+    parameters: &[(volar_io::run::tables::Parameter, f64)],
+    units: &volar_io::run::tables::UnitNames,
+    source: &str,
+) -> lsp_types::CodeAction {
+    use volar_io::run::lines::{RunLine, RunLines};
     // The line to write them after.
     let lines = crate::layout::lsp_lines(text);
     let mut state = RunLines::new();
@@ -3317,31 +3340,29 @@ pub(crate) fn fill_left_out(
     }
     let after = parameter.or(constraint).unwrap_or(line as usize);
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let units = volar_io::mass::read_mass_file(mass)
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     let mut new = String::new();
     if parameter.is_none() {
         new.push_str(eol);
     }
-    for (p, value) in &case.parameters {
+    for (p, value) in parameters {
         let name = p.name();
         let l = format!(
             " {}={:>14} {}",
             String::from_utf8_lossy(&name),
             value.to_string(),
-            p.unit(&units),
+            p.unit(units),
         );
         new.push_str(eol);
         new.push_str(l.trim_end());
     }
     let end = lsp_types::Position::new(after as u32, lines[after].encode_utf16().count() as u32);
-    let title = match &case.parameters[..] {
+    let title = match parameters {
         [(p, value)] => format!(
-            "Add {} = {value} from the .avl file",
+            "Add {} = {value} from {source}",
             String::from_utf8_lossy(&p.name()).trim_end()
         ),
         several => format!(
-            "Add {} from the .avl file",
+            "Add {} from {source}",
             volar_io::run::read::listed(
                 several
                     .iter()
@@ -3349,7 +3370,7 @@ pub(crate) fn fill_left_out(
             )
         ),
     };
-    Some(lsp_types::CodeAction {
+    lsp_types::CodeAction {
         title,
         kind: Some(lsp_types::CodeActionKind::QUICKFIX),
         edit: Some(lsp_types::WorkspaceEdit {
@@ -3366,7 +3387,59 @@ pub(crate) fn fill_left_out(
             ..Default::default()
         }),
         ..Default::default()
-    })
+    }
+}
+
+/// T3848: a quick fix on the header of a run case that lacks a value its
+/// modes need (T3842): write those that the `.mass` file beside it has, with
+/// the numbers `MSET` gives a case: the density, the gravity, the mass, the
+/// inertias and, with one of these, its products of inertia that aren't zero.
+/// A speed has no source, and a mass file without masses has none of these.
+pub fn run_fill_from_mass(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::mass::{MassValues, put_mass};
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, not_for_modes, parameters_given, read_run_bytes};
+    use volar_io::run::tables::{Parameter as P, UnitNames};
+    let path = path?;
+    let model = model_beside(path)?;
+    let beside = volar_io::case::companion_path(path, "mass");
+    let mass = volar_io::mass::read_mass_file(&beside).ok()?;
+    mass.properties()?;
+    let controls = model.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &names, &mut tables);
+    let case = not_for_modes(&bytes, &names, &report)
+        .into_iter()
+        .find(|c| c.line == line as usize + 1)?;
+    let given = parameters_given(&bytes, &names, &report, case.case);
+    let given = given.get(case.case - 1)?;
+    put_mass(&mut tables, 1..=1, &MassValues::from_file(Some(&mass)));
+    let value = |p: P| tables.parval[0][p as usize];
+    let inertias = [P::Ixx, P::Iyy, P::Izz];
+    let products = [P::Ixy, P::Iyz, P::Izx]
+        .into_iter()
+        .filter(|_| case.parameters.iter().any(|m| inertias.contains(m)))
+        .filter(|p| !given[p.index() - 1] && value(*p) != 0.0);
+    let parameters: Vec<_> = (case.parameters.iter().copied())
+        .filter(|p| *p != P::Velocity)
+        .chain(products)
+        .map(|p| (p, value(p)))
+        .filter(|(_, v)| v.is_finite())
+        .collect();
+    if parameters.is_empty() {
+        return None;
+    }
+    let source = beside.file_name()?.to_string_lossy();
+    let units = UnitNames::from_mass(&mass);
+    let action = add_parameters(text, uri, line, &parameters, &units, &source);
+    Some(action)
 }
 
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check

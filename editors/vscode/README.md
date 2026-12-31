@@ -199,7 +199,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
   missing lines with those values.
 - A run case with a mass or an inertia that has no line for something else
-  that its modes need, such as the air's density or gravity, gets one too.
+  that its modes need, such as the air's density or gravity, gets one too. Its
+  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's

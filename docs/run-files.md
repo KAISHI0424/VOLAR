@@ -112,6 +112,8 @@ A case that gives a mass or an inertia is meant for `volar modes`, so `volar che
 plane.run:1: note: run case 1 has a mass or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there
 ```
 
+With a `.mass` file beside the model, AVL's `MSET 0` gives every case the mass, inertias, density and gravity of that file, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
+
 AVL looks each name up as a part of its own names, and takes the first that has it. So a control `flap` that comes after one named `yawflap` can't be set in a run file, and one named `roll` is taken for `Cl roll mom`. A name with `:`, `=` or `->` in it splits its own line. `volar check` names such controls and the lines that AVL reads as another's; give the control another name in the `.avl` file:
 
 ```text

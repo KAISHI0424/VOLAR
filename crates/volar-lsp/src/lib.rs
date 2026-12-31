@@ -871,6 +871,13 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T3848: and what its modes need of the .mass file's.
+                    .chain(run::run_fill_from_mass(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T3320: and what a case leaves out of the .avl file's.
                     .chain(run::run_fill_left_out(
                         doc.text(),
