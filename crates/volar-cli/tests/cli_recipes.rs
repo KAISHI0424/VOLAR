@@ -105,6 +105,164 @@ fn beam_loads(dir: &Path) {
     assert!((20..41).contains(&couples), "{couples}");
 }
 
+/// T3158: what the page says of the options it shows in one place only.
+fn options_shown_once(ran: &Ran, page: &str, dir: &Path) {
+    let out = |line: &str| String::from_utf8(ran[line].stdout.clone()).unwrap();
+    // `NAME = value` in a listing, where it stands last.
+    let value = |text: &str, name: &str| -> f64 {
+        let at = text.rfind(&format!(" {name} ")).expect(name);
+        let rest = text[at..].split_once('=').unwrap().1;
+        rest.split_whitespace().next().unwrap().parse().unwrap()
+    };
+    let slip = out(
+        "volar trim plane.avl --cl 0.5 --beta 5 --cm-zero elevator --roll-zero aileron --yaw-zero rudder",
+    );
+    assert!(page.contains("it takes 3.9 degrees of rudder and 0.3 of aileron"));
+    assert_eq!(format!("{:.1}", value(&slip, "rudder").abs()), "3.9");
+    assert_eq!(format!("{:.1}", value(&slip, "aileron").abs()), "0.3");
+    for moment in ["Cl'tot", "Cmtot", "Cn'tot"] {
+        assert_eq!(value(&slip, moment), 0.0, "{moment}");
+    }
+
+    // The survey at the taken-over state is that at the trimmed run case.
+    let taken =
+        out("volar survey bd.avl --case 2 --state-from bd-turn.json --line 40,0,-5:40,0,5:5");
+    let own = run(dir, "volar survey bd.avl --case 2 --line 40,0,-5:40,0,5:5");
+    let rows = |text: &str| -> Vec<Vec<f64>> {
+        text.lines()
+            .map(|l| l.split_whitespace().map_while(|w| w.parse().ok()).collect())
+            .filter(|r: &Vec<f64>| r.len() > 8)
+            .collect()
+    };
+    let (taken, own) = (rows(&taken), rows(&String::from_utf8(own.stdout).unwrap()));
+    assert_eq!((taken.len(), own.len()), (5, 5));
+    for (a, b) in taken.iter().flatten().zip(own.iter().flatten()) {
+        assert!((a - b).abs() <= 2e-6, "{a} {b}");
+    }
+
+    let traced = out("volar solve bd.avl --trace --bodies");
+    assert!(traced.contains(" iter d(alpha)") && traced.contains(" Body Forces "));
+    let two = out("volar solve b737.avl --listing fn --listing hm");
+    assert!(two.contains(" Surface Forces ") && two.contains(" Control Hinge Moments"));
+    assert!(!two.contains(" Vortex Lattice Output"));
+
+    // The three switches each change what they say they do.
+    let plain = |line: &str, option: &str| {
+        let o = run(dir, &line.replace(option, ""));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    for (line, option, changed) in [
+        (
+            "volar solve bd.avl --alpha 5 --body-velocity",
+            " --body-velocity",
+            "CLtot",
+        ),
+        (
+            "volar solve bd.avl --alpha 5 --beta 5 --trailing-legs",
+            " --trailing-legs",
+            "CYtot",
+        ),
+        (
+            "volar solve testcdcl_surface.avl --alpha 5 --no-profile-drag",
+            " --no-profile-drag",
+            "CDvis",
+        ),
+    ] {
+        let (with, without) = (out(line), plain(line, option));
+        assert_ne!(value(&with, changed), value(&without, changed), "{line}");
+        if changed == "CDvis" {
+            assert_eq!(value(&with, changed), 0.0);
+        }
+    }
+
+    let ballast = std::fs::read_to_string(dir.join("plane-ballast.json")).unwrap();
+    let ballast: serde_json::Value = serde_json::from_str(&ballast).unwrap();
+    for m in ballast["cases"][0]["modes"].as_array().unwrap() {
+        assert!(m["mass_sensitivities"]["mass"]["re"].is_f64(), "{m}");
+    }
+
+    // The rap: up for half a second, down for the next, then over. The
+    // pitch rate turns with it, and no phugoid is left to speak of.
+    let rap = out(
+        "volar response plane.avl --control elevator --step 1 --doublet 0.5 --dt 0.05 --time 3",
+    );
+    let q: Vec<(f64, f64)> = rap
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let x: Vec<f64> = l.split(',').map(|x| x.parse().unwrap()).collect();
+            (x[0], x[3])
+        })
+        .collect();
+    assert_eq!(q.len(), 61);
+    let largest = |from: f64, to: f64| {
+        let within = q.iter().filter(|r| r.0 > from && r.0 <= to);
+        within.fold(0.0f64, |m, r| m.max(r.1.abs()))
+    };
+    assert!(largest(1.5, 3.0) < 0.1 * largest(0.0, 1.0));
+
+    // The phugoid (the slowest pair) at each speed.
+    let phugoid = |line: &str| -> Vec<(f64, f64)> {
+        rows(&out(line))
+            .iter()
+            .map(|r| {
+                let pairs = r[1..].chunks(2).filter(|c| c[1] > 0.0);
+                let slow = pairs.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+                (r[0], slow[0])
+            })
+            .collect()
+    };
+    let held = phugoid("volar locus plane.avl --speed 50:75:6");
+    let level = phugoid("volar locus plane.avl --speed 50:75:6 --level --mass-file plane.mass");
+    assert_eq!((held.len(), level.len()), (6, 6));
+    assert!(page.contains("phugoid grows at 50 and 55 feet per second"));
+    assert!(
+        held.iter().all(|&(v, re)| (re > 0.0) == (v <= 55.0)),
+        "{held:?}"
+    );
+    assert!(level.iter().all(|r| r.1 < 0.0), "{level:?}");
+
+    // The largest value of the column, and AVL's signs beside the table's.
+    let table = |text: &str| -> Vec<std::collections::HashMap<String, String>> {
+        let mut lines = text.lines();
+        let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let row = |l: &str| {
+            let cells = head.iter().zip(l.split(','));
+            cells.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        lines.map(row).collect()
+    };
+    let best = table(&out("volar sweep --summary carpet.csv --best e --greatest"));
+    let carpet = table(&std::fs::read_to_string(dir.join("carpet.csv")).unwrap());
+    let e = |r: &std::collections::HashMap<String, String>| r["e"].parse::<f64>().unwrap();
+    assert_eq!(best.len(), 1);
+    assert_eq!(e(&best[0]), carpet.iter().map(e).fold(f64::MIN, f64::max));
+    let slip = table(&std::fs::read_to_string(dir.join("sideslip.csv")).unwrap());
+    assert_eq!(slip.len(), 3);
+    for r in &slip {
+        for (own, avl) in [("Cl", "Cl_std"), ("Cn", "Cn_std")] {
+            let x = |k: &str| r[k].parse::<f64>().unwrap();
+            assert_eq!(x(own), -x(avl));
+        }
+    }
+
+    let peak = ran
+        .iter()
+        .find(|(l, _)| l.contains(" --refine "))
+        .unwrap()
+        .1;
+    let said = String::from_utf8_lossy(&peak.stderr);
+    assert!(page.contains("CL of 1.23202 at 11.85 degrees, not 1.23185 at 12:"));
+    assert!(
+        said.contains("the largest CL is 1.23202 at 11.8500 deg"),
+        "{said}"
+    );
+    assert!(
+        said.contains("largest CL 1.23185 at alpha 12.0000 deg"),
+        "{said}"
+    );
+}
+
 /// T3217: the build job's workflow. Its check passes on two good models and
 /// fails once either is broken, with the other's report still whole.
 fn build_job(page: &str, dir: &Path) {
@@ -196,7 +354,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 189);
+    assert_eq!(list.len(), 206);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -404,6 +562,7 @@ fn every_recipe_runs() {
     }
     assert_eq!(shown, 6);
     assert_eq!(quiet, 10);
+    options_shown_once(&ran, &page, &dir);
     assert_eq!(checked, 1);
     // T2591: every point of the trimmed polar flies at its CL, with the
     // elevator that balances it there.

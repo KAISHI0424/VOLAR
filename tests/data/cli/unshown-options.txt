@@ -1,0 +1,23 @@
+# Options that no example of the docs or of --help shows in use (docs/cli.md does not count),
+# by subcommand. This list may only get shorter: crates/volar-cli/tests/shown_options.rs.
+airfoil: force
+bode: body-velocity force kappa karman-tsien lag lag-pairs mass no-profile-drag rate-terms run trailing-legs wave-drag
+compare: force
+derivs: beta body-velocity control force kappa karman-tsien mach mass no-profile-drag roll-zero run state-from trailing-legs velocity wave-drag yaw-zero
+grid: body-velocity cg cl cm-zero force kappa mass no-profile-drag progress roll-zero trailing-legs velocity yaw-zero
+hinge: alpha beta body-velocity cg cl cm-zero control force kappa karman-tsien mach mass no-profile-drag roll-zero run trailing-legs velocity wave-drag yaw-zero
+loads: beta body-velocity cg cl cm-zero control kappa karman-tsien mach mass no-profile-drag roll-zero run trailing-legs velocity wave-drag yaw-zero
+locus: body-velocity force kappa karman-tsien lag lag-pairs no-profile-drag rate-terms run trailing-legs wave-drag
+mass: avl
+modes: body-velocity cl cm-zero force kappa karman-tsien mass no-profile-drag roll-zero run trailing-legs wave-drag yaw-zero
+polars: force kappa karman-tsien mass timing
+pressures: beta body-velocity cg control force mach mass no-profile-drag roll-zero run trailing-legs velocity yaw-zero
+replay: progress
+response: body-velocity case force kappa karman-tsien lag lag-pairs mass no-profile-drag rate-terms run trailing-legs wave-drag
+run: body-velocity force kappa karman-tsien no-profile-drag trailing-legs wave-drag
+shear: alpha at beta body-velocity cg cl cm-zero control force kappa karman-tsien mach mass no-profile-drag roll-zero run trailing-legs velocity wave-drag yaw-zero
+solve: force mass
+stall: beta force kappa karman-tsien mach mass run
+survey: beta body-velocity cg cl cm-zero control force mach mass no-profile-drag roll-zero run trailing-legs velocity yaw-zero
+sweep: fast force progress tol
+trim: alpha body-velocity cg elements force kappa mass no-profile-drag run trailing-legs
