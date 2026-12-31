@@ -5169,7 +5169,22 @@ impl BareFlaps {
 /// refused.
 #[must_use]
 pub fn bare_flaps(path: &std::path::Path) -> Option<BareFlaps> {
-    let (sweep, model, mass, run) = checked_sweep_file(path).ok()?;
+    bare_flaps_of(&checked_sweep_file(path).ok()?.0, path)
+}
+
+/// [`bare_flaps`] of the sweep `sweep`, whose text need not be the one that is
+/// saved at `path`, such as an editor's: only the path's folder counts.
+#[must_use]
+pub fn bare_flaps_of(
+    sweep: &volar_io::sweep::SweepFile,
+    path: &std::path::Path,
+) -> Option<BareFlaps> {
+    let model = path.with_file_name(&sweep.model);
+    let named = |name: &Option<String>, ext| match name {
+        Some(name) => path.with_file_name(name),
+        None => volar_io::case::companion_path(&model, ext),
+    };
+    let (mass, run) = (named(&sweep.mass, "mass"), named(&sweep.run, "run"));
     let p = sweep.polars.as_ref().filter(|_| sweep.has_stall_column())?;
     let (case, latin1) = load_model(&model, &mass, &run).ok()?;
     let (file, ir) = (&case.avl, sweep.case.unwrap_or(1));
