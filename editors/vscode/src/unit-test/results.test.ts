@@ -1439,6 +1439,45 @@ test("T3859: 6 significant digits show no round-off, and small numbers that are 
   }
 });
 
+test("T3861: nor do the strips' and shear tables, each quantity measured over all surfaces", () => {
+  const cells = (a: RunAnswer, title: RegExp) =>
+    resultTables(a, 1, "significant")
+      .tables.filter((t) => title.test(t.title))
+      .flatMap((t) => t.rows.flatMap((r) => r.map((x, k) => ({ x: Number(x), column: t.columns[k], title: t.title }))));
+  for (const [name, title, zeros] of [
+    ["b737-critical", /^Strips: Fin$/, "cl"],
+    ["vanilla-strip-table", /^Strips: V-stab$/, "cl"],
+    ["vanilla-strip-table", /^Strips: V-stab$/, "cm c/4"],
+    ["bd-shear", /^Shear and bending: Vertical tail$/, "shear Vz/(q Sref)"],
+  ] as const) {
+    const of = cells(load(name), title);
+    const column = of.filter((c) => c.column === zeros);
+    assert.ok(column.length > 4 && column.every((c) => c.x === 0), `${name} ${zeros}`);
+    for (const c of of) {
+      assert.ok(c.column === "C.P.x/c" || !(Math.abs(c.x) < 1e-12) || c.x === 0, `${name} ${c.column}: ${c.x}`);
+    }
+  }
+  // At a sideslip every digit stays, and a C.P. or an `e` of any size is no measure.
+  type Strips = {
+    result: { cases: { totals?: Record<string, number>; surfaces: { strips: Record<string, number>[] }[] }[] };
+  };
+  const slip = load("vanilla-strip-table") as unknown as Strips;
+  const { surfaces } = slip.result.cases[0];
+  const fin = surfaces[surfaces.length - 1].strips;
+  fin.forEach((s, k) => Object.assign(s, { cl: Number(`${k + 1}e-9`), xcp: 1e15 }));
+  surfaces[0].strips[0].xcp = 0.25;
+  slip.result.cases[0].totals = { CL: 1e-3, e: 1e15 };
+  const after = cells(slip as unknown as RunAnswer, /^Strips: /);
+  const last = after.filter((c) => c.title === "Strips: V-stab" && c.column === "cl").map((c) => c.x);
+  assert.deepStrictEqual(
+    last,
+    fin.map((s) => s.cl),
+  );
+  assert.strictEqual(after.find((c) => c.column === "C.P.x/c")?.x, 0.25);
+  const ft = resultTables(slip as unknown as RunAnswer, 1, "significant").tables.find((t) => /\(FT\)/.test(t.title));
+  assert.strictEqual(ft?.rows.find((r) => r[0] === "CLtot")?.[1], "0.00100000");
+});
+
 test("T3781: the textbook's formulas of the modes, a pair once", () => {
   type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };
   const modesOf = (name: string) =>
