@@ -311,6 +311,37 @@ fn the_curve_is_volar_stall_json() {
     assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
     let words = "The lift coefficient must be a number, not \"much\".";
     assert_eq!(got["error"], words);
+    // T3757: several, one of which no angle has.
+    for (cl, more, args) in [
+        (" 0.9, 1 ,-9", json!({}), &["--at-cl=0.9,1,-9"][..]),
+        (
+            "0.9:1:3",
+            json!({"cmZero": "elevator"}),
+            &["--at-cl=0.9:1:3", "--cm-zero=elevator"],
+        ),
+    ] {
+        let got = lifted(&mut s, cl, more);
+        let want = m.cli(&[&[alphas], args].concat());
+        assert_eq!(named(got["result"].clone()), want.0);
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+        let carried: Vec<bool> = (want.0["at_CL"].as_array().unwrap().iter())
+            .map(|at| at["alpha"].is_number())
+            .collect();
+        assert_eq!(carried, [true, true, !cl.contains("-9")]);
+    }
+    for (cl, words) in [
+        (
+            "0.9, much",
+            "\"much\" is neither a finite number nor a range",
+        ),
+        ("0.9,", "\"\" is neither a finite number nor a range"),
+        (",", "\"\" is neither a finite number nor a range"),
+    ] {
+        let got = lifted(&mut s, cl, json!({}));
+        assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+        let said = got["error"].as_str().unwrap();
+        assert!(said.contains(words), "{cl}: {said}");
+    }
 
     // T3466: the polars carried on, alone and with the elevator holding the
     // moment; the note on what is made up is in `error`.
@@ -532,6 +563,12 @@ fn the_plots_input_is_what_volar_gives() {
             .0,
     );
     kept(got, "test", "stall-held-lift.json", 5);
+    // T3757: three lifts, one of which no angle has.
+    let lifts = "--at-cl=0.9,1.2,9";
+    let got = rounded(m.cli(&["--alpha", "0:20:5", lifts]).0);
+    kept(got, "test", "stall-lifts.json", 5);
+    let got = rounded(m.cli(&["--alpha", "0:20:5", lifts, "--cm-zero=elevator"]).0);
+    kept(got, "test", "stall-held-lifts.json", 5);
     // T3451: the same angles with the elevator holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--cm-zero=elevator"]).0);
     kept(got, "test", "stall-held.json", 5);

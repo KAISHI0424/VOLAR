@@ -621,7 +621,9 @@ lift within them has a dot too, there and in the plot of the deflections.
 `volar stall --at-cl` does: a full dot at that angle, before the stall, with thin
 lines to it from both axes and its profile drag and moment beside it. The curve
 with the elevator holding the moment gets its own. Where no angle solved carries
-the lift, the words above the plot say why.
+the lift, the words above the plot say why. Several, such as `0.4, 0.6, 0.8` for
+several speeds, get a dot each and one label with their angles; the drag and the
+moment of each stand above the plot.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 

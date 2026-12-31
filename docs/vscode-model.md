@@ -586,7 +586,7 @@ on past their last angles (T3466), `"refine": true` for `--refine`, the
 largest lift between the angles (T3489), and `"control": "NAME=LIST"` for
 `--control`, whose result has a curve per deflection where the list has several
 (T3058), and `"atCl": TEXT` for `--at-cl`, the angle that carries a lift
-(T3751). Without a
+(T3751), or a list of them, with spaces allowed around its commas (T3757). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
