@@ -113,7 +113,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - Where a model and its run case file are not in the same encoding, AVL does
   not know the accented names of the one in the other. The mark on the first
   such line has a quick fix that saves the Latin-1 file as UTF-8, with the same
-  letters; its editor must have no changes.
+  letters; its editor must have no changes. A name with a `�` gets **Reopen as
+  Latin-1** as its quick fix.
 
 **Mass files:**
 

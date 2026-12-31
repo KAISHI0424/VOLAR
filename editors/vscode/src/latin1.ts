@@ -12,6 +12,9 @@ export const UTF8 = "utf8";
 /** The note's button. */
 export const REOPEN = "Reopen as Latin-1";
 
+/** T3849: the command of volar-lsp's quick fix on a name with lost letters; its argument is the file's URI. */
+export const REOPEN_COMMAND = "volar.reopenAsLatin1";
+
 /** What VS Code shows for bytes it can't read. */
 const UNREAD = "\uFFFD";
 

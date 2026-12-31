@@ -3484,6 +3484,11 @@ fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnos
     out
 }
 
+/// T3849: the command that has the editor read a file, its one argument the
+/// URI, as Latin-1, and its title.
+pub const REOPEN_COMMAND: &str = "volar.reopenAsLatin1";
+const REOPEN_TITLE: &str = "Reopen as Latin-1";
+
 /// T3847: the command of [`run_save_as_utf8`]'s action, which the editor
 /// runs: its one argument is the URI of the file to save as UTF-8.
 pub const UTF8_COMMAND: &str = "volar.saveAsUtf8";
@@ -3543,7 +3548,8 @@ pub fn run_save_as_utf8(
 /// distance at most 2, up to 3 of them) of AVL's variables or constraints
 /// and the controls of the `.avl` beside it, padded to the old name's
 /// width so the `->` and `=` stay in their columns. Preferred when only
-/// one is that near.
+/// one is that near. T3849: a name with letters lost, because the editor
+/// shows a Latin-1 file as UTF-8, gets "Reopen as Latin-1" instead.
 pub fn run_name_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -3555,6 +3561,7 @@ pub fn run_name_fixes(
         return Vec::new();
     };
     let marks = run_diagnostics(text, Some(path));
+    let lost = std::fs::read(path).is_ok_and(|disk| volar_io::text::decode(&disk).latin1);
     let controls = run_control_names(&volar_io::case::companion_path(path, "avl"));
     let lines = crate::layout::lsp_lines(text);
     let mut out = Vec::new();
@@ -3585,6 +3592,23 @@ pub fn run_name_fixes(
         let segment = &line[from..to];
         let name = segment.trim();
         if name.is_empty() {
+            continue;
+        }
+        // T3849: letters the editor could not read, not a wrong name. A change
+        // of one would be saved with the others lost.
+        if lost && name.contains('\u{fffd}') {
+            out.push(lsp_types::CodeAction {
+                title: REOPEN_TITLE.to_string(),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![mark.clone()]),
+                is_preferred: Some(true),
+                command: Some(lsp_types::Command {
+                    title: REOPEN_TITLE.to_string(),
+                    command: REOPEN_COMMAND.to_string(),
+                    arguments: Some(vec![serde_json::json!(uri)]),
+                }),
+                ..lsp_types::CodeAction::default()
+            });
             continue;
         }
         let start = from + (segment.len() - segment.trim_start().len());

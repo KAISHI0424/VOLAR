@@ -623,6 +623,83 @@ fn a_model_in_another_encoding_has_no_name_fix() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3849: a Latin-1 run case file that the editor shows as UTF-8 has lost
+/// its accented letters: each marked name with one gets "Reopen as Latin-1"
+/// and no name, and a really wrong name keeps its fix.
+#[test]
+fn a_name_with_a_lost_letter_is_read_again() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-lost-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/accents/latin1");
+    for name in ["plane.avl", "rumpf.dat"] {
+        std::fs::copy(data.join(name), dir.join(name)).unwrap();
+    }
+    let run = dir.join("plane.run");
+    let uri = volar_lsp::diagnostics::path_to_uri(&run).unwrap();
+    let mut bytes = std::fs::read(data.join("plane.run")).unwrap();
+    let at = bytes.windows(7).position(|w| w == b" Ruder ").unwrap();
+    bytes.splice(at..at + 7, *b" Rudder");
+    std::fs::write(&run, &bytes).unwrap();
+    let fixes = |text: &str| -> Vec<(u32, String, Option<lsp_types::Command>)> {
+        volar_lsp::run::run_name_fixes(text, &uri, Some(&run), (0, 10000))
+            .into_iter()
+            .map(|f| {
+                let row = f.diagnostics.as_ref().unwrap()[0].range.start.line;
+                assert_eq!(f.edit.is_some(), f.command.is_none());
+                (row, f.title, f.command)
+            })
+            .collect()
+    };
+    // As the editor shows it, and with Windows' line ends.
+    let shown = String::from_utf8_lossy(&bytes).into_owned();
+    let row = |text: &str, name: &str| {
+        let row = text.lines().position(|l| l.trim_start().starts_with(name));
+        row.unwrap() as u32
+    };
+    for text in [
+        shown.clone(),
+        shown.replace("\r\n", "\n").replace('\n', "\r\n"),
+    ] {
+        let lost: Vec<u32> = (0..)
+            .zip(text.lines())
+            .filter(|(_, l)| l.split("->").next().unwrap().contains('\u{fffd}') && l.contains("->"))
+            .map(|(k, _)| k)
+            .collect();
+        assert!(!lost.is_empty());
+        let got = fixes(&text);
+        let again: Vec<u32> = got
+            .iter()
+            .filter(|(_, title, _)| title == "Reopen as Latin-1")
+            .map(|(row, _, command)| {
+                let c = command.as_ref().unwrap();
+                assert_eq!(c.command, "volar.reopenAsLatin1");
+                assert_eq!(c.arguments, Some(vec![serde_json::json!(uri)]));
+                *row
+            })
+            .collect();
+        assert_eq!(again, lost);
+        let others: Vec<(u32, &str)> = got
+            .iter()
+            .filter(|(_, _, command)| command.is_none())
+            .map(|(row, title, _)| (*row, title.as_str()))
+            .collect();
+        assert_eq!(others, [(row(&text, "Rudder"), "Change to `Ruder`")]);
+    }
+    // Read as Latin-1, only the wrong name is left.
+    let read = volar_lsp::diagnostics::file_text(&bytes);
+    let titles: Vec<String> = fixes(&read).into_iter().map(|f| f.1).collect();
+    assert_eq!(titles, ["Change to `Ruder`"]);
+    // A file in UTF-8 that holds that very character has a wrong name.
+    std::fs::write(&run, &shown).unwrap();
+    let titles: Vec<String> = fixes(&shown).into_iter().map(|f| f.1).collect();
+    assert!(
+        !titles.is_empty() && titles.iter().all(|t| t.starts_with("Change to ")),
+        "{titles:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3847: that mark's quick fix names the Latin-1 file of the two, the run
 /// case file or the model, on the mark's line alone; none where both are in
 /// one encoding.
