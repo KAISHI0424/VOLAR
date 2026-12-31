@@ -777,7 +777,9 @@ either way as the strip furthest past it, at least 0.05.
 **Angle past stall:** with the section polars on, how many degrees each strip's
 angle is past its section's stall angle: red strips are stalled, white is at
 the largest lift and blue below it, grey has no polar. The `auto` range reaches
-as far either way as the strip furthest past it, at least 2 degrees.
+as far either way as the strip furthest past it, at least 2 degrees. The label
+of the strip under the mouse adds its stall margin, with the sign it has in the
+results panel, and says when its polar is made up at that angle.
 
 **Delta Cp:**
 
