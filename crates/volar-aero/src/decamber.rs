@@ -2198,6 +2198,34 @@ pub fn state_derivative(
     derivative(prepared, mesh, camber, state, variable, &still)
 }
 
+/// How much more lift the polar of `above` gives than that of `below`, two
+/// sections that are almost the same, at a strip's lattice lift `cl` and
+/// decambering `delta`. The rows and angles of the two are subtracted, not the
+/// two lifts, so that the round-off goes with the difference, not with the
+/// lift; `None` where the strip's angles lie between other rows of the two.
+fn lift_between(below: &StripSection, above: &StripSection, cl: f64, delta: f64) -> Option<f64> {
+    let row = |s: &StripSection| {
+        let at = s.curve.effective_alpha(cl, delta).to_degrees();
+        let k = s.turned.alpha.partition_point(|&a| a < at);
+        (at, k)
+    };
+    let ((at, k), (_, other)) = (row(below), row(above));
+    let (b, a) = (&below.turned, &above.turned);
+    if k != other || k == 0 || k >= b.alpha.len().min(a.alpha.len()) {
+        return None;
+    }
+    let turn = (cl / above.curve.slope - cl / below.curve.slope)
+        + (above.curve.zero_lift - below.curve.zero_lift);
+    let between = |v: &[f64]| v[k] - v[k - 1];
+    let (wide, wider) = (between(&b.alpha), between(&a.alpha));
+    // The angle's place between the two rows, 0 to 1, and how much further it is.
+    let place = (at - b.alpha[k - 1]) / wide;
+    let moved = turn.to_degrees() - (a.alpha[k - 1] - b.alpha[k - 1]);
+    let further = (moved - place * (wider - wide)) / wider;
+    let steeper = (a.cl[k] - b.cl[k]) - (a.cl[k - 1] - b.cl[k - 1]);
+    Some((a.cl[k - 1] - b.cl[k - 1]) + place * steeper + further * between(&a.cl))
+}
+
 /// [`state_derivative`] with respect to control `control` (from 0) where its
 /// deflection also changes the strips' polars (T3019, a side file's flap
 /// tables): `around` holds the strips' sections at a control value a little
@@ -2223,9 +2251,17 @@ pub fn flapped_derivative(
     control: usize,
     (below, above, apart): (&[Option<StripSection>], &[Option<StripSection>], f64),
 ) -> Result<StateDerivative, DecamberError> {
-    let left = |sections| residuals(&solution.cl, &solution.delta, sections);
+    let (cl, delta) = (&solution.cl, &solution.delta);
+    let left = |sections| residuals(cl, delta, sections);
     let lift = left(below)?.into_iter().zip(left(above)?);
-    let lift: Vec<f64> = lift.map(|(b, a)| (b - a) / apart).collect();
+    let lift: Vec<f64> = lift
+        .enumerate()
+        .map(|(i, (b, a))| {
+            let near = below[i].as_ref().zip(above[i].as_ref());
+            let more = near.and_then(|(b, a)| lift_between(b, a, cl[i], delta[i]));
+            more.unwrap_or(b - a) / apart
+        })
+        .collect();
     let state = (point, sections, solution);
     let variable = StateVariable::Control(control);
     derivative(prepared, mesh, camber, state, variable, &lift)
@@ -2582,6 +2618,59 @@ pub fn flapped_sections(
 
 #[cfg(test)]
 mod tests {
+    /// [`super::lift_between`] is the difference of the two sections' lifts
+    /// without its round-off: angles that differ in their last bits, as the
+    /// two halves of a wing have them, get the same slope to 1e-13.
+    #[test]
+    fn the_lift_between_two_flap_deflections() {
+        use super::{FlapTable, StripSection, lift_between, residuals};
+        let polar = |cl: [f64; 5]| volar_io::polar::PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            alpha: vec![-10.0, 0.0, 8.0, 12.0, 20.0],
+            cl: cl.to_vec(),
+            cd: vec![0.01; 5],
+            cm: vec![0.0; 5],
+        };
+        let up = polar([-1.0, 0.0, 0.8, 1.1, 0.7]);
+        let down = polar([-0.4, 0.61, 1.37, 1.52, 1.21]);
+        let table = FlapTable::new(vec![0.0, 10.0], vec![up, down]).unwrap();
+        let section =
+            |flap: f64| StripSection::on_lattice(table.polar_at(flap).unwrap(), 5.8).unwrap();
+        let beside = 1e-6;
+        let (below, above) = (section(4.0 - beside), section(4.0 + beside));
+        let slope =
+            |cl: f64, delta: f64| lift_between(&below, &above, cl, delta).unwrap() / (2.0 * beside);
+        for (cl, delta) in [
+            (-0.5, 0.0),
+            (0.3, 0.01),
+            (0.9, -0.02),
+            (1.2, 0.1),
+            (1.0, -0.15),
+        ] {
+            let got = slope(cl, delta);
+            // The plain difference over a longer way, whose error goes with
+            // its square.
+            let left = |flap: f64| residuals(&[cl], &[delta], &[Some(section(flap))]).unwrap()[0];
+            let plain = |h: f64| (left(4.0 - h) - left(4.0 + h)) / (2.0 * h);
+            let want = (4.0 * plain(1e-3) - plain(2e-3)) / 3.0;
+            assert!((got - want).abs() < 1e-10, "{cl} {delta}: {got} {want}");
+            assert!(got.abs() > 1e-4, "{got}");
+            for bits in 1..8 {
+                let near = f64::from_bits(cl.to_bits() + bits);
+                let off = slope(near, delta) - got;
+                assert!(off.abs() < 1e-13, "{cl} {delta} {bits}: {off:e}");
+            }
+        }
+        // Between other rows of the two: a row's angle lies between them.
+        let at = |s: &StripSection| (s.turned.alpha[2].to_radians() - s.curve.zero_lift) * 5.8;
+        let middle = 0.5 * (at(&below) + at(&above));
+        assert_eq!(lift_between(&below, &above, middle, 0.0), None);
+        // Below the first row and above the last.
+        assert_eq!(lift_between(&below, &above, -9.0, 0.0), None);
+        assert_eq!(lift_between(&below, &above, 9.0, 0.0), None);
+    }
+
     /// T3470: the angles of the messages: short, and never one that lies
     /// inside the range that it is said to be outside of.
     #[test]

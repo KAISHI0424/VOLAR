@@ -1443,9 +1443,9 @@ fn the_dampings_edges() {
     let (_, text, _) = run(&flaps, &[&args[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
     let rolls = v["points"][1]["Cl_d"]["flap"].as_f64().unwrap();
-    assert!(rolls.abs() < 1e-12, "{rolls}");
+    assert!(rolls.abs() < 1e-14, "{rolls}");
     let yaws = v["points"][1]["Cn_d"]["flap"].as_f64().unwrap();
-    assert!(yaws.abs() < 1e-12, "{yaws}");
+    assert!(yaws.abs() < 1e-14, "{yaws}");
     assert!(v["points"][1]["Clp"].as_f64().unwrap() < 0.0);
 
     let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
