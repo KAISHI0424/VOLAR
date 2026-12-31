@@ -2207,6 +2207,7 @@ python3 tools/plot/plot_json.py r.json theta q
 volar locus test-polars.avl --speed 20:40:3 --json -q > l.json
 python3 tools/plot/plot_json.py l.json
 python3 tools/plot/plot_json.py l.json --save locus.png
+python3 tools/plot/plot_json.py l.json --levels short-period,B,I
 ```
 
 `tools/plot/plot_modes_locus.py` puts the eigenvalue files of several
@@ -2219,7 +2220,14 @@ volar modes supra.avl --locus full.csv
 volar modes supra.avl --approximate --locus approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
+python3 tools/plot/plot_modes_locus.py full.csv --levels dutch-roll,B,I
 ```
+
+`--levels` of both scripts shades the plane by the level that MIL-F-8785C gives
+a short period (by its damping) or a Dutch roll there, for a flight-phase
+category (A, B, C) and an aircraft class (I, II-L, II-C, III, IV); a curve that
+crosses a border changes its level there. `volar modes --levels` prints the
+levels themselves.
 
 `volar locus --loop` sweeps the gain of that damper instead of the speed: the
 short period of plane.avl, slower at each row, ends as two real modes, and its

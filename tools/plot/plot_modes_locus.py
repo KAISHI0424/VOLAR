@@ -7,18 +7,23 @@ Not run in CI but for `--points`. Usage (the lines docs/cli-recipes.md shows):
     volar modes supra.avl --approximate --locus approximate.csv
     python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
     python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
+    python3 tools/plot/plot_modes_locus.py full.csv --levels dutch-roll,B,I
 
 Every file's roots go into one plot: one colour per run case and one marker
 per system (`full`, `approximate`, `full+rate-terms`, ...), as the files'
 `system` column names it; a file without that column holds the full system.
 `--save FILE` writes the figure to FILE (any format matplotlib knows by its
 extension) instead of showing it. `--points` prints the points as JSON
-instead of plotting them, which needs no matplotlib.
+instead of plotting them, which needs no matplotlib. `--levels
+MODE,CATEGORY,CLASS` shades the plane by the flying-qualities level of
+MIL-F-8785C that a short period or a Dutch roll there has (hq_limits.py).
 """
 
 import csv
 import json
 import sys
+
+import hq_limits
 
 MARKERS = ["o", "x", "s", "^", "D", "v", "+", "*"]
 
@@ -54,7 +59,7 @@ def series(points):
     return groups
 
 
-def plot(points, save):
+def plot(points, save, levels=None):
     import matplotlib.pyplot as plt
 
     cases = list(dict.fromkeys(p["case"] for p in points))
@@ -80,8 +85,11 @@ def plot(points, save):
     plt.xlabel("real")
     plt.ylabel("imaginary")
     plt.title("eigenvalues")
+    if levels is not None:
+        hq_limits.shade(plt.gca(), levels)
     if points:
-        plt.legend()
+        # The best place is slow to find over the shades.
+        plt.legend(loc="best" if levels is None else "upper left")
     if save is None:
         plt.show()
     else:
@@ -89,7 +97,11 @@ def plot(points, save):
 
 
 def main(argv):
-    argv = list(argv)
+    try:
+        argv, levels = hq_limits.taken(argv)
+    except ValueError as e:
+        print(f"plot_modes_locus.py: {e}", file=sys.stderr)
+        return 2
     save = None
     if "--save" in argv:
         k = argv.index("--save")
@@ -111,7 +123,7 @@ def main(argv):
     if only_points:
         print(json.dumps(points))
     else:
-        plot(points, save)
+        plot(points, save, levels)
     return 0
 
 

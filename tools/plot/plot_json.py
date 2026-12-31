@@ -8,22 +8,31 @@ Not run in CI. Usage (the lines docs/cli-recipes.md shows):
     volar locus test-polars.avl --speed 20:40:3 --json -q > l.json
     python3 tools/plot/plot_json.py l.json
     python3 tools/plot/plot_json.py l.json --save locus.png
+    python3 tools/plot/plot_json.py l.json --levels short-period,B,I
 
 A response file plots the named columns (default: every state) against
 `t`. A locus file (it has a `parameter`) plots each mode's eigenvalues
 (`re1`/`im1`, `re2`/`im2`, ...) in the complex plane; missing values
 (null, the table's `-`) are skipped. `--save FILE` writes the figure to
 FILE (any format matplotlib knows by its extension) instead of showing it.
+`--levels MODE,CATEGORY,CLASS` shades the plane of a locus by the
+flying-qualities level of MIL-F-8785C that a short period or a Dutch roll
+there has (hq_limits.py).
 """
 
 import json
 import sys
 
+import hq_limits
 import matplotlib.pyplot as plt
 
 
 def main(argv):
-    argv = list(argv)
+    try:
+        argv, levels = hq_limits.taken(argv)
+    except ValueError as e:
+        print(f"plot_json.py: {e}", file=sys.stderr)
+        return 2
     save = None
     if "--save" in argv:
         k = argv.index("--save")
@@ -39,6 +48,9 @@ def main(argv):
         v = json.load(f)
     columns = v["columns"]
     series = v["series"]
+    if levels is not None and "parameter" not in v:
+        print("plot_json.py: --levels is for a locus file, not a response", file=sys.stderr)
+        return 2
     if "parameter" in v:
         modes = (len(columns) - 1) // 2
         for k in range(1, modes + 1):
@@ -57,8 +69,11 @@ def main(argv):
             plt.plot(series["t"], series[name], label=name)
         plt.xlabel("t")
         plt.title(f"{v['file']} run case {v['case']}")
-    plt.legend()
     plt.grid(True)
+    if levels is not None:
+        hq_limits.shade(plt.gca(), levels)
+    # The best place is slow to find over the shades.
+    plt.legend(loc="best" if levels is None else "upper left")
     if save:
         plt.savefig(save)
     else:

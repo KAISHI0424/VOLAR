@@ -432,3 +432,117 @@ fn the_plot_script_draws_every_row() {
     assert_eq!(plot_points(&dir, &[]).0, Some(2));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T3100: the levels that the plot scripts shade the plane with are those of
+/// `volar_dyn::hq`, on a grid and a hair to either side of every limit, for
+/// every mode, category and class; another name is refused.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_plot_scripts_levels_are_the_programs() {
+    use volar_dyn::hq::{
+        AircraftClass as K, Category as C, Level, dutch_roll_level, short_period_level,
+    };
+    let script = workspace_root().join("tools/plot/hq_limits.py");
+    let run = |args: &[String]| {
+        let out = std::process::Command::new("python3")
+            .arg(&script)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let near = |limits: &[f64]| -> Vec<f64> {
+        limits
+            .iter()
+            .flat_map(|l| [l * (1.0 - 1e-9), l * (1.0 + 1e-9)])
+            .collect()
+    };
+    let zetas = [
+        near(&[0.02, 0.05, 0.08, 0.15, 0.19, 0.2, 0.25, 0.3, 0.35, 0.7]),
+        vec![-0.5, -1e-9, 1e-9, 0.5, 1.0],
+    ]
+    .concat();
+    let omegas = [near(&[0.4, 1.0]), vec![0.01, 0.6, 3.0, 40.0]].concat();
+    // The least damping times frequency: at each damping ratio of the grid.
+    let products = near(&[0.05, 0.10, 0.15, 0.35]);
+    let mut points = Vec::new();
+    for &z in &zetas {
+        points.extend(omegas.iter().map(|&w| (z, w)));
+        if z > 0.0 {
+            // Not where that is a limit of the frequency itself, which the
+            // root's size meets only to round-off.
+            let apart = |w: &f64| [0.4, 1.0].iter().all(|l| (w / l - 1.0).abs() > 1e-12);
+            let at = products.iter().map(|p| p / z).filter(apart);
+            points.extend(at.map(|w| (z, w)));
+        }
+    }
+    let roots: Vec<(f64, f64)> = points
+        .iter()
+        .map(|&(z, w)| (-z * w, w * (1.0 - z * z).sqrt()))
+        .collect();
+    let args: Vec<String> = roots.iter().map(|(s, w)| format!("{s},{w}")).collect();
+    let mut seen = std::collections::HashSet::new();
+    for (cat, c) in [("A", C::A), ("B", C::B), ("C", C::C)] {
+        for (class, k) in [
+            ("I", K::I),
+            ("II-L", K::IIL),
+            ("IIC", K::IIC),
+            ("III", K::III),
+            ("IV", K::IV),
+        ] {
+            for mode in ["short-period", "dutch-roll"] {
+                let mut all = vec![format!("{mode},{cat},{class}")];
+                all.extend(args.iter().cloned());
+                let (code, out, err) = run(&all);
+                assert_eq!((code, err.as_str()), (Some(0), ""), "{}", all[0]);
+                let got: Vec<&str> = out.lines().collect();
+                assert_eq!(got.len(), points.len());
+                for (&(z, w), got) in points.iter().zip(got) {
+                    let level = match mode {
+                        "short-period" => short_period_level(z, c),
+                        _ => dutch_roll_level(z, w, c, k),
+                    };
+                    let want = match level {
+                        Level::One => "1",
+                        Level::Two => "2",
+                        Level::Three => "3",
+                        Level::Worse => "4",
+                    };
+                    assert_eq!(got, want, "{} zeta {z} omega {w}", all[0]);
+                    seen.insert((mode, want));
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 8, "{seen:?}");
+    for (text, why) in [
+        (
+            "x",
+            "not MODE,CATEGORY,CLASS, such as dutch-roll,A,IV".to_string(),
+        ),
+        (
+            "dutch-roll,D,I",
+            "no category 'D', only A, B, C".to_string(),
+        ),
+        (
+            "dutch-roll,A,II",
+            "no class 'II', only I, II-L, II-C, III, IV".to_string(),
+        ),
+        (
+            "roll,A,I",
+            "no mode 'roll', only short-period, dutch-roll".to_string(),
+        ),
+    ] {
+        let (code, out, err) = run(&[text.to_string()]);
+        assert_eq!((code, out.as_str()), (Some(1), ""));
+        assert_eq!(err, format!("hq_limits.py: --levels {text}: {why}\n"));
+        // The plot scripts refuse it before they read a file.
+        let (code, _, err) = plot_points(&std::env::temp_dir(), &["none.csv", "--levels", text]);
+        assert_eq!(code, Some(2));
+        assert_eq!(
+            err,
+            format!("plot_modes_locus.py: --levels {text}: {why}\n")
+        );
+    }
+}
