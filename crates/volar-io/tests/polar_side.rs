@@ -6,9 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
+use proptest::prelude::*;
 use volar_io::avl::{AvlFile, parse_avl};
 use volar_io::polar_side::{
-    FlapLines, SideFileError, SideLine, SideReader, polar_file_spans, refused_lines,
+    FlapLines, SideFileError, SideLine, SideReader, polar_file_spans, refused_lines, side_words,
 };
 
 const A: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n5e5,0,8,0.9,0.016,-0.05\n";
@@ -234,6 +235,112 @@ fn the_files_that_a_line_names() {
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// [`model`] with the surfaces `names`, of two sections each.
+fn named(names: &[&str]) -> AvlFile {
+    let mut file = model();
+    let surface = file.surfaces[1].clone();
+    file.surfaces = names
+        .iter()
+        .map(|n| {
+            let mut s = surface.clone();
+            s.name = n.to_string();
+            s
+        })
+        .collect();
+    file
+}
+
+/// T3851: a surface's name may hold commas: what a line reads as, the words
+/// and the files it names, and the refusals.
+#[test]
+fn a_surface_name_with_commas() {
+    let dir = folder("comma-names");
+    let file = named(&["Fin", "Fin, large", "Fin, 1", "flap a, b", "A,b;c"]);
+    let read = |line: &str| {
+        let read = SideReader::new(line, &file, &dir, FlapLines::Read).read(1, line);
+        read.map(|l| match l {
+            Some(SideLine::Section {
+                surface, section, ..
+            }) => (file.surfaces[surface].name.clone(), section + 1),
+            other => panic!("{line}: {other:?}"),
+        })
+        .map_err(|e| e.to_string())
+    };
+    for (line, name, section) in [
+        ("Fin, 1, a.csv", "Fin", "1"),
+        ("  Fin, large , 2, a.csv ", "Fin, large", "2"),
+        ("Fin, 1, 2, a.csv", "Fin, 1", "2"),
+        ("flap a, b, 1, a.csv", "flap a, b", "1"),
+        ("A,b;c, 1, a.csv", "A,b;c", "1"),
+    ] {
+        let k: usize = section.parse().unwrap();
+        assert_eq!(read(line), Ok((name.to_string(), k)), "{line}");
+        let words = side_words(line, Some(&file)).unwrap();
+        assert!(!words.flap);
+        assert_eq!(&line[words.name], name);
+        assert_eq!(&line[words.section.unwrap()], section);
+        let files = polar_file_spans(line, Some(&file));
+        assert_eq!(files.len(), 1, "{line}");
+        assert_eq!(&line[files[0].clone()], "a.csv");
+    }
+    let shape = "line 1: expected `surface, section, polar file`";
+    for (line, why) in [
+        ("Fin, large", shape),
+        ("Fin, large, 1", shape),
+        ("Fin, large, 1, a.csv, a.csv", shape),
+        ("Fin, 1, 2, a.csv, a.csv", shape),
+        ("Nose, 1, a.csv, a.csv", shape),
+        (
+            "Fin, 3, a.csv",
+            "line 1: section 3 is not a number from 1 to 2",
+        ),
+        (
+            "Fin, large, 3, a.csv",
+            "line 1: section 3 is not a number from 1 to 2",
+        ),
+        (
+            "Fni, large, 1, a.csv",
+            "line 1: no surface is named Fni, large; did you mean `Fin, large`?",
+        ),
+        ("Nose, 1, a.csv", "line 1: no surface is named Nose"),
+    ] {
+        assert_eq!(read(line), Err(why.to_string()), "{line}");
+    }
+    // Without such names a line with a comma too many reads as before.
+    let plain = named(&["Wing"]);
+    for line in ["Wing, 1, a.csv, b.csv", "Wnig, 1, a.csv, b.csv"] {
+        let read = SideReader::new(line, &plain, &dir, FlapLines::Read).read(1, line);
+        assert_eq!(read.unwrap_err().to_string(), shape, "{line}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+proptest! {
+    /// T3851: whatever the surfaces' names, as long as they differ, a line of
+    /// each section is read as that section's.
+    #[test]
+    fn a_line_of_any_name_finds_its_section(
+        names in prop::collection::btree_set("[Ab1 ,;=]{0,6}[Ab1,;=]|flap( [ab,]{0,4}[ab])?", 1..6)
+    ) {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let plain = names.iter().all(|n| n.trim() == *n);
+        prop_assume!(plain);
+        let dir = folder("any-names");
+        let file = named(&names);
+        for (s, name) in names.iter().enumerate() {
+            for k in 1..=2 {
+                let line = format!("{name}, {k}, a.csv");
+                let read = SideReader::new(&line, &file, &dir, FlapLines::Read).read(1, &line);
+                let want = SideLine::Section { surface: s, section: k - 1, table: 0 };
+                prop_assert_eq!(read, Ok(Some(want)), "{:?} of {:?}", line, names);
+                let words = side_words(&line, Some(&file)).unwrap();
+                prop_assert_eq!(&line[words.name], *name);
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 /// T3069: a refused line leaves its section or control to the lines after

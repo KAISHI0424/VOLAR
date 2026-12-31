@@ -90,6 +90,60 @@ fn picked(text: &str, dir: &Path, model: &AvlFile, label: &str) -> String {
     head + &edit.new_text + &part(&units[end.character as usize..])
 }
 
+/// T3851: surfaces with commas in their names are offered at each part of
+/// theirs, and picked in the place of all of it; then their sections and the
+/// files.
+#[test]
+fn a_surface_name_with_commas() {
+    let dir = folder("commas");
+    let mut file = model("test.avl");
+    file.surfaces[1].name = "Fin, large, left".to_string();
+    file.surfaces[2].name = "Fin".to_string();
+    let avl = &file;
+    let file = Some(avl);
+    let name = "Fin, large, left";
+    for line in [
+        "|",
+        "Fi|",
+        "Fin, la|",
+        "Fin, large, le|",
+        "Fin, large, left|",
+        "Fin, l|arge, left",
+    ] {
+        assert!(
+            labels(line, &dir, file).contains(&name.to_string()),
+            "{line}"
+        );
+        assert_eq!(picked(line, &dir, avl, name), name, "{line}");
+    }
+    // In a whole line only the name goes.
+    let rest = ", 1, a.csv";
+    for line in [
+        "F|in, large, left",
+        "Fin, lar|ge, left",
+        "Fin, large, left|",
+    ] {
+        let line = format!("{line}{rest}");
+        let got = picked(&line, &dir, avl, "Wing");
+        assert_eq!(got, format!("Wing{rest}"), "{line}");
+    }
+    let sections = |line: &str| labels(line, &dir, file);
+    assert_eq!(sections("Fin, large, left, |"), ["1", "2"]);
+    assert_eq!(sections("Fin, |"), ["1", "2"]);
+    assert_eq!(
+        sections("Fin, large, left, 1, a.csv\nFin, large, left, |"),
+        ["2"]
+    );
+    // Those of `Fin` are its own, and its own name still stands alone.
+    assert_eq!(
+        sections("Fin, large, left, 1, a.csv\nFin, 1|, a.csv"),
+        ["1", "2"]
+    );
+    assert_eq!(sections("Fin, large, left, 2, |"), sections("Wing, 2, |"),);
+    assert!(sections("Wing, 2, |").contains(&"a.csv".to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// On every sample, lines built from what is offered are read, each section
 /// of each surface once, and then nothing is left to offer.
 #[test]

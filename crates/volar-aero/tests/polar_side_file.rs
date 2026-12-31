@@ -323,6 +323,18 @@ fn written_side_files_read_back() {
             .to_string(),
         "surface 2: its name cannot be found again in a side file"
     );
+    // T3851: a comma in the name is no hindrance.
+    let mut comma = avl();
+    comma.surfaces[1].name = "Wing, 1".into();
+    let text = write_side_file(polars, &comma, &["t0.csv", "t1.csv"]).unwrap();
+    assert_eq!(
+        text,
+        "Wing, 1, t0.csv\nWing, 3, t1.csv\nWing, 1, 1, t1.csv\nWing, 1, 2, t0.csv\n"
+    );
+    for (t, n) in ["t0.csv", "t1.csv"].iter().enumerate() {
+        std::fs::write(d.join(n), write_polar_csv(&polars.tables[t])).unwrap();
+    }
+    assert_eq!(read_side_file(&text, &comma, &d).unwrap(), *polars);
     // A twin without a polar is fine.
     let mut first_only = polars.clone();
     first_only.sections[1] = vec![None, None];

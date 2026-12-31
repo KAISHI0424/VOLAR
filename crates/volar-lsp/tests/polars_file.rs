@@ -144,7 +144,9 @@ fn the_names() {
             "# Tail, 1, Tail-1.csv",
             "# Tail, 2, flat.csv",
             "# Main wing: a line goes to the first surface of this name: rename it in the .avl file",
-            "# Fin, left: its name has a comma, which parts a line's words here: rename it in the .avl file",
+            // T3851: a name with a comma has its lines too.
+            "# Fin, left, 1, flat.csv",
+            "# Fin, left, 2, flat.csv",
         ]
     );
 }

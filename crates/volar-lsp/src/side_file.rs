@@ -13,12 +13,12 @@ use lsp_types::{
     MarkupContent, MarkupKind, Position, Range, SymbolKind, TextEdit, Uri, WorkspaceEdit,
 };
 use serde_json::{Value, json};
-use volar_io::avl::{Airfoil, AvlFile, parse_avl};
+use volar_io::avl::{Airfoil, AvlFile, Surface, parse_avl};
 use volar_io::case::companion_path;
 use volar_io::polar::PolarSet;
 use volar_io::polar_side::{
     FLAP_KEYWORD, FlapLineProblem, FlapLines, FlapTableProblem, SWEPT_KEYWORD, SideFileError,
-    polar_file_spans, read_table_text, refused_lines, side_words,
+    name_comma, polar_file_spans, read_table_text, refused_lines, side_words,
 };
 
 /// The request of "New Section Polars File".
@@ -55,8 +55,6 @@ fn unnamed(file: &AvlFile, k: usize) -> Option<&'static str> {
     let name = file.surfaces[k].name.as_str();
     if name.is_empty() {
         Some("a surface without a name: give it one in the .avl file")
-    } else if name.contains(',') {
-        Some("its name has a comma, which parts a line's words here: rename it in the .avl file")
     } else if file.surfaces[..k].iter().any(|s| s.name == name) {
         Some("a line goes to the first surface of this name: rename it in the .avl file")
     } else {
@@ -242,8 +240,9 @@ pub fn side_fixes(
                 ..
             } => {
                 let meant = hint.split('`').nth(1)?;
-                // A comma would part the name from itself.
-                if meant.contains(',') {
+                // A comma would end a control's name.
+                let control = matches!(error, SideFileError::Flap { .. });
+                if control && meant.contains(',') {
                     return None;
                 }
                 let name = side_words(raw, model)?.name;
@@ -621,8 +620,19 @@ pub fn side_completion(
             .map(|(_, l)| l.trim())
     };
     // The line of a flap table, unless a surface has the word's name.
-    let first = raw.split(',').next().unwrap_or_default().trim();
-    let named = surfaces.iter().any(|s| s.name == first);
+    let is_name = |t: &str| surfaces.iter().any(|s| s.name == t.trim());
+    let mut name_end = name_comma(raw, surfaces)
+        .filter(|_| !is_name(raw))
+        .unwrap_or(raw.len());
+    let named = is_name(&raw[..name_end]);
+    // T3851: the first words of a name that holds a comma.
+    let typed = before.trim_start();
+    let starts = |s: &Surface| s.name.contains(',') && s.name.starts_with(typed);
+    let more = typed.contains(',') && !(named && before.trim_end().ends_with(','));
+    if more && !(named && cursor <= name_end) && surfaces.iter().any(starts) {
+        name_end = cursor + after.find(',').unwrap_or(after.len());
+    }
+    let first = raw[..name_end].trim();
     let control = |line: &str| -> Option<String> {
         let rest = line.trim_start().strip_prefix(FLAP_KEYWORD)?;
         let name = rest.split(',').next()?;
@@ -630,14 +640,21 @@ pub fn side_completion(
             .then(|| name.trim().to_string())
     };
     let flap = !named && control(before).is_some();
-    let commas = before.matches(',').count();
+    // The commas before the cursor, those of a surface's name left out.
+    let commas = match flap {
+        true => before.matches(',').count(),
+        false => before.get(name_end..).unwrap_or("").matches(',').count(),
+    };
     // What the item takes the place of: from the mark before the cursor.
     let marks: &[char] = if flap { &[',', ';', '='] } else { &[',', ';'] };
     let mut start = before.rfind(marks).map_or(0, |k| k + 1);
     if flap && commas == 0 {
         start = before.len() - before.trim_start().len() + FLAP_KEYWORD.len();
     }
-    let end = cursor + after.find(marks).unwrap_or(after.len());
+    let mut end = cursor + after.find(marks).unwrap_or(after.len());
+    if !flap && commas == 0 {
+        (start, end) = (0, name_end);
+    }
     let field = &raw[start..end];
     let start = (start + field.len() - field.trim_start().len()).min(cursor);
     let end = (start + raw[start..end].trim_end().len()).max(cursor);
@@ -662,8 +679,8 @@ pub fn side_completion(
         let taken: Vec<usize> = others()
             .filter(|l| !l.starts_with('#'))
             .filter_map(|l| {
-                let mut parts = l.split(',').map(str::trim);
-                (parts.next()? == name).then(|| parts.next()?.parse().ok())?
+                let words = side_words(l, model).filter(|w| !w.flap)?;
+                (&l[words.name] == name).then(|| l[words.section?].parse().ok())?
             })
             .collect();
         (1..=count).filter(|k| !taken.contains(k)).collect()
@@ -684,7 +701,7 @@ pub fn side_completion(
                 // The reader takes the first surface of a name.
                 let again = surfaces[..k].iter().any(|o| o.name == s.name);
                 let left = open(&s.name, s.sections.len()).len();
-                if again || left == 0 || s.name.contains(',') || s.name.trim() != s.name {
+                if again || left == 0 || s.name.trim() != s.name {
                     continue;
                 }
                 let of = s.sections.len();
