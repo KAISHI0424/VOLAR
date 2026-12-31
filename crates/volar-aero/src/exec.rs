@@ -1357,6 +1357,18 @@ pub enum SolveError {
     Mach(MachError),
     /// The influence matrix is singular.
     Singular(LuError),
+    /// A strip without area, which makes entries of the influence matrix NaN
+    /// (T3819).
+    NoArea {
+        /// The strip's surface.
+        surface: String,
+        /// The strip's number on it, from 1.
+        strip: usize,
+        /// What it is without: `"chord"` or `"width"`.
+        without: &'static str,
+        /// What the factoring said.
+        error: LuError,
+    },
     /// A strip's drag polar is out of order.
     Polar(PolarOrderError),
     /// The numbers of deflections do not fit the mesh.
@@ -1381,6 +1393,15 @@ impl std::fmt::Display for SolveError {
         match self {
             Self::Mach(e) => write!(f, "{e}"),
             Self::Singular(e) => write!(f, "{e}"),
+            Self::NoArea {
+                surface,
+                strip,
+                without,
+                error,
+            } => write!(
+                f,
+                "strip {strip} of surface `{surface}` has no {without}: {error}"
+            ),
             Self::Polar(e) => write!(f, "{e}"),
             Self::Deflections { controls, designs } => write!(
                 f,
@@ -1396,6 +1417,38 @@ impl std::fmt::Display for SolveError {
 }
 
 impl std::error::Error for SolveError {}
+
+impl SolveError {
+    /// The error of factoring or solving with `mesh`'s influence matrix:
+    /// [`SolveError::NoArea`] when the row that `error` names is one of a strip
+    /// without chord or width, else [`SolveError::Singular`].
+    fn of_matrix(error: LuError, mesh: &Mesh) -> Self {
+        let LuError::NonFinite { row, .. } = error else {
+            return Self::Singular(error);
+        };
+        let of_row = |s: &&volar_geom::mesh::Strip| {
+            (s.first_vortex..s.first_vortex + s.n_vortices).contains(&row)
+        };
+        let Some(strip) = mesh.strips.iter().find(of_row) else {
+            return Self::Singular(error);
+        };
+        let without = if strip.chord == 0.0 {
+            "chord"
+        } else if strip.width > 0.0 {
+            return Self::Singular(error);
+        } else {
+            "width"
+        };
+        let surface = &mesh.surfaces[strip.surface];
+        let vortices = row - surface.first_vortex;
+        Self::NoArea {
+            surface: surface.name.clone(),
+            strip: vortices / strip.n_vortices + 1,
+            without,
+            error,
+        }
+    }
+}
 
 /// What `EXEC` leaves for the `FT` output.
 #[derive(Debug, Clone, PartialEq)]
@@ -2676,18 +2729,18 @@ impl Prepared {
         ) = match factors {
             Factors::New => {
                 let (s, lu) = all_unit_solutions_with_lu(mesh, &aic, r, at_control)
-                    .map_err(SolveError::Singular)?;
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?;
                 (s, std::sync::Arc::new(std::sync::OnceLock::from(lu)))
             }
             Factors::Kept(kept) => {
                 let lu = kept.get().expect("factored");
                 let s = crate::unit::all_unit_solutions_from_lu(mesh, &aic, lu, r, at_control)
-                    .map_err(SolveError::Singular)?;
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?;
                 (s, kept)
             }
             Factors::Bordered(b) => (
                 crate::unit::all_unit_solutions_bordered(mesh, &aic, b, r, at_control)
-                    .map_err(SolveError::Singular)?,
+                    .map_err(|e| SolveError::of_matrix(e, mesh))?,
                 std::sync::Arc::default(),
             ),
         };

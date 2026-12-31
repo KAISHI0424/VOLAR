@@ -315,7 +315,8 @@ fn stations(kind: ShapeKind) -> usize {
 /// body with a `BFILE` shape that comes out with zero volume or a negative
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
-/// [`empty_interval_warnings`]' warning, and each body without a shape
+/// [`empty_interval_warnings`]' warning, each with strips without area
+/// [`no_area_warnings`]', and each body without a shape
 /// [`shapeless_body_warnings`]', and each section whose thickness nodes
 /// take an earlier surface's leftover outline
 /// [`thickness_leftover_warnings`]'. AVL's 500-strip arrays are checked as
@@ -400,6 +401,7 @@ fn load_printing(
     let mut body_warnings = zero_volume_warnings(&file, &shapes, &layout);
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
+    body_warnings.extend(no_area_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(empty_body_warnings(&file));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
@@ -1961,6 +1963,49 @@ pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
                     ),
                 });
             }
+        }
+    }
+    out
+}
+
+/// VOLAR's own notes (T3819; AVL 3.52 loads these files silently) on section
+/// intervals with a strip without area: the sections at both ends have no
+/// chord, or chords of opposite sign that cancel at the strip's middle, or lie
+/// at one place in the y-z plane with strips between them. AVL
+/// divides by the area, and one such strip makes every force of the model NaN
+/// (`tests/data/degenerate-solve`, `nochord` and `zw`); VOLAR's solve refuses
+/// it. A surface that tapers to a point is fine: its last strip has a chord
+/// at its middle. The warning is on the interval's first `SECTION` line.
+pub fn no_area_warnings(file: &AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in file.surfaces.iter().filter(|s| s.n_chord >= 1) {
+        // A surface AVL stops on has been refused before this.
+        let Ok(nodes) = crate::strips::surface_span_nodes(s) else {
+            continue;
+        };
+        for (k, iv) in crate::placement::surface_intervals(s).iter().enumerate() {
+            let strips = crate::strips::interval_strips(iv, &nodes, k);
+            let without = if strips.is_empty() {
+                continue;
+            } else if iv.width == 0.0 {
+                "lie at one place in y and z, so the strips between them have no width"
+            } else if iv.left.chord == 0.0 && iv.right.chord == 0.0 {
+                "have no chord, so the strips between them have none either"
+            } else if strips.iter().any(|t| t.chord == 0.0) {
+                "have chords of opposite sign, so a strip between them has none"
+            } else {
+                continue;
+            };
+            out.push(Warning {
+                line: s.sections[k].line,
+                message: format!(
+                    "surface '{}': sections {} and {} {without}: AVL 3.52 gives NaN for every \
+                     force of the model, and VOLAR can't solve it",
+                    s.name,
+                    k + 1,
+                    k + 2
+                ),
+            });
         }
     }
     out
