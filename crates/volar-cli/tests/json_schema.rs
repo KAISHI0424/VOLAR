@@ -706,25 +706,18 @@ fn unexplained(s: &Value) -> Vec<String> {
     out
 }
 
-/// T3142: so has every field of the answers about a run case or a sweep, and
-/// (T3836) of `volar check`, `mass` and `runcases`. The other files' (`geometry`
-/// and `stl`) are T3837.
+/// T3142, T3836, T3837: so has every field of every file.
 #[test]
 fn the_answers_fields_are_described() {
-    let missing = ["geometry", "stl"];
     let mut seen = 0;
     for f in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
         let name = f.unwrap().file_name().into_string().unwrap();
         let s = schema(&name);
         let out = unexplained(&s);
-        if missing.contains(&name.trim_end_matches(".schema.json")) {
-            assert!(!out.is_empty(), "{name} is complete: take it off the list");
-        } else {
-            assert_eq!(out, Vec::<String>::new(), "{name}");
-            seen += 1;
-        }
+        assert_eq!(out, Vec::<String>::new(), "{name}");
+        seen += 1;
     }
-    assert!(seen >= 27, "{seen}");
+    assert!(seen >= 29, "{seen}");
     // The check finds one that is gone: in an alternative, and in an entry that
     // others point to.
     let mut s = schema("stall.schema.json");
@@ -824,6 +817,120 @@ fn the_files_descriptions_hold() {
         "{parameters:?}"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3837: what the descriptions of `geometry.schema.json` say of images, edges,
+/// slopes, areas and angles, on the mesh of every sample that loads.
+#[test]
+fn the_geometrys_descriptions_hold() {
+    let dir = runs_dir();
+    let (mut images, mut no_wake, mut hinged) = (0, 0, 0);
+    for p in files("avl") {
+        if p.parent() != Some(dir.as_path()) {
+            continue;
+        }
+        let bytes = std::fs::read(&p).unwrap();
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, &dir) else {
+            continue;
+        };
+        let Ok(m) = volar_geom::mesh::Mesh::from_avl(&file, &dir, latin1) else {
+            continue;
+        };
+        let at = p.display();
+        let near = |a: f64, b: f64, what: &str| {
+            assert!(
+                (a - b).abs() <= 1e-12 * (1.0 + b.abs()),
+                "{at} {what}: {a} {b}"
+            );
+        };
+        for (i, s) in m.surfaces.iter().enumerate() {
+            let strips = &m.strips[s.first_strip..s.first_strip + s.n_span];
+            let area: f64 = strips.iter().map(|t| t.width * t.chord).sum();
+            let width: f64 = strips.iter().map(|t| t.width).sum();
+            near(s.area, area, "area");
+            near(s.mean_chord * width, area, "mean chord");
+            assert_eq!(s.reflected, s.name.ends_with("(YDUP)"), "{at} {}", s.name);
+            for t in strips {
+                assert_eq!((t.surface, t.n_vortices), (i, s.n_chord));
+                assert_eq!(t.viscous, t.polar[3] != 0.0);
+                // The leading edge's slope from the left edge to the right one.
+                near(t.tan_le * t.width, t.le_right.x - t.le_left.x, "tan_le");
+                let dx = t.le_right.x + t.chord_right - t.le_left.x - t.chord_left;
+                near(
+                    t.tan_te * t.width,
+                    if s.reflected { 0.0 } else { dx },
+                    "tan_te",
+                );
+                assert!(t.incidence.abs() < 1.0, "radians");
+                let elements = &m.vortices[t.first_vortex..t.first_vortex + t.n_vortices];
+                let (Some(first), Some(last)) = (elements.first(), elements.last()) else {
+                    continue;
+                };
+                near(elements.iter().map(|v| v.dx).sum(), t.chord, "dx");
+                let q = t.reference_point;
+                near(
+                    q.x,
+                    0.75 * first.center.x + 0.25 * last.center.x,
+                    "quarter chord",
+                );
+                near(q.y, t.le.y, "its middle");
+                // From left to right, and the normal square to it.
+                let (y, z) = (t.le_right.y - t.le_left.y, t.le_right.z - t.le_left.z);
+                assert!(t.spanwise.y * y + t.spanwise.z * z > 0.0, "{at}");
+                let square = t.trefftz_normal_y * y + t.trefftz_normal_z * z;
+                near(square, 0.0, "strip normal");
+                for v in elements {
+                    assert_eq!(v.component, s.component);
+                    assert_eq!(v.enforce_flow_tangency, s.sheds_wake);
+                }
+                no_wake += usize::from(!s.sheds_wake);
+                for (n, h) in t.hinges.iter().enumerate() {
+                    let turns = elements.iter().any(|v| v.control_gain[n] != 0.0);
+                    let a = h.axis;
+                    let length = (a.x * a.x + a.y * a.y + a.z * a.z).sqrt();
+                    if turns {
+                        near(length, 1.0, "hinge axis");
+                        near(h.point.y, t.le.y, "hinge point");
+                        hinged += 1;
+                    } else if length == 0.0 {
+                        assert_eq!(h.duplicate_sign, 0.0);
+                    }
+                }
+            }
+            if !s.reflected {
+                continue;
+            }
+            // The image stands right after its original.
+            images += 1;
+            let o = &m.surfaces[i - 1];
+            assert_eq!(s.component, o.component);
+            let plane = strips[0].le.y + m.strips[o.first_strip].le.y;
+            for (t, u) in strips.iter().zip(&m.strips[o.first_strip..]) {
+                near(t.le_left.y, plane - u.le_right.y, "left is right");
+                near(t.le_right.y, plane - u.le_left.y, "right is left");
+                near(t.chord_left, u.chord_right, "chord");
+                for (h, k) in t.hinges.iter().zip(&u.hinges) {
+                    assert_eq!(h.duplicate_sign, k.duplicate_sign);
+                }
+            }
+        }
+        let nodes: usize = m
+            .bodies
+            .iter()
+            .map(|b| b.n_nodes + usize::from(b.stray_after))
+            .sum();
+        assert_eq!(nodes, m.body_nodes.len(), "{at}");
+        for b in &m.bodies {
+            let line = &m.body_nodes[b.first_node..b.first_node + b.n_nodes];
+            near(
+                b.length,
+                line[line.len() - 1].point.x - line[0].point.x,
+                "length",
+            );
+        }
+    }
+    assert_eq!((images, no_wake, hinged), (82, 5, 2885));
 }
 
 /// T3142: what the descriptions say of signs, units and sums, against solved

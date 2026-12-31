@@ -14,6 +14,7 @@
       "description": "The file written"
     },
     "format": {
+      "description": "The kind of the file written",
       "enum": [
         "stl",
         "obj",
@@ -42,6 +43,7 @@
             "description": "Its name in the file written"
           },
           "triangles": {
+            "description": "How many triangles it has",
             "type": "integer",
             "minimum": 1
           },
@@ -51,6 +53,7 @@
             "description": "Triangles that collapse in the STL's single precision; 0 for OBJ and VTK"
           },
           "area": {
+            "description": "Its surface's area, after any scaling",
             "type": "number",
             "exclusiveMinimum": 0
           },
@@ -67,12 +70,15 @@
             "description": "The lowest and highest coordinates of its corners",
             "properties": {
               "x": {
+                "description": "Aft",
                 "$ref": "#/$defs/range"
               },
               "y": {
+                "description": "To the right",
                 "$ref": "#/$defs/range"
               },
               "z": {
+                "description": "Up",
                 "$ref": "#/$defs/range"
               }
             },
@@ -153,15 +159,18 @@
         "type": "object",
         "properties": {
           "kind": {
+            "description": "What it is in the .avl file",
             "enum": [
               "surface",
               "body"
             ]
           },
           "name": {
+            "description": "Its name in the .avl file",
             "type": "string"
           },
           "reason": {
+            "description": "Why it has no solid",
             "type": "string",
             "minLength": 1
           }
@@ -181,17 +190,21 @@
         "type": "object",
         "properties": {
           "surface": {
+            "description": "The surface's number in the file, from 1 (YDUPLICATE images not counted)",
             "type": "integer",
             "minimum": 1
           },
           "surface_name": {
+            "description": "The surface's name",
             "type": "string"
           },
           "section": {
+            "description": "The section's number in its surface, from 1",
             "type": "integer",
             "minimum": 1
           },
           "keyword": {
+            "description": "The line that gives the airfoil; null for a flat section, also where an AFILE can't be read",
             "enum": [
               "NACA",
               "AIRFOIL",
@@ -200,12 +213,14 @@
             ]
           },
           "name": {
+            "description": "The NACA number or the AFILE's name; null where neither gives the airfoil",
             "type": [
               "string",
               "null"
             ]
           },
           "x_range": {
+            "description": "The part of the airfoil that is used, as fractions of its chord; [0, 1] for all of it",
             "type": "array",
             "items": {
               "type": "number"
@@ -214,9 +229,11 @@
             "maxItems": 2
           },
           "thickness": {
+            "description": "The largest thickness, or null for a section without any",
             "$ref": "#/$defs/airfoil_peak"
           },
           "camber": {
+            "description": "The largest camber, from the line between the camber line's ends, or null for a section without any",
             "$ref": "#/$defs/airfoil_peak"
           }
         },
@@ -282,9 +299,11 @@
       ],
       "properties": {
         "value": {
+          "description": "Its size as a fraction of the chord; a camber below 0 is downward",
           "type": "number"
         },
         "x": {
+          "description": "The place of it along the chord, 0 at the leading edge and 1 at the trailing edge",
           "type": "number",
           "minimum": 0,
           "maximum": 1
@@ -300,10 +319,12 @@
       "type": "object",
       "properties": {
         "line": {
+          "description": "The line of the file that it is about, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "The text after `warning:` in the text output",
           "type": "string"
         },
         "likely": {
