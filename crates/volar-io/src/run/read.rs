@@ -188,6 +188,16 @@ pub enum RunWarningKind {
     /// A constraint line whose names AVL finds inside others' (T3573): the
     /// message of [`RunNames::read_as`]. AVL sets those without a message.
     ReadAs(String),
+    /// A control's name (the first field) that the `.avl` file has in the
+    /// other encoding, on the first line AVL ignores for it (T3846): this
+    /// file is Latin-1 text and the `.avl` file UTF-8 (`latin1`), or the
+    /// other way round. AVL says no more than [`Self::Unrecognized`].
+    OtherEncoding {
+        /// The control's name.
+        name: String,
+        /// Whether this file, not the `.avl` file, is the Latin-1 one.
+        latin1: bool,
+    },
     /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
     /// the rest without a message.
     PastColumn80,
@@ -222,6 +232,17 @@ impl RunWarning {
                 format!("value line in run case {i} (outside 1..{NRMAX}) is ignored")
             }
             RunWarningKind::Mark(mark) => mark.message(),
+            RunWarningKind::OtherEncoding { name, latin1 } => {
+                let (this, other) = if *latin1 {
+                    ("Latin-1", "UTF-8")
+                } else {
+                    ("UTF-8", "Latin-1")
+                };
+                format!(
+                    "this file is saved as {this} text and the .avl file as {other}, so '{name}' \
+                     has other bytes in the two and AVL ignores its lines: save both as UTF-8"
+                )
+            }
             RunWarningKind::PastColumn80 => {
                 "text past column 80 is ignored (AVL reads 80 columns)".to_string()
             }
@@ -461,6 +482,7 @@ fn read_lines(
     let mut state = RunLines::new();
     // The last out-of-range index while no valid case is open.
     let mut out_of_range: Option<i64> = None;
+    let mut other_encoding = false;
     // RUNGET's locals CONV and PARV (undefined in AVL before the first read).
     let (mut conv, mut parv) = (0.0, 0.0);
     for (k, line) in byte_lines(bytes).enumerate() {
@@ -532,6 +554,15 @@ fn read_lines(
             } => match names.constraint_line(&variable, &constraint) {
                 Err(w) => {
                     unrecognized(w, &mut messages);
+                    if !other_encoding
+                        && let Some(name) = names.in_other_encoding(&variable, &constraint)
+                    {
+                        other_encoding = true;
+                        warnings.push(RunWarning {
+                            line: number,
+                            kind: RunWarningKind::OtherEncoding { name, latin1 },
+                        });
+                    }
                     None
                 }
                 Ok((var, con)) => match read_reals(&value, 1) {

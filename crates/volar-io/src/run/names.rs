@@ -152,6 +152,32 @@ impl RunNames {
         })
     }
 
+    /// The name of a constraint line that is a control's in the other
+    /// encoding (T3846): the `.run` file is saved as Latin-1 and the `.avl`
+    /// file as UTF-8, or the other way round, so that the same letters have
+    /// other bytes and AVL ignores the line. For the first of the line's two
+    /// names that AVL does not know; `None` when no control has it either way.
+    pub fn in_other_encoding(&self, variable: &str, constraint: &str) -> Option<String> {
+        let (text, table, controls) = if self.variable(variable).is_err() {
+            (variable, &self.variables, IVTOT)
+        } else if self.constraint(constraint).is_err() {
+            (constraint, &self.constraints, ICTOT)
+        } else {
+            return None;
+        };
+        if text.is_ascii() {
+            return None;
+        }
+        let other = if self.latin1 {
+            text.as_bytes().to_vec()
+        } else {
+            crate::text::latin1_bytes(text)?
+        };
+        let name = cut_strip(&other, VARN_LEN);
+        let known = table[controls..].iter().any(|v| contains(v, name));
+        known.then(|| text.trim_matches(' ').to_string())
+    }
+
     /// The number of the variable and of the constraint (from 0) that AVL
     /// finds for control `n` (from 0) by its own name, where they are not
     /// the control's own (T3573).

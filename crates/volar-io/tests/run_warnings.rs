@@ -202,6 +202,7 @@ fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
             RunWarningKind::OutOfRange(_) => assert!(l.contains(':'), "{name}: {l}"),
             RunWarningKind::PastColumn80 => assert!(l.len() > 80, "{name}: {l}"),
             RunWarningKind::Mark(_) => panic!("{name}: no probe has a mark"),
+            RunWarningKind::OtherEncoding { .. } => panic!("{name}: no probe has one"),
             RunWarningKind::TitleCut { .. } => {
                 assert!(l.contains(':') && !l.is_ascii(), "{name}: {l}")
             }
@@ -329,6 +330,84 @@ fn a_byte_order_mark_is_named() {
             r.error,
             Some(volar_io::run::read::RunGetError::ReadError { line: 2, .. })
         ));
+    }
+}
+
+/// T3846: a run case file and an `.avl` file in two encodings: AVL knows none
+/// of the control names past ASCII, and one warning, at the first line it
+/// ignores for them, says why. A name the model has in no encoding, or a file
+/// in the model's own, gets none.
+#[test]
+fn a_file_in_the_other_encoding_is_named() {
+    let bytes = |t: &str, latin1: bool| {
+        if latin1 {
+            volar_io::text::latin1_bytes(t).unwrap()
+        } else {
+            t.as_bytes().to_vec()
+        }
+    };
+    // The 12 bytes AVL reads of the third name end inside a letter in UTF-8.
+    let controls = ["Kl\u{f6}ppe", "flap", "Quer_ru_de\u{f6}x"];
+    let run = |text: &str, run_latin1: bool, avl_latin1: bool| {
+        let names: Vec<Vec<u8>> = controls.iter().map(|c| bytes(c, avl_latin1)).collect();
+        let names: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
+        let mut t = RunTables::zeroed(controls.len());
+        let text = bytes(text, run_latin1);
+        volar_io::run::read::read_run_bytes(&text, &RunNames::new(&names), &mut t)
+    };
+    let text = "\n Run case  1: gr\u{f6}\u{df}er\n alpha -> alpha = 1\n flap -> flap = 0\n \
+                H\u{f6}he -> H\u{f6}he = 0\n Kl\u{f6}ppe -> Kl\u{f6}ppe = 0\n Kl\u{f6}ppe -> Cm pitchmom = 0\n \
+                alpha -> Kl\u{f6}ppe = 2\n Mach = 0.3\n";
+    for (run_latin1, this, other) in [(true, "Latin-1", "UTF-8"), (false, "UTF-8", "Latin-1")] {
+        let r = run(text, run_latin1, !run_latin1);
+        // AVL's own messages, one per line.
+        let ignored = |what: &str, name: &str| format!(" Ignoring unrecognized {what}: {name}");
+        assert_eq!(
+            r.messages,
+            [
+                ignored("variable", "H\u{f6}he"),
+                ignored("variable", "Kl\u{f6}ppe"),
+                ignored("variable", "Kl\u{f6}ppe"),
+                ignored("constraint", "Kl\u{f6}ppe"),
+            ]
+        );
+        assert_eq!(r.warnings.len(), 5);
+        let said = format!(
+            "this file is saved as {this} text and the .avl file as {other}, so 'Kl\u{f6}ppe' has \
+             other bytes in the two and AVL ignores its lines: save both as UTF-8"
+        );
+        // After AVL's message on line 6; the unknown name of line 5 has none.
+        assert_eq!(
+            (r.warnings[2].line, r.warnings[2].message()),
+            (6, said.clone())
+        );
+        assert_eq!(r.warnings[1].line, 6);
+        if run_latin1 {
+            assert!(volar_testdata::doc_text("docs/non-ascii.md").contains(&said));
+        }
+        // By the constraint alone, too, and by a name that 12 bytes cut.
+        let r = run(
+            " Run case  1: a\n alpha -> Kl\u{f6}ppe = 2\n",
+            run_latin1,
+            !run_latin1,
+        );
+        assert_eq!(r.warnings[1].message(), said);
+        let r = run(
+            " Run case  1: a\n Quer_ru_de\u{f6} -> alpha = 2\n",
+            run_latin1,
+            !run_latin1,
+        );
+        assert!(
+            r.warnings[1]
+                .message()
+                .contains("so 'Quer_ru_de\u{f6}' has")
+        );
+        // The model's own encoding: only the unknown name.
+        let r = run(text, run_latin1, run_latin1);
+        assert_eq!(
+            texts(&r),
+            ["line 5: Ignoring unrecognized variable: H\u{f6}he"]
+        );
     }
 }
 

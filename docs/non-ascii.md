@@ -32,11 +32,11 @@ a UTF-8 one (T3167). The listings of `volar solve`, `volar derivs`,
 have the blanks AVL's have. The files the commands write in AVL's formats
 (`--mrf`, `--eig`, `--system`, and `--output` of `volar pressures --format
 avl`) hold AVL's bytes, Latin-1 for a Latin-1 file, while what goes to the
-terminal, and any other file, is UTF-8 (T3191). `volar replay` also reads its
-keystrokes as UTF-8 or else as Latin-1, and stops when they are Latin-1
-beside a file with UTF-8 letters. UTF-8 keystrokes beside a Latin-1 file keep
-their bytes in the listings and saved files, as in AVL, and the files they
-name are the typed ones (T3192, T3200). Checked on `tests/data/accents/`: one model in both
+terminal, and any other file, is UTF-8 (T3191). `volar replay` holds every text
+as bytes, as AVL does: the keystrokes, the names of the model, its run cases and
+its units keep their own in the listings and saved files, whatever encodings meet
+in a session (T3845), and the files the keystrokes name are the typed ones
+(T3200). Checked on `tests/data/accents/`: one model in both
 encodings, with every listing AVL prints or writes.
 
 ## AVL's byte limits
@@ -64,10 +64,9 @@ AVL builds derived unit names (the force, inertia and other units, such as
 its mass summary prints the inertia unit cut at 32 bytes, as AVL prints it
 (T290). So are the units of OPER's `M` menu and of a saved run case file
 (T1550). After a mass unit name cut inside a character, AVL's derived names
-also hold that character's first bytes. `volar replay` prints them: it reads
-such a mass file a byte per character (`parse_mass_bytewise`), and stops when
-a title or name beside it is UTF-8 text with such letters. Every other command
-leaves the cut character out.
+also hold that character's first bytes. `volar replay` prints them, and those of
+a title or name that AVL cuts so (T3209). Every other command leaves the cut
+character out.
 
 Control and design names are matched on bytes, as AVL matches them
 (VOLAR keeps each name's bytes as written for that).
@@ -153,7 +152,10 @@ where it has one:
 - `tests/data/accents/`: every OPER and MODE listing of a model with
   accented names, as Latin-1 and as UTF-8 (T3167), and a UTF-8 session on
   the Latin-1 one (T3192), and sessions whose first Latin-1 file comes after
-  names typed in UTF-8 (T3203) or after a model with UTF-8 names (T3208).
+  names typed in UTF-8 (T3203) or after a model with UTF-8 names (T3208), or is
+  its run case file (T3845).
+- `tests/data/cut-names/`: a model, its run case and AVL's listings, with every
+  kind of name cut inside a character (T3209).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
 
@@ -164,6 +166,11 @@ Latin-1, and `RUNGET`'s cuts (80 bytes per line, 40 per run-case title, 12
 per variable or constraint name, 8 per parameter name) and name matches are
 on the file's own bytes, so they fall where AVL's fall. A `.run` name matches
 a control only when its bytes equal the `.avl` file's (a UTF-8 `.avl` and a
-Latin-1 `.run` do not match, as in AVL). Where a cut splits a UTF-8
+Latin-1 `.run` do not match, as in AVL). VOLAR says so at the first such line
+(T3846), after AVL's own `Ignoring unrecognized variable: Klöppe`:
+
+- `this file is saved as Latin-1 text and the .avl file as UTF-8, so 'Klöppe' has other bytes in the two and AVL ignores its lines: save both as UTF-8`
+
+Where a cut splits a UTF-8
 character, AVL keeps its first bytes; VOLAR drops them. Checked against the
 reference AVL on `tests/data/run-bytes/` (`run.sh`, `tests/data/run-bytes.txt`).

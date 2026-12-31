@@ -3551,6 +3551,10 @@ pub fn run_name_fixes(
             .map(|(k, n)| (crate::sweep::edit_distance(name, n), k))
             .filter(|&(d, _)| d <= 2)
             .collect();
+        // T3846: the very name is there, saved in another encoding.
+        if near.iter().any(|&(d, _)| d == 0) {
+            continue;
+        }
         near.sort_unstable();
         near.dedup_by_key(|&mut (_, k)| known[k].clone());
         let col = |b: usize| line[..b].encode_utf16().count() as u32;

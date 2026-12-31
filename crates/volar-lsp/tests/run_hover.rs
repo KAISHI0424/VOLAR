@@ -587,6 +587,42 @@ fn apply(text: &str, e: &lsp_types::TextEdit) -> String {
     lines.join("\n") + "\n"
 }
 
+/// T3846: a run case file in UTF-8 beside a Latin-1 model: the mark says so,
+/// and no quick fix offers the name that already stands there.
+#[test]
+fn a_model_in_another_encoding_has_no_name_fix() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-encodings-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/accents");
+    std::fs::copy(data.join("latin1/plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::copy(data.join("latin1/rumpf.dat"), dir.join("rumpf.dat")).unwrap();
+    let path = dir.join("plane.run");
+    let uri: lsp_types::Uri = "file:///runs/plane.run".parse().unwrap();
+    let text = std::fs::read_to_string(data.join("utf8/plane.run")).unwrap();
+    let said: Vec<String> = volar_lsp::run::run_diagnostics(&text, Some(&path))
+        .into_iter()
+        .map(|d| d.message)
+        .filter(|m| m.contains("saved as"))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "this file is saved as UTF-8 text and the .avl file as Latin-1, so 'Kl\u{f6}ppe' has \
+             other bytes in the two and AVL ignores its lines: save both as UTF-8"
+        ]
+    );
+    let all = (0, 10000);
+    assert!(volar_lsp::run::run_name_fixes(&text, &uri, Some(&path), all).is_empty());
+    // A name that is wrong in both still has its fix.
+    let bad = text.replacen(" Ruder ", " Rudder ", 1);
+    let fixes = volar_lsp::run::run_name_fixes(&bad, &uri, Some(&path), all);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `Ruder`"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2425: a quick fix changes an unknown name to the nearest one AVL
 /// knows, keeping the `->` and `=` columns, and the mark goes away.
 #[test]
