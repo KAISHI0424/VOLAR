@@ -930,10 +930,10 @@ fn the_differences_as_a_table() {
     }
     compared(
         &dir,
-        &["a-numbers.csv", "b-numbers.csv", "--output", "n.csv"],
+        &["a-numbers.csv", "b-numbers.csv", "--output", "numbers.csv"],
     );
     let theirs = std::fs::read_to_string(numbers.join("a-minus-b.csv")).unwrap();
-    assert_eq!(read("n.csv"), theirs);
+    assert_eq!(read("numbers.csv"), theirs);
     // The programs that read such a table read this one.
     let table = read_sweep_file_csv(&read("d.csv")).unwrap();
     assert_eq!((table.parameters.len(), table.outputs.len()), (2, 3));
