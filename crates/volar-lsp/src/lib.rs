@@ -1081,6 +1081,12 @@ impl Server {
                     avl_text
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
                 }
+                // T3074: a control's name on a flap line of the side file.
+                (Some((doc, language)), Some(path)) if language == SIDE_LANGUAGE => {
+                    self.side_model(&path).and_then(|(_, model)| {
+                        side_file::flap_name_at(doc.text(), &model, tp.position)
+                    })
+                }
                 // T2487: a .mass row label.
                 (Some((doc, language)), _) if language == MASS_LANGUAGE => {
                     mass::mass_label_range(doc.text(), tp.position)
@@ -1139,10 +1145,26 @@ impl Server {
                 Some(t.map(Some))
             } else if language == RUN_LANGUAGE {
                 let avl = volar_io::case::companion_path(&path, "avl");
+                let side = volar_io::case::companion_path(&path, "polars");
                 text_of(&avl).map(|a| {
                     run::control_rename_from_run(
                         (&a, &avl),
                         (doc.text(), &path),
+                        text_of(&side).as_deref().map(|t| (t, side.as_path())),
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+            } else if language == SIDE_LANGUAGE {
+                // T3074: a control's name on a flap line.
+                self.side_model(&path).map(|(avl, text)| {
+                    let run_path = volar_io::case::companion_path(&avl, "run");
+                    side_file::side_rename(
+                        (doc.text(), &path),
+                        (&text, &avl),
+                        text_of(&run_path)
+                            .as_deref()
+                            .map(|t| (t, run_path.as_path())),
                         tp.position,
                         &p.new_name,
                     )
@@ -1167,9 +1189,14 @@ impl Server {
             } else if language == AVL_LANGUAGE {
                 let run_path = volar_io::case::companion_path(&path, "run");
                 let run_text = text_of(&run_path);
+                let side_path = volar_io::case::companion_path(&path, "polars");
+                let side_text = text_of(&side_path);
                 match run::control_rename_from_avl(
                     (doc.text(), &path),
-                    run_text.as_deref().map(|t| (t, run_path.as_path())),
+                    run::Beside {
+                        run: run_text.as_deref().map(|t| (t, run_path.as_path())),
+                        polars: side_text.as_deref().map(|t| (t, side_path.as_path())),
+                    },
                     tp.position,
                     &p.new_name,
                 ) {

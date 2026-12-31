@@ -2133,6 +2133,7 @@ pub fn control_name_range_in_run(
 pub fn control_rename_from_run(
     (avl_text, avl_path): (&str, &Path),
     (run_text, run_path): (&str, &Path),
+    polars: Option<(&str, &Path)>,
     pos: lsp_types::Position,
     new_name: &str,
 ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
@@ -2152,22 +2153,35 @@ pub fn control_rename_from_run(
     };
     control_rename_from_avl(
         (avl_text, avl_path),
-        Some((run_text, run_path)),
+        Beside {
+            run: Some((run_text, run_path)),
+            polars,
+        },
         hit.range.start,
         new_name,
     )
 }
 
+/// The files beside a model that name its controls, each its text and its path.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Beside<'a> {
+    /// The run cases.
+    pub run: Option<(&'a str, &'a Path)>,
+    /// The section polars' side file (T3074).
+    pub polars: Option<(&'a str, &'a Path)>,
+}
+
 /// T2471: rename the CONTROL name at `pos` of the `.avl` file: every
-/// occurrence of that control in the `.avl` file, and every constraint
+/// occurrence of that control in the `.avl` file, every constraint
 /// line of the `.run` file (when given) naming it on either side of the
 /// `->`, padded so the `->` and `=` keep their columns where the new name
-/// fits. Refused (Err) for a name that is empty, holds a blank, has 16
+/// fits, and the flap lines of the side file
+/// ([`crate::side_file::flap_edits`], which may refuse the name). Refused (Err) for a name that is empty, holds a blank, has 16
 /// or more characters (AVL never groups those) or is another control's name. `Ok(None)` when
 /// `pos` is not on a control name.
 pub fn control_rename_from_avl(
     (avl_text, avl_path): (&str, &Path),
-    run: Option<(&str, &Path)>,
+    beside: Beside<'_>,
     pos: lsp_types::Position,
     new_name: &str,
 ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
@@ -2205,7 +2219,7 @@ pub fn control_rename_from_avl(
         .map(|o| lsp_types::TextEdit::new(o.range, new_name.to_string()))
         .collect();
     let mut changes = vec![(avl_uri, avl_edits)];
-    if let Some((run_text, run_path)) = run
+    if let Some((run_text, run_path)) = beside.run
         && let Some(run_uri) = crate::diagnostics::path_to_uri(run_path)
     {
         let mut edits = Vec::new();
@@ -2241,6 +2255,14 @@ pub fn control_rename_from_avl(
         }
         if !edits.is_empty() {
             changes.push((run_uri, edits));
+        }
+    }
+    if let Some((text, path)) = beside.polars
+        && let Some(uri) = crate::diagnostics::path_to_uri(path)
+    {
+        let edits = crate::side_file::flap_edits((text, path), avl_text, &hit.name, new_name)?;
+        if !edits.is_empty() {
+            changes.push((uri, edits));
         }
     }
     Ok(Some(lsp_types::WorkspaceEdit {

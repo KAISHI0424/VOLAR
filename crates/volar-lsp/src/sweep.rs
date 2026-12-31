@@ -3439,11 +3439,15 @@ pub fn sweep_rename(
         return Ok(None);
     };
     let found = if hit.kind == Kind::Control {
-        let run_path = volar_io::case::companion_path(&avl_path, "run");
-        let run_text = text_of(&run_path);
+        let beside = ["run", "polars"].map(|ext| volar_io::case::companion_path(&avl_path, ext));
+        let texts = [text_of(&beside[0]), text_of(&beside[1])];
+        let of = |k: usize| texts[k].as_deref().map(|t| (t, beside[k].as_path()));
         crate::run::control_rename_from_avl(
             (&avl_text, &avl_path),
-            run_text.as_deref().map(|t| (t, run_path.as_path())),
+            crate::run::Beside {
+                run: of(0),
+                polars: of(1),
+            },
             hit.range.start,
             new_name,
         )?

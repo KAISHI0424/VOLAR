@@ -211,7 +211,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   variable's other lines.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
-  keeping the `.run` columns. On a `DESIGN` name it renames that design's
+  keeping the `.run` columns. The flap lines of the `.polars` file beside
+  them follow, and the name can be renamed there too. On a `DESIGN` name it renames that design's
   lines, unless the new name would change how AVL groups them. On a sweep
   file's `path` value it renames the control or design in the model and in
   every `path` of the sweep file. On a `Run case N:` title it renames

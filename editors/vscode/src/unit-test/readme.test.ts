@@ -879,6 +879,12 @@ test("T2472: README names the control rename", () => {
   );
 });
 
+// T3074: the README names the side file's flap lines, which follow a rename.
+test("T3074: README names the flap lines of a control rename", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(readme.replace(/\s+/g, " "), /flap lines of the `\.polars` file beside them follow/);
+});
+
 // T2470: the README names the .avl CONTROL references into the .run file (T2469).
 test("T2470: README names the control references into the run file", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
