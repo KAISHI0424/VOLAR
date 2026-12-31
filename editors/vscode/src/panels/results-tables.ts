@@ -79,6 +79,8 @@ export interface Table {
   readonly sortable?: boolean;
   /** T1912: the heading has an Options... button (the modes table's). */
   readonly optionsButton?: true;
+  /** T3882: and a New mass file button: the model has none, so its modes lack the air's apparent mass. */
+  readonly massButton?: true;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
   /**
@@ -1756,10 +1758,11 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     // T2757: a caption says "-" for a number the run could not give (T3098: and the damping column).
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
+    const noMassFile = obj((a as unknown as Json).modes).no_apparent_mass === true;
     const notes = [
       missingModesNote(m.modes as Json[]),
       ...sameNameNotes(m.same_name),
-      obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
+      noMassFile ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
@@ -1780,6 +1783,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     tables.push({
       title: MODES_TABLE,
       optionsButton: true,
+      ...(noMassFile ? { massButton: true } : {}),
       columns: [
         "mode",
         "real",

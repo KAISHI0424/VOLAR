@@ -77,7 +77,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   whole airplane, with a comment on each number. The numbers are those of the
   first run case, if that has a mass; otherwise it asks which unit the model's
   lengths are in and makes them up from its size, for you to replace. It never
-  writes over a file.
+  writes over a file. **New mass file** above the Modes table of a model without
+  one does the same.
 - **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
   for each section with a proposed file name for its airfoil's polar, each
   behind a `#` until you have that file. It never writes over a file.

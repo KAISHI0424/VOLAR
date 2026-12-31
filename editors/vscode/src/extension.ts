@@ -301,6 +301,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     context.subscriptions.push(
       rp.onDidAskModesOptions(() => void vscode.commands.executeCommand(COMMANDS.modesOptions)),
     );
+    context.subscriptions.push(
+      rp.onDidAskMassFile((uri) => void vscode.commands.executeCommand(NEW_MASS_COMMAND, vscode.Uri.parse(uri))),
+    );
     // T3298: the modes of a run case that another one keeps from trimming, by itself.
     context.subscriptions.push(
       rp.onDidAskAlone((e) => void r.run(vscode.Uri.parse(e.uri), e.case, { ...optionsOf(e), fresh: true })),

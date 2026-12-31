@@ -360,6 +360,9 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidAskColumns = this.askedColumns.event;
   /** T1912: fires when the Modes table's Options... button was pressed. */
   readonly onDidAskModesOptions = this.askedModesOptions.event;
+  private readonly askedMassFile = new vscode.EventEmitter<string>();
+  /** T3882: the Modes table's New mass file button, with the model's URI. */
+  readonly onDidAskMassFile = this.askedMassFile.event;
   private readonly askedAlone = new vscode.EventEmitter<RunEvent>();
   /** T3298: fires with the run shown when its modes are asked for with its case by itself. */
   readonly onDidAskAlone = this.askedAlone.event;
@@ -836,6 +839,10 @@ export class ResultsPanel implements vscode.Disposable {
           this.askedColumns.fire();
         } else if (m.type === "modes-options") {
           this.askedModesOptions.fire();
+        } else if (m.type === "new-mass-file") {
+          if (this.last !== undefined) {
+            this.askedMassFile.fire(this.last.uri);
+          }
         } else if (m.type === "alone") {
           if (this.last !== undefined) {
             this.askedAlone.fire(this.last);
@@ -1541,6 +1548,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "columns"
       | "options"
       | "over-speed"
+      | "new-mass"
       | "alone"
       | "run-failed",
     title?: string,
@@ -1765,6 +1773,7 @@ ${pageScript(nonce, main.toString())}
     this.pickedCase.dispose();
     this.askedColumns.dispose();
     this.askedModesOptions.dispose();
+    this.askedMassFile.dispose();
     this.askedOverSpeed.dispose();
     this.askedAlone.dispose();
     this.askedAnimation.dispose();

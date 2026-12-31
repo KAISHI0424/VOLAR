@@ -306,9 +306,12 @@ test("a caption goes with the copies and the report", async () => {
   massless.modes.no_apparent_mass = true;
   const noted = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(noted?.caption, `${note}\n${NO_APPARENT_MASS}`);
+  // T3882: and a button that writes one.
+  assert.deepStrictEqual([noted.massButton, t.massButton], [true, undefined]);
   massless.modes.no_apparent_mass = false;
   const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(not?.caption, note);
+  assert.strictEqual("massButton" in not, false);
   // T3784: two oscillations of one name, in the program's own words, after the missing name's note.
   const run = massless as unknown as { modes: { cases: Record<string, unknown>[] } };
   const caption = (same: unknown) => {
