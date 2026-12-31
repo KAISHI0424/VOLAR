@@ -1050,8 +1050,10 @@ Its buttons:
   arrow and the second: it is the mesh's more than the airplane's. A line above
   the table counts those numbers, and the ones that change sign.
   **Sweep this** adds one as a parameter, one percent either way. A line says
-  so when the sweep file's model, run case or section polars changed since: the
-  numbers are the earlier one's until you press **Find**. It solves the
+  so when the sweep file's model, run case or section polars changed since, or
+  one of those files did: the numbers are the earlier one's until you press
+  **Find**. Above the summary and the results a line says so too when a file was
+  saved after the CSV was written. It solves the
   run case again for every path (`volar sweep --sensitivities`), as the form
   stands, saved or not: seconds for a small model, many minutes for one with
   hundreds of dimensions, and **Cancel** ends it.

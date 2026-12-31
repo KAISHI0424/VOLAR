@@ -10,7 +10,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { FOLDER_FILES, namedFolders } from "../watched";
+import { FOLDER_FILES, namedFolders, readFiles } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { differencesFileName, plotFileName } from "./file-names";
@@ -83,6 +83,12 @@ export type SweepReport =
       readonly caption: string;
       readonly beyond: number;
       readonly farRight: readonly [number, number, readonly string[]];
+    }
+  | {
+      /** T3881: the line that a file of the sweep is newer than its CSV, "" when it goes. */
+      readonly type: "older";
+      readonly uri: string;
+      readonly text: string;
     }
   | {
       readonly type: "strongest-shown";
@@ -308,6 +314,29 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
+      read = document.uri.scheme === "file" ? readFiles(answer, path.dirname(document.uri.fsPath)) : [];
+      await sendTimes();
+    };
+    /** T3881: the files that decide the numbers, of the last form. */
+    let read: string[] = [];
+    let timed = 0;
+    // T3881: when they and the CSV were last written: with each form (it follows
+    // them) and each summary or result (those follow the CSV).
+    const sendTimes = async (): Promise<void> => {
+      const turn = ++timed;
+      const time = async (file: string): Promise<number | null> => {
+        try {
+          return (await fs.promises.stat(file)).mtimeMs;
+        } catch {
+          return null;
+        }
+      };
+      const files = await Promise.all(read.map(async (f) => ({ name: path.basename(f), time: await time(f) })));
+      const csv = typeof shownCsv === "string" ? path.resolve(path.dirname(document.uri.fsPath), shownCsv) : null;
+      const written = csv === null ? null : await time(csv);
+      if (turn === timed) {
+        post({ type: "times", files, csv: written, name: csv === null ? null : shownCsv });
+      }
     };
     // T1772: once asked for, the summary follows the CSV file: a run that
     // writes it (or a later one that replaces it) redraws the table. T1617:
@@ -323,6 +352,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (turn === summaries) {
         post({ type: "summary", reply });
         summaryFollows.follow(reply);
+        await sendTimes();
       }
     };
     this.summarisers.set(uri, sendSummary);
@@ -363,6 +393,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         post({ type: "results", reply, other });
         resultsFollow.follow(reply);
         comparedFollows.follow(other);
+        await sendTimes();
       }
     };
     this.resultShowers.set(uri, showResults);
@@ -475,6 +506,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           post({ type: "strongest", reply });
         } else if (m.type === "cancel-strongest") {
           stop?.cancel();
+        } else if (m.type === "older") {
+          this.reports.fire({ type: "older", uri, text: String(m.text) });
         } else if (m.type === "strongest-shown") {
           this.reports.fire({
             type: "strongest-shown",
@@ -1118,7 +1151,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   table.results td { white-space: nowrap; }
   table.strongest td { white-space: nowrap; }
   /* T3408: a number that twice the vortex counts change. */
-  .strongest-old { color: var(--vscode-editorWarning-foreground); }
+  .strongest-old, .older { color: var(--vscode-editorWarning-foreground); }
   table.strongest td.apart { color: var(--vscode-editorWarning-foreground); }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }

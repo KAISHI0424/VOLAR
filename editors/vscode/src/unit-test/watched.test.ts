@@ -4,7 +4,15 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, namedFolders, treeWatches } from "../watched";
+import {
+  FOLDER_FILES,
+  FolderWatches,
+  TREE_WATCH_GLOB,
+  WATCHED_FILES,
+  namedFolders,
+  readFiles,
+  treeWatches,
+} from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
   assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars,csv,pol,txt}"); // T2391: .dat too; T3066: polars
@@ -113,4 +121,17 @@ test("T2393: the 3D view follows airfoil and body files through the tree", () =>
     .readFileSync(path.join(__dirname, "..", "..", "src", "panels", "geometry.ts"), "utf8")
     .replace(/\r\n/g, "\n");
   assert.ok(src.includes("tree.onDidRefresh(() => void this.update())"));
+});
+
+test("T3881: the files that decide a sweep's numbers", () => {
+  const p = path.posix;
+  const polars = { file: "p/a.polars" };
+  const uses = { model: "/w/a.avl", mass: "/w/a.mass", run: null };
+  const all = readFiles({ sweep: { model: "a.avl", mass: null, run: "gone.run", polars }, uses }, "/w", p);
+  assert.deepStrictEqual(all, ["/w/a.avl", "/w/a.mass", "/w/gone.run", "/w/p/a.polars"]);
+  // A model that does not read, a file that does not parse, and no answer.
+  const own = { model: "../m/a.avl", mass: "b.mass", run: "", polars: null };
+  assert.deepStrictEqual(readFiles({ sweep: own, uses: null }, "/w", p), ["/m/a.avl", "/w/b.mass"]);
+  assert.deepStrictEqual(readFiles({ sweep: null, error: "line 1" }, "/w", p), []);
+  assert.deepStrictEqual(readFiles(null, "/w", p), []);
 });

@@ -27,6 +27,20 @@ export function namedFolders(answer: unknown, dir: string, paths: typeof path = 
 }
 
 /**
+ * T3881: the paths of the files that decide the numbers of a sweep in the
+ * folder `dir`: the model, the mass and run file it reads (a companion too)
+ * and the polar side file that its `volar/sweep` answer names. The airfoils
+ * and polar tables that those name are left out.
+ */
+export function readFiles(answer: unknown, dir: string, paths: typeof path = path): string[] {
+  const { sweep, uses } = (answer ?? {}) as { sweep?: Record<string, unknown> | null; uses?: Record<string, unknown> };
+  const polars = (sweep?.polars as { file?: unknown } | null | undefined)?.file;
+  return [sweep?.model, uses?.mass ?? sweep?.mass, uses?.run ?? sweep?.run, polars]
+    .filter((n) => typeof n === "string" && n !== "")
+    .map((n) => paths.resolve(dir, n as string));
+}
+
+/**
  * T2385: how many open sweep documents each folder outside the workspace
  * has, so one watcher per folder lives while any of them is open.
  */

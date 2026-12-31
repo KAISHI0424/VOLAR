@@ -1301,6 +1301,56 @@ suite("sweep editor", () => {
       [],
     );
   });
+  test("T3881: a model saved after the results, until they are written again", async () => {
+    const editor = (await api()).sweepEditor;
+    assert.ok(editor, "the server is running");
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-older-")));
+    for (const f of ["vanilla.avl", "vanilla.run", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`);
+    // Written at times of the test's own, seconds apart.
+    const start = Date.now() / 1000;
+    const save = (name: string, seconds: number, text?: string) => {
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, text ?? fs.readFileSync(f));
+      fs.utimesSync(f, start + seconds, start + seconds);
+    };
+    save("vanilla.avl", -60);
+    save("vanilla.run", -60);
+    save("out.csv", -30, "alpha,CL,error\n0,0.5,\n2,0.75,\n4,1,\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const wait = (what: string, ok: (r: SweepReport) => boolean) =>
+      next(editor.onDidReport, (r) => "uri" in r && r.uri === uri && ok(r), 60_000, what);
+    const drawn = wait("the form", (r) => r.type === "drawn");
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const seen: string[] = [];
+    const listening = editor.onDidReport((r) => void (r.type === "older" && r.uri === uri && seen.push(r.text)));
+    const shown = wait("the results", (r) => r.type === "results-shown" && r.rows === 3);
+    await editor.showResults(doc);
+    await shown;
+    const says = (what: string) => `${what} saved after out.csv was written: a new run may give other numbers.`;
+    /** Writes `name` again and again until the page has the line `text`: a new watcher may miss the first. */
+    const until = async (text: string, name: string, seconds: number) => {
+      const line = wait(`"${text}"`, (r) => r.type === "older" && r.text === text);
+      const again = setInterval(() => save(name, seconds), 1000);
+      save(name, seconds);
+      await line;
+      clearInterval(again);
+    };
+    await until(says("vanilla.avl was"), "vanilla.avl", -20);
+    await until(says("vanilla.avl and vanilla.run were"), "vanilla.run", -20);
+    // A run writes the CSV again.
+    await until("", "out.csv", -10);
+    listening.dispose();
+    assert.deepStrictEqual(seen, [says("vanilla.avl was"), says("vanilla.avl and vanilla.run were"), ""]);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await removeFolder(dir);
+  });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
