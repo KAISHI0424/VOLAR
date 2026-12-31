@@ -371,7 +371,9 @@ pub fn run(
     let mut states: Vec<([serde_json::Value; 3], Vec<&str>)> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
-    let mut vectors: Vec<(serde_json::Value, Vec<volar_cli::modes_json::SameName>)> = Vec::new();
+    // Per case its `modes`, `same_name` and `closed_form_limits`.
+    type Said = (Vec<volar_cli::modes_json::SameName>, Vec<String>);
+    let mut vectors: Vec<(serde_json::Value, Said)> = Vec::new();
     // With --polars (T1274, T1485), each case's clamped strips and
     // Reynolds number range at its trimmed state, for `--json`.
     let mut clamps: Vec<Option<(volar_aero::polar::StripClamps, ReRange)>> = Vec::new();
@@ -531,6 +533,7 @@ pub fn run(
                                         &modes,
                                         &infos,
                                         &cs.system.a,
+                                        cs.parval[ip::PHI],
                                     ));
                                 }
                                 // T2753: what the rate terms moved.
@@ -581,12 +584,18 @@ pub fn run(
                                         continue;
                                     }
                                 };
-                                let same = volar_cli::modes_json::same_names(
-                                    &modes,
-                                    &mode_infos(&modes, cs.parval[ip::VEE]),
-                                    &cs.system.a,
-                                );
-                                vectors.push((v, same));
+                                let infos = mode_infos(&modes, cs.parval[ip::VEE]);
+                                let same =
+                                    volar_cli::modes_json::same_names(&modes, &infos, &cs.system.a);
+                                let limits = match closed_forms {
+                                    true => volar_cli::modes_json::closed_form_limits(
+                                        &modes,
+                                        &infos,
+                                        cs.parval[ip::PHI],
+                                    ),
+                                    false => Vec::new(),
+                                };
+                                vectors.push((v, (same, limits)));
                             }
                         }
                         Err(e) => {
@@ -661,7 +670,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), ([state, parameters, motion], zero)), (modes, same)), clamped), critical), cdw), margin_keys),
+                    (((((((k, values), ([state, parameters, motion], zero)), (modes, (same, limits))), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -673,6 +682,7 @@ pub fn run(
                     );
                     add_zero_json(&mut c, &zero);
                     volar_cli::modes_json::add_same_names(&mut c, &same);
+                    volar_cli::modes_json::add_closed_form_limits(&mut c, &limits);
                     if let Some((clamps, re_range)) = clamped {
                         add_state_json(&mut c, &clamps, &re_range);
                     }

@@ -130,6 +130,7 @@ proptest! {
             rows: cells
                 .iter()
                 .map(|&(p, x, solved)| SweepFileRow {
+                    number: 0,
                     values: vec![f64::from(p)],
                     result: if solved {
                         Ok(vec![x.map_or(f64::NAN, |x| sign * f64::from(x))])

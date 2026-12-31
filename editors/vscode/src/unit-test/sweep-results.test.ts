@@ -39,7 +39,14 @@ interface Results {
   nextSort(sort: Sort, column: number): Sort;
   sortedRows(rows: Row[], sort: Sort): Row[];
   resultRanges(table: Table): ({ text: string; low: number[]; high: number[]; note: string | null } | null)[];
-  filteredResults(table: Table, filter: string): { table: Table & { own?: Table; theirs?: Table }; note: string };
+  filteredResults(
+    table: Table,
+    filter: string,
+  ): {
+    table: Table & { own?: Table; theirs?: Table };
+    note: string;
+    where: string[] | null;
+  };
   inputColumns(header: string[], answer: unknown): Columns;
   comparedTable(
     table: Table,
@@ -645,7 +652,19 @@ test("T3077: the filter keeps the rows with the numbers, or the error, asked for
     ["Mach = 0.3 CL == 1", 'Not filtered: "cl == 1" is no condition such as CL > 0.5.'],
     ["CL > 0.5x", 'Not filtered: "cl > 0.5x" is no condition such as CL > 0.5.'],
   ]) {
-    assert.deepStrictEqual(r.filteredResults(table, filter), { table, note }, filter);
+    assert.deepStrictEqual(r.filteredResults(table, filter), { table, note, where: [] }, filter);
+  }
+  // T3825: the conditions for `volar sweep --summary --where`, in the columns' own letters.
+  for (const [filter, where] of [
+    ["cl>=.5", ["CL >= 0.5"]],
+    ["Mach=0.6,CL>4e-1 and alpha<1", ["Mach = 0.6", "CL > 0.4", "alpha < 1"]],
+    ["trim(flap a) > -2e-3 ROW <= 5", ["trim(flap a) > -0.002", "row <= 5"]],
+    ["error", null],
+    ["Mach = 0.6 error", null],
+    ["> 5", null],
+    ["Mach = 0.6 =3", null],
+  ] as [string, string[] | null][]) {
+    assert.deepStrictEqual(r.filteredResults(table, filter).where, where, filter);
   }
   // Compared with another CSV, both sweeps' own rows go with the differences.
   const copy = table.rows.map((row) => row.cells.map((c, k) => (k === 2 && c !== "" ? "0.25" : c)).join(",") + "\n");

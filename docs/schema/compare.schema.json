@@ -14,6 +14,7 @@
       "description": "The second file as given"
     },
     "cases": {
+      "description": "One comparison for each pair of run cases: those of the same number, or the one case of each file",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -47,6 +48,7 @@
       "description": "A number of both files; null in a file that does not have it",
       "properties": {
         "first": {
+          "description": "The number in the first file; null where it has none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -57,6 +59,7 @@
           ]
         },
         "second": {
+          "description": "The number in the second file; null where it has none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -85,9 +88,11 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The control's or design variable's name",
           "type": "string"
         },
         "first": {
+          "description": "The number in the first file; null where it has none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -98,6 +103,7 @@
           ]
         },
         "second": {
+          "description": "The number in the second file; null where it has none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -108,6 +114,7 @@
           ]
         },
         "change": {
+          "description": "first - second; null unless both are finite numbers",
           "type": [
             "number",
             "null"
@@ -126,13 +133,16 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number in that file, from 1",
           "type": "integer",
           "minimum": 1
         },
         "configuration": {
+          "description": "The configuration's name there, the .avl file's title",
           "type": "string"
         },
         "title": {
+          "description": "The run case's name there",
           "type": "string"
         }
       },
@@ -147,6 +157,7 @@
       "type": "object",
       "properties": {
         "Yle": {
+          "description": "The y of the middle of the strip's leading edge in the first file, the .avl file's length unit",
           "$ref": "#/$defs/float"
         },
         "cl": {
@@ -175,6 +186,7 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The surface's name in both files",
           "type": "string"
         },
         "area": {
@@ -202,13 +214,16 @@
           "$ref": "#/$defs/pair"
         },
         "strip_counts": {
+          "description": "How many strips it has in each file",
           "type": "object",
           "properties": {
             "first": {
+              "description": "In the first file",
               "type": "integer",
               "minimum": 0
             },
             "second": {
+              "description": "In the second file",
               "type": "integer",
               "minimum": 0
             }
@@ -245,18 +260,22 @@
       "type": "object",
       "properties": {
         "first": {
+          "description": "The run case in the first file",
           "$ref": "#/$defs/from"
         },
         "second": {
+          "description": "The run case in the second file",
           "$ref": "#/$defs/from"
         },
         "state": {
+          "description": "Every number of volar solve --json's state",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/pair"
           }
         },
         "totals": {
+          "description": "Every number of volar solve --json's totals",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/pair"
@@ -270,6 +289,7 @@
           }
         },
         "designs": {
+          "description": "The design variables of both files, by name",
           "type": "array",
           "items": {
             "$ref": "#/$defs/named"
@@ -302,11 +322,26 @@
           "items": {
             "type": "object",
             "properties": {
-              "surface": { "type": "string" },
-              "from": { "type": "string" },
-              "first": { "type": ["number", "null"] },
-              "second": { "type": ["number", "null"] },
-              "change": { "type": ["number", "null"] }
+              "surface": {
+                "description": "The surface whose flow it is",
+                "type": "string"
+              },
+              "from": {
+                "description": "The source: the flight speed, the controls, a surface's name (with its mirror image), the bodies or itself",
+                "type": "string"
+              },
+              "first": {
+                "description": "The angle in the first file, degrees; null where it is left out as 0",
+                "type": ["number", "null"]
+              },
+              "second": {
+                "description": "The angle in the second file, degrees; null where it is left out as 0",
+                "type": ["number", "null"]
+              },
+              "change": {
+                "description": "first - second, degrees; null unless both are there",
+                "type": ["number", "null"]
+              }
             },
             "required": ["surface", "from", "first", "second", "change"],
             "additionalProperties": false

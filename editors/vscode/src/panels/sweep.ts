@@ -423,9 +423,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           await sendSummary();
         } else if (m.type === "first") {
           // T2702: where an output of that CSV reaches a value.
-          const { column, value, per } = m;
-          const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
-          post({ type: "first", reply });
+          const { column, value, per, where } = m;
+          const reply = await this.ask(document, "volar/sweepFirst", { column, value, per, where });
+          // With the filter it was asked with, which may be another one by now.
+          post({ type: "first", reply, of: m.of });
         } else if (m.type === "strongest") {
           stop?.dispose();
           stop = new vscode.CancellationTokenSource();
@@ -447,9 +448,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           });
         } else if (m.type === "best") {
           // T2621: which of its rows have an output's least or greatest value.
-          const { column, greatest, per } = m;
-          const reply = await this.ask(document, "volar/sweepBest", { column, greatest, per });
-          post({ type: "best", reply });
+          const { column, greatest, per, where } = m;
+          const reply = await this.ask(document, "volar/sweepBest", { column, greatest, per, where });
+          post({ type: "best", reply, of: m.of });
         } else if (m.type === "reached" || m.type === "best-rows") {
           this.reports.fire({ type: m.type, uri, lines: (m.lines as unknown[]).map(String) });
         } else if (m.type === "rerun-failed") {

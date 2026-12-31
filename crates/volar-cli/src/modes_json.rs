@@ -349,12 +349,14 @@ fn closed_form_json(mode: &Mode, info: &ModeInfo, ap: &volar_dyn::approx::Approx
 
 /// What `volar modes --closed-forms --table` adds under a case's table (T3780):
 /// per mode (a pair once, in the table's order) its closed form from the
-/// system `a` and how far that is from the mode.
+/// system `a` and how far that is from the mode, then the
+/// [`closed_form_limits`] at the case's `bank`.
 #[must_use]
 pub fn closed_forms_text(
     modes: &[Mode],
     infos: &[ModeInfo],
     a: &[[f64; volar_dyn::sysmat::NSYS]; volar_dyn::sysmat::NSYS],
+    bank: f64,
 ) -> String {
     let ap = volar_dyn::approx::mode_approximations(a);
     let mut out =
@@ -378,7 +380,62 @@ pub fn closed_forms_text(
             line(&format!("  with {}", what_it_counts(i)), n);
         }
     }
+    for limit in closed_form_limits(modes, infos, bank) {
+        out += &format!("   {limit}\n");
+    }
     out
+}
+
+/// The bank angle, in degrees, from which the closed forms are of little use
+/// (T3787, T3792): bd's spiral is 24 % off there and 91 % at 20.
+const BANKED: f64 = 10.0;
+
+/// How many times faster than the phugoid's faster root the short period's
+/// slower one must be, for the closed forms to take four real roots apart as a
+/// fast and a slow pair (T3792): bd2's run case 4 has 14 and its forms are
+/// within 5 %, its cases 5, 6 and 7 have 6, 3 and 1.4 and are 12 to 37 % off.
+const APART: f64 = 10.0;
+
+/// Why the closed forms of a run case's `modes`, named `infos`, at a bank angle
+/// of `bank` degrees are of little use (T3792): the lines below their table and
+/// the strings of `closed_form_limits`. None where they will do.
+#[must_use]
+pub fn closed_form_limits(modes: &[Mode], infos: &[ModeInfo], bank: f64) -> Vec<String> {
+    const PAGE: &str = "(see docs/dynamics.md, \"When a formula will do\")";
+    let mut said = Vec::new();
+    // A trimmed bank comes back from radians: 10 deg may lack its last bit.
+    if bank.abs() >= BANKED * (1.0 - 1e-9) {
+        said.push(format!(
+            "banked {} deg: the closed forms are for straight flight, and those of the spiral \
+             and the phugoid can be far off {PAGE}",
+            three_digits(bank)
+        ));
+    }
+    let real = |name| {
+        let of = modes.iter().zip(infos).filter(move |(_, i)| i.name == name);
+        let sizes: Vec<f64> = (of.filter(|(m, _)| m.value.im == 0.0))
+            .map(|(m, _)| m.value.re.abs())
+            .collect();
+        sizes
+    };
+    let short = real(volar_dyn::ModeName::ShortPeriod);
+    let phugoid = real(volar_dyn::ModeName::Phugoid);
+    if let ([a, b], [c, d]) = (&short[..], &phugoid[..])
+        && a.min(*b) < APART * c.max(*d)
+    {
+        said.push(format!(
+            "the short period and the phugoid are four real roots close to each other, which \
+             their closed forms take apart as a fast and a slow pair {PAGE}"
+        ));
+    }
+    said
+}
+
+/// The key `closed_form_limits` of a run case in `v`; none without a line.
+pub fn add_closed_form_limits(v: &mut Value, limits: &[String]) {
+    if !limits.is_empty() {
+        v["closed_form_limits"] = serde_json::json!(limits);
+    }
 }
 
 /// Two or more oscillations of a run case that go by the same name (T3784), as
@@ -672,7 +729,8 @@ pub fn cg_margin(cs: &CaseSystem) -> Result<Option<volar_dyn::eigen::StabilityMa
 
 /// [`cg_margin`]'s answer as `--json`'s `cg_margin`: `null`, or `offset`
 /// and `xcg` (the `.avl` file's length unit), `offset_cref` (over `CREF`),
-/// `frequency` (rad/s, 0 for a real root) and `destabilizing`.
+/// `frequency` (rad/s, 0 for a real root), `destabilizing` and the `mode`
+/// that turns there (T3833).
 #[must_use]
 pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> Value {
     m.map_or(Value::Null, |m| {
@@ -682,6 +740,7 @@ pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
             "xcg": number(m.value),
             "frequency": number(m.frequency),
             "destabilizing": m.destabilizing,
+            "mode": m.mode,
         })
     })
 }
@@ -692,17 +751,24 @@ pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
     let Some(m) = m else {
         return "   CG margin: no change in stability up to one Cref aft\n".into();
     };
-    let kind = if m.frequency == 0.0 {
-        "mode"
-    } else {
-        "oscillation"
+    let past = match (m.mode, m.destabilizing) {
+        (Some(mode), true) => format!("the {} is unstable", mode.label()),
+        (Some(mode), false) => format!("the {} is stable", mode.label()),
+        (None, more) => format!(
+            "one {} {} is unstable",
+            if more { "more" } else { "fewer" },
+            if m.frequency == 0.0 {
+                "mode"
+            } else {
+                "oscillation"
+            }
+        ),
     };
     format!(
-        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it one {} {kind} is unstable\n",
+        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it {past}\n",
         m.scale,
         m.scale / cs.inputs.cref,
         m.value,
-        if m.destabilizing { "more" } else { "fewer" },
     )
 }
 
@@ -737,6 +803,7 @@ pub fn margins_json(cs: &CaseSystem, range: (f64, f64)) -> Result<Value, String>
             "at_value": of(m.map(|m| m.value)),
             "frequency": of(m.map(|m| m.frequency)),
             "turns": m.map(|m| turns(m.destabilizing)),
+            "mode": m.and_then(|m| m.mode),
             "stop_scale": of(r.stop),
         })
     };
@@ -878,7 +945,12 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     } else {
         None
     };
-    let same = same_names(&modes, &mode_infos(&modes, vee), &cs.system.a);
+    let infos = mode_infos(&modes, vee);
+    let same = same_names(&modes, &infos, &cs.system.a);
+    let limits = match o.closed_forms {
+        true => closed_form_limits(&modes, &infos, cs.parval[ip::PHI]),
+        false => Vec::new(),
+    };
     let modes = modes_value(cs, &modes, kappas.as_deref(), o)?;
     let eig: Vec<Value> = values
         .iter()
@@ -894,6 +966,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     });
     add_zero_json(&mut out, &cs.zero());
     add_same_names(&mut out, &same);
+    add_closed_form_limits(&mut out, &limits);
     if o.cg_margin {
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
     }

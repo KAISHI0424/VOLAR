@@ -1,5 +1,5 @@
  Neutral-stability margins (derivative times scale)
-   derivative        value        scale     at value         freq  turns
+   derivative        value        scale     at value         freq  turns     mode
    CX_u          1.6227e-3         none
    CX_v        -4.7813e-17         none
    CX_w         -5.0864e-1         none
@@ -12,27 +12,31 @@
    CY_p           1.0952e0         none
    CY_q        -3.2696e-14         none
    CY_r          -5.8072e1         none
-   CZ_u          8.4409e-1   -2.9083e-1   -2.4549e-1     0.0000e0  stable
+   CZ_u          8.4409e-1   -2.9083e-1   -2.4549e-1     0.0000e0  stable    phugoid
    CZ_v        -1.2273e-16         none
    CZ_w           7.3292e0         none
    CZ_p        -1.2434e-14         none
    CZ_q           1.2217e2         none
    CZ_r        -7.2442e-15         none
    Cl_u         2.4503e-17         none
-   Cl_v         -2.4961e-1    4.1861e-1   -1.0449e-1     0.0000e0  stable
+   Cl_v         -2.4961e-1    4.1861e-1   -1.0449e-1     0.0000e0  stable    spiral
    Cl_w         3.4694e-18         none
-   Cl_p          -3.2587e1   -1.5212e-1     4.9570e0    2.1708e-1  stable
+   Cl_p          -3.2587e1   -1.5212e-1     4.9570e0    2.1708e-1  stable    roll-spiral
    Cl_q         2.3870e-15         none
-   Cl_r           1.2128e1     2.3888e0     2.8971e1     0.0000e0  unstable
+   Cl_r           1.2128e1     2.3888e0     2.8971e1     0.0000e0  unstable  spiral
    Cm_u          6.3091e-2         none
    Cm_v        -7.8236e-16         none
-   Cm_w          -1.8836e0   -3.9829e-1    7.5022e-1    3.3215e-2  unstable
+   Cm_w          -1.8836e0   -3.9829e-1    7.5022e-1    3.3215e-2  unstable  phugoid
    Cm_p         1.2434e-14         none
-   Cm_q          -4.6699e2   -6.0274e-1     2.8147e2     1.5844e0  stable
+   Cm_q          -4.6699e2   -6.0274e-1     2.8147e2     1.5844e0  stable    short period
    Cm_r         2.3925e-14         none
    Cn_u         7.6978e-18         none
-   Cn_v          2.3474e-1   -1.0869e-1   -2.5514e-2    4.2890e-1  stable
+   Cn_v          2.3474e-1   -1.0869e-1   -2.5514e-2    4.2890e-1  stable    Dutch roll
    Cn_w        -2.6194e-16         none
    Cn_p          -1.6824e0         none
    Cn_q        -1.5819e-14         none
-   Cn_r          -2.7245e1   -4.6819e-1     1.2756e1     1.8627e0  stable
+   Cn_r          -2.7245e1   -4.6819e-1     1.2756e1     1.8627e0  stable    Dutch roll
+   mass           7.7146e4         none
+   Ixx            7.0668e5         none
+   Iyy            2.7082e6         none
+   Izz            3.3076e6         none

@@ -849,14 +849,16 @@ pub enum Command {
         mass_sensitivities: bool,
         /// With --table or --json: how far aft each case's CG can move, its
         /// trim held by a couple, before the number of its unstable modes
-        /// changes, looked for up to one Cref (a VOLAR addition)
+        /// changes, and which mode turns there, looked for up to one Cref (a
+        /// VOLAR addition)
         #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         cg_margin: bool,
         /// With --table or --json: how far each of the 36 force and moment
         /// derivatives of a case can be scaled before a mode crosses neutral
-        /// stability, the first crossing on the way from one scale to the
+        /// stability, and which mode, the first crossing on the way from one scale to the
         /// other in 40 steps (1,3 as the derivatives grow, 1,0 as they
-        /// shrink; a VOLAR addition)
+        /// shrink), and the same for the mass, Ixx, Iyy and Izz (a VOLAR
+        /// addition)
         #[arg(long, value_name = "FROM,TO", value_parser = scale_range, allow_hyphen_values = true, requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         margins: Option<(f64, f64)>,
         /// With --table or --json: each mode's shape, the amplitude and
@@ -2439,6 +2441,12 @@ pub enum Command {
         /// (see docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
+        /// With --summary: of the CSV's rows only those that fit this
+        /// condition, a column (or row, its number), one of < <= = >= >
+        /// and a number, such as "Mach = 0.3"; several times: that fit all
+        /// of them. --failed, --best and --first then look at these alone
+        #[arg(long = "where", value_name = "CONDITION", requires = "failed_of")]
+        conditions: Vec<volar_aero::sweep_where::Condition>,
         /// With --summary: print only the CSV's failed rows (its header
         /// line and those lines, as in the file) instead of the summary
         #[arg(long, requires = "failed_of", conflicts_with = "json")]

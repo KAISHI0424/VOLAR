@@ -396,6 +396,32 @@ pub fn left_out(
     out
 }
 
+/// T3839: for each run case (from 1, the first one's at 0) which of AVL's
+/// parameters a line of the `.run` file gives, by [`Parameter::index`] minus 1;
+/// `RUNGET` leaves 0 in the others. `report` is [`read_run_bytes`]'s for the
+/// same bytes and `names`, one without an error, and `nrun` the number of its
+/// cases.
+pub fn parameters_given(
+    bytes: &[u8],
+    names: &RunNames,
+    report: &RunGetReport,
+    nrun: usize,
+) -> Vec<[bool; IPTOT]> {
+    let names = names.clone().with_latin1(report.latin1);
+    let mut out = vec![[false; IPTOT]; nrun];
+    let mut state = RunLines::new();
+    for line in byte_lines(bytes) {
+        if let RunLine::Parameter { name, .. } = state.next_line_bytes(line, report.latin1)
+            && let Ok(p) = names.parameter(&name)
+            && let Some(case) = (state.current() as usize).checked_sub(1)
+            && let Some(given) = out.get_mut(case)
+        {
+            given[p.index() - 1] = true;
+        }
+    }
+    out
+}
+
 /// The run cases that the headers of a `.run` file start (from 1), each with
 /// its header's line (T3566): a case with two headers is there twice;
 /// `latin1` is [`read_run_bytes`]'s.

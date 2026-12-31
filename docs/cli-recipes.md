@@ -748,14 +748,15 @@ On this airplane they are within 0.3 percent, but for two modes. The phugoid's
 damping comes out four times too high; the line `with lag` below it is right to
 0.2 percent ([why](dynamics.md#the-phugoid-in-closed-form)). The Dutch roll is 12
 percent off, since the airplane also rolls in it, which the line `with roll`
-counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)).
+counts, to 0.3 percent ([how](dynamics.md#the-dutch-roll-in-closed-form)). Where
+the formulas are of little use, as in a steep turn, a line below them says so.
 
 ## How far a derivative may be off
 
 A vortex-lattice derivative is a few percent off the real one, a damping
 derivative often more. `--margins FROM,TO` scales each of the 36 force and
 moment derivatives of a case alone, from the first factor to the second, and
-lists where a mode first crosses neutral stability: `1,0` as they shrink to
+lists where a mode first crosses neutral stability, and which one: `1,0` as they shrink to
 nothing, `1,3` as they grow.
 
 ```console
@@ -765,7 +766,11 @@ $ volar modes plane.avl --table --margins 1,0
 On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is
 down to 0.698 of its value, and the spiral, unstable as it is, turns stable
 with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at
-1.4 times). A row that says `untracked` ends at a scale where a slow mode
+1.4 times).
+The last four rows are the mass and the inertias `Ixx`, `Iyy` and `Izz` in the
+same way: with `1,3` plane's phugoid turns unstable at 1.6 times its mass or its
+`Iyy`, and that of bd in its turn at 50 degrees of bank (`--case 6`) with 4 percent
+more mass. A row that says `untracked` ends at a scale where a slow mode
 falls below the size that AVL's MODE lists and stays there. With `--json` the
 same numbers are the case's `margins`.
 
@@ -1071,6 +1076,16 @@ It gives -1.17, 1.14 and 3.74 degrees at the three lift coefficients in the
 middle, and a sweep in steps of 0.05 degrees finds the least drag at -1.15, 1.15
 and 3.75. At CL 0.2 and 1 the best setting is an end of the sweep, and a note
 says so.
+
+`--where` looks only at the rows that fit a condition. Here that leaves the lift
+coefficient as the one parameter that varies, so `--between` can say at which one
+the airplane without flap needs no elevator:
+
+```console
+$ volar sweep --summary flap-polars.csv --where "flap=0" --first "trim(elevator)=0" --between
+```
+
+It gives 0.42, and a sweep in steps of 0.005 gives 0.43.
 
 These differences are induced drag only: supra.run's `CDo` is the same at
 every point, so the sections' own drag, which a flap also changes, is not
@@ -1544,9 +1559,9 @@ $ volar modes bd.avl --case 1 --cg 3.5568 --table --margins 1,0
 ```
 
 ```text
-   derivative        value        scale     at value         freq  turns
-   Cm_q          -6.0249e1    5.0054e-1    -3.0157e1     1.3855e0  unstable
-   Cn_r          -3.5725e0    4.6316e-1    -1.6547e0     0.0000e0  unstable
+   derivative        value        scale     at value         freq  turns     mode
+   Cm_q          -6.0249e1    5.0054e-1    -3.0157e1     1.3855e0  unstable  phugoid
+   Cn_r          -3.5725e0    4.6316e-1    -1.6547e0     0.0000e0  unstable  spiral
 ```
 
 `Cm_q` and `Cn_r` stand for the damping as `volar modes` counts it, per

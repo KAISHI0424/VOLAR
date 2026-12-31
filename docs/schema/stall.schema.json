@@ -6,14 +6,17 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string",
       "minLength": 1
     },
     "run": {
+      "description": "The .run file read",
       "type": "string",
       "minLength": 1
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
@@ -627,6 +630,7 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack, degrees",
           "$ref": "#/$defs/number"
         },
         "CL": {
@@ -831,9 +835,11 @@
               "type": "object",
               "properties": {
                 "right": {
+                  "description": "The roll with the right wing going down",
                   "$ref": "#/$defs/steady_roll"
                 },
                 "left": {
+                  "description": "The roll with the left wing going down",
                   "$ref": "#/$defs/steady_roll"
                 }
               },
@@ -916,9 +922,11 @@
       "type": "object",
       "properties": {
         "min": {
+          "description": "The stop at the least deflection, degrees",
           "$ref": "#/$defs/number"
         },
         "max": {
+          "description": "The stop at the largest deflection, degrees",
           "$ref": "#/$defs/number"
         },
         "CLmax": {
@@ -973,9 +981,11 @@
           ]
         },
         "CL": {
+          "description": "The airplane's lift coefficient there, on the .avl file's Sref",
           "$ref": "#/$defs/number"
         },
         "alpha": {
+          "description": "The angle of attack there, degrees",
           "$ref": "#/$defs/number"
         },
         "from": {
@@ -1009,9 +1019,11 @@
       "type": "object",
       "properties": {
         "CL": {
+          "description": "The airplane's lift coefficient there, on the .avl file's Sref",
           "$ref": "#/$defs/number"
         },
         "alpha": {
+          "description": "The angle of attack there, degrees",
           "$ref": "#/$defs/number"
         }
       },
@@ -1200,9 +1212,11 @@
       "type": "object",
       "properties": {
         "CL": {
+          "description": "The airplane's lift coefficient there, on the .avl file's Sref",
           "$ref": "#/$defs/number"
         },
         "alpha": {
+          "description": "The angle of attack there, degrees",
           "$ref": "#/$defs/number"
         }
       },
@@ -1219,9 +1233,11 @@
           "type": "object",
           "properties": {
             "CL": {
+              "description": "The airplane's lift coefficient there, on the .avl file's Sref",
               "$ref": "#/$defs/number"
             },
             "alpha": {
+              "description": "The angle of attack there, degrees",
               "$ref": "#/$defs/number"
             }
           },
@@ -1266,10 +1282,12 @@
               "type": "object",
               "properties": {
                 "strip": {
+                  "description": "The strip's number, from 1",
                   "type": "integer",
                   "minimum": 1
                 },
                 "surface": {
+                  "description": "Its surface's name in the .avl file",
                   "type": "string"
                 },
                 "y": {

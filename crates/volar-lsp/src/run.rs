@@ -148,7 +148,8 @@ pub struct RunOptions {
     pub eig: Option<String>,
     /// T2827: also `volar solve --convergence`, a second solve with twice
     /// the vortex counts: its estimate of CL's and CDind's mesh error; with
-    /// a trim, `volar trim --convergence`, at the trimmed state (T3205).
+    /// a trim, `volar trim --convergence`, at the trimmed state (T3205); and
+    /// `volar trim --trim-convergence`, the case trimmed again there (T3791).
     pub convergence: bool,
     /// T3245: also `volar trim --whole-angles` (with a trim's targets): the
     /// case trimmed again with the controls turned by their whole angles.
@@ -331,6 +332,8 @@ pub fn run_case_opts(
     let mesh_command = if trim.is_some() { "trim" } else { "solve" };
     mesh_args.extend(trim.clone().unwrap_or_default());
     mesh_args.push("--convergence".to_string());
+    // T3791: and what the targets move, trimmed again on the finer mesh.
+    let again_args = [&mesh_args[..], &["--trim-convergence".to_string()]].concat();
     let mut solve_args = run_args.clone();
     if opts.elements {
         let names: Vec<&str> = [
@@ -390,6 +393,9 @@ pub fn run_case_opts(
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
+    // T3153: the editor's folded table of how far each derivative can change.
+    let mut margin_args = modes_args.clone();
+    margin_args.extend(fresh_arg(opts.fresh, &margin_args));
     // T2821: the line under the editor's modes table.
     modes_args.push("--cg-margin".to_string());
     // T3781: the editor's folded table of the textbook's formulas.
@@ -432,19 +438,50 @@ pub fn run_case_opts(
         }
         answer[key] = v;
     }
+    if opts.modes {
+        answer["margins"] = match cli {
+            Some(cli) if answer["modes"]["cases"][0].is_object() => {
+                margins(cli, avl, case, &margin_args).unwrap_or_else(|e| {
+                    errors.push(e);
+                    Value::Null
+                })
+            }
+            _ => Value::Null,
+        };
+    }
     if opts.convergence {
-        let mut v = Value::Null;
+        let (mut v, mut again) = (Value::Null, Value::Null);
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            match volar_json(cli, mesh_command, avl, case, &mesh_args) {
-                Ok((true, got, _)) => v = got["cases"][0]["convergence"].clone(),
-                Ok((false, _, e)) | Err(e) => {
-                    errors.push(format!("volar {mesh_command} --convergence: {e}"));
+            // `volar trim` without a target trims the case to its own.
+            let refused = match volar_json(cli, "trim", avl, case, &again_args) {
+                Ok((true, got, _)) => {
+                    let case = &got["cases"][0];
+                    v = case["convergence"].clone();
+                    again = case["trim_convergence"].clone();
+                    None
+                }
+                Ok((false, got, e)) => Some(with_skipped(&e, &got)),
+                Err(e) => Some(e),
+            };
+            // A case that has no trim there still has the state's own error.
+            if let Some(refused) = refused {
+                match volar_json(cli, mesh_command, avl, case, &mesh_args) {
+                    Ok((true, got, _)) => {
+                        v = got["cases"][0]["convergence"].clone();
+                        errors.push(format!("volar trim --trim-convergence: {refused}"));
+                    }
+                    Ok((false, got, e)) => {
+                        let e = with_skipped(&e, &got);
+                        errors.push(format!("volar {mesh_command} --convergence: {e}"));
+                    }
+                    Err(e) => errors.push(format!("volar {mesh_command} --convergence: {e}")),
                 }
             }
         }
         answer["convergence"] = v;
+        answer["trimConvergence"] = again;
     }
     if opts.whole_angles {
         let mut v = Value::Null;
@@ -776,6 +813,27 @@ fn solve_case(
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
+}
+
+/// `{"down", "up"}` (T3153): the case's `margins` of `volar modes --margins
+/// 1,0`, each derivative shrinking to nothing, and of `1,3`, growing to three
+/// times its value, side by side; `Err` with the command and its message.
+fn margins(cli: &Path, avl: &Path, case: usize, args: &[String]) -> Result<Value, String> {
+    let one = |range: &str| {
+        let args = [args, &[format!("--margins={range}")]].concat();
+        let why = |e: String| format!("volar modes --margins {range}: {e}");
+        match volar_json(cli, "modes", avl, case, &args) {
+            Ok((true, got, _)) => Ok(got["cases"][0]["margins"].clone()),
+            Ok((false, got, e)) => Err(why(with_skipped(&e, &got))),
+            Err(e) => Err(why(e)),
+        }
+    };
+    let (down, up) = std::thread::scope(|s| {
+        let down = s.spawn(|| one("1,0"));
+        let up = one("1,3");
+        (down.join().expect("no panic"), up)
+    });
+    Ok(json!({"down": down?, "up": up?}))
 }
 
 /// The copies of the companion files' open editors `run_text` and

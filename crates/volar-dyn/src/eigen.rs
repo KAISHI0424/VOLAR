@@ -1,6 +1,7 @@
 //! Eigenvalues of the state-space system (replaces AVL's `EIGSOL` and its
 //! EISPACK `RG` call with `faer`'s general eigensolver).
 
+use crate::names::ModeName;
 use crate::sysmat::{NSYS, je};
 use volar_math::Portable;
 
@@ -1667,6 +1668,9 @@ pub struct StabilityMargin {
     pub frequency: f64,
     /// True when the mode turns unstable as the scale grows.
     pub destabilizing: bool,
+    /// The mode's name there ([`crate::names::mode_infos`], T3832). `None` where the
+    /// system next to the crossing has none.
+    pub mode: Option<ModeName>,
 }
 
 /// Why [`stability_margin`] stopped.
@@ -1766,13 +1770,24 @@ pub fn mass_margin(
     parameter: MassParameter,
     scales: &[f64],
 ) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    mass_margin_by(inp, parameter, scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+/// [`mass_margin`], or with `cut_at_drop` false an error where the number of
+/// modes changes ([`MarginError::Tracking`]).
+pub(crate) fn mass_margin_by(
+    inp: &crate::sysmat::SysInputs,
+    parameter: MassParameter,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
     let k = parameter.index();
     let scaled = |s: f64| {
         let mut p = inp.clone();
         p.parval[k] *= s;
         p
     };
-    margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+    margin_by(scaled, inp.parval[k], scales, cut_at_drop)
 }
 
 /// How far the CG can move before the stability changes: the CG moved aft
@@ -1783,9 +1798,9 @@ pub fn mass_margin(
 /// `CREF` (a real root so close to zero is in the round-off of the
 /// position and heading, whose four roots are zero); `None` when it never does. `scale` in the answer is the offset,
 /// `value` the CG's x there, `frequency` that of the mode on the imaginary
-/// axis (0 for a real root, the static limit, next to the neutral point)
-/// and `destabilizing` whether there are more unstable modes past it. A
-/// VOLAR addition (T1242).
+/// axis (0 for a real root, the static limit, next to the neutral point),
+/// `destabilizing` whether there are more unstable modes past it and `mode`
+/// that mode's name. A VOLAR addition (T1242).
 ///
 /// It counts modes instead of following them as [`mass_margin`] does: near
 /// the neutral point the phugoid splits into two real roots.
@@ -1833,10 +1848,37 @@ pub fn cg_margin(
                 value: inp.parval[ip::XCG] + scale,
                 frequency,
                 destabilizing,
+                // T3833: a ten thousandth of `CREF` past it, where the mode is
+                // far larger than what the round-off of the position's zeros is.
+                mode: {
+                    let past = scale + (1e-4 * inp.cref).copysign(w[1] - w[0]);
+                    let p = inp.with_cg_moved([past, 0.0, 0.0]);
+                    crossing_name(&p.with_moments_held(inp.cmtot), frequency)
+                },
             }));
         }
     }
     Ok(None)
+}
+
+/// The name ([`crate::names::mode_infos`]) of the mode of the inputs `p` whose
+/// eigenvalue is next to `frequency` on the imaginary axis, `p` being so little
+/// beside the place where it crosses that no other can be as close. Every mode counts,
+/// slow as it may be, but not the round-off of the position's and the heading's
+/// zeros. `None` when none is there.
+fn crossing_name(p: &crate::sysmat::SysInputs, frequency: f64) -> Option<ModeName> {
+    use crate::sysmat::ip;
+    let mut modes = moving_modes(&crate::sysmat::sysmat(p).ok()?.a).ok()?;
+    let vee = p.parval[ip::VEE];
+    let limit = ETOL * vee / (p.bref * p.unitl);
+    let size = |e: Eigenvalue| e.re.phypot(e.im);
+    modes.retain(|m| size(m.value) >= 1e-6 * limit);
+    let off = |k: &usize| {
+        let e = modes[*k].value;
+        e.re.phypot(e.im - frequency)
+    };
+    let k = (0..modes.len()).min_by(|a, b| off(a).total_cmp(&off(b)))?;
+    Some(crate::names::mode_infos(&modes, vee)[k].name)
 }
 
 fn margin_by(
@@ -1907,12 +1949,16 @@ fn margin_by(
             found: states[index].len(),
         }));
     }
+    // T3832: the name is read a little past the crossing, where the mode is a
+    // motion and not one that stands still.
+    let beside = 1e-6 * (scales[scales.len() - 1] - scales[0]);
     let at = |scale: f64, frequency: f64, destabilizing: bool| {
         Some(StabilityMargin {
             scale,
             value: base * scale,
             frequency,
             destabilizing,
+            mode: crossing_name(&scaled(scale + beside), frequency),
         })
     };
     for (r, run) in runs.iter().enumerate() {

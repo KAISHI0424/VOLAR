@@ -6,9 +6,11 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
@@ -56,12 +58,14 @@
       "additionalProperties": false
     },
     "cases": {
+      "description": "The run cases solved, in order",
       "type": "array",
       "items": {
         "$ref": "#/$defs/case"
       }
     },
     "skipped": {
+      "description": "The run cases that could not be solved, each with why; empty when all were",
       "type": "array",
       "items": {
         "$ref": "#/$defs/skipped"
@@ -94,31 +98,40 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "title": {
+          "description": "The .avl file's title",
           "type": "string"
         },
         "Mach": {
+          "description": "The Mach number",
           "$ref": "#/$defs/float"
         },
         "alpha": {
+          "description": "The angle of attack, degrees",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle, degrees",
           "$ref": "#/$defs/float"
         },
         "CL": {
+          "description": "The lift coefficient, CLtot",
           "$ref": "#/$defs/float"
         },
         "Sref": {
+          "description": "The .avl file's reference area",
           "$ref": "#/$defs/float"
         },
         "Bref": {
+          "description": "The .avl file's reference span",
           "$ref": "#/$defs/float"
         },
         "surfaces": {
+          "description": "Every surface in the .avl file's order, images included",
           "type": "array",
           "items": {
             "$ref": "#/$defs/surface"
@@ -131,16 +144,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -231,6 +248,7 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The surface's name in the .avl file",
           "type": "string"
         },
         "image_of": {
@@ -239,12 +257,15 @@
           "minimum": 0
         },
         "y_min": {
+          "description": "Its least y over half of Bref, 2Ymin/Bref",
           "$ref": "#/$defs/float"
         },
         "y_max": {
+          "description": "Its largest y over half of Bref, 2Ymax/Bref",
           "$ref": "#/$defs/float"
         },
         "stations": {
+          "description": "The root, a station per strip, and the tip",
           "type": "array",
           "minItems": 3,
           "items": {
@@ -265,12 +286,15 @@
       "type": "object",
       "properties": {
         "y": {
+          "description": "Its y over half of Bref, 2Y/Bref",
           "$ref": "#/$defs/float"
         },
         "shear": {
+          "description": "The shear force over q Sref",
           "$ref": "#/$defs/float"
         },
         "moment": {
+          "description": "The bending moment over q Bref Sref",
           "$ref": "#/$defs/float"
         },
         "torsion": {
@@ -289,10 +313,12 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "Why its trim failed, as the text output says it",
           "type": "string"
         }
       },
@@ -307,13 +333,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

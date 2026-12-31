@@ -284,7 +284,7 @@ strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
 For `b737.run`, shortened (`...`) to its first variable and parameter:
 
 ```text
-{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
+{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"given":true,"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -305,7 +305,9 @@ Each case is `{"number", "title", "variables", "parameters", "trim"}`:
   the constraint that drives it and the constraint's value; both `null`
   when no line set the variable's constraint;
 - `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
-  "value"}` (the unit as the text output prints it, `""` for none).
+  "value", "given"}` (the unit as the text output prints it, `""` for none;
+  T3839: `given` is false for one that no line of the file gives, whose value
+  is then 0, as AVL has it).
 - `trim` (T909): the variables a constraint other than their own value
   drives, in the order of `variables`; the case then needs trim (EXEC),
   as `volar solve` does it. Empty for a case `volar solve` solves directly.
@@ -715,6 +717,11 @@ form is from each over the mode's size (the Dutch roll's with the roll, the
 phugoid's with the lag), `nearest`, which of them it is nearest to (from 1), and
 `note`, the line of the table (docs/dynamics.md, "Names in a banked turn").
 
+With `--closed-forms`, a case whose formulas are of little use also holds
+`closed_form_limits` (T3792), an array of the lines that say why: a bank angle of
+10 degrees or more, or a short period and a phugoid that are four real roots
+less than a factor of ten apart (docs/dynamics.md, "When a formula will do").
+
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
 part from the largest), `modes` (T857: the same modes in the same order,
@@ -789,13 +796,16 @@ OPER's `DE` command sets them for MODE too; with `--trailing-legs`,
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
-(rad/s; 0 for a real root, the static limit next to the neutral point) and
-`destabilizing`. With `--margins FROM,TO` (T3126) each case holds `margins`:
-for each of the 36 force and moment derivatives (`derivative`, its `value`)
+(rad/s; 0 for a real root, the static limit next to the neutral point),
+`destabilizing` and `mode` (T3833), the name of the mode that turns there. With `--margins FROM,TO` (T3126) each case holds `margins`:
+for each of the 36 force and moment derivatives (`derivative`, its `value`),
+and then for `mass`, `Ixx`, `Iyy` and `Izz` in the same way (T3834; in the mass
+file's units, over the scales above zero alone),
 the first place between the scales `FROM` and `TO` where a mode crosses
 neutral stability: `scale`, the derivative `at_value` there, the mode's
-`frequency` (rad/s; 0 for a real root) and `turns`, `unstable` or `stable`
-on the way from `FROM` to `TO`; all four `null` when none does.
+`frequency` (rad/s; 0 for a real root), `turns`, `unstable` or `stable`
+on the way from `FROM` to `TO`, and `mode` (T3832), its name as in `modes`,
+from its shape there; all five `null` when none does.
 `stop_scale` is the scale where the search ended early, as AVL's tolerance
 drops a mode there for the rest of the range or another one comes up, else
 `null`. With `--shapes` (T3095) each mode holds `shape`: the angle it is taken
@@ -1407,7 +1417,9 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 | `rows` | array | The rows found: `row` (from 1), `parameters` and `outputs` by column name |
 
 Rows that failed and values that are NaN take no part, so a parameter value
-with no others has no row. The first of equal rows is taken.
+with no others has no row. The first of equal rows is taken. With `--where`
+(T3811) only the rows that fit take part, here, with `--first` and in the summary;
+the object has the same keys, and every row number is still the file's.
 
 `--between` (T3283) adds to each row the least or greatest point of the
 parabola through it and the two rows beside it, for a coarse sweep:

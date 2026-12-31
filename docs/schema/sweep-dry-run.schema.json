@@ -111,6 +111,7 @@
                   "description": "The side file from the caller's folder, as model is given."
                 },
                 "karman_tsien": {
+                  "description": "Whether the tables are read with the Karman-Tsien rule at the point's Mach number",
                   "type": "boolean"
                 },
                 "extend_polars": {
@@ -148,9 +149,11 @@
           "description": "How the mode columns' system is built (volar modes' options of these names).",
           "properties": {
             "approximate": {
+              "description": "Whether the modes are those of Etkin's approximate expressions, as volar modes --approximate has them",
               "type": "boolean"
             },
             "rate_terms": {
+              "description": "Whether the alpha-dot and beta-dot terms from the lagged wake count, as with volar modes --rate-terms",
               "type": "boolean"
             },
             "lag": {
@@ -204,6 +207,7 @@
       "description": "T1921: only when [output] has hq_category and hq_class: the level columns' MIL-F-8785C category and class.",
       "properties": {
         "category": {
+          "description": "The flight phase category of MIL-F-8785C: A, B or C",
           "enum": [
             "A",
             "B",
@@ -211,6 +215,7 @@
           ]
         },
         "class": {
+          "description": "The airplane's class of MIL-F-8785C: I, IIL, IIC, III or IV",
           "enum": [
             "I",
             "IIL",
@@ -231,6 +236,7 @@
       "description": "T2593: only when the sweep has [[derived]] tables (and none divides by zero): their paths in file order, and one row per point with each one's value there.",
       "properties": {
         "paths": {
+          "description": "The paths of the [[derived]] values, in the sweep file's order",
           "type": "array",
           "items": {
             "type": "string"
@@ -238,6 +244,7 @@
           "minItems": 1
         },
         "points": {
+          "description": "Their values at each point, in the order of paths",
           "type": "array",
           "items": {
             "type": "array",
@@ -260,10 +267,12 @@
       "description": "T1932: only when a [[derived]] expression divides by zero at a point: the first such expression's line and the message the run refuses it with.",
       "properties": {
         "line": {
+          "description": "The line of the sweep file, from 1; null where no line says it",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "What is wrong, as the run would say it",
           "type": "string"
         }
       },
@@ -278,6 +287,7 @@
       "description": "T2781: only when volar sweep would refuse the file before its first point (volar check names the same): its message and the line it names, or null. The points and files are still those of the sweep file.",
       "properties": {
         "line": {
+          "description": "The line of the sweep file, from 1; null where no line says it",
           "oneOf": [
             {
               "type": "integer",
@@ -289,6 +299,7 @@
           ]
         },
         "message": {
+          "description": "What is wrong, as the run would say it",
           "type": "string",
           "minLength": 1
         }
@@ -307,6 +318,7 @@
         "type": "object",
         "properties": {
           "line": {
+            "description": "The line of the sweep file, from 1; null where no line says it",
             "oneOf": [
               {
                 "type": "integer",
@@ -318,6 +330,7 @@
             ]
           },
           "message": {
+            "description": "What is wrong, as the run would say it",
             "type": "string",
             "minLength": 1
           }
@@ -336,9 +349,11 @@
         "type": "object",
         "properties": {
           "path": {
+            "description": "The swept path whose trim in the base run case the sweep drops",
             "type": "string"
           },
           "message": {
+            "description": "What the run says about it on its error output",
             "type": "string"
           }
         },
@@ -356,10 +371,12 @@
         "type": "object",
         "properties": {
           "point": {
+            "description": "The point's number, from 1",
             "type": "integer",
             "minimum": 1
           },
           "message": {
+            "description": "The failure that the run will give the point",
             "type": "string"
           }
         },

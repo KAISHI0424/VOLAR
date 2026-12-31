@@ -24,8 +24,8 @@ use std::process::ExitCode;
 
 use volar_io::case::companion_path;
 use volar_io::run::names::RunNames;
-use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use volar_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UnitNames, Variable};
+use volar_io::run::read::{RunGetError, RunTables, parameters_given, read_run_bytes};
+use volar_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, UnitNames, Variable};
 use volar_io::run::write::write_run;
 
 use crate::check::error_text;
@@ -151,6 +151,7 @@ pub fn run(
             (report.latin1, &warnings),
             &controls,
             &units,
+            &parameters_given(&bytes, &RunNames::new(&controls), &report, tables.nrun),
         );
         if !matches!(case, CaseArg::All) {
             let all = v["cases"].as_array().cloned().unwrap_or_default();
@@ -283,13 +284,14 @@ pub fn json_error(file: &str, line: Option<usize>, message: &str) -> serde_json:
 }
 
 /// The `--json` object of a `.run` file read without an error, whose
-/// `warnings` have their lines.
+/// `warnings` have their lines; `given` is [`parameters_given`]'s.
 pub fn json_report(
     (file, avl): (&str, &str),
     tables: &RunTables,
     (latin1, warnings): (bool, &[(usize, String)]),
     controls: &[&[u8]],
     units: &UnitNames,
+    given: &[[bool; IPTOT]],
 ) -> serde_json::Value {
     // A control's name as AVL keeps it: 16 bytes, then cut to 12 in the
     // tables' names, as RUNSAV writes it.
@@ -317,8 +319,10 @@ pub fn json_report(
             let parameters: Vec<serde_json::Value> = Parameter::ALL
                 .iter()
                 .zip(&tables.parval[ir])
-                .map(|(p, &v)| {
+                .zip(&given[ir])
+                .map(|((p, &v), given)| {
                     serde_json::json!({
+                        "given": given,
                         "name": name_text(&p.name(), false),
                         "unit": p.unit(units).trim_end().to_string(),
                         "value": number(v),

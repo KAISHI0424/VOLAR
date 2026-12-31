@@ -1172,31 +1172,47 @@ fn run(cli: Cli) -> ExitCode {
         ),
         Command::Sweep {
             summary: Some(csv),
+            conditions,
             failed: true,
             ..
-        } => sweep::failed_rows(&csv),
+        } => sweep::failed_rows(&csv, &conditions),
         Command::Sweep {
             summary: Some(csv),
+            conditions,
             best: Some(column),
             greatest,
             between,
             per,
             json,
             ..
-        } => sweep::best(&csv, (&column, greatest, per.as_deref()), between, json),
+        } => sweep::best(
+            &csv,
+            &conditions,
+            (&column, greatest, per.as_deref()),
+            between,
+            json,
+        ),
         Command::Sweep {
             summary: Some(csv),
+            conditions,
             first: Some((column, value)),
             between,
             per,
             json,
             ..
-        } => sweep::first(&csv, (&column, value, per.as_deref()), between, json),
+        } => sweep::first(
+            &csv,
+            &conditions,
+            (&column, value, per.as_deref()),
+            between,
+            json,
+        ),
         Command::Sweep {
             summary: Some(csv),
+            conditions,
             json,
             ..
-        } => sweep::summary(&csv, json),
+        } => sweep::summary(&csv, &conditions, json),
         Command::Sweep {
             file: Some(file),
             dry_run: true,

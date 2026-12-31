@@ -14,6 +14,7 @@
 //! - The rule's lift against Prandtl-Glauert's at the dumps' CL (the
 //!   incompressible lift `CL beta` through `karman_tsien`): pinned per
 //!   Mach in docs/polars-method.md's first table, which this test reads.
+//! - The lattice itself by the rule, by decambering (T1596): the third table.
 
 use volar_aero::compress::karman_tsien;
 use volar_aero::exec::{OperatingPoint, Prepared, Solution};
@@ -215,4 +216,88 @@ fn the_rules_lift_ratio_per_mach_is_documented() {
         // The rule lifts less than Prandtl-Glauert at positive lift.
         assert!(ratio < 1.0);
     }
+}
+
+/// T1596: the lattice's own lift by the rule. Decambering onto section polars
+/// of Mach 0 that the rule takes to the case's Mach number gives each strip
+/// `karman_tsien(cl0, M)`, `cl0` the section's lift at Mach 0 at the angle it
+/// sees, with the wake of that lift; with the lattice's own section (`2 pi sin
+/// alpha`, by Prandtl-Glauert) nothing changes.
+#[test]
+fn decambering_onto_the_rule_gives_the_lattice_its_lift() {
+    use volar_aero::compress::karman_tsien_polar;
+    use volar_aero::decamber::{DecamberOptions, StripSection, stall_sweep};
+    use volar_io::polar::PolarSet;
+    // A section as steep as the lattice's at Mach 0.
+    let section = |alpha: f64| std::f64::consts::TAU * alpha.to_radians().sin();
+    let alpha: Vec<f64> = (-300..=300).map(|k| f64::from(k) / 20.0).collect();
+    let still = PolarSet {
+        reynolds: 1e6,
+        mach: 0.0,
+        cl: alpha.iter().map(|&a| section(a)).collect(),
+        cd: vec![0.0; alpha.len()],
+        cm: vec![0.0; alpha.len()],
+        alpha,
+    };
+    let table = doc_rows("| Mach | CL (Prandtl-Glauert) | CL (the sections by the rule) | ratio |");
+    assert_eq!(table.len(), 3);
+    let mut whole = Vec::new();
+    for ((name, mach), row) in CASES.into_iter().zip(table) {
+        // The dump's controls are far apart: 5 deg without them instead.
+        let mut c = case(name);
+        c.point.alpha = 5_f64.to_radians();
+        c.point.beta = 0.0;
+        c.point.wrot = Vec3::ZERO;
+        c.point.delcon.fill(0.0);
+        c.deldes.fill(0.0);
+        let beta = (1.0 - mach * mach).sqrt();
+        let camber = c.prep.strip_camber(&c.mesh).unwrap();
+        let solved = |set: PolarSet| {
+            let sections = vec![Some(StripSection::new(set).unwrap()); c.mesh.strips.len()];
+            let (options, at) = (DecamberOptions::default(), [c.point.alpha]);
+            let sweep = stall_sweep(&c.prep, &c.mesh, &camber, &c.point, &at, &sections, options);
+            let state = sweep.points[0].solution.clone().unwrap();
+            (state, sections)
+        };
+        let lift = |cl: &[f64]| {
+            let strips = || cl.iter().zip(&c.mesh.strips);
+            let area = |s: &volar_geom::mesh::Strip| s.chord * s.width;
+            let sum: f64 = strips()
+                .map(|(cl, s)| cl * area(s) * s.trefftz_normal_z)
+                .sum();
+            sum / c.file.header.sref_used()
+        };
+        let lattice = c.prep.strip_cl0(&c.mesh, &c.point, &c.deldes);
+        let mut scaled = still.clone();
+        scaled.cl.iter_mut().for_each(|cl| *cl /= beta);
+        let (same, _) = solved(scaled);
+        for (a, b) in same.cl.iter().zip(&lattice) {
+            assert!((a - b).abs() < 1e-5, "{name}: {a} {b}");
+        }
+        let (ruled, sections) = solved(karman_tsien_polar(&still, mach).unwrap());
+        for (j, sec) in sections.iter().enumerate() {
+            let sees = sec.as_ref().unwrap().sees(ruled.cl[j], ruled.delta[j]);
+            let want = karman_tsien(section(sees.to_degrees()), mach);
+            assert!(
+                (ruled.cl[j] - want).abs() < 1e-5,
+                "{name} strip {}: {} {want}",
+                j + 1,
+                ruled.cl[j]
+            );
+        }
+        let (pg, kt) = (lift(&lattice), lift(&ruled.cl));
+        eprintln!("| {mach} | {pg:.6} | {kt:.6} | {:.6} |", kt / pg);
+        whole.push(karman_tsien(pg * beta, mach) / pg);
+        assert!(*whole.last().unwrap() < kt / pg && kt < pg);
+        assert_eq!(row[0], mach);
+        for (got, want) in [pg, kt, kt / pg].into_iter().zip(&row[1..]) {
+            assert!((got - want).abs() <= 6e-7, "{name}: {got} {want}");
+        }
+    }
+    let said = format!(
+        "The rule for the airplane's CL at once would give {:.3}, {:.3} and {:.3}:",
+        whole[0], whole[1], whole[2]
+    );
+    let page = volar_testdata::doc_text("docs/polars-method.md");
+    assert!(page.contains(&said), "{said}");
 }

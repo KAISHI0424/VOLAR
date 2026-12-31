@@ -734,7 +734,12 @@ export function cgMarginNote(margin: unknown, text: (x: unknown) => string): str
   }
   const kind = m.frequency === 0 ? "mode" : "oscillation";
   const change = m.destabilizing === true ? "more" : "fewer";
-  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it one ${change} ${kind} is unstable`;
+  // T3833: an older `volar` doesn't say which mode.
+  const past =
+    typeof m.mode === "string"
+      ? `the ${modeLabel(m.mode)} is ${m.destabilizing === true ? "unstable" : "stable"}`
+      : `one ${change} ${kind} is unstable`;
+  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it ${past}`;
 }
 
 /**
@@ -826,24 +831,34 @@ export const CONVERGENCE_TABLE = "Mesh convergence";
 /**
  * T2827: the `convergence` object of `volar solve --convergence --json` as
  * the block the text command prints; undefined when the answer has none
- * (not asked for, or refused: the reason is then in its error).
+ * (not asked for, or refused: the reason is then in its error). T3791: below
+ * it the `trim_convergence` object `again` of `volar trim`, the case trimmed
+ * again on the finer mesh, where its targets move anything.
  */
-function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): Table | undefined {
-  const rows = (
-    [
-      ["CLtot", "CL"],
-      ["CDind", "CDind"],
-    ] as const
-  ).flatMap(([label, key]) => {
-    const e = obj(obj(c)[key]);
+function convergenceTable(c: unknown, again: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+  // Rounding leaves a control that isn't needed at -0.0000000.
+  const zero = (v: unknown) => (typeof v === "number" && Math.abs(v) < 5e-8 ? 0 : v);
+  const row = (label: string, of: unknown, percents: boolean): string[][] => {
+    const e = obj(of);
     if (typeof e.error !== "number" || typeof e.extrapolated !== "number") {
       return [];
     }
-    const percent = (100 * e.error) / e.extrapolated;
+    const percent = (100 * Number(zero(e.error))) / e.extrapolated;
     const text = avlNumber(percent, 2);
-    const off = Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
-    return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
-  });
+    const off = percents && Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
+    return [[label, ...[e.mesh, e.twice, e.extrapolated, e.error].map((v) => num(zero(v), 7)), off]];
+  };
+  const totals = [
+    ["CLtot", "CL"],
+    ["CDind", "CDind"],
+  ] as const;
+  const held = totals.flatMap(([label, key]) => row(label, obj(c)[key], true));
+  const moved = Array.isArray(obj(again).moved) ? (obj(again).moved as unknown[]) : [];
+  const trimmed = moved.flatMap((m) => row(`${String(obj(m).name)}, trimmed again`, m, false));
+  if (trimmed.length > 0) {
+    trimmed.push(...totals.flatMap(([label, key]) => row(`${label}, trimmed again`, obj(again)[key], true)));
+  }
+  const rows = [...held, ...trimmed];
   return rows.length === 0
     ? undefined
     : {
@@ -851,7 +866,10 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
         columns: ["", "this mesh", "twice the counts", "extrapolated", "this mesh is off by", "%"],
         rows,
         caption:
-          "Richardson's estimate, first order: what an endlessly fine mesh would give at the same angles and deflections (volar solve --convergence)",
+          "Richardson's estimate, first order: what an endlessly fine mesh would give at the same angles and deflections (volar solve --convergence)" +
+          (trimmed.length === 0
+            ? ""
+            : "\nTrimmed again: what the targets move, when the case is trimmed to them on the finer mesh too; angles and deflections in degrees (volar trim --trim-convergence)"),
       };
 }
 
@@ -1104,6 +1122,57 @@ export function formulaRows(modes: readonly Json[], num: (x: unknown, d: number)
     });
     return [row(modeLabel(k.name), form), ...nearer];
   });
+}
+
+/** T3153: the title of the folded table of how far each derivative can change. */
+export const MARGINS_TABLE = "How far a derivative may be off";
+
+/**
+ * T3153: the derivatives that make a mode cross neutral stability between none
+ * and three times their value, `margins` of the server's answer (which an older
+ * one lacks), the nearest first; undefined where none does.
+ */
+function marginsTable(margins: unknown, num: (x: unknown, d: number) => string): Table | undefined {
+  const of = (key: string) => (Array.isArray(obj(margins)[key]) ? (obj(margins)[key] as unknown[]) : []).map(obj);
+  const all = [...of("down"), ...of("up")];
+  const crossed = all.filter((m) => typeof m.scale === "number");
+  crossed.sort((a, b) => Math.abs(Number(a.scale) - 1) - Math.abs(Number(b.scale) - 1));
+  if (crossed.length === 0) {
+    return undefined;
+  }
+  const ended = all.filter((m) => typeof m.stop_scale === "number");
+  return {
+    title: MARGINS_TABLE,
+    columns: ["derivative", "value", "of its value", "value there", "rad/s", "mode", "turns"],
+    rows: crossed.map((m) => [
+      String(m.derivative),
+      num(m.value, 5),
+      `${num(100 * Number(m.scale), 1)} %`,
+      num(m.at_value, 5),
+      num(m.frequency, 4),
+      // An older `volar` doesn't say which.
+      typeof m.mode === "string" ? modeLabel(m.mode) : "-",
+      String(m.turns),
+    ]),
+    caption: [
+      "Where a mode crosses neutral stability when the derivative, the mass or an inertia alone shrinks to nothing or grows to three times its value (volar modes --margins 1,0 and 1,3), the nearest first; those that aren't here can change that far. At 0 rad/s it is a mode without oscillation.",
+      ...(ended.length === 0
+        ? []
+        : [
+            `The search ended early, where the number of modes changes: ${ended.map((m) => `${String(m.derivative)} at ${num(100 * Number(m.stop_scale), 1)} %`).join(", ")}`,
+          ]),
+    ].join("\n"),
+    folded: true,
+  };
+}
+
+/**
+ * T3792: why a run case's formulas are of little use, as `volar modes
+ * --closed-forms` says below them (`closed_form_limits`, which an older `volar`
+ * lacks).
+ */
+export function formulaLimits(limits: unknown): string[] {
+  return Array.isArray(limits) ? limits.filter((n): n is string => typeof n === "string") : [];
 }
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -1565,7 +1634,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       rows: totals,
       ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
-    const convergence = convergenceTable(a.convergence, num);
+    const convergence = convergenceTable(a.convergence, a.trimConvergence, num);
     if (convergence !== undefined) {
       tables.push(convergence);
     }
@@ -1716,12 +1785,18 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         title: FORMULAS_TABLE,
         columns: ["mode", "real", "imag", "off by"],
         rows: formulas,
-        caption:
+        caption: [
           "Off by: the distance from the mode's own eigenvalue, over that one's size. " +
-          "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
-          "With roll: the Dutch roll with the airplane's roll counted.",
+            "With lag: the phugoid with the lag of the angle of attack and the pitch rate counted. " +
+            "With roll: the Dutch roll with the airplane's roll counted.",
+          ...formulaLimits(m.closed_form_limits),
+        ].join("\n"),
         folded: true,
       });
+    }
+    const margins = marginsTable(a.margins, said);
+    if (margins !== undefined) {
+      tables.push(margins);
     }
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {

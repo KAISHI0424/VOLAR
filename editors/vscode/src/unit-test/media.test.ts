@@ -56,7 +56,7 @@ test("T3686: each timer of a page says what a second late does, which Chromium m
     [],
   );
   // The rule sees the timers that there are, and one without its words.
-  assert.strictEqual(timers.join("\n").match(/\bsetTimeout\(/g)?.length, 5);
+  assert.strictEqual(timers.join("\n").match(/\bsetTimeout\(/g)?.length, 6);
   const words = "// T1, a second late: it blinks later.\n";
   assert.deepStrictEqual(
     bareTimers(`${words}setTimeout(a, 1);\nsetInterval(b, 1);\n// Soon.\nwindow.setTimeout(c);`),

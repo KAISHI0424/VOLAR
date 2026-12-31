@@ -183,7 +183,8 @@ the two beside it is least, as `--between` (these three also take the columns `v
 `volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
-the row before, as `--between`),
+the row before, as `--between`); with `where="Mach = 0.3"`, or a list of such
+conditions, the three look only at the rows that fit, as `--where`;
 `volar.write_csv(columns, "out.csv")` writes those columns (or a DataFrame of
 them) as the CSV the programs write, keeping a file that is there unless
 `force=True`, `volar.read_csv("out.csv")` reads such a file's columns back,
@@ -208,9 +209,9 @@ and `--cl` do, so a loop over speeds needs no run files
 from which, for a root-locus plot, and `volar.write_eig(answers, "cg.eig")`
 writes them as AVL's eigenvalue file, for the `D` of AVL's MODE menu);
 `cg_margin=True` adds how far aft the CG can move before another mode
-turns unstable, as `volar modes --cg-margin` finds it, and
-`margins=(1, 0)` how far each derivative can shrink before one does, as
-`volar modes --margins 1,0`;
+turns unstable, and which `mode`, as `volar modes --cg-margin` finds it, and
+`margins=(1, 0)` how far each derivative, the mass and each inertia can shrink
+before one does, and which `mode`, as `volar modes --margins 1,0`;
 `apparent_about_cg=True` takes the air's apparent inertia about the
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;
@@ -219,7 +220,8 @@ session for the whole run file, as `volar modes --fresh` does, and
 `shapes=True` adds the size and phase of every state in each mode (`shape`),
 as `volar modes --shapes` does;
 `closed_forms=True` the textbook's formula for each mode beside it (`closed_form`), as
-`volar modes --closed-forms` does; a case with two oscillations of one name, as a
+`volar modes --closed-forms` does (`closed_form_limits` says where they are of little
+use, as in a steep turn); a case with two oscillations of one name, as a
 steady sideslip can have, has `same_name` too, which says which of them that
 formula is nearest to;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a

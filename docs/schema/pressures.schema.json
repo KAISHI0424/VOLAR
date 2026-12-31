@@ -6,20 +6,24 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string",
       "minLength": 1
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
       ]
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
     "title": {
+      "description": "The run case's name",
       "type": "string"
     },
     "designs": {
@@ -34,12 +38,15 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack, degrees",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle, degrees",
           "$ref": "#/$defs/float"
         },
         "Mach": {
+          "description": "The Mach number",
           "$ref": "#/$defs/float"
         }
       },
@@ -51,18 +58,23 @@
       "additionalProperties": false
     },
     "reference": {
+      "description": "The reference lengths and point of the case",
       "type": "object",
       "properties": {
         "Sref": {
+          "description": "The reference area",
           "$ref": "#/$defs/float"
         },
         "Cref": {
+          "description": "The reference chord",
           "$ref": "#/$defs/float"
         },
         "Bref": {
+          "description": "The reference span",
           "$ref": "#/$defs/float"
         },
         "xyz": {
+          "description": "The reference point [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         }
       },
@@ -106,6 +118,7 @@
       }
     },
     "elements": {
+      "description": "One object per vortex element, in the order of volar loads",
       "type": "array",
       "items": {
         "$ref": "#/$defs/element"
@@ -152,9 +165,11 @@
       "type": "object",
       "properties": {
         "point": {
+          "description": "The element's centre on that side of the airfoil, [x, y, z] in geometry axes",
           "$ref": "#/$defs/vector"
         },
         "cp": {
+          "description": "The pressure coefficient there",
           "$ref": "#/$defs/float"
         }
       },
@@ -169,14 +184,17 @@
       "type": "object",
       "properties": {
         "surface": {
+          "description": "The surface's number, from 0 (its name is in surfaces)",
           "type": "integer",
           "minimum": 0
         },
         "strip": {
+          "description": "The strip's number over the whole airplane, from 0",
           "type": "integer",
           "minimum": 0
         },
         "vortex": {
+          "description": "The vortex element's number, from 0",
           "type": "integer",
           "minimum": 0
         },

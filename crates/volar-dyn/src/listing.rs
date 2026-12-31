@@ -4,7 +4,7 @@ use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
 use volar_io::text::{byte_field, csv_number};
 
-use crate::eigen::Mode;
+use crate::eigen::{MassParameter, Mode};
 use crate::sysmat::{NSYS, je};
 
 /// The parameters of MODE's run-case table, in its column order.
@@ -689,11 +689,13 @@ pub fn read_sweep_sensitivity_csv(
 /// A table of [`crate::eigen::stability_margin`] for all 36 force and
 /// moment derivatives over one range of `scales`: derivative, its value,
 /// the scale and value where a mode first crosses neutral stability, the
-/// mode's frequency there and `unstable` or `stable` for the side it
-/// crosses to, or `none` when nothing crosses; when the number of modes
+/// mode's frequency there, `unstable` or `stable` for the side it
+/// crosses to and the mode's name (T3832), or `none` when nothing crosses; when the number of modes
 /// changes along the range (a mode drops under AVL's size filter) and
-/// nothing leads across, the row says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
-/// A VOLAR addition.
+/// nothing leads across, the row says at which scale instead. Below them the
+/// same for the mass and the principal inertias ([`MARGIN_MASSES`], T3834), over
+/// the scales above zero, as there is no motion without a mass. Numbers in
+/// `{:.4e}` form, 13 columns wide. A VOLAR addition.
 ///
 /// # Errors
 /// The first state SYSMAT or the eigensolver refuses
@@ -708,17 +710,24 @@ pub fn margin_table(
     };
     let mut out = String::from(" Neutral-stability margins (derivative times scale)\n");
     out.push_str(&format!(
-        "   {:<10}{:>13}{:>13}{:>13}{:>13}  {}\n",
-        "derivative", "value", "scale", "at value", "freq", "turns"
+        "   {:<10}{:>13}{:>13}{:>13}{:>13}  {:<8}  {}\n",
+        "derivative", "value", "scale", "at value", "freq", "turns", "mode"
     ));
-    for d in crate::eigen::Derivative::all() {
-        let value = if d.moment {
-            inp.cmtot_u[d.component][d.axis]
-        } else {
-            inp.cftot_u[d.component][d.axis]
-        };
-        out.push_str(&format!("   {:<10}{}", d.name(), num(value)));
-        match crate::eigen::stability_margin(inp, d, scales) {
+    let positive = above_zero(scales);
+    let of_mass = |(p, name): (MassParameter, &'static str)| {
+        let m = crate::eigen::mass_margin_by(inp, p, &positive, false).map(|(m, _)| m);
+        (name.to_string(), inp.parval[p.index()], m, &positive[..])
+    };
+    let rows = crate::eigen::Derivative::all()
+        .into_iter()
+        .map(|d| {
+            let m = crate::eigen::stability_margin(inp, d, scales);
+            (d.name(), derivative_value(inp, d), m, scales)
+        })
+        .chain(MARGIN_MASSES.into_iter().map(of_mass));
+    for (name, value, margin, scales) in rows {
+        out.push_str(&format!("   {name:<10}{}", num(value)));
+        match margin {
             Err(crate::eigen::MarginError::Tracking(e)) => out.push_str(&format!(
                 "  untracked: scale {} has {} modes, not {}\n",
                 num(scales[e.index]).trim(),
@@ -727,7 +736,7 @@ pub fn margin_table(
             )),
             Err(e) => return Err(e),
             Ok(Some(m)) => out.push_str(&format!(
-                "{}{}{}  {}\n",
+                "{}{}{}  {:<8}  {}\n",
                 num(m.scale),
                 num(m.value),
                 num(m.frequency),
@@ -735,7 +744,8 @@ pub fn margin_table(
                     "unstable"
                 } else {
                     "stable"
-                }
+                },
+                m.mode.map_or("-", crate::names::ModeName::label)
             )),
             Ok(None) => out.push_str(&format!("{:>13}\n", "none")),
         }
@@ -743,13 +753,34 @@ pub fn margin_table(
     Ok(out)
 }
 
+/// The mass and the principal inertias, whose rows follow the 36 derivatives'
+/// in [`margin_table`], [`margin_rows`] and [`margin_csv`], with their names
+/// there (T3834).
+pub const MARGIN_MASSES: [(MassParameter, &str); 4] = [
+    (MassParameter::Mass, "mass"),
+    (MassParameter::Ixx, "Ixx"),
+    (MassParameter::Iyy, "Iyy"),
+    (MassParameter::Izz, "Izz"),
+];
+
+/// Those of `scales` that a mass can have.
+fn above_zero(scales: &[f64]) -> Vec<f64> {
+    scales.iter().copied().filter(|&s| s > 0.0).collect()
+}
+
+fn derivative_value(inp: &crate::sysmat::SysInputs, d: crate::eigen::Derivative) -> f64 {
+    let of = if d.moment { &inp.cmtot_u } else { &inp.cftot_u };
+    of[d.component][d.axis]
+}
+
 /// The header of [`margin_csv`].
-pub const MARGIN_CSV_HEADER: &str = "derivative,value,scale,at_value,frequency,turns,stop_scale";
+pub const MARGIN_CSV_HEADER: &str =
+    "derivative,value,scale,at_value,frequency,turns,mode,stop_scale";
 
 /// One row of [`margin_csv`], as [`read_margin_csv`] reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarginRow {
-    /// The derivative's name.
+    /// The derivative's name, or that of a mass property ([`MARGIN_MASSES`]).
     pub derivative: String,
     /// Its value in the inputs.
     pub value: f64,
@@ -771,8 +802,9 @@ pub fn margin_scales((from, to): (f64, f64)) -> Vec<f64> {
 }
 
 /// The 36 derivatives' margins ([`crate::eigen::stability_margin_until_drop`]
-/// over `scales`), in the order of [`crate::eigen::Derivative::all`]. A VOLAR
-/// addition.
+/// over `scales`), in the order of [`crate::eigen::Derivative::all`], then the
+/// mass properties' of [`MARGIN_MASSES`] ([`crate::eigen::mass_margin`] over
+/// the scales above zero, T3834). A VOLAR addition.
 ///
 /// # Errors
 /// The first state SYSMAT or the eigensolver refuses.
@@ -782,10 +814,19 @@ pub fn margin_rows(
 ) -> Result<Vec<MarginRow>, crate::eigen::MarginError> {
     let row = |d: crate::eigen::Derivative| {
         let (margin, stop) = crate::eigen::stability_margin_until_drop(inp, d, scales)?;
-        let of = if d.moment { &inp.cmtot_u } else { &inp.cftot_u };
         Ok(MarginRow {
             derivative: d.name(),
-            value: of[d.component][d.axis],
+            value: derivative_value(inp, d),
+            margin,
+            stop,
+        })
+    };
+    let positive = above_zero(scales);
+    let of_mass = |(p, name): (MassParameter, &str)| {
+        let (margin, stop) = crate::eigen::mass_margin(inp, p, &positive)?;
+        Ok(MarginRow {
+            derivative: name.to_string(),
+            value: inp.parval[p.index()],
             margin,
             stop,
         })
@@ -793,11 +834,12 @@ pub fn margin_rows(
     crate::eigen::Derivative::all()
         .into_iter()
         .map(row)
+        .chain(MARGIN_MASSES.into_iter().map(of_mass))
         .collect()
 }
 
 /// [`margin_rows`] as CSV ([`MARGIN_CSV_HEADER`]): `turns` is `unstable` or
-/// `stable`, empty cells where no mode crosses or the count never changes;
+/// `stable`, `mode` the crossing mode's [`crate::names::ModeName::label`], empty cells where no mode crosses or the count never changes;
 /// numbers in Rust's shortest round-trip form. A VOLAR addition.
 ///
 /// # Errors
@@ -810,7 +852,7 @@ pub fn margin_csv(
     for r in margin_rows(inp, scales)? {
         let cells = match r.margin {
             Some(m) => format!(
-                "{},{},{},{}",
+                "{},{},{},{},{}",
                 csv_number(m.scale),
                 csv_number(m.value),
                 csv_number(m.frequency),
@@ -818,9 +860,10 @@ pub fn margin_csv(
                     "unstable"
                 } else {
                     "stable"
-                }
+                },
+                m.mode.map_or("", crate::names::ModeName::label)
             ),
-            None => ",,,".to_string(),
+            None => ",,,,".to_string(),
         };
         let stop = r.stop.map_or(String::new(), |s| s.to_string());
         out.push_str(&format!(
@@ -836,8 +879,8 @@ pub fn margin_csv(
 ///
 /// # Errors
 /// [`SensitivityCsvError`]: the line of a wrong header or of a row that is
-/// not seven fields, a name, a number, four margin cells (all empty, or
-/// three numbers and `unstable` or `stable`) and an empty or numeric stop.
+/// not eight fields, a name, a number, five margin cells (all empty, or
+/// three numbers, `unstable` or `stable` and a mode's name or nothing) and an empty or numeric stop.
 pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError> {
     let err = |line: usize, message: String| SensitivityCsvError { line, message };
     let mut lines = text.lines();
@@ -848,8 +891,8 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
     for (i, line) in lines.enumerate() {
         let n = i + 2;
         let f: Vec<&str> = line.trim_end_matches('\r').split(',').collect();
-        if f.len() != 7 {
-            return Err(err(n, format!("expected 7 fields, found {}", f.len())));
+        if f.len() != 8 {
+            return Err(err(n, format!("expected 8 fields, found {}", f.len())));
         }
         let num = |t: &str| {
             t.parse::<f64>()
@@ -858,9 +901,9 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
         if f[0].is_empty() {
             return Err(err(n, "empty name".to_string()));
         }
-        let margin = match (f[2], f[3], f[4], f[5]) {
-            ("", "", "", "") => None,
-            (s, v, w, t) => Some(crate::eigen::StabilityMargin {
+        let margin = match (f[2], f[3], f[4], f[5], f[6]) {
+            ("", "", "", "", "") => None,
+            (s, v, w, t, name) => Some(crate::eigen::StabilityMargin {
                 scale: num(s)?,
                 value: num(v)?,
                 frequency: num(w)?,
@@ -869,16 +912,22 @@ pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError
                     "stable" => false,
                     _ => return Err(err(n, format!("not unstable or stable: {t:?}"))),
                 },
+                mode: match crate::names::ModeName::from_label(name) {
+                    None if !name.is_empty() => {
+                        return Err(err(n, format!("not a mode's name: {name:?}")));
+                    }
+                    mode => mode,
+                },
             }),
         };
         rows.push(MarginRow {
             derivative: f[0].to_string(),
             value: num(f[1])?,
             margin,
-            stop: if f[6].is_empty() {
+            stop: if f[7].is_empty() {
                 None
             } else {
-                Some(num(f[6])?)
+                Some(num(f[7])?)
             },
         });
     }

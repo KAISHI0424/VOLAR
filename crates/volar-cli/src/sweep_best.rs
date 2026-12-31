@@ -21,7 +21,13 @@ pub fn best_json(table: &SweepFileTable, column: &str, greatest: bool, found: &B
 /// varying parameter, its value and the output's at the top of the parabola
 /// through the row and the two beside it, and those rows (from 1), null where
 /// the row stands alone; `why` then says it, as [`alone_line`] does.
-pub fn add_vertex_json(best: &mut Value, column: &str, greatest: bool, between: &BestBetween) {
+pub fn add_vertex_json(
+    best: &mut Value,
+    table: &SweepFileTable,
+    (column, greatest): (&str, bool),
+    between: &BestBetween,
+) {
+    let number = |row: usize| table.rows[row].number;
     let rows = best["rows"].as_array_mut().into_iter().flatten();
     for (row, p) in rows.zip(&between.points) {
         let why = |a| alone_line(column, greatest, &between.parameter, &row["row"], a);
@@ -29,7 +35,7 @@ pub fn add_vertex_json(best: &mut Value, column: &str, greatest: bool, between: 
             "parameter": between.parameter,
             "at": p.at,
             "value": p.value,
-            "beside": p.beside.ok().map(|(a, b)| [a + 1, b + 1]),
+            "beside": p.beside.ok().map(|(a, b)| [number(a), number(b)]),
             "why": p.beside.err().map(why),
         });
     }
@@ -87,7 +93,7 @@ pub fn vertex_csv(
             column,
             greatest,
             &between.parameter,
-            &(row + 1),
+            &table.rows[*row].number,
             why,
         ))
     });
@@ -119,7 +125,7 @@ fn points_csv(
     out
 }
 
-/// The rows `picked` (from 0) of `table`, each with its number from 1, its
+/// The rows `picked` (from 0) of `table`, each with its number in the file, its
 /// parameters and its outputs by name.
 fn rows_json(table: &SweepFileTable, picked: &[usize]) -> Vec<Value> {
     let by_name = |names: &[String], values: &[f64]| -> Value {
@@ -135,7 +141,7 @@ fn rows_json(table: &SweepFileTable, picked: &[usize]) -> Vec<Value> {
             let r = &table.rows[k];
             let outputs = r.result.as_ref().expect("a solved row");
             json!({
-                "row": k + 1,
+                "row": r.number,
                 "parameters": by_name(&table.parameters, &r.values),
                 "outputs": by_name(&table.outputs, outputs),
             })
@@ -209,13 +215,13 @@ pub fn first_json(table: &SweepFileTable, column: &str, value: f64, found: &Firs
 /// the varying parameter, its value where the output meets the value, and
 /// the row (from 1) the straight line starts from, null when the row found
 /// has the value itself.
-pub fn add_between_json(first: &mut Value, between: &BetweenRows) {
+pub fn add_between_json(first: &mut Value, table: &SweepFileTable, between: &BetweenRows) {
     let rows = first["rows"].as_array_mut().into_iter().flatten();
     for (row, p) in rows.zip(&between.points) {
         row["between"] = json!({
             "parameter": between.parameter,
             "at": p.at,
-            "before": p.before.map(|b| b + 1),
+            "before": p.before.map(|b| table.rows[b].number),
         });
     }
 }

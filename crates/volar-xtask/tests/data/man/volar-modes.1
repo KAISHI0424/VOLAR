@@ -43,10 +43,10 @@ With \-\-table or \-\-json: each named mode\*(Aqs MIL\-F\-8785C level for a flig
 With \-\-json: each mode\*(Aqs eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a VOLAR addition, volar_dyn::eigen::mass_sensitivities), in the mass file\*(Aqs units
 .TP
 \fB\-\-cg\-margin\fR
-With \-\-table or \-\-json: how far aft each case\*(Aqs CG can move, its trim held by a couple, before the number of its unstable modes changes, looked for up to one Cref (a VOLAR addition)
+With \-\-table or \-\-json: how far aft each case\*(Aqs CG can move, its trim held by a couple, before the number of its unstable modes changes, and which mode turns there, looked for up to one Cref (a VOLAR addition)
 .TP
 \fB\-\-margins\fR \fI<FROM,TO>\fR
-With \-\-table or \-\-json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink; a VOLAR addition)
+With \-\-table or \-\-json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, and which mode, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink), and the same for the mass, Ixx, Iyy and Izz (a VOLAR addition)
 .TP
 \fB\-\-shapes\fR
 With \-\-table or \-\-json: each mode\*(Aqs shape, the amplitude and phase of every state over the pitch angle\*(Aqs (short period, phugoid) or the bank angle\*(Aqs (Dutch roll, roll, spiral), with the velocities over the speed, the rates over the mode\*(Aqs frequency and the positions over the speed by that frequency (a VOLAR addition)

@@ -1,7 +1,7 @@
 // T1409: package.json's jsonValidation names every JSON schema of the volar
 // program's --json outputs (docs/schema), each for files named
 // *.volar-COMMAND.json, and the compile step copies each schema to the
-// out/schemas path it gives.
+// out/schemas path it gives, its text on one line without indents (T3840).
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -25,10 +25,7 @@ test("T1409: every docs/schema file is registered for *.volar-COMMAND.json", () 
   );
   for (const n of names) {
     const copied = path.join(ROOT, "out", "schemas", `${n}.schema.json`);
-    assert.strictEqual(
-      fs.readFileSync(copied, "utf8"),
-      fs.readFileSync(path.join(DOCS, `${n}.schema.json`), "utf8"),
-      copied,
-    );
+    const own = JSON.parse(fs.readFileSync(path.join(DOCS, `${n}.schema.json`), "utf8"));
+    assert.strictEqual(fs.readFileSync(copied, "utf8"), JSON.stringify(own), copied);
   }
 });

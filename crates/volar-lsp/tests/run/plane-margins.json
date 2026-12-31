@@ -1,0 +1,808 @@
+{
+  "margins": {
+    "down": [
+      {
+        "at_value": 0.01312564373071608,
+        "derivative": "CX_u",
+        "frequency": 0.5206805817021537,
+        "mode": "phugoid",
+        "scale": 0.5630217696901435,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.023312852961155872
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.6572422672812724e-18
+      },
+      {
+        "at_value": -0.1385063891668963,
+        "derivative": "CX_w",
+        "frequency": 0.5207021870278167,
+        "mode": "phugoid",
+        "scale": 0.47755788987537456,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": -0.2900305745195446
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1540042523968447e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.08409445697913964
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.1017048593897082e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 6.64875199052011e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.1162215745087174
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.2238799963483466e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1810972560787758
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.5580294364344246e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.7160224951528729
+      },
+      {
+        "at_value": 0.015933331603945392,
+        "derivative": "CZ_u",
+        "frequency": 0.0,
+        "mode": "phugoid",
+        "scale": 0.01999420961365106,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.7968972973588764
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.7755575615628914e-17
+      },
+      {
+        "at_value": 0.346989563490404,
+        "derivative": "CZ_w",
+        "frequency": 0.7367747612450993,
+        "mode": "phugoid",
+        "scale": 0.05530177811980657,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 6.274473900978027
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1102230246251565e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 6.028443685253062
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.3592239273284576e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.4328378326178515e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.08065791963283384
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.2327689969238041e-19
+      },
+      {
+        "at_value": -1.4641915520409636,
+        "derivative": "Cl_p",
+        "frequency": 2.3763557261737285,
+        "mode": "dutch_roll",
+        "scale": 0.2703256545817694,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": -5.4163988035329735
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1090564375515536e-16
+      },
+      {
+        "at_value": 0.5916947911059145,
+        "derivative": "Cl_r",
+        "frequency": 0.0,
+        "mode": "spiral",
+        "scale": 0.7140118094708633,
+        "stop_scale": null,
+        "turns": "stable",
+        "value": 0.8286904827868394
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.0070522554334711985
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.324721036661564e-19
+      },
+      {
+        "at_value": -0.055526844869485115,
+        "derivative": "Cm_w",
+        "frequency": 0.0,
+        "mode": "phugoid",
+        "scale": 0.01999420961365106,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": -2.7771462809699727
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -6.660984011605243e-16
+      },
+      {
+        "at_value": -14.788769845276192,
+        "derivative": "Cm_q",
+        "frequency": 0.5664314199760838,
+        "mode": "phugoid",
+        "scale": 0.6981706467272897,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": -21.18217074092029
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.4206936813762698e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.0396282701861902e-19
+      },
+      {
+        "at_value": 0.02192272507387362,
+        "derivative": "Cn_v",
+        "frequency": 0.0,
+        "mode": "spiral",
+        "scale": 0.7140118094708631,
+        "stop_scale": null,
+        "turns": "stable",
+        "value": 0.030703588908592455
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.3235832909038362e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.2543080181755185
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.5170619921905654e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.22523707167468407
+      },
+      {
+        "at_value": null,
+        "derivative": "mass",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.1773
+      },
+      {
+        "at_value": null,
+        "derivative": "Ixx",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.35
+      },
+      {
+        "at_value": null,
+        "derivative": "Iyy",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.7509
+      },
+      {
+        "at_value": null,
+        "derivative": "Izz",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.095
+      }
+    ],
+    "up": [
+      {
+        "at_value": null,
+        "derivative": "CX_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.023312852961155872
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.6572422672812724e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.2900305745195446
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1540042523968447e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.08409445697913964
+      },
+      {
+        "at_value": null,
+        "derivative": "CX_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.1017048593897082e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 6.64875199052011e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.1162215745087174
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.2238799963483466e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1810972560787758
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.5580294364344246e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "CY_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.7160224951528729
+      },
+      {
+        "at_value": 1.400597753431713,
+        "derivative": "CZ_u",
+        "frequency": 0.6923938258132367,
+        "mode": "phugoid",
+        "scale": 1.7575636886630888,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.7968972973588764
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.7755575615628914e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 6.274473900978027
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1102230246251565e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 6.028443685253062
+      },
+      {
+        "at_value": null,
+        "derivative": "CZ_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.3592239273284576e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.4328378326178515e-17
+      },
+      {
+        "at_value": -0.11296440558441632,
+        "derivative": "Cl_v",
+        "frequency": 0.0,
+        "mode": "spiral",
+        "scale": 1.4005370594561097,
+        "stop_scale": null,
+        "turns": "stable",
+        "value": -0.08065791963283384
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.2327689969238041e-19
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -5.4163988035329735
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.1090564375515536e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "Cl_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.8286904827868394
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.0070522554334711985
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.324721036661564e-19
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -2.7771462809699727
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -6.660984011605243e-16
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -21.18217074092029
+      },
+      {
+        "at_value": null,
+        "derivative": "Cm_r",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -1.4206936813762698e-18
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_u",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.0396282701861902e-19
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_v",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 0.030703588908592455
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_w",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.3235832909038362e-17
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_p",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": -0.2543080181755185
+      },
+      {
+        "at_value": null,
+        "derivative": "Cn_q",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.5170619921905654e-18
+      },
+      {
+        "at_value": -0.31545286604376704,
+        "derivative": "Cn_r",
+        "frequency": 0.0,
+        "mode": "spiral",
+        "scale": 1.4005370594561097,
+        "stop_scale": null,
+        "turns": "stable",
+        "value": -0.22523707167468407
+      },
+      {
+        "at_value": 0.28450245006184066,
+        "derivative": "mass",
+        "frequency": 0.45171044118903864,
+        "mode": "phugoid",
+        "scale": 1.6046387482337319,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.1773
+      },
+      {
+        "at_value": null,
+        "derivative": "Ixx",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 1.35
+      },
+      {
+        "at_value": 1.1992229680039863,
+        "derivative": "Iyy",
+        "frequency": 0.5196501435157851,
+        "mode": "phugoid",
+        "scale": 1.5970475003382425,
+        "stop_scale": null,
+        "turns": "unstable",
+        "value": 0.7509
+      },
+      {
+        "at_value": null,
+        "derivative": "Izz",
+        "frequency": null,
+        "mode": null,
+        "scale": null,
+        "stop_scale": null,
+        "turns": null,
+        "value": 2.095
+      }
+    ]
+  }
+}

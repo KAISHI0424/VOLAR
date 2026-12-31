@@ -36,6 +36,7 @@
           "description": "--skip-mode-shapes was given."
         },
         "matched": {
+          "description": "Whether the text matches the log",
           "const": true
         },
         "numbers_let_through": {
@@ -71,6 +72,7 @@
           "description": "--skip-mode-shapes was given."
         },
         "matched": {
+          "description": "Whether the text matches the log",
           "const": false
         },
         "message": {
@@ -78,6 +80,7 @@
           "description": "The message standard error shows after `--check LOG: `."
         },
         "reason": {
+          "description": "A line of the text differs from the log's",
           "const": "differs"
         },
         "line": {
@@ -131,6 +134,7 @@
           "description": "--skip-mode-shapes was given."
         },
         "matched": {
+          "description": "Whether the text matches the log",
           "const": false
         },
         "message": {
@@ -138,6 +142,7 @@
           "description": "The message standard error shows after `--check LOG: `."
         },
         "reason": {
+          "description": "The log ends before a command of the replay",
           "const": "log_ends"
         },
         "command": {
@@ -175,6 +180,7 @@
           "description": "--skip-mode-shapes was given."
         },
         "matched": {
+          "description": "Whether the text matches the log",
           "const": false
         },
         "message": {
@@ -182,6 +188,7 @@
           "description": "The message standard error shows after `--check LOG: `."
         },
         "reason": {
+          "description": "The log has no prompt of AVL's main menu",
           "const": "no_prompt"
         }
       },

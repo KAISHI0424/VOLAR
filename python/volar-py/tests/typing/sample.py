@@ -112,6 +112,10 @@ def main(folder: pathlib.Path) -> None:
     top = volar.sweep_best(text=text, column="e", greatest=True)
     turn = volar.sweep_best(folder / "out.csv", "CD", between=True)["rows"][0]["between"]
     print(turn["at"], turn["beside"] or turn["why"])
+    slow = volar.sweep_best(text=text, column="CD", where="Mach = 0.3")
+    both = volar.sweep_first(folder / "out.csv", "CL", 0.5, where=["Mach = 0.3", "alpha > 0"])
+    few = volar.sweep_summary(columns, where=("row > 2",))
+    print(slow["rows"], both["rows"], few["solved"])
     print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
     reached = volar.sweep_first(folder / "out.csv", "past_mcr", 0, per="CL")
     crossed = volar.sweep_first(text=text, column="CL", value=0.5)

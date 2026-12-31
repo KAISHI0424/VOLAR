@@ -21,10 +21,12 @@ largest number elsewhere. `tools/update_snapshots.py` rewrites them.
 | `empty-strips.json` | surfaces without a loaded strip | `empty_strips_fixture` |
 | `vanilla-dcp.json` | vanilla case 1's Delta Cp by strip | `elements_give_each_strip_its_delta_cp` |
 | `greff-slopes.json` | greff's control derivatives with the slopes of `volar derivs --trefftz-slopes` | `both_planes_add_the_right_trefftz_slopes` |
+| `plane-margins.json` | how far plane's derivatives can change before a mode crosses neutral stability | `margins_are_volar_modes_and_the_panel_fixture` |
 | `testdes-designs.json` | testdes's derivatives by its five design variables | `design_derivatives_are_the_panel_fixture` |
 | `vanilla-modes.json` | vanilla's modes with `moved_by_cores` and the note of `volar modes` on its wake cores | `modes_with_the_cores_note_are_the_panel_fixture` |
 | `vanilla-pressures.json` | vanilla case 1's pressures on both sides by strip | `elements_give_each_strip_its_delta_cp` |
 | `vanilla-strip-table.json` | vanilla case 1 with the strip columns of the tables | `vanilla_strip_table_fixture` |
+| `vanilla-trim-convergence.json` | how far vanilla's trim to a lift by its elevator is from a fine mesh's | `trim_convergence_is_volar_trims_and_the_panel_fixture` |
 | `vanilla-strips.json` | vanilla case 1's strips for the 3D view's colours | `vanilla_strip_fixture` |
 
 The stand-in `volar` program of the extension's tests

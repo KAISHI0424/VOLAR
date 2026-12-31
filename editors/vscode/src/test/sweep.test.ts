@@ -955,6 +955,49 @@ suite("sweep editor", () => {
     const wanted = ["0", "0.3"].map((mach) => (byCl.filter((i) => lines[i][1] === mach).pop() as number) + 1);
     assert.deepStrictEqual(rings, wanted);
 
+    // T3825: the filter asks both questions again, of the rows that it keeps.
+    // Until then a redraw of the page shows the answers before once more, which
+    // say so with their own last line.
+    const ofKept = "Of the rows that the filter keeps.";
+    const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
+    const askedAgain = async (text: string, of: string | null) => {
+      const answered = (type: "reached" | "best-rows") =>
+        next(
+          editor.onDidReport,
+          (r) =>
+            r.type === type &&
+            r.uri === uri &&
+            ([ofKept, ofAll].find((line) => line === r.lines[r.lines.length - 1]) ?? null) === of,
+          30_000,
+          `${type}, ${text}`,
+        );
+      const [ofReach, ofBest] = [answered("reached"), answered("best-rows")];
+      editor.filterResults(doc, text);
+      const [reach, best] = [await ofReach, await ofBest];
+      assert.ok(reach.type === "reached" && best.type === "best-rows");
+      return [reach.lines, best.lines];
+    };
+    assert.deepStrictEqual(await askedAgain("Mach = 0.3", ofKept), [
+      [answers[1], ofKept],
+      [perMach[1], ofKept],
+    ]);
+    assert.deepStrictEqual(await askedAgain("> -99", ofAll), [
+      [...answers, ofAll],
+      [...perMach, ofAll],
+    ]);
+    assert.deepStrictEqual(await askedAgain("row <= 4", ofKept), [
+      [...answers, ofKept],
+      // Rows 5 and 6 have the greatest lift.
+      perMach
+        .map((l, k) => {
+          const [r, alpha] = [k + 2, lines[k + 2][0]];
+          const alone = "at an end of alpha: a wider range may have a greater value";
+          return l.replace(/alpha = .*/, `alpha = ${alpha}, in row ${r + 1}: ${short(cl(r))}, ${alone}`);
+        })
+        .concat(ofKept),
+    ]);
+    assert.deepStrictEqual(await askedAgain("", null), [answers, perMach]);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

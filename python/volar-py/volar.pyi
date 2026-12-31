@@ -650,6 +650,7 @@ class _CgMargin(TypedDict):
     xcg: float
     frequency: float
     destabilizing: bool
+    mode: Optional[Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]]
 
 class _DerivativeMargin(TypedDict):
     derivative: str
@@ -658,6 +659,7 @@ class _DerivativeMargin(TypedDict):
     at_value: Optional[float]
     frequency: Optional[float]
     turns: Optional[Literal["unstable", "stable"]]
+    mode: Optional[Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]]
     stop_scale: Optional[float]
 
 # With `trailing_legs=`, `profile_drag=` or `body_velocity=`.
@@ -695,7 +697,12 @@ class _SameName(TypedDict):
 class _SameNameKey(TypedDict, total=False):
     same_name: list[_SameName]
 
-class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey):
+# Only with closed_forms=True, for a run case where the formulas are of little
+# use: a steep turn, or a short period and a phugoid that are four real roots.
+class _ClosedFormLimitsKey(TypedDict, total=False):
+    closed_form_limits: list[str]
+
+class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey, _ClosedFormLimitsKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters
@@ -2857,9 +2864,9 @@ def read_csv(path: _Path) -> dict[str, object]: ...
 @overload
 def read_csv(*, text: str) -> dict[str, object]: ...
 @overload
-def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
+def sweep_summary(path: Union[_Path, _Columns], *, where: Union[str, Sequence[str], None] = None) -> _SweepSummary: ...
 @overload
-def sweep_summary(*, text: str) -> _SweepSummary: ...
+def sweep_summary(*, text: str, where: Union[str, Sequence[str], None] = None) -> _SweepSummary: ...
 @overload
 def sweep_best(
     path: Union[_Path, _Columns],
@@ -2868,6 +2875,7 @@ def sweep_best(
     greatest: bool = False,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
@@ -2877,6 +2885,7 @@ def sweep_best(
     greatest: bool = False,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepBest: ...
 @overload
 def sweep_first(
@@ -2886,6 +2895,7 @@ def sweep_first(
     *,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepFirst: ...
 @overload
 def sweep_first(
@@ -2895,4 +2905,5 @@ def sweep_first(
     text: str,
     per: Optional[str] = None,
     between: bool = False,
+    where: Union[str, Sequence[str], None] = None,
 ) -> _SweepFirst: ...

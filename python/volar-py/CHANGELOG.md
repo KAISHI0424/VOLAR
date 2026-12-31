@@ -128,9 +128,10 @@ New options:
 - `volar.stall_polar`: the pitching moment past stall, and the largest lift at
   each of several deflections of a control
   (`controls={"flap": [0, 10, 20]}`).
-- `volar.modes`: how far each derivative can change before a mode turns
-  (`margins=`), the size and phase of every state in each mode (`shapes=`),
-  the textbook's formula for each mode (`closed_forms=`), each case from a
+- `volar.modes`: how far each derivative, the mass and each inertia can change
+  before a mode turns, and which (`margins=`, and `mode` in `cg_margin`), the size and phase of every state in each mode (`shapes=`),
+  the textbook's formula for each mode (`closed_forms=`, with
+  `closed_form_limits` where the formulas are of little use), each case from a
   session of its own (`fresh=`), and with `rate_terms=` each mode before its
   terms (`without_rate_terms`). Where two oscillations go by one name, `same_name`
   says which is nearest to that name's formula.
@@ -149,6 +150,9 @@ New options:
   a value below 0 on the line from the stall to the row past it.
 - `volar.sweep_best`: `between=True` also gives the point between the rows, on
   the parabola through the best one and the two beside it.
+- `volar.sweep_summary`, `volar.sweep_best` and `volar.sweep_first`:
+  `where="Mach = 0.3"`, or a list of such conditions, keeps only the rows that
+  fit, each with its number in the file.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.

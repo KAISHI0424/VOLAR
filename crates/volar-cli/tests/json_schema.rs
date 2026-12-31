@@ -672,6 +672,362 @@ fn derivs_and_modes_fields_are_described() {
     }
 }
 
+/// Every property anywhere in `s`, in lists of alternatives too, that no
+/// `description` tells of: neither its own nor that of the `$defs` entry it is.
+/// A top-level alternative may narrow a property that the file itself describes.
+fn unexplained(s: &Value) -> Vec<String> {
+    fn told(root: &Value, p: &Value) -> bool {
+        let own = p["description"].as_str().is_some_and(|d| !d.is_empty());
+        let entry = p["$ref"].as_str().and_then(|r| r.strip_prefix('#'));
+        own || entry.is_some_and(|r| told(root, root.pointer(r).unwrap()))
+    }
+    fn walk(root: &Value, s: &Value, path: &str, out: &mut Vec<String>) {
+        if let Some(list) = s.as_array() {
+            for (i, v) in list.iter().enumerate() {
+                walk(root, v, &format!("{path}/{i}"), out);
+            }
+        }
+        let Some(o) = s.as_object() else { return };
+        for (k, v) in o {
+            if k == "properties" {
+                let narrows = path.starts_with("/oneOf/") && path.matches('/').count() == 2;
+                for (name, p) in v.as_object().unwrap() {
+                    let main = &root["properties"][name];
+                    if !(told(root, p) || narrows && told(root, main)) {
+                        out.push(format!("{path}/{name}"));
+                    }
+                }
+            }
+            walk(root, v, &format!("{path}/{k}"), out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(s, s, "", &mut out);
+    out
+}
+
+/// T3142, T3836, T3837: so has every field of every file.
+#[test]
+fn the_answers_fields_are_described() {
+    let mut seen = 0;
+    for f in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = f.unwrap().file_name().into_string().unwrap();
+        let s = schema(&name);
+        let out = unexplained(&s);
+        assert_eq!(out, Vec::<String>::new(), "{name}");
+        seen += 1;
+    }
+    assert!(seen >= 29, "{seen}");
+    // The check finds one that is gone: in an alternative, and in an entry that
+    // others point to.
+    let mut s = schema("stall.schema.json");
+    let peak = &mut s["$defs"]["CLmax"]["oneOf"][0]["properties"]["CL"];
+    peak.as_object_mut().unwrap().remove("description");
+    assert_eq!(unexplained(&s), ["/$defs/CLmax/oneOf/0/CL"]);
+    let mut s = schema("bode.schema.json");
+    let entry = s["$defs"]["decibels"].as_object_mut().unwrap();
+    entry.remove("description");
+    let out = unexplained(&s);
+    assert!(out.iter().any(|p| p.ends_with("/peak_db")), "{out:?}");
+}
+
+/// T3836: what the descriptions say of the masses' units and signs, against the
+/// lines of a mass file, and of a run case that gives no parameter.
+#[test]
+fn the_files_descriptions_hold() {
+    let f = |v: &Value| v.as_f64().unwrap();
+    let near = |a: &Value, b: f64, what: &str| {
+        assert!(
+            (f(a) - b).abs() < 1e-12 * (1.0 + b.abs()),
+            "{what}: {a} {b}"
+        );
+    };
+    let dir = std::env::temp_dir().join(format!("volar-told-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = "a\n0\n0 0 0\n1 1 1\n0.25 0 -3\nSURFACE\nWing\n2 1 2 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
+    std::fs::write(dir.join("a.avl"), avl).unwrap();
+    let head = "Lunit = 0.5 m\nMunit = 2.0 kg\nTunit = 4.0 s\ng = 9.5 m/s^2\n";
+    let items = [[3.0, 1.0, 2.0, -1.0], [1.0, -3.0, 0.5, 4.0]];
+    let lines: String = (items.iter())
+        .map(|m| format!("{} {} {} {} 0 0 0\n", m[0], m[1], m[2], m[3]))
+        .collect();
+    std::fs::write(dir.join("a.mass"), format!("{head}{lines}")).unwrap();
+    let mass = volar(&dir, &["mass", "a.mass", "--json"]);
+    let units = &mass["units"];
+    assert_eq!(units["length"]["name"], "m");
+    near(&units["gravity"]["value"], 9.5, "g");
+    assert_eq!(
+        (f(&units["density"]["value"]), &units["density"]["name"]),
+        (1.0, &json!("Munit/Lunit^3"))
+    );
+    let (l, m, t) = (0.5, 2.0, 4.0_f64);
+    let derived = [
+        ("acceleration", l / (t * t)),
+        ("area", l * l),
+        ("density", m / (l * l * l)),
+        ("force", m * l / (t * t)),
+        ("inertia", m * l * l),
+        ("velocity", l / t),
+    ];
+    let said = &schema("mass.schema.json")["$defs"]["loaded"]["properties"];
+    let told = &said["derived_units"]["properties"];
+    for (key, value) in derived {
+        near(&mass["derived_units"][key]["value"], value, key);
+        assert!(told[key]["description"].as_str().unwrap().contains("Lunit"));
+    }
+    let total: f64 = items.iter().map(|m| m[0]).sum();
+    near(&mass["mass"], m * total, "mass");
+    let mean = |k: usize| items.iter().map(|m| m[0] * m[k]).sum::<f64>() / total;
+    let sum = |i: usize, j: usize| -> f64 {
+        items
+            .iter()
+            .map(|m| m[0] * (m[i] - mean(i)) * (m[j] - mean(j)))
+            .sum::<f64>()
+    };
+    let i = m * l * l;
+    let inertia = &mass["inertia"];
+    for (k, key) in ["ixx", "iyy", "izz"].iter().enumerate() {
+        near(&mass["cg"][k], l * mean(k + 1), "cg");
+        let others: f64 = (1..=3).filter(|&n| n != k + 1).map(|n| sum(n, n)).sum();
+        near(&inertia[key], i * others, key);
+    }
+    // The products as in the file, not AVL's tensor.
+    for (key, a, b) in [("ixy", 1, 2), ("ixz", 1, 3), ("iyz", 2, 3)] {
+        assert!(sum(a, b).abs() > 1.0);
+        near(&inertia[key], i * sum(a, b), key);
+    }
+    // The reference point stays in the .avl file's own unit.
+    assert_eq!(mass["reference_point"], json!([0.25, 0.0, -3.0]));
+
+    // A case of a header alone: no constraint, and every parameter 0.
+    let text = " ---------------------------------------------\n Run case  1:  bare\n\n alpha -> CL = 0.5\n";
+    std::fs::write(dir.join("a.run"), text).unwrap();
+    let case = &volar(&dir, &["runcases", "a.run", "--json"])["cases"][0];
+    let bare = |v: &Value| (v["constraint"].clone(), v["value"].clone());
+    assert_eq!(bare(&case["variables"][0]), (json!("CL"), json!(0.5)));
+    assert_eq!(
+        bare(&case["variables"][1]),
+        (Value::Null, Value::Null),
+        "{case}"
+    );
+    let parameters = case["parameters"].as_array().unwrap();
+    assert_eq!(parameters.len(), 30);
+    assert!(
+        parameters
+            .iter()
+            .all(|p| f(&p["value"]) == 0.0 && p["given"] == false),
+        "{parameters:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3837: what the descriptions of `geometry.schema.json` say of images, edges,
+/// slopes, areas and angles, on the mesh of every sample that loads.
+#[test]
+fn the_geometrys_descriptions_hold() {
+    let dir = runs_dir();
+    let (mut images, mut no_wake, mut hinged) = (0, 0, 0);
+    for p in files("avl") {
+        if p.parent() != Some(dir.as_path()) {
+            continue;
+        }
+        let bytes = std::fs::read(&p).unwrap();
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, &dir) else {
+            continue;
+        };
+        let Ok(m) = volar_geom::mesh::Mesh::from_avl(&file, &dir, latin1) else {
+            continue;
+        };
+        let at = p.display();
+        let near = |a: f64, b: f64, what: &str| {
+            assert!(
+                (a - b).abs() <= 1e-12 * (1.0 + b.abs()),
+                "{at} {what}: {a} {b}"
+            );
+        };
+        for (i, s) in m.surfaces.iter().enumerate() {
+            let strips = &m.strips[s.first_strip..s.first_strip + s.n_span];
+            let area: f64 = strips.iter().map(|t| t.width * t.chord).sum();
+            let width: f64 = strips.iter().map(|t| t.width).sum();
+            near(s.area, area, "area");
+            near(s.mean_chord * width, area, "mean chord");
+            assert_eq!(s.reflected, s.name.ends_with("(YDUP)"), "{at} {}", s.name);
+            for t in strips {
+                assert_eq!((t.surface, t.n_vortices), (i, s.n_chord));
+                assert_eq!(t.viscous, t.polar[3] != 0.0);
+                // The leading edge's slope from the left edge to the right one.
+                near(t.tan_le * t.width, t.le_right.x - t.le_left.x, "tan_le");
+                let dx = t.le_right.x + t.chord_right - t.le_left.x - t.chord_left;
+                near(
+                    t.tan_te * t.width,
+                    if s.reflected { 0.0 } else { dx },
+                    "tan_te",
+                );
+                assert!(t.incidence.abs() < 1.0, "radians");
+                let elements = &m.vortices[t.first_vortex..t.first_vortex + t.n_vortices];
+                let (Some(first), Some(last)) = (elements.first(), elements.last()) else {
+                    continue;
+                };
+                near(elements.iter().map(|v| v.dx).sum(), t.chord, "dx");
+                let q = t.reference_point;
+                near(
+                    q.x,
+                    0.75 * first.center.x + 0.25 * last.center.x,
+                    "quarter chord",
+                );
+                near(q.y, t.le.y, "its middle");
+                // From left to right, and the normal square to it.
+                let (y, z) = (t.le_right.y - t.le_left.y, t.le_right.z - t.le_left.z);
+                assert!(t.spanwise.y * y + t.spanwise.z * z > 0.0, "{at}");
+                let square = t.trefftz_normal_y * y + t.trefftz_normal_z * z;
+                near(square, 0.0, "strip normal");
+                for v in elements {
+                    assert_eq!(v.component, s.component);
+                    assert_eq!(v.enforce_flow_tangency, s.sheds_wake);
+                }
+                no_wake += usize::from(!s.sheds_wake);
+                for (n, h) in t.hinges.iter().enumerate() {
+                    let turns = elements.iter().any(|v| v.control_gain[n] != 0.0);
+                    let a = h.axis;
+                    let length = (a.x * a.x + a.y * a.y + a.z * a.z).sqrt();
+                    if turns {
+                        near(length, 1.0, "hinge axis");
+                        near(h.point.y, t.le.y, "hinge point");
+                        hinged += 1;
+                    } else if length == 0.0 {
+                        assert_eq!(h.duplicate_sign, 0.0);
+                    }
+                }
+            }
+            if !s.reflected {
+                continue;
+            }
+            // The image stands right after its original.
+            images += 1;
+            let o = &m.surfaces[i - 1];
+            assert_eq!(s.component, o.component);
+            let plane = strips[0].le.y + m.strips[o.first_strip].le.y;
+            for (t, u) in strips.iter().zip(&m.strips[o.first_strip..]) {
+                near(t.le_left.y, plane - u.le_right.y, "left is right");
+                near(t.le_right.y, plane - u.le_left.y, "right is left");
+                near(t.chord_left, u.chord_right, "chord");
+                for (h, k) in t.hinges.iter().zip(&u.hinges) {
+                    assert_eq!(h.duplicate_sign, k.duplicate_sign);
+                }
+            }
+        }
+        let nodes: usize = m
+            .bodies
+            .iter()
+            .map(|b| b.n_nodes + usize::from(b.stray_after))
+            .sum();
+        assert_eq!(nodes, m.body_nodes.len(), "{at}");
+        for b in &m.bodies {
+            let line = &m.body_nodes[b.first_node..b.first_node + b.n_nodes];
+            near(
+                b.length,
+                line[line.len() - 1].point.x - line[0].point.x,
+                "length",
+            );
+        }
+    }
+    assert_eq!((images, no_wake, hinged), (82, 5, 2885));
+}
+
+/// T3142: what the descriptions say of signs, units and sums, against solved
+/// states of vanilla (at sideslip) and b737.
+#[test]
+fn the_answers_descriptions_hold() {
+    let runs = runs_dir();
+    let get = |args: &[&str]| -> Value {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c
+            .current_dir(&runs)
+            .args(args)
+            .args(["--json", "-q"])
+            .output();
+        serde_json::from_slice(&out.unwrap().stdout).unwrap()
+    };
+    let near = |a: &Value, b: f64, what: &str| {
+        let a = a.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-12 * (1.0 + b.abs()), "{what}: {a} {b}");
+    };
+    let f = |v: &Value| v.as_f64().unwrap();
+    // The grid's own signs, the other way round from the listings', and radians.
+    let grid = get(&[
+        "grid",
+        "vanilla.avl",
+        "--vary",
+        "beta=2:4:2",
+        "--printed-moments",
+    ]);
+    let row = &grid["rows"][1];
+    near(&row["beta"], 4.0_f64.to_radians(), "beta");
+    let (out, printed) = (&row["outputs"], &row["printed_moments"]);
+    for (own, avl) in [("Cl", "Cl_std"), ("Cn", "Cn_std")] {
+        assert!(f(&out[own]).abs() > 1e-4);
+        near(&out[own], -f(&printed[avl]), own);
+    }
+    // A wind from the right pushes to the left and lifts the right wing.
+    assert!(f(&out["CY"]) < 0.0 && f(&out["Cl"]) > 0.0, "{out}");
+    let said = &schema("grid.schema.json")["$defs"]["outputs"]["properties"];
+    for (key, words) in [
+        ("Cl", "right wing up"),
+        ("Cn", "nose left"),
+        ("CY", "to the right"),
+    ] {
+        assert!(said[key]["description"].as_str().unwrap().contains(words));
+    }
+    // The hinge moment, and the loads' sums.
+    let hinge = &get(&["hinge", "b737.avl"])["cases"][0];
+    let q = 0.5 * f(&hinge["density"]) * f(&hinge["velocity"]).powi(2);
+    for h in hinge["hinges"].as_array().unwrap() {
+        let m = f(&h["chinge"]) * q * f(&hinge["Sref"]) * f(&hinge["Cref"]);
+        near(&h["moment"], m, "hinge moment");
+    }
+    let loads = get(&["loads", "vanilla.avl", "--resultant", "--q", "3"]);
+    near(&loads["q"], 3.0, "q");
+    for k in 0..3 {
+        let sum: f64 = loads["loads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| f(&l["force"][k]))
+            .sum();
+        near(&loads["resultant"]["total"]["force"][k], sum, "force");
+    }
+    // The shear's station y and its ends, and the survey's speeds.
+    let shear = &get(&["shear", "vanilla.avl"])["cases"][0];
+    let wing = &shear["surfaces"][0];
+    let y: Vec<f64> = wing["stations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| f(&s["y"]))
+        .collect();
+    assert_eq!(
+        (y[0], y[y.len() - 1]),
+        (f(&wing["y_min"]), f(&wing["y_max"]))
+    );
+    assert!((y[y.len() - 1] - 1.0).abs() < 1e-6, "{y:?}");
+    let survey = get(&[
+        "survey",
+        "vanilla.avl",
+        "--line=2,0,0.5:6,0,0.5:2",
+        "--mach",
+        "0.3",
+    ]);
+    for p in survey["points"].as_array().unwrap() {
+        let v: Vec<f64> = p["velocity"].as_array().unwrap().iter().map(f).collect();
+        let speed = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        near(&p["speed"], speed, "speed");
+        near(&p["Mach"], 0.3 * speed, "Mach");
+        near(&p["cp0"], 1.0 - speed * speed, "cp0");
+        near(&p["alpha"], v[2].atan2(v[0]).to_degrees(), "alpha");
+    }
+}
+
 /// A folder of its own with `files` of the samples in it.
 fn samples(tag: &str, files: &[&str]) -> std::path::PathBuf {
     let dir =
@@ -1704,7 +2060,7 @@ fn modes_option_outputs() {
             ],
         );
         assert!(v["cases"][0]["cg_margin"]["destabilizing"].is_boolean());
-        assert_eq!(v["cases"][0]["margins"].as_array().unwrap().len(), 36);
+        assert_eq!(v["cases"][0]["margins"].as_array().unwrap().len(), 40);
         let about = volar(
             &dir,
             &["modes", "--json", &file, "--apparent-about-cg", "-q"],
@@ -4270,6 +4626,41 @@ fn modes_same_name_output() {
     let mut m = v.clone();
     m["cases"][1]["same_name"] = json!([]);
     assert!(check_against(&m, &s).is_some());
+}
+
+/// T3792: `volar modes --json --closed-forms` of a banked turn.
+#[test]
+fn modes_closed_form_limits_output() {
+    let s = schema("modes.schema.json");
+    let args = [
+        "modes",
+        "bd.avl",
+        "--case",
+        "1,2",
+        "--json",
+        "--closed-forms",
+    ];
+    let v = volar(&runs_dir(), &[&args[..], &["-q"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert!(v["cases"][0].get("closed_form_limits").is_none());
+    assert_eq!(
+        v["cases"][1]["closed_form_limits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for wrong in [
+        json!([]),
+        json!([""]),
+        json!([1]),
+        json!("banked"),
+        json!(null),
+    ] {
+        let mut m = v.clone();
+        m["cases"][1]["closed_form_limits"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{wrong}");
+    }
 }
 
 /// T3770: so does their `no_flap_table`, for a stall column and a flap that

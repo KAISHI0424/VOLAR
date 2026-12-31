@@ -119,6 +119,9 @@ function fits(cell, { op, bound }) {
  * (`> 100`), which must all fit, and words that the row's error must hold, or
  * `error` for every failed row. A filter that names no column of the table, or
  * that holds a sign without its number, keeps every row and `note` says why.
+ * `where` (T3825) are the conditions as `volar sweep --summary --where` takes
+ * them, none where every row is kept, or null for a filter that has words or
+ * a number of any column, which it does not know.
  */
 export function filteredResults(table, filter) {
   const last = table.header.length - 1;
@@ -142,10 +145,10 @@ export function filteredResults(table, filter) {
     .filter((w) => w !== "")
     .join(" ");
   if (conditions.length === 0 && words === "") {
-    return { table, note: "" };
+    return { table, note: "", where: [] };
   }
   if (/[<>=]/.test(words)) {
-    return { table, note: `Not filtered: "${words}" is no condition such as CL > 0.5.` };
+    return { table, note: `Not filtered: "${words}" is no condition such as CL > 0.5.`, where: [] };
   }
   const places = conditions.map(({ name }) => {
     const same = table.header.findIndex((h, k) => k < last && h === name);
@@ -154,7 +157,7 @@ export function filteredResults(table, filter) {
   });
   const unknown = places.indexOf(null);
   if (unknown >= 0) {
-    return { table, note: `Not filtered: the results have no column "${conditions[unknown].name}".` };
+    return { table, note: `Not filtered: the results have no column "${conditions[unknown].name}".`, where: [] };
   }
   const keeps = (r) =>
     conditions.every((c, i) => {
@@ -169,6 +172,10 @@ export function filteredResults(table, filter) {
   return {
     table: { ...only(table), ...parts },
     note: `${kept.size} of ${table.rows.length} rows fit the filter.`,
+    where:
+      words !== "" || places.includes("any")
+        ? null
+        : conditions.map(({ op, bound }, i) => `${table.header[places[i]] ?? "row"} ${op} ${bound}`),
   };
 }
 

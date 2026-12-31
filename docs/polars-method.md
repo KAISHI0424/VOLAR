@@ -443,6 +443,16 @@ The rule lifts less than Prandtl-Glauert at positive lift, more so at higher Mac
 | 0.6 | -0.000114973 | -0.000129801 |
 | 0.8 | -0.000231871 | -0.000148480 |
 
+That is the drag tables' part; the lift stays the lattice's. For the lift too to follow the rule, decamber the strips onto polars measured at Mach 0 (T1596; `volar solve --decamber --polars FILE --karman-tsien`, `volar stall`, [decambering.md](decambering.md)): each strip then has `karman_tsien(cl0, M)`, `cl0` being its section's lift at Mach 0 at the angle it sees, with the wake of that lift. With a section as steep as the lattice's (`2 pi sin alpha`), vanilla at 5 degrees without deflections has the lift in the Trefftz plane:
+
+| Mach | CL (Prandtl-Glauert) | CL (the sections by the rule) | ratio |
+| --- | --- | --- | --- |
+| 0.3 | 0.862732 | 0.847345 | 0.982164 |
+| 0.6 | 0.987613 | 0.906559 | 0.917930 |
+| 0.8 | 1.217201 | 1.000304 | 0.821807 |
+
+The rule for the airplane's CL at once would give 0.981, 0.910 and 0.804: a strip with less lift also has less downwash and so sees more of the angle of attack.
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`, `polar_extend.rs`,

@@ -34,3 +34,7 @@ serde_json = "1"
 # took 13 minutes instead of about one and a half.
 [profile.dev.package."*"]
 opt-level = 2
+
+# T3790: as the workspace's programs.
+[profile.release]
+strip = "symbols"

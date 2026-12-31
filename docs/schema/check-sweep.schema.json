@@ -78,9 +78,11 @@
         "type": "object",
         "properties": {
           "path": {
+            "description": "The swept path whose trim in the base run case the sweep drops",
             "type": "string"
           },
           "message": {
+            "description": "What the run says about it on its error output",
             "type": "string"
           }
         },
@@ -143,6 +145,7 @@
                   "description": "The side file from the caller's folder, as model is given."
                 },
                 "karman_tsien": {
+                  "description": "Whether the tables are read with the Karman-Tsien rule at the point's Mach number",
                   "type": "boolean"
                 },
                 "extend_polars": {
@@ -180,9 +183,11 @@
           "description": "How the mode columns' system is built (volar modes' options of these names).",
           "properties": {
             "approximate": {
+              "description": "Whether the modes are those of Etkin's approximate expressions, as volar modes --approximate has them",
               "type": "boolean"
             },
             "rate_terms": {
+              "description": "Whether the alpha-dot and beta-dot terms from the lagged wake count, as with volar modes --rate-terms",
               "type": "boolean"
             },
             "lag": {
@@ -236,6 +241,7 @@
       "description": "T2437: only when a sweep that passes has hq_category and hq_class: the level columns' MIL-F-8785C category and class, as volar sweep --dry-run --json gives them.",
       "properties": {
         "category": {
+          "description": "The flight phase category of MIL-F-8785C: A, B or C",
           "enum": [
             "A",
             "B",
@@ -243,6 +249,7 @@
           ]
         },
         "class": {
+          "description": "The airplane's class of MIL-F-8785C: I, IIL, IIC, III or IV",
           "enum": [
             "I",
             "IIL",

@@ -16,10 +16,12 @@
       "type": "object",
       "properties": {
         "line": {
+          "description": "The line of the file that it is about, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "The text after `warning:` in the text output",
           "type": "string"
         }
       },
@@ -33,9 +35,11 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The unit's name in the file, \"\" where none follows the number",
           "type": "string"
         },
         "name_bytes": {
+          "description": "The name's bytes as they stand in the file",
           "type": "array",
           "items": {
             "type": "integer",
@@ -44,6 +48,7 @@
           }
         },
         "value": {
+          "description": "How many of the named unit it is; for gravity and density the number itself, in the named units",
           "type": [
             "number",
             "null"
@@ -72,69 +77,83 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .mass file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The file was read (AVL skips the lines that it can't read: see warnings)",
           "const": "loaded"
         },
         "avl": {
+          "description": "The .avl file that gave the reference point, or null without one",
           "type": [
             "string",
             "null"
           ]
         },
         "latin1": {
+          "description": "Whether the file is not UTF-8 and was read as Latin-1",
           "type": "boolean"
         },
         "warnings": {
+          "description": "One object per line that AVL skips or whose text it drops, in file order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/warning"
           }
         },
         "mass": {
+          "description": "The total mass, in the named mass unit (Munit times the sum of the file's lines)",
           "type": [
             "number",
             "null"
           ]
         },
         "cg": {
+          "description": "The center of gravity [x, y, z], in the named length unit (Lunit times the .avl file's)",
           "$ref": "#/$defs/vec3"
         },
         "inertia": {
+          "description": "The moments and products of inertia about the center of gravity, in the named inertia unit",
           "type": "object",
           "properties": {
             "ixx": {
+              "description": "About the x axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "iyy": {
+              "description": "About the y axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "izz": {
+              "description": "About the z axis through the center of gravity",
               "type": [
                 "number",
                 "null"
               ]
             },
             "ixy": {
+              "description": "The sum of m x y, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
               ]
             },
             "ixz": {
+              "description": "The sum of m x z, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
               ]
             },
             "iyz": {
+              "description": "The sum of m y z, as in the mass file; the tensor that AVL prints has it negated",
               "type": [
                 "number",
                 "null"
@@ -152,24 +171,31 @@
           "additionalProperties": false
         },
         "reference_point": {
+          "description": "Xref, Yref and Zref of the .avl file, in its own length unit; zeros without one",
           "$ref": "#/$defs/vec3"
         },
         "units": {
+          "description": "The five quantities that the file sets, or AVL's default of 1 for each that it does not",
           "type": "object",
           "properties": {
             "density": {
+              "description": "rho, the air's density",
               "$ref": "#/$defs/quantity"
             },
             "gravity": {
+              "description": "g, the acceleration of gravity",
               "$ref": "#/$defs/quantity"
             },
             "length": {
+              "description": "Lunit: one length unit of the .avl and .mass files",
               "$ref": "#/$defs/quantity"
             },
             "mass": {
+              "description": "Munit: one mass unit of the .mass file",
               "$ref": "#/$defs/quantity"
             },
             "time": {
+              "description": "Tunit: one time unit of the .mass file",
               "$ref": "#/$defs/quantity"
             }
           },
@@ -183,24 +209,31 @@
           "additionalProperties": false
         },
         "derived_units": {
+          "description": "The units that AVL makes of Lunit, Munit and Tunit",
           "type": "object",
           "properties": {
             "acceleration": {
+              "description": "Lunit/Tunit^2",
               "$ref": "#/$defs/quantity"
             },
             "area": {
+              "description": "Lunit^2",
               "$ref": "#/$defs/quantity"
             },
             "density": {
+              "description": "Munit/Lunit^3",
               "$ref": "#/$defs/quantity"
             },
             "force": {
+              "description": "Munit Lunit/Tunit^2",
               "$ref": "#/$defs/quantity"
             },
             "inertia": {
+              "description": "Munit Lunit^2",
               "$ref": "#/$defs/quantity"
             },
             "velocity": {
+              "description": "Lunit/Tunit",
               "$ref": "#/$defs/quantity"
             }
           },
@@ -231,6 +264,7 @@
                 "type": "object",
                 "properties": {
                   "name": {
+                    "description": "The surface's name in the .avl file; its YDUPLICATE image counts with it",
                     "type": "string"
                   },
                   "mass": {
@@ -276,15 +310,19 @@
       "type": "object",
       "properties": {
         "file": {
+          "description": "The .mass file's name as given",
           "type": "string"
         },
         "status": {
+          "description": "The answer holds only why there is none",
           "const": "error"
         },
         "error": {
+          "description": "Why, and where",
           "type": "object",
           "properties": {
             "message": {
+              "description": "The text output's message without its `volar mass: `",
               "type": "string"
             }
           },
@@ -306,36 +344,42 @@
       "type": "object",
       "properties": {
         "mxx": {
+          "description": "Of a motion along x",
           "type": [
             "number",
             "null"
           ]
         },
         "myy": {
+          "description": "Of a motion along y",
           "type": [
             "number",
             "null"
           ]
         },
         "mzz": {
+          "description": "Of a motion along z",
           "type": [
             "number",
             "null"
           ]
         },
         "mxy": {
+          "description": "The term that couples motions along x and y",
           "type": [
             "number",
             "null"
           ]
         },
         "mxz": {
+          "description": "The term that couples motions along x and z",
           "type": [
             "number",
             "null"
           ]
         },
         "myz": {
+          "description": "The term that couples motions along y and z",
           "type": [
             "number",
             "null"
@@ -357,36 +401,42 @@
       "type": "object",
       "properties": {
         "ixx": {
+          "description": "About the x axis",
           "type": [
             "number",
             "null"
           ]
         },
         "iyy": {
+          "description": "About the y axis",
           "type": [
             "number",
             "null"
           ]
         },
         "izz": {
+          "description": "About the z axis",
           "type": [
             "number",
             "null"
           ]
         },
         "ixy": {
+          "description": "The product of x and y",
           "type": [
             "number",
             "null"
           ]
         },
         "ixz": {
+          "description": "The product of x and z",
           "type": [
             "number",
             "null"
           ]
         },
         "iyz": {
+          "description": "The product of y and z",
           "type": [
             "number",
             "null"

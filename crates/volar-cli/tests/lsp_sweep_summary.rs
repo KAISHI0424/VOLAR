@@ -180,11 +180,22 @@ fn the_first_row_is_the_programs() {
         };
         assert_eq!(got, expected);
     }
+    // T3825: of the rows that fit the conditions of `where`.
+    let kept = ["--where=rudder = 0", "--where=row > 1"];
+    let args = ["sweep", "--summary", "out.csv", "--json", "--between"];
+    let printed = volar(&dir, &[&args[..], &["--first=CL=0.05"], &kept].concat());
+    let where_ = json!(["rudder = 0", "row > 1"]);
+    let got = ask(json!({"column": "CL", "value": "0.05", "where": where_})).unwrap();
+    let first: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(got["first"], first);
+    assert_eq!(first["rows"][0]["parameters"]["rudder"], json!(0.0));
     // The column and the value are needed, as texts.
     for bad in [
         json!({}),
         json!({"column": "CL"}),
         json!({"column": "CL", "value": 1}),
+        json!({"column": "CL", "value": "1", "where": "row > 1"}),
+        json!({"column": "CL", "value": "1", "where": [1]}),
     ] {
         let e = ask(bad).unwrap_err();
         assert_eq!(e.message, "bad volar/sweepFirst parameters");
@@ -335,8 +346,28 @@ fn the_best_rows_are_the_programs() {
     std::fs::write(&csv, written).unwrap();
     // The changed CSV changes answers: its rows count.
     assert_ne!(seen[..4], seen[4..]);
+    // T3825: of the rows that fit the conditions of `where`, `--between` too.
+    let args = ["sweep", "--summary", "out.csv", "--json", "--between"];
+    let kept = ["--best=CL", "--greatest", "--where=rudder = 0"];
+    let printed = volar(&dir, &[&args[..], &kept].concat());
+    let asked = json!({"column": "CL", "greatest": true, "where": ["rudder = 0"]});
+    let best: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert!(best["rows"][0]["between"].is_object(), "{best}");
+    assert_eq!(
+        ask(asked).unwrap(),
+        json!({"csv": csv_name, "best": best, "error": null})
+    );
+    let none = ask(json!({"column": "CL", "where": ["rudder = 77"]})).unwrap();
+    let why = none["error"].as_str().unwrap();
+    assert!(
+        why.contains("no row has `rudder = 77` (it goes from "),
+        "{why}"
+    );
+    let null = ask(json!({"column": "CL", "where": null})).unwrap();
+    assert_eq!(null, ask(json!({"column": "CL"})).unwrap());
     // The column is needed, as a text, and `greatest` is yes or no.
     for bad in [
+        json!({"column": "CL", "where": {"row": 1}}),
         json!({}),
         json!({"column": 1}),
         json!({"column": "CL", "greatest": "yes"}),

@@ -280,7 +280,9 @@ keeps all of these together:
   far CL and CDind are from an endlessly fine mesh, as `volar solve
   --convergence` prints it. The second solve takes far longer than the first,
   so a re-run on save leaves it out. From the Command Palette with a trimmed
-  run shown, it checks that run, at its trimmed angles and deflections. When a surface can't have twice its
+  run shown, it checks that run, at its trimmed angles and deflections. Where the
+  case is trimmed, the table then says how far each angle and deflection of the
+  trim itself is off, as `volar trim --trim-convergence` does. When a surface can't have twice its
   vortices (AVL's limits), the panel says which one.
 - **VOLAR: Check Large Deflections** trims the case again with its controls
   turned by their whole angles, where AVL takes each deflection as a
@@ -417,8 +419,14 @@ textbook's formula and how far that is from the mode, as `volar modes
 of the angle of attack and the pitch rate too, and the Dutch roll's, `with roll`,
 the airplane's roll.
 
+**Derivative margins:** another folded table there says how far each force and
+moment derivative of the case, its mass and each inertia (`Ixx`, `Iyy`, `Izz`) can
+be off, alone, before a mode crosses neutral stability, and which mode, down to nothing and up to three times its value, the
+nearest first, as `volar modes --margins` finds them.
+
 **CG margin:** the line under the Modes table says how far aft the CG can move
-before another mode turns unstable, as `volar modes --cg-margin` finds it.
+before another mode turns unstable, and which, as `volar modes --cg-margin`
+finds it.
 
 ## Results panel
 
@@ -1008,6 +1016,8 @@ Its buttons:
   like, and with **Open row**. The plot has a larger ring at each point found
   when it shows that output, and a dashed one where the parabola through that
   row and the two beside it turns (`volar sweep --best --between`).
+  While a filter such as `Mach = 0.3` is in the box over the results, both
+  lines answer for the rows that it keeps (`--where`).
 - **Sensitivities** lists the dimensions of the model (chords, positions, twists
   and the like) that an output changes most with, and by how much it and the
   other outputs change for one percent more of each. Picking another output

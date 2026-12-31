@@ -9,8 +9,9 @@ use std::process::ExitCode;
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
     SweepFileTable, SweepSummary, best_between, best_rows, between_rows, read_sweep_file_csv,
-    run_sweep_file_with, sweep_summary,
+    run_sweep_file_with, sweep_summary, table_summary,
 };
+use volar_aero::sweep_where::{Condition, rows_where};
 use volar_cli::sensitivities::{Options, Refused, mesh_decides, table, table_json};
 use volar_cli::sweep_best::{
     add_between_json, add_vertex_json, best_json, between_csv, first_found, first_json,
@@ -286,7 +287,7 @@ pub fn run(
                 if let Some(before) = failed_before {
                     volar_cli::tell_line!("{}", rerun_line(before, s.failed));
                 }
-                volar_cli::tell!("{}", summary_text(&s, written.map(PathBuf::as_path)))
+                volar_cli::tell!("{}", summary_text(&s, None, written.map(PathBuf::as_path)))
             }
             Err(e) => return fail(format!("the CSV does not read back: {e}")),
         }
@@ -766,61 +767,29 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
 /// sweep wrote, read with `read_sweep_file_csv`, on stdout: the lines
 /// [`summary_text`] gives, or with `json` the `SweepSummary` as one JSON
 /// object (rows from 1, `null` for a column without values). Exit code 1
-/// when the file can't be read or is not a sweep CSV.
-pub fn summary(csv: &Path, json: bool) -> ExitCode {
-    let fail = |msg: String| {
-        volar_cli::tell_line!("volar sweep: {msg}");
-        ExitCode::FAILURE
-    };
-    let text = match crate::input::read(csv) {
-        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
-    };
-    let s = match sweep_summary(&text) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("{}: {e}", csv.display())),
-    };
-    let out = if json {
-        match serde_json::to_string(&s) {
-            Ok(j) => j + "\n",
-            Err(e) => return fail(format!("can't write the JSON: {e}")),
-        }
-    } else {
-        summary_text(&s, None)
-    };
-    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
-        return fail(format!("can't write the output: {e}"));
-    }
-    ExitCode::SUCCESS
+/// when the file can't be read or is not a sweep CSV. With `conditions`
+/// (`--where`, T3811) of the rows that fit them alone.
+pub fn summary(csv: &Path, conditions: &[Condition], json: bool) -> ExitCode {
+    picked(csv, conditions, |rows, of| {
+        let s = table_summary(rows);
+        Ok(Picked::Text(if json {
+            let s = serde_json::to_string(&s);
+            s.map_err(|e| format!("can't write the JSON: {e}"))? + "\n"
+        } else {
+            let of = (!conditions.is_empty()).then_some(of);
+            summary_text(&s, of, None)
+        }))
+    })
 }
 
 /// `volar sweep --summary CSV --failed` (T1785): the CSV's header line and
 /// its failed rows' lines on stdout, each as in the file (line ends
-/// included). Exit code 1 as for [`summary`].
-pub fn failed_rows(csv: &Path) -> ExitCode {
-    let fail = |msg: String| {
-        volar_cli::tell_line!("volar sweep: {msg}");
-        ExitCode::FAILURE
-    };
-    let text = match crate::input::read(csv) {
-        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
-    };
-    let s = match sweep_summary(&text) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("{}: {e}", csv.display())),
-    };
-    // Line k of the file (from 0) is row k (from 1; the header is 0).
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let mut out = String::new();
-    out.push_str(lines.first().copied().unwrap_or(""));
-    for &r in &s.failed_rows {
-        out.push_str(lines.get(r).copied().unwrap_or(""));
-    }
-    if let Err(e) = volar_cli::output::out().write_all(out.as_bytes()) {
-        return fail(format!("can't write the output: {e}"));
-    }
-    ExitCode::SUCCESS
+/// included). Exit code 1 and `conditions` as for [`summary`].
+pub fn failed_rows(csv: &Path, conditions: &[Condition]) -> ExitCode {
+    picked(csv, conditions, |rows, _| {
+        let failed = |&k: &usize| rows.rows[k].result.is_err();
+        Ok(Picked::Rows((0..rows.rows.len()).filter(failed).collect()))
+    })
 }
 
 /// `volar sweep --summary CSV --best COLUMN` (T2601): the CSV's header line
@@ -832,11 +801,12 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
 /// printed itself and noted on stderr.
 pub fn best(
     csv: &Path,
+    conditions: &[Condition],
     (column, greatest, per): (&str, bool, Option<&str>),
     between: bool,
     json: bool,
 ) -> ExitCode {
-    picked(csv, |table| {
+    picked(csv, conditions, |table, _| {
         let found = best_rows(table, column, greatest, per)?;
         let top = between
             .then(|| best_between(table, column, &found))
@@ -844,7 +814,7 @@ pub fn best(
         if json {
             let mut v = best_json(table, column, greatest, &found);
             if let Some(b) = &top {
-                add_vertex_json(&mut v, column, greatest, b);
+                add_vertex_json(&mut v, table, (column, greatest), b);
             }
             return Ok(Picked::Json(v));
         }
@@ -870,11 +840,12 @@ pub fn best(
 /// ([`between_rows`]), in the JSON beside each row.
 pub fn first(
     csv: &Path,
+    conditions: &[Condition],
     (column, value, per): (&str, f64, Option<&str>),
     between: bool,
     json: bool,
 ) -> ExitCode {
-    picked(csv, |table| {
+    picked(csv, conditions, |table, _| {
         let found = first_found(table, column, value, per)?;
         let line = between
             .then(|| between_rows(table, column, value, &found))
@@ -882,7 +853,7 @@ pub fn first(
         if json {
             let mut v = first_json(table, column, value, &found);
             if let Some(b) = &line {
-                add_between_json(&mut v, b);
+                add_between_json(&mut v, table, b);
             }
             return Ok(Picked::Json(v));
         }
@@ -898,7 +869,8 @@ pub fn first(
 
 /// What a search in a CSV prints.
 enum Picked {
-    /// The header line and these rows' lines (from 0), as in the file.
+    /// The header line and the lines of these of the table's rows (from 0), as
+    /// in the file.
     Rows(Vec<usize>),
     /// This text.
     Text(String),
@@ -906,8 +878,13 @@ enum Picked {
     Json(serde_json::Value),
 }
 
-/// Reads `csv` and prints what `pick` finds in it.
-fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) -> ExitCode {
+/// Reads `csv` and prints what `pick` finds in its rows that fit
+/// `conditions`; `pick` also gets the number of all its rows.
+fn picked(
+    csv: &Path,
+    conditions: &[Condition],
+    pick: impl Fn(&SweepFileTable, usize) -> Result<Picked, String>,
+) -> ExitCode {
     let fail = |msg: String| {
         volar_cli::tell_line!("volar sweep: {msg}");
         ExitCode::FAILURE
@@ -920,14 +897,19 @@ fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) 
         Ok(t) => t,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let out = match pick(&table) {
+    let all = table.rows.len();
+    let table = match rows_where(&table, conditions) {
+        Ok(t) => t,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let out = match pick(&table, all) {
         Ok(Picked::Json(v)) => format!("{v}\n"),
         Ok(Picked::Text(t)) => t,
         Ok(Picked::Rows(rows)) => {
             // Line k of the file (from 0) is row k (from 1; the header is 0).
             let lines: Vec<&str> = text.split_inclusive('\n').collect();
             std::iter::once(0)
-                .chain(rows.iter().map(|k| k + 1))
+                .chain(rows.iter().map(|&k| table.rows[k].number))
                 .map(|k| lines.get(k).copied().unwrap_or(""))
                 .collect()
         }
@@ -967,12 +949,14 @@ pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
 /// The summary lines: the point counts (and the file written), the failed
 /// rows when any failed (T1784), then each
 /// output column's least and greatest value with its row (from 1), as
-/// `volar sweep` prints them on stderr.
-pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
+/// `volar sweep` prints them on stderr. `of` is the number of all the CSV's
+/// rows where `--where` keeps some of them (T3811).
+pub fn summary_text(s: &SweepSummary, of: Option<usize>, written: Option<&Path>) -> String {
     let total = s.solved + s.failed;
     let mut out = format!(
-        "volar sweep: {total} point{}: {} solved, {} failed",
-        if total == 1 { "" } else { "s" },
+        "volar sweep: {total}{} point{}: {} solved, {} failed",
+        of.map_or(String::new(), |n| format!(" of {n}")),
+        if of.unwrap_or(total) == 1 { "" } else { "s" },
         s.solved,
         s.failed
     );

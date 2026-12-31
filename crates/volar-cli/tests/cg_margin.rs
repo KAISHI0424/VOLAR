@@ -7,8 +7,11 @@ use volar_aero::{OperatingPoint, Prepared, references};
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_cli::modes_json;
 use volar_dyn::SysInputs;
-use volar_dyn::eigen::{Eigenvalue, MarginError, SensitivitySweepError, cg_margin, eigenmodes};
+use volar_dyn::eigen::{
+    Eigenvalue, MarginError, SensitivitySweepError, StabilityMargin, cg_margin, eigenmodes,
+};
 use volar_dyn::eispack::rg_eigenvalues;
+use volar_dyn::names::{ModeName, mode_infos};
 use volar_dyn::sysmat::{Missing, ip, sysmat};
 use volar_geom::Vec3;
 use volar_geom::apparent::apparent_mass;
@@ -276,6 +279,63 @@ fn margins_are_exact_for_slow_modes() {
     assert_eq!(margins, 14);
 }
 
+/// T3833: the mode that turns there, named, against AVL's own list of modes
+/// (`eigenmodes` with its tolerance) with the CG a little further: the one whose
+/// growth changes its sign, found by its growth and not by its name.
+#[test]
+fn margins_name_the_mode() {
+    let mut seen = Vec::new();
+    for (name, count) in [
+        ("plane", 1),
+        ("b737", 1),
+        ("bd", 7),
+        ("vanilla", 5),
+        ("supra", 5),
+    ] {
+        let cases: Vec<usize> = (1..=count).collect();
+        for (k, outcome) in session_systems(&loaded(name), &cases).unwrap() {
+            let Outcome::System(case) = outcome else {
+                panic!("{name} {k} trims");
+            };
+            let inp = case.inputs;
+            let c = inp.cref;
+            let offsets: Vec<f64> = (0..=40).map(|i| f64::from(i) * 0.025 * c).collect();
+            let m = cg_margin(&inp, &offsets).unwrap().unwrap();
+            let got = m.mode.unwrap_or_else(|| panic!("{name} {k}: {m:?}"));
+            for h in [5e-5, 1e-4, 2e-4] {
+                let p = inp
+                    .with_cg_moved([m.scale + h * c, 0.0, 0.0])
+                    .with_moments_held(inp.cmtot);
+                let vee = p.parval[ip::VEE];
+                let modes = eigenmodes(&sysmat(&p).unwrap().a, vee, p.bref, p.unitl).unwrap();
+                let infos = mode_infos(&modes, vee);
+                // Of the modes on the side it went to, with its frequency, the
+                // one closest to the axis.
+                let turned = |k: &usize| {
+                    let e = modes[*k].value;
+                    (e.re > 0.0) == m.destabilizing
+                        && (e.im != 0.0) == (m.frequency != 0.0)
+                        && e.im >= 0.0
+                };
+                let nearest = (0..modes.len()).filter(turned).min_by(|&a, &b| {
+                    let re = |k: usize| modes[k].value.re.abs();
+                    re(a).total_cmp(&re(b))
+                });
+                assert_eq!(infos[nearest.unwrap()].name, got, "{name} {k} {h}: {m:?}");
+            }
+            seen.push(got);
+        }
+    }
+    // The static limit is one of the phugoid's halves in level flight.
+    let of = |n: ModeName| seen.iter().filter(|s| **s == n).count();
+    assert_eq!(seen[..3], [ModeName::Phugoid; 3]);
+    assert_eq!(seen.len(), 19);
+    assert_eq!(
+        [ModeName::Phugoid, ModeName::Spiral, ModeName::DutchRoll].map(of),
+        [11, 6, 2]
+    );
+}
+
 fn volar(args: &[&str]) -> std::process::Output {
     assert_cmd::Command::cargo_bin("volar")
         .unwrap()
@@ -318,6 +378,9 @@ fn modes_prints_the_margin() {
             assert_eq!(bits("xcg"), m.value.to_bits());
             assert_eq!(bits("frequency"), m.frequency.to_bits());
             assert_eq!(got["destabilizing"], m.destabilizing);
+            assert_eq!(got["mode"], serde_json::to_value(m.mode).unwrap());
+            assert!(got["mode"].is_string(), "{got}");
+            assert_eq!(got.as_object().unwrap().len(), 6);
         }
         assert_eq!(v, json(&[]));
 
@@ -334,7 +397,7 @@ fn modes_prints_the_margin() {
         if name == "plane" {
             assert_eq!(
                 lines[0],
-                "   CG margin: 0.443060 aft (0.4431 Cref), to Xcg = 0.467690; past it one more mode is unstable"
+                "   CG margin: 0.443060 aft (0.4431 Cref), to Xcg = 0.467690; past it the phugoid is unstable"
             );
         }
     }
@@ -362,14 +425,28 @@ fn the_margins_words() {
         modes_json::cg_margin_json(&cs, None),
         serde_json::Value::Null
     );
-    let m = volar_dyn::eigen::StabilityMargin {
+    let m = StabilityMargin {
         scale: 0.25,
         value: 1.5,
         frequency: 0.75,
         destabilizing: false,
+        mode: None,
     };
     assert_eq!(
         modes_json::cg_margin_text(&cs, Some(m)),
         "   CG margin: 0.250000 aft (0.2500 Cref), to Xcg = 1.500000; past it one fewer oscillation is unstable\n"
     );
+    // T3833: with the mode's name.
+    for (mode, destabilizing, past) in [
+        (ModeName::Phugoid, true, "the phugoid is unstable"),
+        (ModeName::DutchRoll, false, "the Dutch roll is stable"),
+    ] {
+        let m = StabilityMargin {
+            mode: Some(mode),
+            destabilizing,
+            ..m
+        };
+        let text = modes_json::cg_margin_text(&cs, Some(m));
+        assert!(text.ends_with(&format!("; past it {past}\n")), "{text}");
+    }
 }

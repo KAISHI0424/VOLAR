@@ -6,12 +6,15 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read",
       "type": "string"
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
@@ -286,6 +289,7 @@
                 "$ref": "#/$defs/frequency"
               },
               "db": {
+                "description": "The same factor in decibels, 20 log10 of it (with --db)",
                 "type": "number"
               }
             },
@@ -361,16 +365,20 @@
         "type": "object",
         "properties": {
           "strip": {
+            "description": "The strip's number, from 1",
             "type": "integer",
             "minimum": 1
           },
           "cl": {
+            "description": "Whether its lift coefficient was outside its tables",
             "type": "boolean"
           },
           "reynolds": {
+            "description": "Whether its Reynolds number was outside its tables",
             "type": "boolean"
           },
           "mach": {
+            "description": "Whether the Mach number was outside its tables",
             "type": "boolean"
           }
         },
@@ -565,13 +573,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

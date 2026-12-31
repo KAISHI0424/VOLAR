@@ -6,12 +6,15 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read",
       "type": "string"
     },
     "case": {
+      "description": "The run case's number, from 1",
       "type": "integer",
       "minimum": 1
     },
@@ -148,6 +151,7 @@
       "additionalProperties": false
     },
     "columns": {
+      "description": "The names of the CSV's columns, in order: the time, then the states",
       "oneOf": [
         {
           "const": [
@@ -222,6 +226,7 @@
       ]
     },
     "series": {
+      "description": "Each column's values by its name, a value per time",
       "type": "object",
       "additionalProperties": {
         "type": "array",
@@ -246,16 +251,20 @@
         "type": "object",
         "properties": {
           "strip": {
+            "description": "The strip's number, from 1",
             "type": "integer",
             "minimum": 1
           },
           "cl": {
+            "description": "Whether its lift coefficient was outside its tables",
             "type": "boolean"
           },
           "reynolds": {
+            "description": "Whether its Reynolds number was outside its tables",
             "type": "boolean"
           },
           "mach": {
+            "description": "Whether the Mach number was outside its tables",
             "type": "boolean"
           }
         },
@@ -351,13 +360,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

@@ -70,6 +70,17 @@ fn check_one(dir: &Path, name: &str) -> usize {
     let RunFile::Read { tables, report } = case.run else {
         panic!("{name}")
     };
+    // The same bytes read over a mark in every parameter: what is still the
+    // mark, no line gives.
+    const MARK: f64 = -98765.4375;
+    let avl = std::fs::read(dir.join(format!("{name}.avl"))).unwrap();
+    let file = volar_geom::input::load_avl_bytes(&avl, dir).unwrap();
+    let controls = file.control_name_bytes();
+    let mut marked = volar_io::run::read::RunTables::zeroed(controls.len());
+    marked.parval.iter_mut().for_each(|p| p.fill(MARK));
+    let bytes = std::fs::read(dir.join(&run)).unwrap();
+    let names = volar_io::run::names::RunNames::new(&controls);
+    volar_io::run::read::read_run_bytes(&bytes, &names, &mut marked);
     assert_eq!(v["status"], "read");
     assert_eq!(v["file"], run.as_str());
     assert_eq!(v["avl"], format!("{name}.avl").as_str());
@@ -172,6 +183,12 @@ fn check_one(dir: &Path, name: &str) -> usize {
             assert_eq!(f(&jp["value"]).to_bits(), want.to_bits(), "{name}: {shown}");
             assert_eq!(jp["name"], field(line, 1, 11).as_str(), "{name}: {shown}");
             assert_eq!(jp["unit"], field(line, 27, 59).as_str(), "{name}: {shown}");
+        }
+        // T3839: `given` where reading the file changes what stood there.
+        for (jp, now) in pars.iter().zip(&marked.parval[ir]) {
+            let given = now.to_bits() != MARK.to_bits();
+            assert_eq!(jp["given"], given, "{name}: {jp}");
+            assert!(given || f(&jp["value"]) == 0.0, "{name}: {jp}");
         }
     }
     tables.nrun

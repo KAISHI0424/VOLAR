@@ -6,65 +6,83 @@
   "type": "object",
   "properties": {
     "schema": {
+      "description": "The version of this layout",
       "const": 1
     },
     "axes": {
+      "description": "The axes: x aft, y to the right, z up",
       "const": "x aft, y right, z up"
     },
     "mesh": {
+      "description": "The mesh, as AVL builds it when it loads the file",
       "type": "object",
       "properties": {
         "n_controls": {
+          "description": "How many control variables the file has",
           "type": "integer",
           "minimum": 0
         },
         "n_designs": {
+          "description": "How many design variables the file has",
           "type": "integer",
           "minimum": 0
         },
         "surfaces": {
+          "description": "The surfaces, YDUPLICATE images included, in AVL's order",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "name": {
+                "description": "Its name; an image's ends in (YDUP)",
                 "type": "string"
               },
               "n_span": {
+                "description": "How many strips it has",
                 "type": "integer",
                 "minimum": 0
               },
               "n_chord": {
+                "description": "How many vortex elements each strip has",
                 "type": "integer",
                 "minimum": 0
               },
               "first_vortex": {
+                "description": "The index of its first vortex element",
                 "type": "integer",
                 "minimum": 0
               },
               "first_strip": {
+                "description": "The index of its first strip",
                 "type": "integer",
                 "minimum": 0
               },
               "reflected": {
+                "description": "Whether it is a YDUPLICATE image: its strips stand in the original's order, each with its left and right edge exchanged",
                 "type": "boolean"
               },
               "component": {
+                "description": "Its COMPONENT number, or its own number without one: surfaces of one component take no vortex core of each other",
                 "type": "integer"
               },
               "sheds_wake": {
+                "description": "Whether it sheds a wake; false with NOWAKE",
                 "type": "boolean"
               },
               "sees_freestream": {
+                "description": "Whether it sees the freestream's alpha and beta; false with NOALBE",
                 "type": "boolean"
               },
               "in_total_loads": {
+                "description": "Whether the total loads count it; false with NOLOAD",
                 "type": "boolean"
               },
               "full_airfoil_range": {
+                "description": "Whether no x range of its airfoil lines leaves out more than 1 % of the chord at either end",
                 "type": "boolean"
               },
               "section_edges": {
+                "description": "The strip edge that each SECTION stands on, from 0 at the first section",
                 "type": "array",
                 "items": {
                   "type": "integer",
@@ -72,9 +90,11 @@
                 }
               },
               "area": {
+                "description": "Its area",
                 "$ref": "#/$defs/float"
               },
               "mean_chord": {
+                "description": "Its area over its span",
                 "$ref": "#/$defs/float"
               }
             },
@@ -97,50 +117,64 @@
           }
         },
         "strips": {
+          "description": "The strips of every surface, one after the other",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "surface": {
+                "description": "The index of its surface",
                 "type": "integer",
                 "minimum": 0
               },
               "first_vortex": {
+                "description": "The index of its first vortex element",
                 "type": "integer",
                 "minimum": 0
               },
               "n_vortices": {
+                "description": "How many vortex elements it has",
                 "type": "integer",
                 "minimum": 0
               },
               "le": {
+                "description": "The leading edge at its middle",
                 "$ref": "#/$defs/vec3"
               },
               "chord": {
+                "description": "The chord at its middle",
                 "$ref": "#/$defs/float"
               },
               "le_left": {
+                "description": "The leading edge at its left edge",
                 "$ref": "#/$defs/vec3"
               },
               "chord_left": {
+                "description": "The chord at its left edge",
                 "$ref": "#/$defs/float"
               },
               "le_right": {
+                "description": "The leading edge at its right edge",
                 "$ref": "#/$defs/vec3"
               },
               "chord_right": {
+                "description": "The chord at its right edge",
                 "$ref": "#/$defs/float"
               },
               "width": {
+                "description": "Its width in the y-z plane",
                 "$ref": "#/$defs/float"
               },
               "tan_le": {
+                "description": "The slope dx/ds of the leading edge from the left edge to the right one",
                 "$ref": "#/$defs/float"
               },
               "tan_te": {
+                "description": "The same slope of the trailing edge; 0 on a YDUPLICATE image, where AVL sets none",
                 "$ref": "#/$defs/float"
               },
               "polar": {
+                "description": "The drag polar of its CDCL lines: CL1, CD1, CL2, CD2, CL3, CD3; zeros without one",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/float"
@@ -149,21 +183,27 @@
                 "maxItems": 6
               },
               "spanwise": {
+                "description": "The unit vector from left to right along its quarter chord (a quarter of the way from its first bound leg to its last), across which AVL takes the velocity",
                 "$ref": "#/$defs/vec3"
               },
               "trefftz_normal_y": {
+                "description": "The y of its unit normal in the y-z plane",
                 "$ref": "#/$defs/float"
               },
               "trefftz_normal_z": {
+                "description": "The z of its unit normal in the y-z plane",
                 "$ref": "#/$defs/float"
               },
               "reference_point": {
+                "description": "The middle of its quarter chord, where AVL takes the velocity that the rates give it",
                 "$ref": "#/$defs/vec3"
               },
               "incidence": {
+                "description": "Its angle of incidence (Ainc) at its middle, radians",
                 "$ref": "#/$defs/float"
               },
               "incidence_edges": {
+                "description": "The same at its left and right edge, radians",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/float"
@@ -172,18 +212,22 @@
                 "maxItems": 2
               },
               "incidence_g": {
+                "description": "The change of its incidence per unit of each design variable, radians",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/float"
                 }
               },
               "off": {
+                "description": "Whether it lies outside the fluid and is left out",
                 "type": "boolean"
               },
               "viscous": {
+                "description": "Whether it has a CDCL drag polar",
                 "type": "boolean"
               },
               "edge_is_section": {
+                "description": "Whether its left and its right edge are SECTIONs of the file",
                 "type": "array",
                 "items": {
                   "type": "boolean"
@@ -192,17 +236,21 @@
                 "maxItems": 2
               },
               "hinges": {
+                "description": "One object per control variable of the file",
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "axis": {
+                      "description": "The unit vector along the hinge line; zeros where the control is not on the strip",
                       "$ref": "#/$defs/vec3"
                     },
                     "point": {
+                      "description": "The hinge line's place at the strip's middle",
                       "$ref": "#/$defs/vec3"
                     },
                     "duplicate_sign": {
+                      "description": "SgnDup of the CONTROL line; 0 where the control is not on the strip",
                       "$ref": "#/$defs/float"
                     }
                   },
@@ -245,88 +293,110 @@
           }
         },
         "vortices": {
+          "description": "The horseshoe vortex elements, strip by strip from the leading edge back",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "left": {
+                "description": "The left end of its bound leg",
                 "$ref": "#/$defs/vec3"
               },
               "right": {
+                "description": "The right end of its bound leg",
                 "$ref": "#/$defs/vec3"
               },
               "center": {
+                "description": "The middle of its bound leg",
                 "$ref": "#/$defs/vec3"
               },
               "control_point": {
+                "description": "The point where the flow is made tangent",
                 "$ref": "#/$defs/vec3"
               },
               "source_point": {
+                "description": "The place of its source for the airfoil's thickness; AVL 3.52 has none in the solution",
                 "$ref": "#/$defs/vec3"
               },
               "dx": {
+                "description": "Its length along the chord",
                 "$ref": "#/$defs/float"
               },
               "strip_chord": {
+                "description": "Its strip's chord",
                 "$ref": "#/$defs/float"
               },
               "slope_vortex": {
+                "description": "The camber line's slope dz/dx at the bound leg",
                 "$ref": "#/$defs/float"
               },
               "slope_control": {
+                "description": "The camber line's slope dz/dx at the control point",
                 "$ref": "#/$defs/float"
               },
               "normal_control": {
+                "description": "The unit normal at the control point, camber and incidence counted",
                 "$ref": "#/$defs/vec3"
               },
               "normal_vortex": {
+                "description": "The unit normal at the bound leg, camber and incidence counted",
                 "$ref": "#/$defs/vec3"
               },
               "control_gain": {
+                "description": "The degrees that each control variable turns its normal by per unit of the variable",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/float"
                 }
               },
               "normal_control_d": {
+                "description": "The change of normal_control per unit of each control variable",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/vec3"
                 }
               },
               "normal_vortex_d": {
+                "description": "The change of normal_vortex per unit of each control variable",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/vec3"
                 }
               },
               "normal_control_g": {
+                "description": "The change of normal_control per unit of each design variable",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/vec3"
                 }
               },
               "normal_vortex_g": {
+                "description": "The change of normal_vortex per unit of each design variable",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/vec3"
                 }
               },
               "component": {
+                "description": "Its surface's component",
                 "type": "integer"
               },
               "enforce_flow_tangency": {
+                "description": "Whether the flow is made tangent at every control point of its strip; false with NOWAKE, where the last one makes the strip's circulation zero instead",
                 "type": "boolean"
               },
               "sees_freestream": {
+                "description": "Whether its control point sees the freestream's alpha and beta",
                 "type": "boolean"
               },
               "aft_nodes": {
+                "description": "The airfoil's upper and lower side at the element's aft end, at the strip's left and right edge",
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "xy": {
+                      "description": "The place's x and y",
                       "type": "array",
                       "items": {
                         "$ref": "#/$defs/float"
@@ -335,9 +405,11 @@
                       "maxItems": 2
                     },
                     "z_lower": {
+                      "description": "The z of the lower side",
                       "$ref": "#/$defs/float"
                     },
                     "z_upper": {
+                      "description": "The z of the upper side",
                       "$ref": "#/$defs/float"
                     }
                   },
@@ -378,31 +450,39 @@
           }
         },
         "bodies": {
+          "description": "The bodies, YDUPLICATE images included",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "name": {
+                "description": "Its name; an image's ends in (YDUP)",
                 "type": "string"
               },
               "first_node": {
+                "description": "The index of its first node",
                 "type": "integer",
                 "minimum": 0
               },
               "n_nodes": {
+                "description": "How many nodes it has",
                 "type": "integer",
                 "minimum": 0
               },
               "length": {
+                "description": "Its length",
                 "$ref": "#/$defs/float"
               },
               "surface_area": {
+                "description": "Its surface's area",
                 "$ref": "#/$defs/float"
               },
               "volume": {
+                "description": "Its volume",
                 "$ref": "#/$defs/float"
               },
               "stray_after": {
+                "description": "Whether AVL leaves a node that belongs to no body right after it, as after a YDUPLICATE image",
                 "type": "boolean"
               }
             },
@@ -419,14 +499,17 @@
           }
         },
         "body_nodes": {
+          "description": "The nodes of every body's line of sources, one after the other",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "point": {
+                "description": "Its place",
                 "$ref": "#/$defs/vec3"
               },
               "radius": {
+                "description": "The body's radius there",
                 "$ref": "#/$defs/float"
               }
             },

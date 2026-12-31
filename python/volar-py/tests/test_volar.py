@@ -4837,6 +4837,20 @@ def test_modes_of_one_name():
     assert "same_name" not in level
 
 
+def test_modes_where_the_formulas_fail():
+    """T3792: `closed_form_limits` is that of `volar modes --closed-forms` in a
+    turn of 10 degrees or more, and only with `closed_forms=True`."""
+    path = RUNS / "bd.avl"
+    out = subprocess.run(
+        [VOLAR, "modes", "--json", "-q", "--closed-forms", "--case", "1,3", str(path)], check=True, capture_output=True
+    )
+    want = [c.get("closed_form_limits") for c in json.loads(out.stdout)["cases"]]
+    got = volar.modes(path, [1, 3], closed_forms=True)
+    assert [c.get("closed_form_limits") for c in got] == want
+    assert want[0] is None and len(want[1]) == 1 and want[1][0].startswith("banked 20 deg: ")
+    assert "closed_form_limits" not in volar.modes(path, 3)
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"
@@ -4929,7 +4943,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name", "closed_form_limits"}
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
@@ -4948,7 +4962,10 @@ def test_modes_stubs_follow_the_schema():
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
-            assert set(case) == {"case", "state", "parameters", "motion", "eigenvalues", "modes"}, (sample, set(case))
+            # T3792: bd's turns also say where the formulas are of little use.
+            turn = {"closed_form_limits"} if case["parameters"]["bank"] > 9.9 else set()
+            plain = {"case", "state", "parameters", "motion", "eigenvalues", "modes"}
+            assert set(case) == plain | turn, (sample, set(case))
     for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True, "margins": (1, 0)}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
@@ -5494,6 +5511,49 @@ def test_sweep_best_between_equals_the_cli(tmp_path):
         volar.sweep_best(csv_file, "CD", between=True)
     assert str(e.value) == cli_best(csv_file, "--best=CD", "--between", code=1)
     assert "flap, alpha vary together" in str(e.value)
+
+
+def test_where_keeps_the_rows_as_the_cli(tmp_path):
+    csv_file = tmp_path / "w.csv"
+    text = (
+        "Mach,alpha,CL,CD,error\n0.6,0,0.1,0.02,\n0.3,0,0.08,0.018,\n0.6,2,0.4,0.03,\n"
+        "0.3,2,0.3,0.017,\n0.6,4,,,no trim\n0.3,4,0.5,0.028,\n"
+    )
+    csv_file.write_text(text)
+    for conditions, rows in [
+        ("Mach = 0.3", [2, 4, 6]),
+        (["Mach=0.3"], [2, 4, 6]),
+        (("Mach > 0.5", "alpha<4"), [1, 3]),
+        (["row > 1", "CL <= 0.4"], [2, 3, 4]),
+        ([], [1, 2, 3, 4, 5, 6]),
+    ]:
+        flags = [f"--where={c}" for c in ([conditions] if isinstance(conditions, str) else conditions)]
+        summary = volar.sweep_summary(csv_file, where=conditions)
+        assert json.loads(json.dumps(summary)) == cli_best(csv_file, *flags)
+        assert summary["solved"] + summary["failed"] == len(rows)
+        best = volar.sweep_best(csv_file, "CD", per="alpha", where=conditions)
+        assert best == cli_best(csv_file, "--best=CD", "--per=alpha", *flags)
+        assert {row["row"] for row in best["rows"]} <= set(rows)
+        first = volar.sweep_first(csv_file, "CL", 0.2, per="Mach", between=True, where=conditions)
+        assert first == cli_best(csv_file, "--first=CL=0.2", "--per=Mach", "--between", *flags)
+        assert volar.sweep_best(text=text, column="CD", per="alpha", where=conditions) == best
+        assert volar.sweep_best(volar.read_csv(csv_file), "CD", per="alpha", where=conditions) == best
+    # One Mach number leaves one parameter that varies.
+    top = volar.sweep_best(csv_file, "CD", between=True, where="Mach = 0.3")["rows"][0]
+    assert (top["row"], top["between"]["parameter"], top["between"]["beside"]) == (4, "alpha", [2, 6])
+    for f in [
+        lambda **more: volar.sweep_summary(csv_file, **more),
+        lambda **more: volar.sweep_best(csv_file, "CL", **more),
+        lambda **more: volar.sweep_first(csv_file, "CL", 0.2, **more),
+    ]:
+        for condition in ["Mach = 0.45", "mach = 0.3"]:
+            with pytest.raises(ValueError) as e:
+                f(where=condition)
+            assert str(e.value) == cli_best(csv_file, "--best=CL", f"--where={condition}", code=1)
+        with pytest.raises(ValueError, match=r'^where "Mach": expected a column, one of '):
+            f(where=["alpha > 1", "Mach"])
+        with pytest.raises(TypeError, match='^where must be a condition such as "Mach = 0.3", or a list of them$'):
+            f(where=0.3)
 
 
 def test_sweep_best_refusals(tmp_path):

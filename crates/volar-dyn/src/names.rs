@@ -46,6 +46,23 @@ impl ModeName {
         }
     }
 
+    /// The name whose [`Self::label`] is `text`.
+    #[must_use]
+    pub fn from_label(text: &str) -> Option<Self> {
+        [
+            Self::ShortPeriod,
+            Self::Phugoid,
+            Self::DutchRoll,
+            Self::Roll,
+            Self::Spiral,
+            Self::RollSpiral,
+            Self::Filter,
+            Self::Servo,
+        ]
+        .into_iter()
+        .find(|n| n.label() == text)
+    }
+
     /// Whether the mode is the airplane's, not that of something in a damper's
     /// loop.
     #[must_use]
