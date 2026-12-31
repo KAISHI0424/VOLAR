@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::replay_load;
-use crate::startup::{a_character_per_byte, names_as_bytes, titles_as_bytes, units_as_bytes};
+use crate::startup::{a_character_per_byte, names_as_bytes};
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
@@ -72,6 +72,9 @@ const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)
 /// Why a replay stopped before `quit`: the message after `volar replay: `
 /// and the exit code (2 for a command VOLAR does not replay, 1 otherwise).
 fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String) -> (String, u8) {
+    // In letters again: the session's texts are bytes (T3845).
+    let unsupported = unsupported.map(|c| typed_file_name(c, true));
+    let other = typed_file_name(&other, true);
     match unsupported {
         Some(c) => (
             format!(
@@ -166,14 +169,16 @@ pub fn run(
     } else {
         std::fs::read(keys_path)
     };
-    // The answers are read as AVL's files are: UTF-8, or a byte per character.
+    // T3845: like AVL, the session knows no letters: it holds every text it
+    // reads or is typed as bytes, a character for each, whatever encodings
+    // meet in it.
     let keys_marked;
-    let (keys, keys_latin1) = match read {
+    let keys: String = match read {
         Ok(b) if volar_io::text::is_utf16(&b) => return fail(utf16_message(&keys_name)),
         Ok(b) => {
             keys_marked = b.starts_with(volar_io::text::UTF8_MARK);
-            let d = volar_io::text::decode(&b);
-            (d.text.replace("\r\n", "\n"), d.latin1)
+            let text: String = b.into_iter().map(char::from).collect();
+            text.replace("\r\n", "\n")
         }
         Err(e) => return fail(format!("can't read {keys_name}: {e}")),
     };
@@ -191,39 +196,28 @@ pub fn run(
         Err(e) => return fail(format!("{name}: {e}")),
     };
     let avl_dir = path.parent().unwrap_or(Path::new(""));
-    let mut latin1 = std::fs::read(path)
-        .map(|b| volar_io::text::decode(&b).latin1)
-        .unwrap_or(false);
-    // T1550: a unit name AVL cuts inside a character keeps its bytes.
     if case.mass.is_some()
         && let Ok(bytes) = std::fs::read(volar_io::case::companion_path(path, "mass"))
     {
-        case.mass = Some(crate::startup::mass_file(&bytes, latin1));
+        case.mass = Some(volar_io::mass::parse_mass_bytewise(&bytes));
     }
-    let mut mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
+    if let Ok(bytes) = std::fs::read(path) {
+        names_as_bytes(&mut case.avl, &bytes, avl_dir);
+    }
+    let mesh = match Mesh::from_avl(&case.avl, avl_dir, true) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
-    let mut tables = match &case.run {
-        RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
+    let mut tables = match (&case.run, std::fs::read(&case.run_path)) {
+        (RunFile::Read { tables, .. }, Ok(bytes)) if tables.nrun > 0 => {
+            let controls = case.avl.control_name_bytes();
+            let names = volar_io::run::names::RunNames::new(&controls);
+            let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
+            volar_io::run::read::read_run_in(&bytes, true, &names, &mut tables);
+            tables
+        }
         _ => default_tables(&case, mesh.n_controls),
     };
-    // With a mass file or answers of bytes that are not UTF-8 every text is
-    // printed a byte per character from here on.
-    if !latin1 && (keys_latin1 || case.mass.as_ref().is_some_and(|m| m.latin1)) {
-        names_as_bytes(&mut case.avl, &mut mesh);
-        case.mass.iter_mut().for_each(units_as_bytes);
-        titles_as_bytes(&mut tables);
-        latin1 = true;
-    }
-    // T3192: AVL keeps the bytes of UTF-8 answers beside such texts; T3203:
-    // from the line on where a file read midway brings the first of them.
-    let keys_as_bytes = if keys_latin1 {
-        keys.clone()
-    } else {
-        a_character_per_byte(&keys)
-    };
-    let of_bytes = std::cell::Cell::new(latin1);
     let mut units = case
         .mass
         .as_ref()
@@ -239,14 +233,8 @@ pub fn run(
     }
     let mut references = References::new(&case.avl);
     // T3200: a file's name as the session's other texts are.
-    let as_typed = |name: &std::ffi::OsStr| -> String {
-        let name = name.to_string_lossy();
-        if latin1 {
-            a_character_per_byte(&name)
-        } else {
-            name.into_owned()
-        }
-    };
+    let as_typed =
+        |name: &std::ffi::OsStr| -> String { a_character_per_byte(&name.to_string_lossy()) };
     let mut fildef = path.file_stem().map_or_else(String::new, as_typed);
     let files_dir = dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     if let Some(d) = dir
@@ -292,13 +280,12 @@ pub fn run(
     // menu did not know with what it holds, and how many there were.
     let at = std::cell::Cell::new(0);
     let mut unknown: Option<(usize, String, usize)> = None;
-    let both = keys.lines().zip(keys_as_bytes.lines()).enumerate();
-    let mut lines = both.map(|(k, (as_text, as_bytes))| {
+    let mut lines = keys.lines().enumerate().map(|(k, line)| {
         at.set(k + 1);
         if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
             volar_cli::tell_line!("volar replay: {n}");
         }
-        if of_bytes.get() { as_bytes } else { as_text }
+        line
     });
     let mut stdout = volar_cli::output::out();
     let mut stop: Option<(String, u8)> = None;
@@ -377,7 +364,7 @@ pub fn run(
                         irun: &mut irun,
                         irune: &mut irune,
                         units: &units,
-                        latin1,
+                        latin1: true,
                         files: Some(&mut files),
                         mass: Some(&mass),
                         options: Some(&mut options),
@@ -415,7 +402,7 @@ pub fn run(
                     text.extend_from_slice(b" Enter mass filename: ");
                     text.extend(crate::check::file_text(
                         if shown.is_empty() { " " } else { &shown },
-                        latin1,
+                        true,
                     ));
                     text.push(b'\n');
                     let Some(answer) = lines.next() else {
@@ -443,27 +430,15 @@ pub fn run(
                 }
                 let name = fmsdef.trim_matches(' ').to_string();
                 fmsdef.clone_from(&name);
-                match std::fs::read(files_dir.join(&*typed_file_name(&name, latin1))) {
+                match std::fs::read(files_dir.join(&*typed_file_name(&name, true))) {
                     Err(_) => {
                         text.extend(crate::check::file_text(
                             &format!("\n Mass file  {name}  open error\n"),
-                            latin1,
+                            true,
                         ));
                     }
                     Ok(bytes) => {
-                        let file = crate::startup::mass_file(&bytes, latin1);
-                        if file.latin1 && !latin1 {
-                            // T3203: what was typed and read until now keeps its bytes.
-                            names_as_bytes(&mut avl, &mut Mesh::default());
-                            names_as_bytes(&mut solver.case.avl, &mut solver.mesh);
-                            titles_as_bytes(&mut tables);
-                            for name in [&mut fildef, &mut fmsdef, &mut files.default_name] {
-                                *name = a_character_per_byte(name);
-                            }
-                            loaded.as_bytes();
-                            latin1 = true;
-                            of_bytes.set(true);
-                        }
+                        let file = volar_io::mass::parse_mass_bytewise(&bytes);
                         // T1548, T1549: the rows MASGET skips.
                         text.extend(crate::startup::bad_mass_rows(&bytes, &file));
                         msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
@@ -489,41 +464,19 @@ pub fn run(
             // the menus' options stay, the state and the solution go.
             "LOAD" => {
                 let mut text = Vec::new();
-                let read = loaded.read(
-                    (&arg, latin1),
-                    || lines.next(),
-                    (&files_dir, tables.nrun),
-                    &mut text,
-                );
+                let read = loaded.read(&arg, || lines.next(), (&files_dir, tables.nrun), &mut text);
                 if !json {
                     let _ = stdout.write_all(&text);
                 }
                 segments.push(text);
                 match read {
                     Ok(None) => {}
-                    Ok(Some(mut new)) => {
+                    Ok(Some(new)) => {
                         loaded.follow_controls(
                             &mut tables,
                             solver.mesh.n_controls,
                             new.mesh.n_controls,
                         );
-                        // T3203: the bytes each text was read or typed with.
-                        if latin1 && !new.latin1 {
-                            names_as_bytes(&mut new.avl, &mut new.mesh);
-                        }
-                        if new.latin1 && !latin1 {
-                            if let Some(m) = &mut solver.case.mass {
-                                units_as_bytes(m);
-                                units = UnitNames::from_mass(m);
-                            }
-                            titles_as_bytes(&mut tables);
-                            for name in [&mut fmsdef, &mut files.default_name] {
-                                *name = a_character_per_byte(name);
-                            }
-                            loaded.as_bytes();
-                            latin1 = true;
-                            of_bytes.set(true);
-                        }
                         fildef = loaded.stem();
                         options.load(&new.avl);
                         references = References {
@@ -653,7 +606,7 @@ pub fn run(
                         irun: &mut irun,
                         irune: &mut irune,
                         units: &units,
-                        latin1,
+                        latin1: true,
                         files: Some(&mut files),
                         mass: Some(&mass),
                         options: Some(&mut options),
@@ -697,17 +650,21 @@ pub fn run(
                         title: &avl.header.title,
                         files: &mut eig_files,
                     };
-                    volar_io::text::with_latin1_widths(latin1, || {
+                    volar_io::text::with_latin1_widths(true, || {
                         mode_session_with_files(
                             &mut session,
                             &mut cx,
                             lines.by_ref(),
-                            |p| volar_io::text::read_text(&files_dir.join(p)),
+                            |p| {
+                                let bytes =
+                                    std::fs::read(files_dir.join(&*typed_file_name(p, true)))?;
+                                Ok(bytes.into_iter().map(char::from).collect())
+                            },
                             Some(save),
                         )
                     })
                 };
-                let text = crate::check::file_text(&text, latin1);
+                let text = crate::check::file_text(&text, true);
                 if !json {
                     let _ = stdout.write_all(&text);
                 }
@@ -731,11 +688,6 @@ pub fn run(
             // beyond ASCII. `MSET` gets here with an index that is not a
             // whole number.
             other if other != "MSET" => {
-                let com = if other.is_ascii() || latin1 {
-                    com
-                } else {
-                    askc_split(&a_character_per_byte(line)).0
-                };
                 let text = format!(" {com} command not recognized.  Type a \"?\" for list\n");
                 let text = crate::check::file_text(&text, true);
                 unknown
@@ -773,14 +725,16 @@ pub fn run(
             format!(" (the first of {n} such lines)")
         };
         volar_cli::tell_line!(
-            "volar replay: note: {keys_name}: line {k}: the main menu has no command {line:?}{all}; \
-             a blank line too many leaves OPER or MODE early"
+            "volar replay: note: {keys_name}: line {k}: the main menu has no command {:?}{all}; \
+             a blank line too many leaves OPER or MODE early",
+            typed_file_name(&line, true)
         );
     }
     // T3575, T3580: AVL writes and reads such a file without a word.
     for file in &files.misread {
         let lines = &file.lines;
         let (first, what) = &lines[0];
+        let what = typed_file_name(what, true);
         let rest = volar_io::run::read::listed(lines[1..].iter().map(|(n, _)| n.to_string()));
         let rest = match lines.len() {
             1 => String::new(),

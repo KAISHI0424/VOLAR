@@ -188,6 +188,16 @@ pub enum RunWarningKind {
     /// A constraint line whose names AVL finds inside others' (T3573): the
     /// message of [`RunNames::read_as`]. AVL sets those without a message.
     ReadAs(String),
+    /// A control's name (the first field) that the `.avl` file has in the
+    /// other encoding, on the first line AVL ignores for it (T3846): this
+    /// file is Latin-1 text and the `.avl` file UTF-8 (`latin1`), or the
+    /// other way round. AVL says no more than [`Self::Unrecognized`].
+    OtherEncoding {
+        /// The control's name.
+        name: String,
+        /// Whether this file, not the `.avl` file, is the Latin-1 one.
+        latin1: bool,
+    },
     /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
     /// the rest without a message.
     PastColumn80,
@@ -222,6 +232,17 @@ impl RunWarning {
                 format!("value line in run case {i} (outside 1..{NRMAX}) is ignored")
             }
             RunWarningKind::Mark(mark) => mark.message(),
+            RunWarningKind::OtherEncoding { name, latin1 } => {
+                let (this, other) = if *latin1 {
+                    ("Latin-1", "UTF-8")
+                } else {
+                    ("UTF-8", "Latin-1")
+                };
+                format!(
+                    "this file is saved as {this} text and the .avl file as {other}, so '{name}' \
+                     has other bytes in the two and AVL ignores its lines: save both as UTF-8"
+                )
+            }
             RunWarningKind::PastColumn80 => {
                 "text past column 80 is ignored (AVL reads 80 columns)".to_string()
             }
@@ -294,8 +315,22 @@ pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetR
 /// that is not UTF-8 is read as Latin-1 ([`crate::text::decode`]), and every
 /// cut and match is on the file's own bytes.
 pub fn read_run_bytes(bytes: &[u8], names: &RunNames, tables: &mut RunTables) -> RunGetReport {
+    read_run_in(bytes, false, names, tables)
+}
+
+/// [`read_run_bytes`] with every byte a character of its own when
+/// `bytewise`, in UTF-8 text too, and [`RunGetReport::latin1`] set (T3209):
+/// for a session that holds its texts so. A title then holds exactly the
+/// bytes AVL's does, also the first ones of a character that its 40 bytes
+/// cut.
+pub fn read_run_in(
+    bytes: &[u8],
+    bytewise: bool,
+    names: &RunNames,
+    tables: &mut RunTables,
+) -> RunGetReport {
     let decoded = crate::text::decode(bytes);
-    let latin1 = decoded.latin1;
+    let latin1 = decoded.latin1 || bytewise;
     let mut report = read_lines(bytes, latin1, &names.clone().with_latin1(latin1), tables);
     if let Some(mark) = crate::text::mark(&decoded.text) {
         if mark == crate::text::Mark::Utf16 {
@@ -396,6 +431,68 @@ pub fn left_out(
     out
 }
 
+/// T3842: a run case with a mass or an inertia, so one meant for `volar
+/// modes`, that has no line for something else the modes need. `RUNGET`
+/// leaves 0 there, and AVL's MODE stops at some of these and goes on without
+/// air or weight at the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotForModes {
+    /// The line of the run case's (first) header, from 1.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// The parameters without a line, in [`Parameter::ALL`] order: of the
+    /// velocity, the density, the gravity, the mass and `Ixx`, `Iyy`, `Izz`.
+    pub parameters: Vec<Parameter>,
+}
+
+impl NotForModes {
+    /// The note, without its line number: `run case 1 has a mass or
+    /// an inertia, but no density line, which `volar modes` needs too; ...`.
+    pub fn message(&self) -> String {
+        let names = self.parameters.iter().map(|p| p.name());
+        let several = self.parameters.len() > 1;
+        format!(
+            "run case {} has a mass or an inertia, but no {} line{}, which `volar modes` needs too; \
+             AVL 3.52 takes 0 there",
+            self.case,
+            listed(names.map(|n| String::from_utf8_lossy(&n).trim_end().to_string())),
+            if several { "s" } else { "" },
+        )
+    }
+}
+
+/// The run cases of a `.run` file that give a mass or an inertia and leave out
+/// another value `volar modes` needs ([`NotForModes`]), in the order of their
+/// headers; `report` is [`read_run_bytes`]'s for the same bytes and names.
+/// None when AVL stops on the file or takes its default case instead.
+pub fn not_for_modes(bytes: &[u8], names: &RunNames, report: &RunGetReport) -> Vec<NotForModes> {
+    use Parameter::{Density, Gravity, Ixx, Iyy, Izz, Mass, Velocity};
+    if report.error.is_some() {
+        return Vec::new();
+    }
+    let headers = case_headers(bytes, report.latin1);
+    let nrun = headers.iter().map(|(case, _)| *case).max().unwrap_or(0);
+    let given = parameters_given(bytes, names, report, nrun);
+    let mut out: Vec<NotForModes> = Vec::new();
+    for (case, line) in headers {
+        let has = |p: &Parameter| given[case - 1][p.index() - 1];
+        if out.iter().any(|c| c.case == case) || ![Mass, Ixx, Iyy, Izz].iter().any(has) {
+            continue;
+        }
+        let needed = [Velocity, Density, Gravity, Mass, Ixx, Iyy, Izz];
+        let parameters: Vec<Parameter> = needed.into_iter().filter(|p| !has(p)).collect();
+        if !parameters.is_empty() {
+            out.push(NotForModes {
+                line,
+                case,
+                parameters,
+            });
+        }
+    }
+    out
+}
+
 /// T3839: for each run case (from 1, the first one's at 0) which of AVL's
 /// parameters a line of the `.run` file gives, by [`Parameter::index`] minus 1;
 /// `RUNGET` leaves 0 in the others. `report` is [`read_run_bytes`]'s for the
@@ -447,6 +544,7 @@ fn read_lines(
     let mut state = RunLines::new();
     // The last out-of-range index while no valid case is open.
     let mut out_of_range: Option<i64> = None;
+    let mut other_encoding = false;
     // RUNGET's locals CONV and PARV (undefined in AVL before the first read).
     let (mut conv, mut parv) = (0.0, 0.0);
     for (k, line) in byte_lines(bytes).enumerate() {
@@ -518,6 +616,15 @@ fn read_lines(
             } => match names.constraint_line(&variable, &constraint) {
                 Err(w) => {
                     unrecognized(w, &mut messages);
+                    if !other_encoding
+                        && let Some(name) = names.in_other_encoding(&variable, &constraint)
+                    {
+                        other_encoding = true;
+                        warnings.push(RunWarning {
+                            line: number,
+                            kind: RunWarningKind::OtherEncoding { name, latin1 },
+                        });
+                    }
                     None
                 }
                 Ok((var, con)) => match read_reals(&value, 1) {

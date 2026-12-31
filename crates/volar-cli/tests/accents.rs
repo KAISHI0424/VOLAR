@@ -162,6 +162,128 @@ fn a_session_prints_and_writes_avls_bytes() {
     }
 }
 
+/// T3845: a Latin-1 run case file beside the UTF-8 model, at start-up, by
+/// `CASE` and by OPER's `F`: its titles keep their bytes on the terminal and
+/// in the saved file, and those typed in UTF-8 theirs.
+#[test]
+fn a_latin1_run_case_file_beside_utf8_names() {
+    for (session, commands, typed) in [
+        ("start", 4, "K\u{fc}rze"),
+        ("case", 6, "\u{dc}berf\u{fc}hrung"),
+    ] {
+        let dir = model("utf8", &format!("run-{session}"));
+        std::fs::copy(data().join("latin1/plane.run"), dir.join("plain.run")).unwrap();
+        let to = if session == "start" {
+            "plane.run"
+        } else {
+            "title.run"
+        };
+        std::fs::copy(data().join("midway/title.run"), dir.join(to)).unwrap();
+        let keys = data().join(format!("plane-run-{session}.keys"));
+        let log = data().join(format!("plane-run-{session}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                "plane",
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{session}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{session}: {err}");
+        // The program's own words about the files are text.
+        assert!(!err.contains('\u{c3}'), "{session}: {err}");
+        let has = |t: &[u8]| out.stdout.windows(t.len()).any(|w| w == t);
+        assert!(has(b":  0\xb0 Schr\xe4ge, gr\xf6\xdfer "), "{session}");
+        assert!(has(typed.as_bytes()), "{session}");
+        let want = std::fs::read(data().join(format!("midway/run-{session}.run"))).unwrap();
+        let got = std::fs::read(dir.join("out.run")).unwrap();
+        same_text(&got, &want, session);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// T3209: UTF-8 names that AVL cuts between the bytes of a letter (title,
+/// surfaces, body, control, design variable and run case) keep the first of
+/// them on the terminal and in the files, at start-up and after `LOAD`.
+#[test]
+fn names_cut_inside_a_letter_keep_its_first_byte() {
+    let data = workspace_root().join("tests/data/cut-names");
+    for (session, commands) in [("cut-start", 4), ("plane-load", 6)] {
+        let dir = std::env::temp_dir().join(format!(
+            "volar-cutnames-{session}-{}",
+            volar_testdata::test_id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["cut.avl", "cut.mass", "cut.run", "rumpf.dat"] {
+            std::fs::copy(data.join(f), dir.join(f)).unwrap();
+        }
+        for f in ["plane.avl", "plane.mass", "plane.run"] {
+            std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+        }
+        let keys = data.join(format!("{session}.keys"));
+        let log = data.join(format!("{session}.log"));
+        let out = volar(
+            &dir,
+            &[
+                "replay",
+                session.split('-').next().unwrap(),
+                keys.to_str().unwrap(),
+                "--start-up",
+                "--round-off",
+                "--skip-mode-shapes",
+                "--check",
+                log.to_str().unwrap(),
+            ],
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{session}: {err}");
+        let said = format!("({commands} top-level commands");
+        assert!(err.contains(&said), "{session}: {err}");
+        // The control's 16 bytes, the surface's 40 and the run case's 40.
+        let control = ["Querruder_groo".as_bytes(), b"o\xc3="].concat();
+        let surface = [
+            "Tragfl\u{fc}gel ---------------------------".as_bytes(),
+            b"\xc3",
+        ]
+        .concat();
+        let case = ["-----------------------".as_bytes(), b"\xc3  "].concat();
+        for shown in [&control, &surface, &case] {
+            let n = out
+                .stdout
+                .windows(shown.len())
+                .filter(|w| w == shown)
+                .count();
+            assert!(
+                n > 1,
+                "{session}: {n} of {}",
+                String::from_utf8_lossy(shown)
+            );
+        }
+        if session == "cut-start" {
+            let mut files = 0;
+            for f in std::fs::read_dir(data.join("avl")).unwrap() {
+                let f = f.unwrap();
+                let file = f.file_name().into_string().unwrap();
+                let want = std::fs::read(f.path()).unwrap();
+                let got = std::fs::read(dir.join(&file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+                same_text(&got, &want, &file);
+                files += 1;
+            }
+            assert_eq!(files, 20);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// T3192: UTF-8 answers on the Latin-1 model. AVL keeps the bytes it was
 /// given, so its listings and the saved files hold both, and the names of
 /// files are the typed ones.

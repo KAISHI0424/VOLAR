@@ -153,6 +153,9 @@ New options:
 - `volar.sweep_summary`, `volar.sweep_best` and `volar.sweep_first`:
   `where="Mach = 0.3"`, or a list of such conditions, keeps only the rows that
   fit, each with its number in the file.
+- `volar.check`: `run` has `not_for_modes` when a run case that gives a mass or
+  an inertia has no line for something else that the modes need, such as the
+  density.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.

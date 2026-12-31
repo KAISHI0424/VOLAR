@@ -110,6 +110,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   accented letters. A note says so once and its button, **Reopen as
   Latin-1**, shows and saves them as they are; on VS Code before 1.100 it
   opens VS Code's own list of encodings.
+- Where a model and its run case file are not in the same encoding, AVL does
+  not know the accented names of the one in the other. The mark on the first
+  such line has a quick fix that saves the Latin-1 file as UTF-8, with the same
+  letters; its editor must have no changes.
 
 **Mass files:**
 
@@ -193,6 +197,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   that the `.avl` file gives gets an information mark on its header: AVL
   takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
   missing lines with those values.
+- A run case with a mass or an inertia that has no line for something else
+  that its modes need, such as the air's density or gravity, gets one too.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's

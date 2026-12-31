@@ -17,7 +17,6 @@ pub struct Loaded {
     pub avl: AvlFile,
     pub mesh: Mesh,
     pub path: PathBuf,
-    pub latin1: bool,
 }
 
 /// Why the replay stops at a `LOAD`.
@@ -65,18 +64,13 @@ impl Loads {
         self.spare.clear();
     }
 
-    /// T3203: the session holds its texts as bytes from here on.
-    pub fn as_bytes(&mut self) {
-        self.name = crate::startup::a_character_per_byte(&self.name);
-    }
-
     /// The configuration's name up to its first point, from which MODE
     /// makes its `.eig` file's.
     pub fn stem(&self) -> String {
         self.name.split('.').next().unwrap_or("").to_string()
     }
 
-    /// The command with its argument `arg` (of a session of bytes: `latin1`);
+    /// The command with its argument `arg`;
     /// `answer` gives the next keystroke line, files are named from `dir` (AVL's current folder)
     /// `nrun` is the number of run cases there are,
     /// and AVL's text goes to `text`. `None`: no file by that name (AVL
@@ -84,7 +78,7 @@ impl Loads {
     // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
     pub fn read<'a>(
         &mut self,
-        (arg, latin1): (&str, bool),
+        arg: &str,
         answer: impl FnOnce() -> Option<&'a str>,
         (dir, nrun): (&Path, usize),
         text: &mut Vec<u8>,
@@ -98,7 +92,7 @@ impl Loads {
             };
             text.extend(crate::check::file_text(
                 &format!(" Enter input filename: {shown}\n"),
-                latin1,
+                true,
             ));
             let answer: String = answer().ok_or(Stop::Ended)?.chars().take(256).collect();
             let answer = answer.trim_matches(' ');
@@ -110,40 +104,40 @@ impl Loads {
         } else {
             self.name = arg.to_string();
         }
-        let mut path = dir.join(&*typed_file_name(&self.name, latin1));
+        let mut path = dir.join(&*typed_file_name(&self.name, true));
         if !path.is_file() {
             let first = self.name.clone();
             self.name.push_str(".avl");
             let name = &self.name;
             text.extend(crate::check::file_text(
                 &format!("\n ** Open error on file: {first}\n    Trying alternative: {name}\n"),
-                latin1,
+                true,
             ));
-            path = dir.join(&*typed_file_name(name, latin1));
+            path = dir.join(&*typed_file_name(name, true));
             if !path.is_file() {
                 text.extend(crate::check::file_text(
                     &format!(
                         "\n ** Open error on file: {name}\n ** File not processed. Current \
                          geometry may be corrupted.\n"
                     ),
-                    latin1,
+                    true,
                 ));
                 return Ok(None);
             }
         }
         let name = &self.name;
-        let shown = typed_file_name(name, latin1);
+        let shown = typed_file_name(name, true);
         let unlike = |why: String| Stop::Unlike(format!("{shown}: {why}"));
         let bytes = std::fs::read(&path).map_err(|e| unlike(e.to_string()))?;
         // AVL names the airfoil and body files from its current folder.
         let load = || volar_geom::input::load_avl_text(&bytes, dir, name);
-        let (avl, load) = volar_io::text::with_latin1_widths(latin1, load)
+        let (mut avl, load) = volar_io::text::with_latin1_widths(true, load)
             .map_err(|e| unlike(format!("AVL does not load the file: {e}")))?;
         if let Some(w) = load.more {
             return Err(unlike(format!("line {}: {}", w.line, w.message)));
         }
-        let latin1 = volar_io::text::decode(&bytes).latin1;
-        let mesh = Mesh::from_avl(&avl, dir, latin1)
+        crate::startup::names_as_bytes(&mut avl, &bytes, dir);
+        let mesh = Mesh::from_avl(&avl, dir, true)
             .map_err(|e| unlike(format!("can't build the vortex lattice: {e}")))?;
         text.extend(load.bytes);
         // T3219: with no run case left (a `CASE` file AVL could not read)
@@ -154,12 +148,7 @@ impl Loads {
             b"\n Existing run cases will be used.\n Issue CASE or CINI command if necessary.\n"
         });
         self.any = true;
-        Ok(Some(Loaded {
-            avl,
-            mesh,
-            path,
-            latin1,
-        }))
+        Ok(Some(Loaded { avl, mesh, path }))
     }
 
     /// The run cases of a configuration with `old` controls for one with

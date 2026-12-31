@@ -194,6 +194,28 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
             assert!(message.contains(name) && message.contains(&value.to_string()));
         }
     }
+    // T3842: only there when a case lacks something.
+    if let Some(cases) = run.get("not_for_modes") {
+        assert!(!cases.as_array().unwrap().is_empty());
+        for c in cases.as_array().unwrap() {
+            out += &line(c, "note");
+            let names: Vec<&str> = c["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                c["message"].as_str().unwrap(),
+                format!(
+                    "run case {} has a mass or an inertia, but no {} line, which `volar modes` \
+                     needs too; AVL 3.52 takes 0 there",
+                    c["case"],
+                    names.join(", ")
+                )
+            );
+        }
+    }
     out
 }
 
@@ -479,5 +501,55 @@ fn a_case_without_its_center_of_gravity_has_a_note() {
         text(&out.stdout),
         format!("{before}vanilla.run: 5 run cases, 0 warnings\n{notes}")
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3842: a run case with a mass but without a density line has a note under
+/// the summary line, in the text and in the JSON, with either line ends; and
+/// `volar modes` says of the same case that its density is zero.
+#[test]
+fn a_case_with_a_mass_names_what_the_modes_lack() {
+    let dir = vanilla_scratch("notformodes");
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // Without its second case's density.
+    let mut case = 0;
+    let kept: String = run
+        .split_inclusive('\n')
+        .filter(|l| {
+            case += usize::from(l.starts_with(" Run case"));
+            case != 2 || !l.starts_with(" density")
+        })
+        .collect();
+    assert_eq!(kept.lines().count() + 1, run.lines().count());
+    let header = 1
+        + (0..)
+            .zip(kept.lines())
+            .filter(|(_, l)| l.starts_with(" Run case"))
+            .nth(1)
+            .unwrap()
+            .0;
+    let want = format!(
+        "vanilla.run: 5 run cases, 0 warnings\nvanilla.run:{header}: note: run case 2 has a mass \
+         or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there\n"
+    );
+    for text_of in [kept.clone(), kept.replace('\n', "\r\n")] {
+        std::fs::write(dir.join("vanilla.run"), text_of).unwrap();
+        let out = volar(&dir, &["check", "vanilla.avl"], None);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(text(&out.stdout).ends_with(&want), "{}", text(&out.stdout));
+        assert_eq!(json_lines(&dir, "vanilla.avl", 0), want);
+    }
+    let modes = |case: &str| {
+        let out = volar(
+            &dir,
+            &["modes", "--table", "--case", case, "vanilla.avl"],
+            None,
+        );
+        assert_eq!(out.status.code(), Some(0));
+        text(&out.stderr).contains("its density is zero")
+    };
+    assert_eq!([modes("1"), modes("2")], [false, true]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

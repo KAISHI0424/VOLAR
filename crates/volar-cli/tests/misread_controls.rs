@@ -81,7 +81,7 @@ fn a_command_says_why_it_stops() {
         .split_inclusive('\n')
         .filter(|l| l.contains(" is read as "));
     let page = doc_blocks("docs/run-files.md", "text");
-    assert_eq!(read_as.collect::<String>(), page[4]);
+    assert_eq!(read_as.collect::<String>(), page[5]);
 }
 
 /// T3574: a name that splits its line, in the text and in JSON.

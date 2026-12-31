@@ -271,3 +271,74 @@ fn one_case_without_a_trim() {
     assert_eq!((code, err.lines().count()), (Some(1), 1), "{err}");
     assert!(!err.contains("by itself"), "{err}");
 }
+
+/// T3843: docs/avl-session-state.md's table of how far the first case's
+/// reference point of the body moves the later cases' modes.
+#[test]
+fn the_stale_point_moves_the_modes_little() {
+    let modes = |sample: &str, fresh: &[&str]| -> Vec<serde_json::Value> {
+        let out = assert_cmd::Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(volar_testdata::runs_dir())
+            .args([
+                "modes",
+                &format!("{sample}.avl"),
+                "--case",
+                "all",
+                "--json",
+                "-q",
+            ])
+            .args(fresh)
+            .output()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["cases"].as_array().unwrap().clone()
+    };
+    // Each mode of the session against the nearest of the case alone.
+    let largest = |own: &serde_json::Value, fresh: &serde_json::Value| -> (f64, String) {
+        let roots = |c: &serde_json::Value| -> Vec<(f64, f64, String)> {
+            let list = c["modes"].as_array().unwrap().iter();
+            list.map(|m| {
+                let part = |k: &str| m[k].as_f64().unwrap();
+                (
+                    part("re"),
+                    part("im"),
+                    m["name"].as_str().unwrap().replace('_', " "),
+                )
+            })
+            .collect()
+        };
+        let there = roots(fresh);
+        let far = roots(own).into_iter().map(|(re, im, name)| {
+            let off = |(x, y, _): &(f64, f64, String)| (x - re).hypot(y - im);
+            let near = there
+                .iter()
+                .min_by(|a, b| off(a).total_cmp(&off(b)))
+                .unwrap();
+            assert_eq!(near.2, name);
+            (100.0 * off(near) / near.0.hypot(near.1), name)
+        });
+        far.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    };
+    let columns = ["bd2", "bdc"].map(|s| {
+        let (own, fresh) = (modes(s, &[]), modes(s, &["--fresh"]));
+        assert_eq!((own.len(), fresh.len()), (7, 7));
+        let pairs = own.iter().zip(&fresh);
+        pairs.map(|(a, b)| largest(a, b)).collect::<Vec<_>>()
+    });
+    let mut table = String::new();
+    for (k, (a, b)) in columns[0].iter().zip(&columns[1]).enumerate() {
+        let mode = match k {
+            0 => {
+                assert!(a.0 < 1e-9 && b.0 < 1e-9, "the same point: {a:?} {b:?}");
+                String::new()
+            }
+            _ if a.1 == b.1 => format!(" {}", a.1),
+            _ => format!(" {}, {}", a.1, b.1),
+        };
+        let x = 3.5 + 0.5 * k as f64;
+        table += &format!("| {x} | {:.2} % | {:.2} % |{mode} |\n", a.0, b.0);
+    }
+    let page = volar_testdata::doc_text("docs/avl-session-state.md");
+    assert!(page.contains(&format!("---|\n{table}\n")), "\n{table}");
+}

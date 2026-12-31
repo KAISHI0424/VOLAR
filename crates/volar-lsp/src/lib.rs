@@ -838,6 +838,13 @@ impl Server {
                         (p.range.start.line, p.range.end.line),
                     )
                     .into_iter()
+                    // T3847: and the file that the names' other encoding is in.
+                    .chain(run::run_save_as_utf8(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        (p.range.start.line, p.range.end.line),
+                    ))
                     // T2491: and copying the case under the cursor.
                     .chain(run::run_copy_case(doc.text(), uri, p.range.start.line))
                     // T2494: and removing it.

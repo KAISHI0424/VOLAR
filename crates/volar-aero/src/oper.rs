@@ -24,7 +24,7 @@ use volar_io::run::mass::MassValues;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{
     RunGetError, RunGetReport, RunTables, RunWarning, RunWarningKind, read_error_message,
-    read_run_bytes,
+    read_run_in,
 };
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use volar_io::run::write::{read_otherwise, write_run};
@@ -784,10 +784,8 @@ fn design_menu<'l>(
             b"\n ================================================\n Current design parameter changes:\n\n    k   Parameter      change\n",
         );
         for (k, name) in names.iter().enumerate() {
-            let mut field = name.as_bytes().to_vec();
-            field.resize(GNAME_LENGTH, b' ');
             out.extend_from_slice(format!(" {:4}   ", k + 1).as_bytes());
-            out.extend_from_slice(&field[..GNAME_LENGTH]);
+            out.extend(volar_io::text::text_bytes(&byte_field(name, GNAME_LENGTH)));
             out.extend_from_slice(fortran_g(s.deldes[k], 14, 5).as_bytes());
             out.push(b'\n');
         }
@@ -992,7 +990,14 @@ pub fn start_up_run_file(
 ) -> Result<(Vec<u8>, bool), OperStop> {
     let mut tables = RunTables::zeroed(file.control_name_bytes().len());
     let mut out = Vec::new();
-    let (read, _) = run_file(file, &mut tables, latin1, (name, path), &mut out, true)?;
+    // T3209: as AVL's bytes in any encoding, so that a title cut inside a
+    // character shows its first bytes.
+    let name = if latin1 {
+        name.to_string()
+    } else {
+        name.bytes().map(char::from).collect()
+    };
+    let (read, _) = run_file(file, &mut tables, true, (&name, path), &mut out, true)?;
     Ok((out, read))
 }
 
@@ -1014,7 +1019,8 @@ fn run_file(
         out.extend_from_slice(b"  open error\n");
         return Ok((false, Vec::new()));
     };
-    let report = read_run_bytes(&bytes, &RunNames::new(&controls), tables);
+    // T3209: in a session of bytes the file's texts are bytes too.
+    let report = read_run_in(&bytes, latin1, &RunNames::new(&controls), tables);
     let misread = misread_lines(&report);
     for m in &report.messages {
         out.extend(text_bytes(m, report.latin1));

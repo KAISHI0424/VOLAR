@@ -587,6 +587,104 @@ fn apply(text: &str, e: &lsp_types::TextEdit) -> String {
     lines.join("\n") + "\n"
 }
 
+/// T3846: a run case file in UTF-8 beside a Latin-1 model: the mark says so,
+/// and no quick fix offers the name that already stands there.
+#[test]
+fn a_model_in_another_encoding_has_no_name_fix() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-encodings-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/accents");
+    std::fs::copy(data.join("latin1/plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::copy(data.join("latin1/rumpf.dat"), dir.join("rumpf.dat")).unwrap();
+    let path = dir.join("plane.run");
+    let uri: lsp_types::Uri = "file:///runs/plane.run".parse().unwrap();
+    let text = std::fs::read_to_string(data.join("utf8/plane.run")).unwrap();
+    let said: Vec<String> = volar_lsp::run::run_diagnostics(&text, Some(&path))
+        .into_iter()
+        .map(|d| d.message)
+        .filter(|m| m.contains("saved as"))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "this file is saved as UTF-8 text and the .avl file as Latin-1, so 'Kl\u{f6}ppe' has \
+             other bytes in the two and AVL ignores its lines: save both as UTF-8"
+        ]
+    );
+    let all = (0, 10000);
+    assert!(volar_lsp::run::run_name_fixes(&text, &uri, Some(&path), all).is_empty());
+    // A name that is wrong in both still has its fix.
+    let bad = text.replacen(" Ruder ", " Rudder ", 1);
+    let fixes = volar_lsp::run::run_name_fixes(&bad, &uri, Some(&path), all);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `Ruder`"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3847: that mark's quick fix names the Latin-1 file of the two, the run
+/// case file or the model, on the mark's line alone; none where both are in
+/// one encoding.
+#[test]
+fn the_file_in_the_other_encoding_has_a_fix() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-saveutf8-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/accents");
+    let (avl, run) = (dir.join("plane.avl"), dir.join("plane.run"));
+    let uri = volar_lsp::diagnostics::path_to_uri(&run).unwrap();
+    let all = (0, 10000);
+    let fix = |text: &str, rows| volar_lsp::run::run_save_as_utf8(text, &uri, Some(&run), rows);
+    for (model, cases, wrong) in [
+        ("latin1", "utf8", Some(&avl)),
+        ("utf8", "latin1", Some(&run)),
+        ("utf8", "utf8", None),
+        ("latin1", "latin1", None),
+    ] {
+        for name in ["plane.avl", "rumpf.dat"] {
+            std::fs::copy(data.join(model).join(name), dir.join(name)).unwrap();
+        }
+        std::fs::copy(data.join(cases).join("plane.run"), &run).unwrap();
+        let text = volar_lsp::diagnostics::file_text(&std::fs::read(&run).unwrap());
+        assert!(text.contains("Kl\u{f6}ppe"));
+        let marks: Vec<u32> = volar_lsp::run::run_diagnostics(&text, Some(&run))
+            .iter()
+            .filter(|d| d.message.contains("saved as"))
+            .map(|d| d.range.start.line)
+            .collect();
+        let Some(file) = wrong else {
+            assert_eq!((marks.len(), fix(&text, all)), (0, None), "{model} {cases}");
+            continue;
+        };
+        let [row] = marks[..] else {
+            panic!("{marks:?}")
+        };
+        let action = fix(&text, (row, row)).unwrap();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        assert_eq!(action.title, format!("Save {name} as UTF-8"));
+        assert_eq!(
+            (action.edit.as_ref(), action.is_preferred),
+            (None, Some(true))
+        );
+        let command = action.command.unwrap();
+        assert_eq!(command.command, "volar.saveAsUtf8");
+        let target = volar_lsp::diagnostics::path_to_uri(file).unwrap();
+        assert_eq!(command.arguments, Some(vec![serde_json::json!(target)]));
+        assert_eq!(fix(&text, (0, row - 1)), None);
+        assert_eq!(fix(&text, (row + 1, 10000)), None);
+        // Once that file is in UTF-8 there is no mark and no fix.
+        let saved = volar_lsp::diagnostics::file_text(&std::fs::read(file).unwrap());
+        std::fs::write(file, saved).unwrap();
+        assert_eq!(fix(&text, all), None);
+        let left = volar_lsp::run::run_diagnostics(&text, Some(&run));
+        assert!(left.iter().all(|d| !d.message.contains("saved as")));
+    }
+    assert_eq!(volar_lsp::run::run_save_as_utf8("", &uri, None, all), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2425: a quick fix changes an unknown name to the nearest one AVL
 /// knows, keeping the `->` and `=` columns, and the mark goes away.
 #[test]
@@ -2733,6 +2831,43 @@ fn what_a_case_leaves_out_is_marked() {
         d[0].message,
         "run case 2 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4"
     );
+}
+
+/// T3842: a case with a mass and no density line has an information mark on
+/// its header line, in `volar check`'s words.
+#[test]
+fn what_the_modes_lack_is_marked() {
+    let path = runs().join("bd.run");
+    let whole = read(&path);
+    assert_eq!(volar_lsp::run::run_diagnostics(&whole, Some(&path)), []);
+    let mut case = 0;
+    let t: String = whole
+        .split_inclusive('\n')
+        .filter(|l| {
+            case += usize::from(l.contains("Run case"));
+            case != 2 || !l.trim_start().starts_with("density")
+        })
+        .collect();
+    let row = (0..)
+        .zip(t.lines())
+        .filter(|(_, l)| l.contains("Run case"))
+        .nth(1)
+        .unwrap()
+        .0;
+    for text in [t.clone(), t.replace("\r\n", "\n").replace('\n', "\r\n")] {
+        let d = volar_lsp::run::run_diagnostics(&text, Some(&path));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].range.start.line, row);
+        assert_eq!(
+            d[0].severity,
+            Some(lsp_types::DiagnosticSeverity::INFORMATION)
+        );
+        assert_eq!(
+            d[0].message,
+            "run case 2 has a mass or an inertia, but no density line, which `volar modes` needs \
+             too; AVL 3.52 takes 0 there"
+        );
+    }
 }
 
 /// T3320: the quick fix on that mark writes the missing lines where and as

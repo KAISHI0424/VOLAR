@@ -3,25 +3,11 @@
 
 use std::path::Path;
 
-use volar_geom::mesh::Mesh;
-
 /// AVL's banner (avl.f FORMAT 1005).
 const BANNER: &str = "\n ===================================================\n  Athena Vortex Lattice  Program      Version  3.52\n  Copyright (C) 2002   Mark Drela, Harold Youngren\n\n  This software comes with ABSOLUTELY NO WARRANTY,\n    subject to the GNU General Public License.\n\n  Caveat computor\n ===================================================\n";
 
 /// The line before each companion file.
 const RULE: &str = "\n ---------------------------------------------------------------\n";
-
-/// A mass file as `volar replay` shows it: as every command reads it, but
-/// byte by byte when the session prints its texts so (`latin1`) or when AVL
-/// cuts a unit name inside a character, whose first bytes AVL's listings and
-/// menus then print (T1550).
-pub fn mass_file(bytes: &[u8], latin1: bool) -> volar_io::mass::MassFile {
-    let file = volar_io::mass::parse_mass_bytes(bytes);
-    if latin1 || file.unit_partial_bytes.iter().any(|&k| k > 0) {
-        return volar_io::mass::parse_mass_bytewise(bytes);
-    }
-    file
-}
 
 /// `text` with a character for each of its UTF-8 bytes, as a session of
 /// bytes holds its texts.
@@ -29,50 +15,14 @@ pub fn a_character_per_byte(text: &str) -> String {
     text.bytes().map(char::from).collect()
 }
 
-/// T3203: the run cases' titles of a session in UTF-8 that is one of bytes
-/// from here on: AVL keeps the bytes each title was read or typed with.
-pub fn titles_as_bytes(tables: &mut volar_io::run::read::RunTables) {
-    for t in tables.titles.iter_mut().flatten() {
-        *t = a_character_per_byte(t);
-    }
-}
-
-/// T3208: the names of a configuration read as UTF-8 text, in a session of
-/// bytes: its title and those of its surfaces, bodies, controls and design
-/// variables, in the file and in the lattice made of it.
-pub fn names_as_bytes(avl: &mut volar_io::avl::AvlFile, mesh: &mut Mesh) {
-    let to_bytes = |name: &mut String| *name = a_character_per_byte(name);
-    to_bytes(&mut avl.header.title);
-    for s in &mut avl.surfaces {
-        to_bytes(&mut s.name);
-        for section in &mut s.sections {
-            section
-                .controls
-                .iter_mut()
-                .for_each(|c| to_bytes(&mut c.name));
-            section
-                .designs
-                .iter_mut()
-                .for_each(|d| to_bytes(&mut d.name));
+/// T3208, T3209: the names of a configuration read from `bytes` in the folder
+/// `dir`, as a session of bytes holds them: its title and those of its
+/// surfaces, bodies, controls and design variables.
+pub fn names_as_bytes(avl: &mut volar_io::avl::AvlFile, bytes: &[u8], dir: &Path) {
+    if std::str::from_utf8(bytes).is_ok() && !volar_io::avl::keep_cut_names(avl, bytes, dir) {
+        for name in volar_io::avl::names_mut(avl) {
+            *name = a_character_per_byte(name);
         }
-    }
-    avl.bodies.iter_mut().for_each(|b| to_bytes(&mut b.name));
-    mesh.surfaces.iter_mut().for_each(|s| to_bytes(&mut s.name));
-    mesh.bodies.iter_mut().for_each(|b| to_bytes(&mut b.name));
-}
-
-/// T3208: the unit names of a mass file read as UTF-8 text, in a session of
-/// bytes.
-pub fn units_as_bytes(mass: &mut volar_io::mass::MassFile) {
-    if !mass.latin1 {
-        for q in [
-            &mut mass.length_unit,
-            &mut mass.mass_unit,
-            &mut mass.time_unit,
-        ] {
-            q.unit = a_character_per_byte(&q.unit);
-        }
-        mass.latin1 = true;
     }
 }
 

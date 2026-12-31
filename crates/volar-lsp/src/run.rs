@@ -3378,7 +3378,7 @@ pub(crate) fn fill_left_out(
 pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
     use lsp_types::DiagnosticSeverity as S;
     use volar_io::run::names::RunNames;
-    use volar_io::run::read::{RunGetError, RunTables, left_out, read_run_bytes};
+    use volar_io::run::read::{RunGetError, RunTables, left_out, not_for_modes, read_run_bytes};
     let Some(path) = path else {
         return Vec::new();
     };
@@ -3425,6 +3425,12 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             .map(|c| {
                 crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
             }),
+    );
+    // T3842: what a case with a mass lacks for `volar modes`.
+    out.extend(
+        not_for_modes(&bytes, &names, &report).iter().map(|c| {
+            crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
+        }),
     );
     // T2544: a unit AVL writes differently, as information.
     out.extend(differing_unit_diagnostics(text, path));
@@ -3476,6 +3482,59 @@ fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnos
         });
     }
     out
+}
+
+/// T3847: the command of [`run_save_as_utf8`]'s action, which the editor
+/// runs: its one argument is the URI of the file to save as UTF-8.
+pub const UTF8_COMMAND: &str = "volar.saveAsUtf8";
+
+/// T3847: the quick fix on the mark of a `.run` editor `text` at `path` whose
+/// file and the `.avl` file beside it are saved in different encodings
+/// (T3846), on lines `first..=last`: save the Latin-1 one of the two as UTF-8.
+pub fn run_save_as_utf8(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    (first, last): (u32, u32),
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, RunWarningKind, read_run_bytes};
+    let path = path?;
+    let model = model_beside(path)?;
+    let controls = model.control_name_bytes();
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(
+        &bytes,
+        &RunNames::new(&controls),
+        &mut RunTables::zeroed(controls.len()),
+    );
+    let latin1 = report.warnings.iter().find_map(|w| match w.kind {
+        RunWarningKind::OtherEncoding { latin1, .. }
+            if (first..=last).contains(&(w.line as u32 - 1)) =>
+        {
+            Some(latin1)
+        }
+        _ => None,
+    })?;
+    let (file, target) = if latin1 {
+        (path.to_path_buf(), uri.clone())
+    } else {
+        let avl = volar_io::case::companion_path(path, "avl");
+        let uri = crate::diagnostics::path_to_uri(&avl)?;
+        (avl, uri)
+    };
+    let title = format!("Save {} as UTF-8", file.file_name()?.to_string_lossy());
+    Some(lsp_types::CodeAction {
+        title: title.clone(),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        is_preferred: Some(true),
+        command: Some(lsp_types::Command {
+            title,
+            command: UTF8_COMMAND.to_string(),
+            arguments: Some(vec![serde_json::json!(target)]),
+        }),
+        ..Default::default()
+    })
 }
 
 /// T2425: quick fixes on lines `first..=last` of a `.run` editor `text`
@@ -3551,6 +3610,10 @@ pub fn run_name_fixes(
             .map(|(k, n)| (crate::sweep::edit_distance(name, n), k))
             .filter(|&(d, _)| d <= 2)
             .collect();
+        // T3846: the very name is there, saved in another encoding.
+        if near.iter().any(|&(d, _)| d == 0) {
+            continue;
+        }
         near.sort_unstable();
         near.dedup_by_key(|&mut (_, k)| known[k].clone());
         let col = |b: usize| line[..b].encode_utf16().count() as u32;

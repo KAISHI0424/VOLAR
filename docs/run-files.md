@@ -106,6 +106,12 @@ rho = 0.002378
 plane.run:1: warning: run case 1 can't be trimmed: add `pb/2V -> pb/2V = 0` to the run case
 ```
 
+A case that gives a mass or an inertia is meant for `volar modes`, so `volar check` also names what else the modes need and no line gives:
+
+```text
+plane.run:1: note: run case 1 has a mass or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there
+```
+
 AVL looks each name up as a part of its own names, and takes the first that has it. So a control `flap` that comes after one named `yawflap` can't be set in a run file, and one named `roll` is taken for `Cl roll mom`. A name with `:`, `=` or `->` in it splits its own line. `volar check` names such controls and the lines that AVL reads as another's; give the control another name in the `.avl` file:
 
 ```text

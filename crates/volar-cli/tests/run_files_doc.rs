@@ -74,8 +74,8 @@ fn apart(a: &[(String, f64, f64)], b: &[(String, f64, f64)]) -> f64 {
 #[test]
 fn the_files_of_the_page_give_the_same_modes() {
     let blocks = doc_blocks(PAGE, "text");
-    let [run, keys, mass, _, _] = &blocks[..] else {
-        panic!("a run file, keystrokes, a mass file and twice what `volar check` says")
+    let [run, keys, mass, _, _, _] = &blocks[..] else {
+        panic!("a run file, keystrokes, a mass file and three times what `volar check` says")
     };
     let d = plane("same");
     std::fs::write(d.join("hand.run"), run).unwrap();
@@ -228,6 +228,15 @@ fn each_message_of_the_page_is_printed() {
         .filter(|l| l.contains(".run:") && l.contains(": warning: "))
         .collect();
     assert_eq!(warned, doc_blocks(PAGE, "text")[3]);
+    // T3842: and of the one without its density.
+    std::fs::write(d.join("plane.run"), without(&["density"])).unwrap();
+    let (code, out, _) = volar(&d, &["check", "plane.avl"]);
+    assert_eq!(code, Some(0));
+    let notes: String = out
+        .split_inclusive('\n')
+        .filter(|l| l.starts_with("plane.run:") && l.contains(": note: "))
+        .collect();
+    assert_eq!(notes, doc_blocks(PAGE, "text")[4]);
     // Two variables that hold the same thing are the other ill-posed case.
     std::fs::write(d.join("plane.run"), twice).unwrap();
     let (code, out, err) = volar(&d, &["modes", "plane.avl", "--json"]);

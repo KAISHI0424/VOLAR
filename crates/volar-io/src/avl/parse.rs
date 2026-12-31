@@ -617,6 +617,60 @@ pub fn parse_avl_bytes_printing(
     Ok((file, printed.text, printed.differs))
 }
 
+/// Gives `file`, read from these `bytes` of UTF-8 text in the folder `dir`,
+/// the names AVL keeps when it cuts one of them inside a character (T3209):
+/// the title and the names of the surfaces, bodies, controls and design
+/// variables, with a character for each byte, so that the first bytes of the
+/// character AVL cuts, which are not text, stand in them too. The names of
+/// the airfoil and body files stay text.
+///
+/// `false`, and `file` as it was, when AVL cuts no name so or the bytes are
+/// not UTF-8 (their names have a character per byte already).
+// Ported from AVL 3.52 ainput.f: INPUT (TITLE = LINE(1:NLINE), STITLE(NSURF) = LINE(1:NLINE), ...)
+pub fn keep_cut_names(file: &mut AvlFile, bytes: &[u8], dir: &std::path::Path) -> bool {
+    if bytes.is_ascii() || std::str::from_utf8(bytes).is_err() {
+        return false;
+    }
+    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
+    let mut read = |name: &str| {
+        let name = crate::text::latin1_bytes(name).and_then(|b| String::from_utf8(b).ok());
+        crate::text::read_shape_file(dir, &name.unwrap_or_default())
+    };
+    let printed = &mut Printed::default();
+    let Ok(mut kept) = parse(&text, Some(&mut read), None, None, true, printed) else {
+        return false;
+    };
+    let not_text = |name: &mut String| {
+        crate::text::latin1_bytes(name).is_some_and(|b| std::str::from_utf8(&b).is_err())
+    };
+    if !names_mut(&mut kept).into_iter().any(not_text) {
+        return false;
+    }
+    let (to, from) = (names_mut(file), names_mut(&mut kept));
+    if to.len() != from.len() {
+        return false;
+    }
+    for (to, from) in to.into_iter().zip(from) {
+        to.clone_from(from);
+    }
+    true
+}
+
+/// The title of `file` and the names of its surfaces, controls, design
+/// variables and bodies.
+pub fn names_mut(file: &mut AvlFile) -> Vec<&mut String> {
+    let mut all = vec![&mut file.header.title];
+    for s in &mut file.surfaces {
+        all.push(&mut s.name);
+        for section in &mut s.sections {
+            all.extend(section.controls.iter_mut().map(|c| &mut c.name));
+            all.extend(section.designs.iter_mut().map(|d| &mut d.name));
+        }
+    }
+    all.extend(file.bodies.iter_mut().map(|b| &mut b.name));
+    all
+}
+
 /// The text AVL's INPUT prints while it reads a file
 /// ([`parse_avl_bytes_printing`]).
 #[derive(Default)]
@@ -2509,5 +2563,65 @@ mod tests {
             .collect();
         assert_eq!(w, [(9, "line ignored: FOO")]);
         assert_eq!(f.surfaces[0].name, "Aile \u{e9}");
+    }
+
+    /// T3209: a name cut inside a character keeps the character's first
+    /// bytes, and then every name has a character per byte; the names of files
+    /// stay text. A file without such a name, or not of UTF-8 text, is left
+    /// as it was.
+    #[test]
+    fn cut_names_keep_the_bytes_avl_keeps() {
+        let file = |title: &str, surface: &str, control: &str, design: &str| {
+            format!(
+                "{title}\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{surface}\n8 1.0\n\
+                 SECTION\n0 0 0 1 0\nAFILE\nfl\u{fc}gel.dat\nCONTROL\n{control} 1 0 0 0 0 1\n\
+                 DESIGN\n{design} 1\nSECTION\n0 1 0 1 0\nBODY\nR\u{fc}mpf\n8 1.0\nBFILE\nno.dat\n"
+            )
+        };
+        let bytewise = |t: &str| -> String { t.bytes().map(char::from).collect() };
+        let dir = std::path::Path::new("no such folder");
+        // `n` bytes, then the letter.
+        let at = |n: usize| format!("{}\u{fc}b", "a".repeat(n));
+        let whole = ("T\u{fc}", "Fl\u{fc}gel", "Kl\u{f6}ppe", "\u{e4}ndern");
+        for (k, (title, surface, control, design)) in [
+            (at(79), whole.1.into(), whole.2.into(), whole.3.into()),
+            (whole.0.into(), at(39), whole.2.into(), whole.3.into()),
+            (whole.0.into(), whole.1.into(), at(15), whole.3.into()),
+            (whole.0.into(), whole.1.into(), whole.2.into(), at(15)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bytes = file(&title, &surface, &control, &design).into_bytes();
+            let mut f = parse_avl_bytes_in_checking(&bytes, dir, |_| Ok(())).unwrap();
+            let before = f.clone();
+            assert!(keep_cut_names(&mut f, &bytes, dir), "{k}");
+            let cut = |t: &str, n: usize| bytewise(t).chars().take(n).collect::<String>();
+            assert_eq!(f.header.title, cut(&title, 80), "{k}");
+            assert_eq!(f.surfaces[0].name, cut(&surface, 40), "{k}");
+            let section = &f.surfaces[0].sections[0];
+            assert_eq!(section.controls[0].name, cut(&control, 16), "{k}");
+            assert_eq!(section.designs[0].name, cut(&design, 16), "{k}");
+            // Nothing else changed: the names back, it is the file read.
+            let mut back = before.clone();
+            for (to, from) in names_mut(&mut back).into_iter().zip(names_mut(&mut f)) {
+                to.clone_from(from);
+            }
+            assert_eq!(f, back, "{k}");
+            assert_eq!(
+                f.surfaces[0].sections[0].airfoil,
+                before.surfaces[0].sections[0].airfoil
+            );
+        }
+        // A cut between two letters, or none; Latin-1 text; plain text.
+        let same = file(&at(78), &at(38), &at(14), whole.3).into_bytes();
+        let latin1 = crate::text::latin1_bytes(&file(&at(79), &at(39), &at(15), &at(15))).unwrap();
+        let plain = b"T\n0\n0 0 0\n1 1 1\n0 0 0\n".to_vec();
+        for bytes in [same, latin1, plain] {
+            let mut f = parse_avl_bytes_in_checking(&bytes, dir, |_| Ok(())).unwrap();
+            let before = f.clone();
+            assert!(!keep_cut_names(&mut f, &bytes, dir));
+            assert_eq!(f, before);
+        }
     }
 }

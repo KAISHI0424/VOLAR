@@ -47,4 +47,12 @@ Latin-1 unit in every listing after it. `plane-model-units.keys` starts AVL's ow
 `plane`, reads `midway/units-utf8.mass` (as `whole.mass`; its unit is UTF-8) and
 then loads `midway/wing.avl` (as `flügel.avl`), whose names are Latin-1 (T3208).
 
+`plane-run-start.keys` starts the model of `utf8/` with `midway/title.run` as its
+`plane.run`: the run case's title is Latin-1 there and the control names are UTF-8.
+`plane-run-case.keys` starts `utf8/` whole and reads `latin1/plane.run` (as
+`plain.run`, whose control names AVL doesn't find in the model) and
+`midway/title.run` with `CASE` and OPER's `F`. AVL prints every title in the bytes
+it was read or typed with. `midway/run-start.run` and `midway/run-case.run` are the
+run cases each saved as `out.run` (T3845).
+
 Used by `crates/volar-cli/tests/accents.rs` and `replay.rs`.

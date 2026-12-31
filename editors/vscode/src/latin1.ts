@@ -6,6 +6,9 @@
 /** VS Code's name of ISO 8859-1. */
 export const LATIN1 = "iso88591";
 
+/** VS Code's name of UTF-8. */
+export const UTF8 = "utf8";
+
 /** The note's button. */
 export const REOPEN = "Reopen as Latin-1";
 
@@ -23,6 +26,25 @@ export function lostLetters(text: string, bytes: Uint8Array): boolean {
   } catch {
     return true;
   }
+}
+
+/**
+ * T3847: the text of a file's `bytes` that are Latin-1, a letter per byte as
+ * AVL reads them, to be saved in UTF-8; undefined when they are UTF-8.
+ */
+export function inUtf8(bytes: Uint8Array): string | undefined {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return undefined;
+  } catch {
+    // Not a TextDecoder: its "latin1" is Windows-1252, with other letters at 0x80 to 0x9F.
+    return Buffer.from(bytes).toString("latin1");
+  }
+}
+
+/** T3847: what is said when the file can't be saved in UTF-8, because its editor has changes. */
+export function utf8Unsaved(name: string): string {
+  return `VOLAR: save or undo the changes of ${name} first, then save it as UTF-8.`;
 }
 
 /** The note for the file `name`. */

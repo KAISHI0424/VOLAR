@@ -1271,6 +1271,8 @@ struct RunFile {
     warnings: Vec<(usize, String)>,
     /// T3319: the cases that leave out what the `.avl` file gives.
     left_out: Vec<volar_io::run::read::LeftOut>,
+    /// T3842: the cases with a mass that lack another value of `volar modes`.
+    not_for_modes: Vec<volar_io::run::read::NotForModes>,
 }
 
 /// The warnings of a `.run` file, each with its line, in the order of those
@@ -1316,6 +1318,7 @@ impl RunFile {
                 0
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
+            not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
             report,
         })
     }
@@ -1378,14 +1381,18 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
         for c in &run.left_out {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
         }
+        for c in &run.not_for_modes {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message()));
+        }
     }
     (text, run.crashes())
 }
 
 /// T3321: the same as `volar check --json`'s `run`: its `file`, `cases`,
 /// `warnings`, `left_out` (each case's `line`, `case`, `message` and
-/// `parameters`, the `.avl` file's values by name), and an `error` when AVL
-/// reads no run case from it.
+/// `parameters`, the `.avl` file's values by name), an `error` when AVL
+/// reads no run case from it, and `not_for_modes` (each case's `line`, `case`,
+/// `message` and `parameters`, the names; T3842) when there is one.
 fn json_run(run: &RunFile) -> serde_json::Value {
     use serde_json::json;
     let line = |line: usize, message: String| json!({"line": line, "message": message});
@@ -1410,6 +1417,21 @@ fn json_run(run: &RunFile) -> serde_json::Value {
     });
     if let Some((n, message)) = run.error() {
         v["error"] = line(n, message);
+    }
+    if !run.not_for_modes.is_empty() {
+        let cases = run.not_for_modes.iter().map(|c| {
+            let names = c.parameters.iter().map(|p| {
+                let name = p.name();
+                String::from_utf8_lossy(&name).trim_end().to_string()
+            });
+            json!({
+                "line": c.line,
+                "case": c.case,
+                "message": c.message(),
+                "parameters": names.collect::<Vec<_>>(),
+            })
+        });
+        v["not_for_modes"] = cases.collect::<Vec<_>>().into();
     }
     v
 }
