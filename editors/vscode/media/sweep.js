@@ -688,7 +688,7 @@ function markdownButton(table, what, text) {
 // T1617: the last results answer and the csv key it was taken for, the
 // table's order and the plotted columns' names, kept across redraws.
 let results = null;
-let sort = null;
+let sort = null; // T3865: with the column's `name`, as another CSV may have it elsewhere.
 let plotted = { across: null, up: null };
 /** T3536: whether a compared sweep's plot has both sweeps' own lines instead of their difference. */
 let both = false;
@@ -889,6 +889,10 @@ function showResults(reply, other = null) {
   if (note !== "") {
     box.append(el("p", { class: "plot-note" }, note));
   }
+  if (sort !== null && sort.column >= 0) {
+    const column = table.header.indexOf(sort.name);
+    sort = column < 0 ? null : { ...sort, column };
+  }
   const rows = sortedRows(table.rows, sort);
   const every = { header: table.header, rows: rows.map((r) => r.cells) };
   head.append(" ", el("button", {
@@ -927,7 +931,8 @@ function showResults(reply, other = null) {
       class: "sort",
       title: `Sort by ${k < 0 ? "row" : text}`,
       onclick: () => {
-        sort = nextSort(sort, k);
+        const next = nextSort(sort, k);
+        sort = next === null ? null : { ...next, name: k < 0 ? null : table.header[k] };
         showResults(reply, other);
         document.querySelectorAll("#results button.sort")[k + 1]?.focus();
       },

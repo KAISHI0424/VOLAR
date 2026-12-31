@@ -1001,7 +1001,7 @@ Its buttons:
   copies then have these alone. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
-  CSV.
+  CSV, or when the sweep file names another one.
 - **Compare...**, beside **Copy**, picks the CSV of another sweep with the same
   parameters, such as a copied model's: the table and the plot then show this
   sweep's numbers minus that one's, and follow both files. The box **both

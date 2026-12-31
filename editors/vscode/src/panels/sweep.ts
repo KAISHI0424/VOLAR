@@ -280,6 +280,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (document.uri.scheme === "file") {
         named.follow(namedFolders(answer, path.dirname(document.uri.fsPath)));
       }
+      // T3865: the summary and the results on show go on with the CSV that the file names now. Asked
+      // before the form is sent: an answer still on its way, of the old CSV, is overtaken.
+      const csv = (answer as { sweep?: { csv?: string | null } | null } | null)?.sweep?.csv;
+      if (csv !== undefined) {
+        if (shownCsv !== undefined && shownCsv !== csv) {
+          void (summaries > 0 && sendSummary());
+          void (showResults.shown && sendResults());
+        }
+        shownCsv = csv;
+      }
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
@@ -288,10 +298,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     // writes it (or a later one that replaces it) redraws the table. T1617:
     // so do the results.
     const summaryFollows = new CsvFollower(() => void sendSummary());
+    /** How often the summary was asked for. */
+    let summaries = 0;
+    /** The CSV that the last form's sweep names (undefined: no form yet). */
+    let shownCsv: string | null | undefined;
     const sendSummary = async (): Promise<void> => {
+      const turn = ++summaries;
       const reply = await this.sweepSummary(document);
-      post({ type: "summary", reply });
-      summaryFollows.follow(reply);
+      if (turn === summaries) {
+        post({ type: "summary", reply });
+        summaryFollows.follow(reply);
+      }
     };
     this.summarisers.set(uri, sendSummary);
     const resultsFollow = new CsvFollower(() => void sendResults());
