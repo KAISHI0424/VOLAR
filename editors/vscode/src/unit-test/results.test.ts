@@ -1249,6 +1249,42 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
   );
 });
 
+// T3778: greff has both symmetry planes on.
+test("T3778: the control derivatives have the right slopes of CDff and e, AVL's in the hover", () => {
+  type Case = { controls: Record<string, unknown>[]; trefftz_slopes?: unknown };
+  const answer = load("greff-slopes") as unknown as { derivatives: { cases: Case[] } };
+  const table = (a: unknown) =>
+    resultTables(a as RunAnswer, 1).tables.find((t) => t.title === "Control derivatives (ST, per degree)");
+  const t = table(answer);
+  assert.ok(t);
+  const last = (rows: readonly (readonly string[])[]) => rows.map((r) => [r[0], ...r.slice(-2)]);
+  assert.deepStrictEqual(t.columns.slice(-2), ["CDff", "e"]);
+  assert.deepStrictEqual(last(t.rows), [
+    ["flap1", "0.000149", "0.119860"],
+    ["flap2", "0.000287", "0.044194"],
+    ["flap3", "0.000193", "-0.164054"],
+  ]);
+  assert.deepStrictEqual(t.notes, [
+    "AVL lists CDff -0.000773 and e 1.827226",
+    "AVL lists CDff -0.000466 and e 1.438145",
+    "AVL lists CDff 0.000082 and e 0.041188",
+  ]);
+  assert.match(t.caption ?? "", /^CDff and e: .* both symmetry planes on AVL's listing has others/);
+  // With one plane, or from an older program, the listed ones and no word.
+  const one = structuredClone(answer);
+  delete one.derivatives.cases[0].trefftz_slopes;
+  const plain = table(one);
+  assert.deepStrictEqual(last(plain?.rows ?? []), [
+    ["flap1", "-0.000773", "1.827226"],
+    ["flap2", "-0.000466", "1.438145"],
+    ["flap3", "0.000082", "0.041188"],
+  ]);
+  assert.deepStrictEqual([plain?.caption, plain?.notes], [undefined, undefined]);
+  // Every other column is the listed one in both.
+  const rest = (rows: readonly (readonly string[])[] | undefined) => rows?.map((r) => r.slice(0, -2));
+  assert.deepStrictEqual(rest(t.rows), rest(plain?.rows));
+});
+
 // T3781: `volar modes --closed-forms`' numbers, folded under the modes table.
 test("T3781: the textbook's formulas of the modes, a pair once", () => {
   type Mode = { re: number; im: number; closed_form?: Record<string, unknown> };

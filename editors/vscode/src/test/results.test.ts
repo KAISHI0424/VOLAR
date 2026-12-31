@@ -2191,4 +2191,26 @@ suite("results panel", () => {
     // Windows may still hold a file of the folder for a moment: retry.
     await removeFolder(dir);
   });
+
+  test("T3778: a model with both symmetry planes shows the right slopes of CDff and e", async function () {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const greff = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "greff.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(greff));
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, greff, 1);
+    if (!solved(answer)) {
+      this.skip();
+    }
+    const t = a.results.current?.tables.find((x) => x.title === "Control derivatives (ST, per degree)");
+    assert.deepStrictEqual(
+      t?.rows.map((r) => [r[0], ...r.slice(-2)]),
+      [
+        ["flap1", "0.000149", "0.119860"],
+        ["flap2", "0.000287", "0.044194"],
+        ["flap3", "0.000193", "-0.164054"],
+      ],
+    );
+    assert.strictEqual(t.notes?.[0], "AVL lists CDff -0.000773 and e 1.827226");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
 });

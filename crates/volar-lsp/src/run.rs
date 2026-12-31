@@ -252,6 +252,15 @@ impl RunOptions {
     }
 }
 
+/// T3778: whether the listed slopes of `CDff` and `e` of the saved file `avl`
+/// are off (both symmetry planes are on, T3129), so that `volar derivs` takes
+/// `--trefftz-slopes`.
+fn slopes_are_off(avl: &Path) -> bool {
+    let bytes = std::fs::read(avl).unwrap_or_default();
+    volar_io::avl::parse_avl(&file_text(&bytes))
+        .is_ok_and(|file| volar_geom::input::BothPlanes::of(&file).is_some())
+}
+
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
 pub fn run_case_opts(
     cli: Option<&Path>,
@@ -389,7 +398,11 @@ pub fn run_case_opts(
     }
     modes_args.extend(eig_args(opts.eig.as_deref()));
     // T3274: the editor's table of what each surface and body adds.
-    let derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
+    let mut derivs_args = [&at_state[..], &["--by-surface".to_string()]].concat();
+    // T3778: the right slopes of CDff and e, where the listed ones are off.
+    if opts.derivatives && slopes_are_off(avl) {
+        derivs_args.push("--trefftz-slopes".to_string());
+    }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &derivs_args[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),

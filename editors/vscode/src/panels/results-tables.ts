@@ -235,6 +235,33 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/**
+ * The rows of the control derivatives table. T3778: with both symmetry planes
+ * on, AVL lists wrong slopes of `CDff` and `e`; `own` are the right ones
+ * (`volar derivs --trefftz-slopes`), a caption says so and each row's hover has
+ * what AVL lists.
+ */
+function controlRows(
+  controls: readonly Json[],
+  own: unknown,
+  num: (x: unknown, d: number) => string,
+): Pick<Table, "rows" | "caption" | "notes"> {
+  const right = Array.isArray(own) && own.length === controls.length ? (own as Json[]) : null;
+  const rows = controls.map((k, i) => {
+    const from: Json = { ...k, ...(right === null ? {} : { CDff: right[i].CDff, e: right[i].e }) };
+    return [String(k.name), ...CONTROL_COLUMNS.map((s) => num(from[s], 6))];
+  });
+  return right === null
+    ? { rows }
+    : {
+        rows,
+        caption:
+          "CDff and e: the slopes as the two change with a control. With both symmetry planes on AVL's listing has " +
+          "others, which a hover on a row shows (docs/ground-effect.md).",
+        notes: controls.map((k) => `AVL lists CDff ${num(k.CDff, 6)} and e ${num(k.e, 6)}`),
+      };
+}
+
 /** T1626: the title of surface `name`'s strip table (a strip node scrolls to its row). */
 export function stripTableTitle(name: string): string {
   return `Strips: ${name}`;
@@ -1551,7 +1578,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       tables.push({
         title: "Control derivatives (ST, per degree)",
         columns: ["", ...CONTROL_COLUMNS],
-        rows: controls.map((k) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(k[s], 6))]),
+        ...controlRows(controls, obj(d.trefftz_slopes).controls, num),
       });
     }
     tables.push({

@@ -401,6 +401,45 @@ fn derivatives_are_volar_derivs_json_and_the_panel_fixtures() {
     }
 }
 
+/// T3778: greff has both symmetry planes on, so its derivatives come with
+/// `--trefftz-slopes`; those of the controls, as the panel reads them, are
+/// crates/volar-lsp/tests/run/greff-slopes.json.
+#[test]
+fn both_planes_add_the_right_trefftz_slopes() {
+    let (mut s, uri) = server_with("greff");
+    let got = run_with_derivatives(&mut s, &uri, 1);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &Value::Null));
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(runs_dir())
+        .args(["derivs", "--by-surface", "--trefftz-slopes"])
+        .arg(served_path("greff"))
+        .args(["--case=1", "--json", "--quiet"])
+        .output()
+        .unwrap();
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(got["derivatives"], want);
+    let case = &want["cases"][0];
+    assert_eq!(
+        case["trefftz_slopes"]["controls"].as_array().unwrap().len(),
+        3
+    );
+    let mut kept = json!({"trefftz_slopes": case["trefftz_slopes"], "controls": case["controls"]});
+    for key in ["derivatives", "neutral_point", "spiral"] {
+        kept[key] = case[key].clone();
+    }
+    let got = json!({"derivatives": {"cases": [kept]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/greff-slopes.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "greff slopes"),
+    }
+}
+
 /// T138: vanilla case 1's strip lift coefficients for the 3D panel's
 /// colour test (crates/volar-lsp/tests/run/vanilla-strips.json): each
 /// surface's name and per strip `cl`, `cl_norm` and `c_cl`, as `volar solve
