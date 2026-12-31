@@ -312,6 +312,43 @@ jobs:
 With `--solve` the job also fails when a run case no longer trims. The
 install step builds VOLAR from its source, which takes a few minutes.
 
+## Three checks before you trust a run
+
+AVL's method is a lattice of flat panels in a flow without stall or shocks, and
+it takes a deflection as a straight-line change. Three switches of `volar solve`
+say how much that costs a run, one for each. In VS Code the first two are
+**VOLAR: Check Mesh Convergence** and **VOLAR: Check Large Deflections** in a
+run case's menu, and the third is a column of the Strips table.
+
+| Ask | With | Example | If it is too much |
+| --- | --- | --- | --- |
+| Is the mesh fine enough? | [`--convergence`](#is-the-mesh-fine-enough) | bd.avl: `CDind` is off by +4.75 % | take the `extrapolated` column, or give the surfaces twice the strips |
+| Is my flap still a straight line? | [`--whole-angles`](#is-a-large-deflection-still-a-straight-line) | b737.avl with 10 degrees of flap: `CLtot` is off by +1.69 % | take the `whole angles` column; with a section's polars, [`volar stall`](stall.md) says whether the flap still works |
+| Is there a shock? | `--critical-mach` | b737.avl at its cruise: 44 of 137 strips are past it | the drag is too low: fly slower, sweep or thin the wing, or add [`--wave-drag`](#the-mach-number-where-the-drag-takes-off) |
+
+What is too much is yours to say: a comparison of two wings bears more than a
+range. The mesh comes first, since the other two are read on it. The last check
+at the run case's Mach number, 0.7, at two lower ones, and at 0.7 with the
+technology factor of a supercritical section:
+
+```console
+$ volar solve b737.avl --critical-mach
+$ volar solve b737.avl --critical-mach --mach 0.65
+$ volar solve b737.avl --critical-mach --mach 0.6
+$ volar solve b737.avl --critical-mach --kappa 0.95
+```
+
+Each listing names every strip's own critical Mach number and ends with a line:
+
+```text
+  44 of 137 strips past their critical Mach number, 14 within 0.05 below it
+  6 of 137 strips past their critical Mach number, 38 within 0.05 below it
+  0 of 137 strips past their critical Mach number, 6 within 0.05 below it
+  0 of 137 strips past their critical Mach number, 26 within 0.05 below it
+```
+
+The answer rests on the kind of airfoil as much as on the Mach number.
+
 ## Is the mesh fine enough?
 
 `--convergence` solves each case's state once more with twice the vortices
