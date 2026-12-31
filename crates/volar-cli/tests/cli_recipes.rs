@@ -168,7 +168,10 @@ fn build_job(page: &str, dir: &Path) {
 }
 
 fn run(dir: &Path, line: &str) -> std::process::Output {
-    let words: Vec<&str> = line.split_whitespace().collect();
+    // A shell needs quotes around a column like `margin(Cm_q)`; no word that
+    // the page quotes holds a space.
+    let words = line.split_whitespace();
+    let words: Vec<&str> = words.map(|w| w.trim_matches('"')).collect();
     assert_eq!(words[0], "volar", "{line}");
     Command::cargo_bin("volar")
         .unwrap()
@@ -193,7 +196,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 184);
+    assert_eq!(list.len(), 187);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -318,6 +321,8 @@ fn every_recipe_runs() {
         ("fin-height.toml", "toml"),
         // T3312: the static margin.
         ("static-margin.toml", "toml"),
+        // T3776: the damping that must stay.
+        ("damping-margin.toml", "toml"),
         // T3394: a design variable, and its angles.
         ("tip-twist.toml", "toml"),
         ("tip-angles.toml", "toml"),
@@ -445,6 +450,7 @@ fn every_recipe_runs() {
     neutral_point_without_cores(&page, &dir, &ran);
     far_past_the_stall(&page, &dir, &ran);
     aft_center_of_gravity(&page, &dir, &ran);
+    lost_damping(&page, &dir, &ran);
     yaw_damper(&page, &dir);
     beam_loads(&dir);
     build_job(&page, &dir);
@@ -1077,6 +1083,92 @@ fn aft_center_of_gravity(page: &str, dir: &Path, ran: &Ran) {
         "{at}"
     );
     assert!((there(at) - at - 1.1).abs() < 1e-3, "{at}");
+}
+
+/// T3776: the place that the page gives for half of the pitch damping has that
+/// margin by `volar modes --margins` as well, and what the page says of the
+/// others is what the sweep holds.
+fn lost_damping(page: &str, dir: &Path, ran: &Ran) {
+    let text = |line: &str| String::from_utf8(ran[line].stdout.clone()).unwrap();
+    let found = "volar sweep --summary damping-margin.csv --first \"margin(Cm_q)=0.5\" --between";
+    let found = text(found);
+    let (head, row) = found.trim_end().split_once('\n').unwrap();
+    assert_eq!(head, "X_cg,margin(Cm_q)");
+    let at: f64 = row.strip_suffix(",0.5").unwrap().parse().unwrap();
+    let words = format!("The answer is {at:.2} inches: ahead of it more than half");
+    assert!(page.contains(&words), "{words}");
+
+    // `volar modes` there, and the lines that the page shows of it.
+    let modes = text(&format!(
+        "volar modes bd.avl --case 1 --cg {at:.4} --table --margins 1,0"
+    ));
+    let (_, shown) = page
+        .split_once(&format!("--cg {at:.4} --table --margins 1,0\n"))
+        .unwrap();
+    let shown = shown.split("```text\n").nth(1).unwrap();
+    let shown = shown.split("```").next().unwrap();
+    assert_eq!(shown.lines().count(), 3);
+    for line in shown.lines() {
+        assert!(modes.lines().any(|l| l == line), "{line}\n{modes}");
+    }
+    let scale = |modes: &str, name: &str| -> f64 {
+        let line = modes.lines().find(|l| l.trim_start().starts_with(name));
+        let cells: Vec<&str> = line.unwrap().split_whitespace().collect();
+        assert_eq!(cells[5], "unstable");
+        cells[2].parse().unwrap()
+    };
+    // A straight line between two rows a quarter of an inch apart.
+    assert!((scale(&modes, "Cm_q") - 0.5).abs() < 1e-3);
+    let there = |x: f64| {
+        let line = format!("volar modes bd.avl --case 1 --cg {x} --table --margins 1,0");
+        String::from_utf8(run(dir, &line).stdout).unwrap()
+    };
+    assert!(scale(&there(at - 0.2), "Cm_q") > 0.5 && scale(&there(at + 0.2), "Cm_q") < 0.5);
+
+    // The two ends of the sweep, each number as `volar modes` prints it.
+    let csv = std::fs::read_to_string(dir.join("damping-margin.csv")).unwrap();
+    let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 12);
+    let column = |name: &str| rows[0].iter().position(|h| *h == name).unwrap();
+    let ends = |name: &str| -> [f64; 2] {
+        [&rows[1], &rows[11]].map(|r| r[column(name)].parse().unwrap())
+    };
+    assert_eq!(ends("X_cg"), [2.0, 4.5]);
+    let (pitch, yaw) = (ends("margin(Cm_q)"), ends("margin(Cn_r)"));
+    for (k, x) in [2.0, 4.5].into_iter().enumerate() {
+        let modes = there(x);
+        assert!((scale(&modes, "Cm_q") - pitch[k]).abs() < 1e-4, "{x}");
+        assert!((scale(&modes, "Cn_r") - yaw[k]).abs() < 1e-4, "{x}");
+    }
+    let steady = ends("static_margin");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        format!(
+            "At 2 inches {:.2} of it is needed and at 4.5 inches {:.2}.",
+            pitch[0], pitch[1]
+        ),
+        format!(
+            "static margin is {:.2} at 2 inches and {:.2} at 4.5.",
+            steady[0], steady[1]
+        ),
+        format!(
+            "{:.2} of it is needed at 2 inches and {:.2} at 4.5.",
+            yaw[0], yaw[1]
+        ),
+    ] {
+        assert!(page.contains(&words), "{words}");
+    }
+
+    // At the neutral point nothing is left to lose.
+    let derivs = String::from_utf8(run(dir, "volar derivs bd.avl").stdout).unwrap();
+    let xnp: f64 = derivs.split("Xnp =").nth(1).unwrap().trim_start()[..8]
+        .parse()
+        .unwrap();
+    let words = format!("at the neutral point, {xnp:.2} inches, has no such reserve");
+    assert!(page.contains(&words), "{words}");
+    let modes = there(xnp);
+    let mut parts = modes.lines().filter(|l| l.contains(" Cm_q "));
+    assert!(parts.next().unwrap().ends_with("none"), "{modes}");
 }
 
 /// T3340: the gain of the yaw damper that the page gives is the one at which the
