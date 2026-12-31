@@ -324,3 +324,71 @@ fn only_a_controls_name_can_be_renamed_in_the_side_file() {
     assert!(flap_name_at("flap rudder, 0 = a.csv", &model, at).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The editors' texts count, not the files', also when the client spells a
+/// URI in its own way: VS Code on Windows writes `file:///c%3A/...` where
+/// `path_to_uri` leaves the colon, here `%2D` for the folder's hyphens. A
+/// second rename before a save then finds the first one's name in every file.
+#[test]
+fn unsaved_editors_count_however_their_uris_are_spelled() {
+    let dir = folder("spelled", Some(SIDE));
+    let spelled = |f: &str| {
+        let uri = path_to_uri(&dir.join(f)).unwrap().as_str().to_string();
+        let other = uri.replace('-', "%2D");
+        assert_ne!(uri, other);
+        other
+    };
+    let mut s = Server::new();
+    let renamed = |f: &str, text: &str| match f {
+        "test.polars" => text.replace("elevator ,", "pitch ,"),
+        _ => text
+            .replace("elevator", "pitch")
+            .replace("Elevator", "pitch"),
+    };
+    let files = [
+        ("test.avl", "avl", "pitch"),
+        ("test.run", "avl-run", "pitch"),
+        ("test.polars", "avl-polars", "flap \u{a0}pitch"),
+    ];
+    let mut texts = BTreeMap::new();
+    for (f, language, _) in files {
+        let disk = std::fs::read_to_string(dir.join(f)).unwrap();
+        let text = renamed(f, &disk);
+        assert_ne!(text, disk, "{f}");
+        s.handle_notification(Notification::new(
+            "textDocument/didOpen".into(),
+            json!({"textDocument": {"uri": spelled(f), "languageId": language,
+                "version": 1, "text": text}}),
+        ));
+        texts.insert(f.to_string(), text);
+    }
+    for (f, _, starts) in files {
+        let (line, start) = place(&texts[f], starts);
+        let column = start + starts.encode_utf16().count() - 1;
+        for method in ["textDocument/prepareRename", "textDocument/rename"] {
+            let mut params = json!({"textDocument": {"uri": spelled(f)},
+                "position": {"line": line, "character": column}});
+            if method == "textDocument/rename" {
+                params["newName"] = json!("nosey");
+            }
+            let answer = s.handle_request(Request::new(1.into(), method.into(), params));
+            let answer = answer.response_result.map_err(|e| e.message).unwrap();
+            if method == "textDocument/prepareRename" {
+                assert_eq!(answer["start"]["line"], json!(line), "{f}: {answer}");
+                continue;
+            }
+            let made = made(answer, |name| texts[name].clone());
+            let names: Vec<&str> = made.keys().map(String::as_str).collect();
+            assert_eq!(names, ["test.avl", "test.polars", "test.run"], "from {f}");
+            for (name, text) in made {
+                assert!(text.contains("nosey"), "from {f}: {name}");
+                assert_eq!(
+                    text,
+                    texts[&name].replace("pitch", "nosey"),
+                    "from {f}: {name}"
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

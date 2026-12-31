@@ -184,6 +184,21 @@ impl Server {
         })
     }
 
+    /// The text of the file at `path`: its editor's when it is open, by the
+    /// path and not by the client's spelling of the URI (VS Code on Windows
+    /// writes `file:///c%3A/...`, [`diagnostics::path_to_uri`] `c:`), else
+    /// the file's on disk.
+    fn text_at(&self, path: &std::path::Path) -> Option<String> {
+        let open = self
+            .documents
+            .iter()
+            .find(|(uri, _)| diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)));
+        match open {
+            Some((_, (doc, _))) => Some(doc.text().to_string()),
+            None => std::fs::read(path).ok().map(|b| diagnostics::file_text(&b)),
+        }
+    }
+
     /// T2382: note what the client said it supports in `initialize`
     /// (`workspace.inlayHint.refreshSupport`).
     pub fn set_client_capabilities(&mut self, caps: &lsp_types::ClientCapabilities) {
@@ -1119,10 +1134,7 @@ impl Server {
                 }
                 (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
                     let avl = volar_io::case::companion_path(&path, "avl");
-                    let avl_text = diagnostics::path_to_uri(&avl)
-                        .and_then(|u| self.documents.get(&u).map(|(d, _)| d.text().to_string()))
-                        .or_else(|| std::fs::read(&avl).ok().map(|b| diagnostics::file_text(&b)));
-                    avl_text
+                    self.text_at(&avl)
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
                 }
                 // T3074: a control's name on a flap line of the side file.
@@ -1137,13 +1149,7 @@ impl Server {
                 }
                 // T2476: a sweep path naming a control or design.
                 (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
-                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| {
-                        let uri = diagnostics::path_to_uri(p)?;
-                        match self.documents.get(&uri) {
-                            Some((d, _)) => Some(d.text().to_string()),
-                            None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
-                        }
-                    })
+                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| self.text_at(p))
                 }
                 _ => None,
             };
@@ -1165,13 +1171,7 @@ impl Server {
                 return Response::new_ok(r.id, serde_json::Value::Null);
             };
             // The other file: its editor text when open, else the file on disk.
-            let text_of = |p: &std::path::Path| -> Option<String> {
-                let uri = diagnostics::path_to_uri(p)?;
-                match self.documents.get(&uri) {
-                    Some((d, _)) => Some(d.text().to_string()),
-                    None => std::fs::read(p).ok().map(|b| diagnostics::file_text(&b)),
-                }
-            };
+            let text_of = |p: &std::path::Path| self.text_at(p);
             // T2489: a run case title first.
             let title = (language == RUN_LANGUAGE)
                 .then(|| {
