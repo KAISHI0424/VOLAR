@@ -584,7 +584,12 @@ at each point that see such an angle: a sweep where it stays 0 never left the
 polars' own ends, and its other stall columns owe nothing to the formulas. The drag and the moments of the other
 columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
-and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.
+and without such a column a sweep refuses them. Where the sweep or its base run
+case turns strips with a polar by a degree or more with a control that has no flap
+table, those strips stall as the section as drawn does ([stall.md](stall.md#without-a-flap-table)),
+and `volar sweep` and the checks say so (T3770; `no_flap_table` of their JSON). A
+control that the base case trims is not named, as only the solve knows its value.
+Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number
 

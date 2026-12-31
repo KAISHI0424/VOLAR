@@ -222,6 +222,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 | `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
+| `no_flap_table` | object | Only when a sweep that passes has a column `stall_margin`, `stalled_strips` or `made_up_strips` and turns strips with a polar by a degree or more with controls that the side file has no flap table for (T3770): `controls`, their names, and `note`, what the text output says of them, as `volar stall --json` has it |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -1312,9 +1313,10 @@ always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
 --json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
 (T3324), for a base run case without what the `.avl` file gives,
-`idle_fast` (T3406), the text's note where `fast = true` changes nothing, and
+`idle_fast` (T3406), the text's note where `fast = true` changes nothing,
 `extended_polars` (T3679), the angles past which `extend_polars = true` makes
-the section polars up. A
+the section polars up, and `no_flap_table` (T3770), the flaps that the stall
+columns know no polars of. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

@@ -5132,6 +5132,89 @@ pub fn extended_polars(path: &std::path::Path) -> Option<crate::extend_polars::E
     on.ok().map(|(_, _, found)| found)
 }
 
+/// The controls of a sweep with [`STALL_COLUMNS`] that turn strips with
+/// section polars and have no flap table in the side file (T3770).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BareFlaps {
+    /// Their names, in the model's order.
+    pub controls: Vec<String>,
+    /// The largest deflection of a strip that they reach, degrees.
+    pub most: f64,
+}
+
+impl BareFlaps {
+    /// What the stall columns get wrong for it.
+    #[must_use]
+    pub fn note(&self) -> String {
+        format!(
+            "the side file has no flap table for {}, turned by up to {} deg: the strips it turns \
+             stall as the section as drawn does, so the stall columns aren't those of the \
+             flapped wing; see {}",
+            self.controls.join(", "),
+            (self.most * 1e6).round() / 1e6,
+            crate::side_flaps::WITHOUT_FLAP_TABLE
+        )
+    }
+}
+
+/// The [`BareFlaps`] of the sweep file at `path`: the controls that a
+/// parameter or the base run case sets, by [`crate::side_flaps::TURNED`] or
+/// more on a strip with a polar. A control
+/// that the base case trims is left out, as only the solve knows its value.
+/// `None` when there is none, without a stall column and for a sweep that is
+/// refused.
+#[must_use]
+pub fn bare_flaps(path: &std::path::Path) -> Option<BareFlaps> {
+    let (sweep, model, mass, run) = checked_sweep_file(path).ok()?;
+    let p = sweep.polars.as_ref().filter(|_| sweep.has_stall_column())?;
+    let (case, latin1) = load_model(&model, &mass, &run).ok()?;
+    let (file, ir) = (&case.avl, sweep.case.unwrap_or(1));
+    let base = polar_base((p, true), &path.with_file_name(&p.file), &case, ir).ok()?;
+    let (ivtot, ictot) = (volar_io::run::tables::IVTOT, volar_io::run::tables::ICTOT);
+    let names = file.control_names();
+    let bare: Vec<usize> = (0..names.len())
+        .filter(|k| base.flaps.iter().all(|f| f.control != *k))
+        .collect();
+    if bare.is_empty() {
+        return None;
+    }
+    // The values each control takes: the sweep's, else the base case's own.
+    let set = crate::exec::case_constraints(&case.run, &file.header, names.len(), ir - 1).ok()?;
+    let own = |k: usize| {
+        let (variable, constraint) = (ivtot + k, ictot + k + 1);
+        (set.icon[variable] == constraint).then(|| set.conval[constraint - 1])
+    };
+    let points = sweep.points();
+    let most = |k: usize| {
+        let largest = |m: f64, x: f64| m.max(x.abs());
+        match sweep.parameters.iter().position(|p| p.path == names[k]) {
+            Some(c) => points.iter().map(|p| p[c]).fold(0.0, largest),
+            None => own(k).map_or(0.0, f64::abs),
+        }
+    };
+    // How far each turns the strips that have a polar.
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).ok()?;
+    let weights = crate::polar::strip_weights(file).ok()?;
+    let covered = |w: &crate::polar::StripWeight| {
+        let of = &base.span.sections[w.surface];
+        of[w.section].or(of[w.section + 1]).is_some()
+    };
+    let strips: Vec<usize> = (0..weights.len())
+        .filter(|&n| covered(&weights[n]))
+        .collect();
+    let turned = bare.into_iter().filter_map(|k| {
+        let mut delcon = vec![0.0; names.len()];
+        delcon[k] = most(k);
+        let turn = |&n: &usize| crate::decamber::strip_deflection(&mesh, n, k, &delcon).abs();
+        let turn = strips.iter().map(turn).fold(0.0, f64::max);
+        (turn >= crate::side_flaps::TURNED).then(|| (names[k].to_string(), turn))
+    });
+    let (controls, turns): (Vec<String>, Vec<f64>) = turned.unzip();
+    let most = turns.into_iter().reduce(f64::max)?;
+    Some(BareFlaps { controls, most })
+}
+
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor
 /// the sweep file (`sensitivity_tol`) gives one.
 pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;

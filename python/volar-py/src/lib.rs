@@ -4235,14 +4235,22 @@ fn idle_fast_item(
     Ok(())
 }
 
-/// The sweep's `extended_polars` item (T3679), when it carries its polars on.
-fn extended_polars_item(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
+/// The sweep's `extended_polars` item (T3679), when it carries its polars on,
+/// and its `no_flap_table` item (T3770), when its stall columns lack one.
+fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         let e = PyDict::new(d.py());
         e.set_item("above", found.above)?;
         e.set_item("below", found.below)?;
         e.set_item("left", found.left)?;
         d.set_item("extended_polars", e)?;
+    }
+    if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+        let e = PyDict::new(d.py());
+        let note = found.note();
+        e.set_item("controls", found.controls)?;
+        e.set_item("note", note)?;
+        d.set_item("no_flap_table", e)?;
     }
     Ok(())
 }
@@ -4355,7 +4363,9 @@ fn mass<'py>(
 /// are no sensitivities, and `extended_polars` (a dict with `above` and
 /// `below`, the angles in degrees past which a section polar is made up or
 /// None, and `left`, how many polars stay as they are) only when it has
-/// `extend_polars = true`.
+/// `extend_polars = true`, and `no_flap_table` (a dict with `controls` and
+/// `note`) only when a stall column is asked for and the sweep turns a flap
+/// by a degree or more that the side file has no flap table for.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -4422,7 +4432,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             no_wake_lag_item(py, &d, &s, &model)?;
             left_out_item(&d, &s, &model, &run)?;
             idle_fast_item(&d, &s, &model, &run)?;
-            extended_polars_item(&d, &path)?;
+            stall_column_items(&d, &path)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -4528,6 +4538,10 @@ fn sweep_csv(
     }
     // T3679: what `extend_polars` makes up.
     if let Some(found) = volar_aero::sweep::extended_polars(&path) {
+        warn(py, found.note())?;
+    }
+    // T3770: the flaps whose strips stall as if they weren't turned.
+    if let Some(found) = volar_aero::sweep::bare_flaps(&path) {
         warn(py, found.note())?;
     }
     with_progress(py, progress, |report| match &points {
@@ -4876,7 +4890,8 @@ fn sweep<'py>(
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
 /// the sweep has `[[derived]]` tables, and `no_wake_lag`, `left_out`,
-/// `idle_fast` and `extended_polars` as `volar.check_sweep` gives them.
+/// `idle_fast`, `extended_polars` and `no_flap_table` as `volar.check_sweep`
+/// gives them.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
@@ -4959,7 +4974,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     no_wake_lag_item(py, &d, &sweep, &model)?;
     left_out_item(&d, &sweep, &model, &run)?;
     idle_fast_item(&d, &sweep, &model, &run)?;
-    extended_polars_item(&d, &path)?;
+    stall_column_items(&d, &path)?;
     Ok(d)
 }
 

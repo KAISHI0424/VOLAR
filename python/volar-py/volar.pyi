@@ -352,6 +352,11 @@ class _ExtendedPolars(TypedDict):
     below: Optional[float]
     left: int
 
+# A sweep's stall columns with a flap that has no flap table.
+class _NoFlapTable(TypedDict):
+    controls: list[str]
+    note: str
+
 class _DecamberedKeys(TypedDict, total=False):
     decambered: _Decambered
     whole_angles_decambered: _Decambered
@@ -746,6 +751,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     idle_fast: str
     # Only when the sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
+    # Only when a stall column's flap has no flap table.
+    no_flap_table: _NoFlapTable
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -976,6 +983,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
+    # Only when a passing sweep's stall column has a flap without a flap table.
+    no_flap_table: _NoFlapTable
 
 class _DoubledSensitivity(TypedDict):
     step: float
