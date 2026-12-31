@@ -206,13 +206,15 @@ Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl`
 
 ## The angle for a given lift
 
-`--at-cl CL` (T3749) looks for the angle at which the strips on their polars carry a given lift coefficient, such as that of level flight at a speed. `volar stall test.avl --polars stall.polars --alpha=-6:20:14 --cm-zero elevator --induced-drag --at-cl 0.8` adds the line
+`--at-cl` (T3749) looks for the angle at which the strips on their polars carry a given lift coefficient, such as that of level flight at a speed. `volar stall test.avl --polars stall.polars --alpha=-6:20:14 --cm-zero elevator --induced-drag --at-cl 0.8` adds the line
 
 ```text
 CL 0.8000 at alpha -0.5056 deg, held by elevator 12.7066 deg: CDvis 0.01821, CDind 0.01746, Cm 0.00000, no strip stalled
 ```
 
 It is solved between the two of your angles that have the lift between them, to 1e-9 in `CL`, so their step doesn't matter. The search goes up from the angle nearest to 0, or down where that one lifts more already: a lift that the wing has once before the stall and once past it is found before. A lift above `CLmax` is told as such, with the largest of your angles' states, and so is one that the lift jumps past at a sharp stall. With `--json` it is `at_CL` ([cli-json.md](cli-json.md)); a table over deflections or places has a line and an `at_CL` for each.
+
+Several lifts, `--at-cl 0.4,0.6,0.8`, or a range as `--alpha` takes it (T3753), give the angles of several speeds in one run: a line for each, in the order given, and with `--json` `at_CL` is then a list of what each has alone.
 
 ## Roll damping past stall
 

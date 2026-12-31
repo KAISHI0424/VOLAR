@@ -195,6 +195,72 @@
             "$ref": "#/$defs/st_part"
           }
         },
+        "wake_cores": {
+          "description": "Only with --wake-cores (T3016): the neutral point without the vortex cores, where those of a surface's wake reach another surface",
+          "type": "object",
+          "properties": {
+            "pairs": {
+              "description": "The surfaces that the cores of another one's wake reach, one object per pair; empty where there are none",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "upstream": {
+                    "description": "The surface that sheds the wake",
+                    "type": "string"
+                  },
+                  "downstream": {
+                    "description": "The surface its cores reach",
+                    "type": "string"
+                  },
+                  "height": {
+                    "description": "The least height over the wake of a control point the cores reach, in the file's units",
+                    "$ref": "#/$defs/float"
+                  },
+                  "radius": {
+                    "description": "The largest core radius that reaches a control point",
+                    "$ref": "#/$defs/float"
+                  }
+                },
+                "required": [
+                  "upstream",
+                  "downstream",
+                  "height",
+                  "radius"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "neutral_point": {
+              "description": "Xnp of the case solved (and trimmed) with a CORE line of 0 0; null where pairs is empty or there is none",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/float"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "static_margin": {
+              "description": "How far the case's center of gravity is ahead of that neutral point, over Cref; null where neutral_point is",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/float"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "pairs",
+            "neutral_point",
+            "static_margin"
+          ],
+          "additionalProperties": false
+        },
         "alpha_dot": {
           "description": "volar derivs --alpha-dot --json (T1115): VOLAR's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
           "type": "object",

@@ -115,6 +115,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
 | `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
 | `volar trim plane.avl --cl 0.4 --convergence` | Prints them at the trimmed state | 0 |
+| `volar trim plane.avl --cl 0.4 --trim-convergence` | Prints how far its alpha and deflections are from a fine mesh's | 0 |
+| `volar trim bd.avl --cl 4.267 --case 1 --trim-convergence` | Trims, but not with twice the vortices | 1 |
 | `volar solve plane.avl --alpha 4 --control aileron=10 --whole-angles` | Prints the totals with the aileron turned by its whole angle beside AVL's | 0 |
 | `volar trim plane.avl --cl 1 --cm-zero elevator --whole-angles` | Prints the trim with the elevator turned by its whole angle beside AVL's | 0 |
 | `volar trim polar.avl --polars stall.polars --decamber` | Prints which strips stall at the trimmed state | 0 |

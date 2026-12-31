@@ -1663,7 +1663,7 @@ fn the_force_options_do_not_apply() {
             stops: None,
             also_held: false,
             refine: false,
-            at_cl: None,
+            at_cl: &[],
         };
         let t = volar_cli::stall_table::stall_table(prep, of, polars, &re, &point, &alphas, all)
             .unwrap();

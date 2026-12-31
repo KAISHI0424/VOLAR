@@ -1096,7 +1096,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
 /// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
 /// `control` is `--control`'s, a control's name, `=` and its deflections: the
-/// result then has a curve for each of several (T3058).
+/// result then has a curve for each of several (T3058). `at_cl` is `--at-cl`'s
+/// text, the lift whose angle is looked for (T3751).
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
@@ -1104,7 +1105,7 @@ pub fn stall(
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
     ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
-    [cm_zero, x_cg, control]: [Option<&str>; 3],
+    [cm_zero, x_cg, control, at_cl]: [Option<&str>; 4],
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1142,12 +1143,16 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     stale |= !unsaved.is_empty();
-    let x_cg = x_cg.map(str::trim);
-    if let Some(x) = x_cg
-        && !x.parse().is_ok_and(f64::is_finite)
-    {
-        let words = format!("The center of gravity's x must be a number, not {x:?}.");
-        return failure(words, stale);
+    let [x_cg, at_cl] = [x_cg, at_cl].map(|text| text.map(str::trim));
+    for (what, text) in [
+        ("The center of gravity's x", x_cg),
+        ("The lift coefficient", at_cl),
+    ] {
+        if let Some(x) = text
+            && !x.parse().is_ok_and(f64::is_finite)
+        {
+            return failure(format!("{what} must be a number, not {x:?}."), stale);
+        }
     }
     let parts: Vec<&str> = alphas.split(',').map(str::trim).collect();
     let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
@@ -1171,6 +1176,7 @@ pub fn stall(
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));
+    extra.extend(at_cl.map(|cl| format!("--at-cl={cl}")));
     extra.extend(control.map(|text| {
         let (name, to) = text.rsplit_once('=').unwrap_or((text, ""));
         let to: Vec<&str> = to.split(',').map(str::trim).collect();

@@ -605,6 +605,12 @@ states drawn, often a little above the line. The least lift of a wing that stall
 upside down gets one as well. With an elevator's stops the largest
 lift within them has a dot too, there and in the plot of the deflections.
 
+**lift coefficient** answers at which angle the wing carries a given CL, as
+`volar stall --at-cl` does: a full dot at that angle, before the stall, with thin
+lines to it from both axes and its profile drag and moment beside it. The curve
+with the elevator holding the moment gets its own. Where no angle solved carries
+the lift, the words above the plot say why.
+
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
 Here the wing's polars allow a CL of 1.291, and with the elevator holding the

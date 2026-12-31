@@ -991,7 +991,8 @@ impl Prepared {
     /// `CL`, `alpha`, `CDvis`, `Cm` and how many strips are `stalled` there,
     /// with `induced_drag` `CDind`, with `cm_zero` the control's deflection,
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
-    /// and `message` says why.
+    /// and `message` says why. For a list of lifts it is a list of such
+    /// dicts.
     #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
@@ -1011,11 +1012,11 @@ impl Prepared {
         extend_polars: bool,
         refine: bool,
         deflections: Option<std::collections::HashMap<String, Alphas>>,
-        at_cl: Option<f64>,
+        at_cl: Option<Alphas>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
-        all_finite(at_cl.iter().map(|cl| ("at_cl", *cl)))?;
+        let at_cl = lifts(at_cl)?;
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
                 "stall takes a setup without force options (trailing_legs, profile_drag, \
@@ -1044,7 +1045,7 @@ impl Prepared {
             stops,
             also_held: true,
             refine,
-            at_cl,
+            at_cl: &at_cl.0,
         };
         let states = match &deflections {
             None => vec![(String::new(), point)],
@@ -1055,7 +1056,7 @@ impl Prepared {
         )?;
         let dicts = tables
             .into_iter()
-            .map(|(table, critical)| stall_items(py, &table, critical, &alphas, refine));
+            .map(|(table, critical)| stall_items(py, &table, critical, &alphas, (refine, at_cl.1)));
         let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
         match deflections {
             None => Ok(dicts.remove(0).into_any()),
@@ -1588,7 +1589,7 @@ fn stall_items<'py>(
     table: &volar_cli::stall_table::StallTable,
     critical: Option<serde_json::Value>,
     alphas: &[f64],
-    refine: bool,
+    (refine, several_lifts): (bool, bool),
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = stall_dict(py, table)?;
     roll_items(py, &d, table)?;
@@ -1598,7 +1599,7 @@ fn stall_items<'py>(
     if refine {
         refined_items(py, &d, table, |a| a)?;
     }
-    at_cl_item(py, &d, table, |a| a)?;
+    at_cl_item(py, &d, table, several_lifts, |a| a)?;
     // T3714: from which angles the rolls turn round, and going down.
     if table.roll.is_some() {
         let found = table.roll_reversals();
@@ -1914,16 +1915,33 @@ fn refined_items(
 }
 
 /// With `at_cl=` in `d` the state that carries that lift (T3750), as `volar
-/// stall --at-cl --json` has it. `angle` turns radians to the caller's unit.
+/// stall --at-cl --json` has it, or a `list` of them (T3756). `angle` turns
+/// radians to the caller's unit.
 fn at_cl_item(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
     table: &volar_cli::stall_table::StallTable,
+    list: bool,
     angle: impl Fn(f64) -> f64,
 ) -> PyResult<()> {
-    let Some(at) = &table.at_cl else {
-        return Ok(());
-    };
+    let all = table.at_cl.iter().map(|at| at_cl_dict(py, at, &angle));
+    let mut all = all.collect::<PyResult<Vec<_>>>()?;
+    match all.pop() {
+        None => Ok(()),
+        Some(one) if !list => d.set_item("at_CL", one),
+        Some(last) => {
+            all.push(last);
+            d.set_item("at_CL", all)
+        }
+    }
+}
+
+/// A lift asked for and the state that carries it, for [`at_cl_item`].
+fn at_cl_dict<'py>(
+    py: Python<'py>,
+    at: &volar_cli::stall_at_cl::AtLift,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<Bound<'py, PyDict>> {
     let of = PyDict::new(py);
     of.set_item("CL", at.cl)?;
     match &at.found {
@@ -1945,7 +1963,7 @@ fn at_cl_item(
             of.set_item("message", why)?;
         }
     }
-    d.set_item("at_CL", of)
+    Ok(of)
 }
 
 /// `r` as `volar stall --json` has it.
@@ -2393,6 +2411,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// polars' drag, and let the bound legs see the bodies' velocity.
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
+/// Where the vortex cores of a wing's wake reach the tail they can move the
+/// neutral point, and the short period with it. `volar modes` says so on
+/// stderr; this function doesn't, because it would have to solve the case
+/// twice: `volar.derivatives(path, case, wake_cores=True)` has the numbers.
 #[pyfunction]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, fresh = false, shapes = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
@@ -2690,8 +2712,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// mass, the center of gravity or a damper's gain, as `volar locus` follows them: a dict with
 /// `velocity`, `mass`, `X_cg` or `gain`, the values given, and `eigenvalues`, a complex128 array of a row per value
 /// and a column per mode, each mode followed from row to row; NaN where a
-/// mode has no eigenvalue in a row (a complex pair that split, or a value
-/// dropped); `names` has a list per row with each column's mode as
+/// mode has no eigenvalue in a row (one next to zero, which AVL's MODE leaves
+/// out), and a complex pair that splits goes on as two real modes in its two columns; `names` has a list per row with each column's mode as
 /// `volar.modes` names it, None where there is none. Give one of `speed`, the speeds at the case's density (with
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), `mass`, the masses, the inertias
@@ -2722,6 +2744,8 @@ fn no_loop(path: &std::path::Path, control: &str, state: &str) -> PyErr {
 /// already is kept (FileExistsError) unless `force=True`. Raises ValueError with
 /// the program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, speed = None, mass = None, cg = None, gain = None, control = None, state = None, degrees = false, washout = None, servo = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, trim_each = false, crossings = false, levels = None, eig = None, force = false))]
@@ -3001,6 +3025,8 @@ fn sine_inputs(
 /// axis `gust` ("u", "v" or "w"). The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3073,6 +3099,8 @@ fn frequency_summary<'py>(
 /// `servo=S` does the same with the lag of the control, `1 / (S s + 1)`. The other keywords are those of `volar.response`.
 /// Raises ValueError with the program's message when the file, the case or
 /// the control is refused, or the control does not move the state.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, control, state, gain, case = 1, *, frequencies = None, degrees = false, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3209,6 +3237,8 @@ fn loop_margins<'py>(
 /// answer `(i w I - A)^-1 B`. The other keywords are those of
 /// `volar.response`. Raises ValueError with the program's message when the
 /// file, the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, frequencies, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3284,6 +3314,8 @@ fn frequency_response<'py>(
 /// `trailing_legs`, `profile_drag` and `body_velocity` are those of
 /// `volar.modes`. Raises ValueError with the program's message when the file,
 /// the case or the control is refused.
+/// Where the vortex cores of a wake reach the tail, they move its short period:
+/// `volar.derivatives(path, case, wake_cores=True)` says how far (see `volar.modes`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, damper = None, washout = None, servo = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false))]
@@ -3550,6 +3582,21 @@ impl Alphas {
     }
 }
 
+/// The lifts of `at_cl=`, none without it, and whether they came as a list
+/// (T3756); a ValueError for an empty list, or for one that is not finite.
+fn lifts(at_cl: Option<Alphas>) -> PyResult<(Vec<f64>, bool)> {
+    let (lifts, list) = match at_cl {
+        None => (Vec::new(), false),
+        Some(Alphas::One(cl)) => (vec![cl], false),
+        Some(Alphas::Many(all)) if all.is_empty() => {
+            return Err(PyValueError::new_err("the list of lifts at_cl is empty"));
+        }
+        Some(Alphas::Many(all)) => (all, true),
+    };
+    all_finite(lifts.iter().map(|cl| ("at_cl", *cl)))?;
+    Ok((lifts, list))
+}
+
 /// `volar.stall_polar`'s `cg`: one place, or several (T3465).
 #[derive(FromPyObject)]
 enum Places {
@@ -3750,8 +3797,8 @@ fn strip_polars<'py>(
 /// the largest lift between them, as `refined` in `stops` and the columns
 /// `refined_stops` and `alpha_refined_stops`. `at_cl=0.8` is `volar stall
 /// --at-cl 0.8`: the angle that carries this lift, with the drag and the
-/// moment there, as the dict `at_CL` of `Prepared.stall`, in degrees; not in
-/// the tables below. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
+/// moment there, as the dict `at_CL` of `Prepared.stall`, in degrees, or a
+/// list of them for a list of lifts; not in the tables below. With a list of deflections for one of `controls`, the dict has a row per deflection instead, as `volar stall --control
 /// NAME=A,B,...` prints it: the deflections under the control's name,
 /// `CLmax` and its angle `alpha_CLmax`, where some row's lift climbs again past
 /// its peak at the stall that `first_peak` and `alpha_first_peak`, the angle `alpha_stall` where stall
@@ -3786,7 +3833,7 @@ fn stall_polar<'py>(
     cg: Option<Places>,
     extend_polars: bool,
     refine: bool,
-    at_cl: Option<f64>,
+    at_cl: Option<Alphas>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -3797,8 +3844,9 @@ fn stall_polar<'py>(
         .collect::<PyResult<Vec<_>>>()?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     let cg = cg.map(Places::list).transpose()?.unwrap_or_default();
-    let numbers = [("mach", mach), ("beta", beta), ("at_cl", at_cl)];
+    let numbers = [("mach", mach), ("beta", beta)];
     all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
+    let at_cl = lifts(at_cl)?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
     let varied = several.next();
@@ -3811,7 +3859,7 @@ fn stall_polar<'py>(
         (damping, "damping"),
         (autorotation != Rolls::None, "autorotation"),
         (induced_drag, "induced_drag"),
-        (at_cl.is_some(), "at_cl"),
+        (!at_cl.0.is_empty(), "at_cl"),
     ];
     let one_only = one_only
         .into_iter()
@@ -3980,7 +4028,7 @@ fn stall_polar<'py>(
         stops,
         also_held: true,
         refine,
-        at_cl,
+        at_cl: &at_cl.0,
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
@@ -4029,7 +4077,7 @@ fn stall_polar<'py>(
     if refine {
         refined_items(py, &d, &table, f64::to_degrees)?;
     }
-    at_cl_item(py, &d, &table, f64::to_degrees)?;
+    at_cl_item(py, &d, &table, at_cl.1, f64::to_degrees)?;
     Ok(d)
 }
 
@@ -5152,6 +5200,45 @@ struct SolvedRun {
     run: RunConstraints,
     solved: Trimmed,
     side: Option<SideRun>,
+    /// What it was trimmed and set to besides the run file's own.
+    targets: TrimTargets,
+}
+
+impl SolvedRun {
+    /// `volar derivs --wake-cores`' object (T3754) of run case `case` of `m`:
+    /// the case solved again, as this one was, without vortex cores.
+    fn wake_cores(
+        &self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        m: &Loaded,
+        case: usize,
+    ) -> PyResult<serde_json::Value> {
+        use volar_cli::wake_cores::{Neutral, json, without_cores};
+        let cores = m.mesh.wake_cores(m.case.avl.header.core_used());
+        if cores.is_empty() {
+            return Ok(json(&cores, None));
+        }
+        let mut files = m.case.clone();
+        files.avl = without_cores(&files.avl);
+        let bare = Model {
+            inner: Arc::new(Loaded {
+                case: files,
+                mesh: m.mesh.clone(),
+                deldes: m.deldes.clone(),
+                forces: m.forces,
+            }),
+        };
+        let polars = self.side.as_ref().map(|s| &s.polars);
+        let r = solved_case(py, path, &bare, case, None, &self.targets, polars)?;
+        let header = &bare.inner.case.avl.header;
+        let (kind, t) = (volar_cli::derivs_json::Derivs::Stability, &r.solved);
+        let totals = &t.solution.totals;
+        let d = volar_cli::derivs_json::stability_parts(header, kind, &t.point, totals);
+        let cref = volar_aero::references(header).cref;
+        let neutral = Neutral::of(&d.summary, t.point.xyz_ref[0], cref);
+        Ok(json(&cores, Some(neutral)))
+    }
 }
 
 /// The section polars a run case was solved with (T2641), its strips'
@@ -5587,6 +5674,7 @@ fn solved_case(
             run,
             solved,
             side,
+            targets: targets.clone(),
         });
     }
     let solved = match direct {
@@ -5610,6 +5698,7 @@ fn solved_case(
         run,
         solved,
         side: None,
+        targets: targets.clone(),
     })
 }
 
@@ -7091,6 +7180,11 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `designs`, and `neutral_point_without`, the neutral point that is left
 /// without its lift and moment slopes, as `volar derivs --by-surface` does
 /// (not with `axes="body"`).
+/// `wake_cores=True` adds `wake_cores`, a dict: `pairs`, a list of the surfaces
+/// that the vortex cores of another one's wake reach (`upstream`,
+/// `downstream`, `height`, `radius`), and the `neutral_point` and
+/// `static_margin` of the case solved without cores, None where there are no
+/// such surfaces, as `volar derivs --wake-cores` does (not with `axes="body"`).
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -7111,7 +7205,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7119,6 +7213,7 @@ fn derivatives<'py>(
     case: Option<Cases>,
     axes: &str,
     by_surface: bool,
+    wake_cores: bool,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -7141,9 +7236,11 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    if by_surface && kind == volar_cli::derivs_json::Derivs::Body {
-        let text = "by_surface can't go with axes=\"body\"";
-        return Err(PyValueError::new_err(text));
+    for (name, given) in [("by_surface", by_surface), ("wake_cores", wake_cores)] {
+        if given && kind == volar_cli::derivs_json::Derivs::Body {
+            let text = format!("{name} can't go with axes=\"body\"");
+            return Err(PyValueError::new_err(text));
+        }
     }
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
@@ -7160,6 +7257,9 @@ fn derivatives<'py>(
             use volar_cli::by_surface::{json, parts};
             let parts = parts(file, &m.mesh, kind, &t.point, &t.solution);
             value["by_surface"] = json(file, &parts);
+        }
+        if wake_cores {
+            value["wake_cores"] = r.wake_cores(py, &path, m, case)?;
         }
         r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)

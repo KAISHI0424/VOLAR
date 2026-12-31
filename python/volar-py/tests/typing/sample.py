@@ -45,7 +45,9 @@ def main(folder: pathlib.Path) -> None:
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)
     lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
     lifted_too = prepared.stall([0.0, 0.1], polars="stall.polars", at_cl=0.8)["at_CL"]
-    print(lifted["alpha"] is not None and lifted["Cm"] + lifted_too["CDvis"], lifted_too["message"])
+    lifted_all = prepared.stall([0.0, 0.1], polars="stall.polars", at_cl=[0.6, 0.8])["at_CL"]
+    if not isinstance(lifted, list) and not isinstance(lifted_too, list) and isinstance(lifted_all, list):
+        print(lifted["alpha"] is not None and lifted["Cm"] + lifted_too["CDvis"], lifted_all[1]["message"])
     fine = volar.stall_polar("test.avl", [0.0, 10.0, 20.0], polars="stall.polars", refine=True)["refined"]
     print(fine["CL"] if fine is not None else None, prepared.stall([0.1, 0.3], polars="stall.polars", refine=True)["refined"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))
@@ -157,6 +159,8 @@ def main(folder: pathlib.Path) -> None:
     split = volar.derivatives(folder / "plane.avl", axes="mixed", by_surface=True)
     print({p["name"]: p["derivatives"]["Cma"] for p in split["by_surface"] if p["kind"] == "surface"})
     neutral: Optional[float] = derivs["neutral_point"]
+    coreless = volar.derivatives(folder / "vanilla.avl", wake_cores=True)["wake_cores"]
+    print([pair["downstream"] for pair in coreless["pairs"]], coreless["neutral_point"])
     margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])

@@ -330,15 +330,19 @@ impl Elements {
 /// the file's mesh's error.
 #[must_use]
 pub fn convergence_json(c: &volar_aero::convergence::Convergence) -> Value {
-    let of = |e: volar_aero::convergence::Estimate| {
-        serde_json::json!({
-            "mesh": number(e.coarse),
-            "twice": number(e.fine),
-            "extrapolated": number(e.extrapolated),
-            "error": number(e.coarse_error()),
-        })
-    };
-    serde_json::json!({"CL": of(c.cl), "CDind": of(c.cdi)})
+    json!({"CL": estimate_json(c.cl), "CDind": estimate_json(c.cdi)})
+}
+
+/// A Richardson estimate: its `mesh`, `twice` and `extrapolated` values, and
+/// the file's mesh's `error`.
+#[must_use]
+pub fn estimate_json(e: volar_aero::convergence::Estimate) -> Value {
+    json!({
+        "mesh": number(e.coarse),
+        "twice": number(e.fine),
+        "extrapolated": number(e.extrapolated),
+        "error": number(e.coarse_error()),
+    })
 }
 
 /// Calls `f` with each strip's object of `case`, an object of

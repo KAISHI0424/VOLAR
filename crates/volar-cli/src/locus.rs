@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, X_CG, session_systems_model};
+use volar_cli::dynamics::{
+    LagModel, NO_APPARENT_MASS, Outcome, X_CG, moved_by_cores, session_systems_model,
+};
 use volar_cli::locus_rows::{
     GainSweep, Swept, add_levels_json, cg_crossings, cg_level_changes, cg_locus_rows,
     crossings_json, eig_file, level_changes_json, level_changes_text, levels_text, locus_rows,
@@ -152,7 +154,7 @@ pub fn run(
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does; the rows are
     // SYSMAT's at that state with each row's speed or mass.
-    let mut row_polars = None;
+    let mut used = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -176,7 +178,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
-                row_polars = (trim_each || swept.is_none()).then_some(p);
+                used = Some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -187,6 +189,11 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
+    // T3755: how far a wake's vortex cores move the neutral point, said below.
+    let span = used.as_ref().map(|p| (&p.span, p.scales));
+    let told = !quiet || json;
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
+    let moved = moved.flatten();
     let (cs, critical) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
@@ -226,6 +233,13 @@ pub fn run(
             loaded.run_name
         );
     }
+    if let (Some(m), false) = (&moved, quiet) {
+        volar_cli::tell_line!(
+            "volar locus: run case {case} of {}: {}",
+            loaded.run_name,
+            m.note()
+        );
+    }
     if let Some(Swept::Gain(s)) = swept
         && !s.is_loop(&cs.system)
     {
@@ -237,7 +251,8 @@ pub fn run(
         ));
     }
     let label = swept.map_or(X_CG, Swept::label);
-    let span = row_polars.as_ref().map(|p| (&p.span, p.scales));
+    let row_polars = used.as_ref().filter(|_| trim_each || swept.is_none());
+    let span = row_polars.map(|p| (&p.span, p.scales));
     let rows = match (swept, span) {
         (None, span) => {
             let system = (approximate, rate_terms, lag);
@@ -315,6 +330,9 @@ pub fn run(
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
+        if let Some(m) = &moved {
+            v["moved_by_cores"] = m.json();
+        }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);
             if let Some(c) = &cs.clamped {
@@ -380,8 +398,8 @@ pub fn run(
 /// precision: `parameter` (velocity, mass, gain or X_cg), `columns` (the parameter,
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
-/// `-`, a mode with no eigenvalue in that row: a complex pair split or
-/// the value was dropped), and `names`, for each column pair the mode's name
+/// `-`, a mode with no eigenvalue in that row: one next to zero, which
+/// AVL's MODE leaves out), and `names`, for each column pair the mode's name
 /// at each value as `volar modes` has it (T3289; null with no eigenvalue).
 #[must_use]
 pub fn locus_json(parameter: &str, rows: &[volar_dyn::locus::LocusRow]) -> serde_json::Value {

@@ -164,13 +164,15 @@ impl AtLift {
             1 => "1 strip stalled".to_string(),
             n => format!("{n} strips stalled"),
         };
+        // A moment held at zero is zero to rounding, on either side.
+        let cm = format!("{:.5}", at.cm);
+        let cm = if cm == "-0.00000" { &cm[1..] } else { &cm };
         format!(
-            "CL {cl:.4} at alpha {:.4} deg{}: CDvis {:.5}{}, Cm {:.5}, {stalled}",
+            "CL {cl:.4} at alpha {:.4} deg{}: CDvis {:.5}{}, Cm {cm}, {stalled}",
             at.alpha.to_degrees(),
             held.unwrap_or_default(),
             at.cdvis,
             induced.unwrap_or_default(),
-            at.cm
         )
     }
 
@@ -222,6 +224,34 @@ mod tests {
         let lift = |alpha: f64| Some((curve(alpha.to_degrees()), ()));
         let (alpha, ()) = search(between(&states(degs), cl)?, cl, lift)?;
         Ok(alpha.to_degrees())
+    }
+
+    #[test]
+    fn a_moment_held_at_zero_has_no_sign() {
+        for (cm, want) in [
+            (-4e-12, "0.00000"),
+            (0.0, "0.00000"),
+            (-0.0, "0.00000"),
+            (-6e-6, "-0.00001"),
+            (-0.25, "-0.25000"),
+        ] {
+            let at = CarriedAt {
+                alpha: 0.0,
+                trim: Some(-1.5),
+                cdvis: 0.01,
+                cdind: None,
+                cm,
+                stalled: 0,
+            };
+            let line = AtLift {
+                cl: 0.5,
+                found: Ok(at),
+            }
+            .line(Some("elevator"));
+            let words =
+                "CL 0.5000 at alpha 0.0000 deg, held by elevator -1.5000 deg: CDvis 0.01000";
+            assert_eq!(line, format!("{words}, Cm {want}, no strip stalled"));
+        }
     }
 
     #[test]

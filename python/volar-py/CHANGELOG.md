@@ -40,7 +40,8 @@ New options:
   angle the glide is best, `best_glide`, and with `refine=True` where it is
   between the angles given (`refined` in it).
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
-  carries this lift, with the drag and the moment there (`at_CL`).
+  carries this lift, with the drag and the moment there (`at_CL`); a list of
+  lifts gives a list.
 - `volar.solve(decamber=True)` has the same `CDind` in `decambered`, and the
   pitching moment `Cm` of `Prepared.stall`.
 - `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of
@@ -77,7 +78,9 @@ New options:
   runs' tables side by side. `elements="pressure"` gives the pressures of
   `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
-  surface and body adds, and every answer has the `static_margin`.
+  surface and body adds, `wake_cores=True` gives the neutral point without the
+  vortex cores of a wake that reach a tail, and every answer has the
+  `static_margin`.
 - `volar.stall_polar` and `Prepared.stall`: `autorotation=True` gives the
   steady roll rate that a dropped wing settles at past stall, with the yawing
   moment there (`Cn_right`, `Cn_left`), and the second the angle from which on there is one (`autorotation_from`);

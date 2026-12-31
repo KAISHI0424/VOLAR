@@ -232,6 +232,11 @@ by `m["states"]` and `m["controls"]` (deflections in degrees). `case=[1, 3]` ret
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
+Where the vortex cores of a wing's wake reach the tail they can move the neutral point,
+and the short period with it. `volar modes` says so on stderr; `volar.modes` doesn't,
+because it would have to solve the case twice.
+`volar.derivatives("vanilla.avl", 1, wake_cores=True)` has the numbers: a neutral point
+at 0.678 as AVL has it, and at 0.755 without the cores.
 `volar.response("plane.avl", control="elevator", step=1)` returns the time
 history after a control step, as `volar response` writes it: a dict of numpy
 arrays, `t` in seconds and the changes of `u`, `w`, `q`, `theta`, `v`, `p`,
@@ -279,7 +284,9 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
 from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
-`volar derivs --by-surface` does. `axes="body"` gives AVL's body axis listing (SB) and
+`volar derivs --by-surface` does. `wake_cores=True` adds the neutral point without
+the vortex cores of a wing's wake where they reach the tail: how far a finer mesh can
+still move it. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
@@ -386,7 +393,8 @@ strips past their own polar's end. `refine=True` finds the largest lift between
 the angles, as `--refine` does (`refined`), so that it no longer depends on their
 step, and with stops the largest one between them (`refined` in `stops`);
 `refined_least` is the least lift of a wing that stalls upside down, or None.
-`at_cl=0.8` finds the angle that carries this lift (`at_CL`), as `--at-cl` does.
+`at_cl=0.8` finds the angle that carries this lift (`at_CL`), as `--at-cl` does,
+and `at_cl=[0.4, 0.6, 0.8]` a list with that of each.
 With several deflections of one control, `controls={"flap": [0, 10, 20]}`, each
 row is a deflection: the largest lift `CLmax` and its angle `alpha_CLmax`, the
 angle `alpha_stall` where stall starts and the `strip` it starts on, as `volar

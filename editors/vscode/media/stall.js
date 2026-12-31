@@ -196,7 +196,9 @@ export function rollAxis(curve, name) {
  * --refine` `fine` is the largest lift between the angles, `{alpha, CL, trim}`
  * (`trim` the deflection there of the control that holds the moment, or null),
  * and stands in `peak`, or in `first` where it is that peak's; `given` is the
- * largest at the angles themselves. T3735: `fineGlide` is the best glide between
+ * largest at the angles themselves. T3751: `carried` is the state that carries
+ * the lift asked for (`--at-cl`), `{CL, alpha, CDvis, CDind, Cm}`, or null, as
+ * where no angle has it. T3735: `fineGlide` is the best glide between
  * the angles, `{alpha, glide}`, or null. T3058: `flaps` are the curves of `turned`,
  * {@link flapCurves}. Null when there are no states.
  */
@@ -286,9 +288,16 @@ export function stallCurve(result, trimmed = null, turned = null) {
     fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides },
     rollsDown: number(result.autorotation_down_from),
     held,
+    carried: carriedAt(result.at_CL),
     flaps: turned === null ? [] : flapCurves(turned),
   };
 }
+
+/** T3751: the state of the answer's `at_CL`, or null where no angle carries the lift. */
+const carriedAt = (at) =>
+  number(at?.CL) === null || number(at.alpha) === null
+    ? null
+    : { CL: at.CL, alpha: at.alpha, CDvis: number(at.CDvis), CDind: number(at.CDind), Cm: number(at.Cm) };
 
 /** The plot's axes, round limits around every angle and lift: `x` (alpha) and `y` (CL, with 0), `{min, max, step}` each. */
 export function stallAxes({ points, held, flaps = [], fine = null, fineLeast = null }) {
@@ -337,6 +346,13 @@ export const turnedDownText = (alpha) => `rolls the other way from ${short(alpha
 /** The angle of each control in `side`, one of the answer's two `roll_reversals`, by the name of its rolling moment. */
 const turnedIn = (side) =>
   Object.fromEntries(Object.entries(side?.Cl_d ?? {}).map(([name, r]) => [`Cl_d(${name})`, number(r?.alpha)]));
+/** T3751: the angle that carries the lift asked for; then its drags and its moment, unless that is held at zero. */
+export const carriedText = (at, holds = false) => {
+  const more = [["CDvis", at.CDvis], ["CDind", at.CDind], ...(holds ? [] : [["Cm", at.Cm]])]
+    .filter(([, v]) => v !== null)
+    .map(([name, v]) => `${name} ${short(v, 3)}`);
+  return `${SHORT.peak(at)}${more.length === 0 ? "" : `: ${more.join(", ")}`}`;
+};
 /** T3733: the best glide, and its angle. */
 export const glideText = (best) => `best glide ${short(best.glide, 4)} at ${short(best.alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
@@ -465,7 +481,9 @@ export function labelSpot(want, width, box, lines, others) {
  * T3481: the stops of its control are lines in the plot of its deflections, and
  * where they leave less lift, the largest between them has a ring too. T3489:
  * the largest lift between the angles has a dot in its ring, for it is no state
- * of the lines. T3058: the curves of a control's deflections (`curve.flaps`) are
+ * of the lines. T3751: the state that carries the lift asked for
+ * (`curve.carried`, and that of the curve in trim) has a full dot, with thin
+ * lines to it from the lift and to its angle. T3058: the curves of a control's deflections (`curve.flaps`) are
  * lines with their deflection at the end, their states in `points` with `flap`,
  * the curve's index.
  */
@@ -718,7 +736,22 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       [at, box.top],
       [at, box.bottom],
     ]);
+  // T3751: the lift asked for, on the curve and on the one in trim, and the lines from the axes to them.
+  const reached = [curve.carried ?? null, held?.carried ?? null].map(summit);
+  const dots = reached.filter((at) => at !== null);
+  const guides = dots.flatMap(({ x, y }) => [
+    [
+      [box.left, y],
+      [x, y],
+    ],
+    [
+      [x, y],
+      [x, box.bottom],
+    ],
+  ]);
+  curves.push(...guides);
   const taken = [
+    ...dots.map((at) => ({ left: at.x - 5, right: at.x + 5, top: at.y - 5, bottom: at.y + 5 })),
     ...rings.map((at) => ({ left: at.x - 7, right: at.x + 7, top: at.y - 7, bottom: at.y + 7 })),
     ...ends.map(({ x, width }, k) => labelBox({ x: x + width / 2, y: rows[k] }, width)),
   ];
@@ -824,6 +857,17 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const texts = [leastText(curve.least), SHORT.peak(curve.least)];
     labels.push(label("least-text", texts, "middle", () => ({ x: lowest.x, y: lowest.y - 16 })));
   }
+  // T3751: right of the lines down to their angles, the one below the other.
+  const beyondDots = Math.max(...dots.map((at) => at.x)) + 8;
+  [
+    [reached[0], () => [carriedText(curve.carried), SHORT.peak(curve.carried)]],
+    [reached[1], () => [`held: ${carriedText(held.carried, true)}`, SHORT.held(held.carried)]],
+  ]
+    .filter(([at]) => at !== null)
+    .forEach(([at, texts], k) => {
+      const wanted = (wide) => ({ x: beyondDots + wide / 2, y: at.y + 24 + 16 * k });
+      labels.push(label("carried-text", texts(), "start", wanted));
+    });
   for (const [at, cls, texts] of [
     [top, "peak-text", () => [peakText(peak), SHORT.peak(peak)]],
     [most, "held-text", () => [heldText(held.peak), SHORT.held(held.peak)]],
@@ -843,6 +887,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       .filter((at) => at !== null)
       .map((at) => `<path class="onset" d="M ${px(at)} ${box.top} V ${px(box.bottom)}"/>`),
     ...goesOn(box),
+    ...guides.map(([from, to]) => `<path class="carried" d="M ${from.map(px).join(" ")} L ${to.map(px).join(" ")}"/>`),
     clip("limits", box),
     `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/>${held === null ? "" : drawn("held", lift("CL"), up, held.points, madeUp)}${flaps.map((one) => drawn("flap", lift("CL"), up, one.points, madeUp)).join("")}${drawn("stall", lift("CL"), up, curve.points, madeUp)}</g>`,
     ...circles(bent.flat()),
@@ -851,6 +896,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...ends.map(({ x, words }, k) => text("flap-text", x, rows[k], words)),
     ...rings.map((at) => `<circle class="peak" cx="${px(at.x)}" cy="${px(at.y)}" r="6"/>`),
     ...fines.map((at) => `<circle class="fine" cx="${px(at.x)}" cy="${px(at.y)}" r="2"/>`),
+    ...dots.map((at) => `<circle class="carried" cx="${px(at.x)}" cy="${px(at.y)}" r="4"/>`),
     ...labels,
     ...below.markup,
   ];
@@ -932,10 +978,12 @@ export const stallStyles = (colour) => [
   `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
   `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
   `.fine { fill: ${colour("text")}; }`,
+  `path.carried { fill: none; stroke: ${colour("text")}; stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 1 3; }`,
+  `circle.carried { fill: ${colour("text")}; }`,
   `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.rolls-from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
   `.stop { fill: none; stroke: ${colour("orange")}; stroke-width: 1.5; stroke-dasharray: 8 3 2 3; }`,
-  ".peak-text, .held-text, .first-text, .stops-text, .least-text, .glide-text, .flap-text, .onset-text, .rolls-text { font-size: 12px; }",
+  ".peak-text, .carried-text, .held-text, .first-text, .stops-text, .least-text, .glide-text, .flap-text, .onset-text, .rolls-text { font-size: 12px; }",
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,

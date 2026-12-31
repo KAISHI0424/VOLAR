@@ -18,7 +18,8 @@ use std::process::ExitCode;
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
 use volar_cli::dynamics::{
-    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, session_systems_model,
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, moved_by_cores,
+    session_systems_model,
 };
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
@@ -299,6 +300,7 @@ pub fn run(
     }
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `volar trim --polars` trims it.
+    let mut used = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -323,6 +325,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
+                used = Some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -347,6 +350,15 @@ pub fn run(
         {
             volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
         }
+    }
+    // T3755: how far a wake's vortex cores move the neutral point.
+    let span = used.as_ref().map(|p| (&p.span, p.scales));
+    let told = !quiet || json;
+    let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
+    let moved = moved.flatten();
+    if let (Some(m), false) = (&moved, quiet) {
+        let (k, note) = (m.case, m.note());
+        volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
     }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
@@ -692,6 +704,10 @@ pub fn run(
         }
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
+        }
+        // T3758: where wake cores move the neutral point.
+        if let Some(m) = &moved {
+            v["moved_by_cores"] = m.json();
         }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some(l) = levels {

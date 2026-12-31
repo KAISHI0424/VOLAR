@@ -387,6 +387,50 @@ suite("Stall curve panel", () => {
     panel.type("refine", "");
     assert.deepStrictEqual((await coarse).states, both.states);
 
+    // T3751: the angle that carries a lift, on both curves, in both themes, and why none does.
+    assert.deepStrictEqual([both.atCl, both.marks, both.carried], ["", 0, []]);
+    const mark = drawn("the lift asked for", (d) => d.atCl === "1" && d.marks === 1);
+    panel.type("atCl", " 1 ");
+    const lifted = await mark;
+    assert.deepStrictEqual(lifted.states, both.states);
+    const where = /^CL 1\.0000 at alpha ([\d.]+) deg: CDvis [\d.]+, Cm -?[\d.]+, no strip stalled$/m.exec(lifted.note);
+    assert.ok(where !== null, lifted.note);
+    const angleWords = `CL 1 at ${Number(Number(where[1]).toPrecision(4))} deg`;
+    assert.ok(lifted.carried.length === 1 && lifted.carried[0].startsWith(angleWords), lifted.carried.join());
+    const twice = drawn("on the curve in trim too", (d) => d.trimmed.length > 0 && d.marks === 2);
+    panel.type("held", "elevator");
+    const inTrim = await twice;
+    assert.match(inTrim.carried.join("; "), /^CL 1 at .*; held: CL 1 at /);
+    assert.match(inTrim.note, /^elevator holding Cm at 0: CL 1\.0000 at alpha .*held by elevator/m);
+    const light = drawn("the light theme", (d) => d.marks === 2);
+    await vscode.workspace.getConfiguration("workbench").update("colorTheme", "Default Light Modern", global);
+    panel.type("x", "0 12 4");
+    assert.deepStrictEqual((await light).carried, inTrim.carried);
+    await vscode.workspace.getConfiguration("workbench").update("colorTheme", undefined, global);
+    // A page restored after a reload keeps it.
+    panel["shown"] = undefined;
+    panel["atCl"] = "";
+    const toldLift = drawn("the page's word of the lift", (d) => d.limits.x === "auto" && d.atCl === "1");
+    panel.type("x", "auto");
+    await toldLift;
+    const marked = drawn("both marks again", (d) => d.marks === 2);
+    await panel.resolve();
+    assert.strictEqual((await marked).atCl, "1");
+    const onlyOne = drawn("one curve", (d) => d.trimmed.length === 0 && d.marks === 1);
+    panel.type("held", "");
+    await onlyOne;
+    const heavy = drawn("a lift that no angle has", (d) => d.atCl === "9" && d.states.length > 0);
+    panel.type("atCl", "9");
+    const never = await heavy;
+    assert.deepStrictEqual([never.marks, never.carried, never.states], [0, [], both.states]);
+    assert.match(never.note, /^CL 9\.0000: no angle given carries it, the largest CL is /m);
+    const typo = drawn("a lift that is no number", (d) => d.atCl === "much");
+    panel.type("atCl", "much");
+    assert.strictEqual((await typo).note, 'The lift coefficient must be a number, not "much".');
+    const unasked = drawn("no lift asked for", (d) => d.atCl === "" && d.states.length > 0);
+    panel.type("atCl", "");
+    assert.strictEqual((await unasked).marks, 0);
+
     // What the program refuses is said, with the angles left to correct.
     const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
     panel.type("angles", "0:x:5");

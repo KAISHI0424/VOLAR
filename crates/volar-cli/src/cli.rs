@@ -631,6 +631,13 @@ pub enum Command {
         /// by_surface list)
         #[arg(long = "by-surface", conflicts_with = "body")]
         by_surface: bool,
+        /// Where the vortex cores of a surface's wake reach another surface
+        /// (the note of volar check), also solve each case without cores, as
+        /// with a `CORE` line of 0 0, and print its neutral point and static
+        /// margin beside the listing's: how far a finer mesh can still move
+        /// them (VOLAR's own; with --json, each case's wake_cores object)
+        #[arg(long = "wake-cores", conflicts_with = "body")]
+        wake_cores: bool,
         /// Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY,
         /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
         /// from the lagged wake; not in AVL) after the ST listing, as
@@ -1064,6 +1071,14 @@ pub enum Command {
         /// `convergence`; with --polars, that mesh's strips take the polars too
         #[arg(long, conflicts_with_all = ["trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
+        /// Also print how far each case's trimmed alpha, beta, rates and
+        /// deflections are from those on an endlessly fine mesh, estimated
+        /// (Richardson) by trimming the case to the same targets on the mesh
+        /// with twice the vortices along the chord and the span (VOLAR's own);
+        /// with --json, each case's `trim_convergence`; with --polars, that
+        /// mesh is trimmed with the polars too
+        #[arg(long)]
+        trim_convergence: bool,
         /// Also trim each case again with its controls (and design
         /// variables) turned by their whole angles, where AVL takes each
         /// deflection as a straight-line change (VOLAR's own; see
@@ -1936,8 +1951,9 @@ pub enum Command {
     /// gain, each mode followed from row to row, one column pair (real,
     /// imaginary) per mode
     ///
-    /// A row prints - for a mode with no eigenvalue in it (a complex pair
-    /// split, or the value was dropped); --json writes null there
+    /// A row prints - for a mode with no eigenvalue in it (next to zero, where
+    /// AVL's MODE leaves it out); --json writes null there. Where a complex
+    /// pair splits, its two columns go on with the two real modes
     #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
     #[command(group(clap::ArgGroup::new("swept").args(["speed", "mass", "cg", "feedback"]).required(true)))]
     Locus {
@@ -2346,9 +2362,11 @@ pub enum Command {
         /// polars carry this lift coefficient, between the angles of --alpha:
         /// the one nearest to 0, so before the stall. It comes on stderr and in
         /// --json with the drag, the moment, how many strips stall and the
-        /// deflection of --cm-zero's control there
-        #[arg(long = "at-cl", value_name = "CL", value_parser = finite, allow_negative_numbers = true)]
-        at_cl: Option<f64>,
+        /// deflection of --cm-zero's control there. Several, as --alpha takes
+        /// them, such as 0.4,0.6,0.8 for several speeds: a line for each, and
+        /// a list in --json
+        #[arg(long = "at-cl", value_name = "LIST", value_parser = angles_arg, allow_hyphen_values = true)]
+        at_cl: Option<AngleList>,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE", value_parser = file_to_write())]
