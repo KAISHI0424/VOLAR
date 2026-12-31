@@ -2,7 +2,7 @@
 
 This page is for someone who has never used VOLAR. It goes from installing the
 package to a first solve, a drag polar, a trimmed airplane, its stability, a
-sweep of a design and a first airplane of your own. Each block of code goes on
+sweep of a design, a first airplane of your own and its slowest flight. Each block of code goes on
 from the one before it, so paste them in order into one Python session or
 notebook. The box under a block shows what it prints; a test runs the whole
 page and compares them.
@@ -411,6 +411,74 @@ file: AVL, and VOLAR with it, then takes 0, not the place in the `.avl` file.
 
 [AVL's limits](avl-limits.md) lists what AVL does with a file that is too long
 or not quite right.
+
+## 8. How slowly can it fly?
+
+At a steady speed the lift is the weight, so the slowest flight is the one at the
+largest lift coefficient. Two things can end it: the wing stalls, or the elevator
+reaches its stop and can't raise the nose further. Which one comes first depends on
+the center of gravity.
+
+For the stall VOLAR needs the lift and drag of the wing's section, from a wind
+tunnel or a program such as XFOIL. These made-up numbers stand for a section that
+stalls near 12 degrees. `glider.polars` says which surface they belong to: section 1
+and section 2 of the wing. The tail has none and stays without a stall. The
+two lines added to the run file give the Reynolds number:
+
+```python
+angles = [-12, -8, -4, 0, 4, 8, 10, 12, 14, 16, 20]
+lift = [-0.85, -0.62, -0.20, 0.24, 0.68, 1.04, 1.17, 1.25, 1.24, 1.16, 1.00]
+drag = [0.045, 0.020, 0.012, 0.011, 0.012, 0.017, 0.022, 0.032, 0.050, 0.080, 0.160]
+with open("section.csv", "w") as f:
+    print("re,mach,alpha,cl,cd,cm", file=f)
+    for reynolds in [100000, 200000]:
+        for alpha, cl, cd in zip(angles, lift, drag):
+            print(f"{reynolds},0,{alpha},{cl},{cd},-0.05", file=f)
+with open("glider.polars", "w") as f:
+    f.write("Wing, 1, section.csv\nWing, 2, section.csv\n")
+with open("glider.run", "a") as f:
+    f.write(" velocity = 8.0 m/s\n density = 1.225 kg/m^3\n")
+
+loadings = [0.02, 0.05, 0.08, 0.11]
+setup = volar.load("glider.avl").prepare()
+curves = setup.stall(
+    np.radians(range(17)),
+    polars="glider.polars",
+    cm_zero=("elevator", -10, 15),
+    xyz_ref=[[x, 0, 0] for x in loadings],
+)
+for x, curve in zip(loadings, curves):
+    stall, held = curve["CLmax"], curve["stops"]["CLmax"]
+    speed = np.sqrt(2 * 0.5 * 9.81 / (1.225 * 0.32 * held["CL"]))
+    margin = volar.derivatives("glider.avl", cg=x)["static_margin"]
+    print(f"{x:.2f} m  margin {100 * margin:4.1f} %  stall at CL {stall['CL']:.2f}"
+          f"  held {held['CL']:.2f} at {np.degrees(held['alpha']):2.0f} deg  {speed:.1f} m/s")
+```
+
+```text
+0.02 m  margin 46.0 %  stall at CL 1.09  held 0.67 at  5 deg  6.1 m/s
+0.05 m  margin 31.0 %  stall at CL 1.13  held 0.91 at  8 deg  5.3 m/s
+0.08 m  margin 16.0 %  stall at CL 1.18  held 1.17 at 13 deg  4.6 m/s
+0.11 m  margin  1.0 %  stall at CL 1.23  held 1.23 at 14 deg  4.5 m/s
+```
+
+`prepare` gets the airplane ready once, and `setup.stall` then follows it over the
+angles of attack, here 0 to 16 degrees and in radians, as a prepared setup takes all its
+angles. `cm_zero` turns the elevator so that the glider balances at every angle, and
+gives its stops, 10 degrees up and 15 down. `CLmax` is the largest lift without
+the stops, and the one under `stops` the largest that the elevator can hold. The
+speed is that of a glider of 0.5 kg with 0.32 m² of wing.
+
+With the weight at 0.11 m the stall ends it, with the elevator only 4 degrees up.
+At 0.08 m the stall and the stop come nearly together. Further forward the elevator is at
+its stop long before the wing stalls: at 0.02 m the glider can't fly slower than
+6.1 m/s, although its wing would carry it at 4.8. That is the forward limit of the
+center of gravity, as the static margin is the one aft: with this elevator nothing
+is won ahead of 0.08 m, where the margin is 16 %.
+
+On the command line `volar stall` prints the same with `--cg 0.02:0.11:4` and
+`--cm-zero elevator=-10:15`
+([a recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)).
 
 ## What next
 

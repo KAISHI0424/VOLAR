@@ -2826,6 +2826,17 @@ fn extended_polars(
     })
 }
 
+/// T3795: the controls that the sweep file at `path` turns though its side
+/// file has no flap table for them, as `volar sweep --dry-run --json` has them;
+/// `None` too for more points than anyone waits for while typing.
+fn no_flap_table(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+) -> Option<volar_aero::sweep::BareFlaps> {
+    s.point_count().filter(|&n| n <= 100_000)?;
+    volar_aero::sweep::bare_flaps_of(s, path?)
+}
+
 /// T3329: [`volar_geom::input::sweep_left_out`] of the sweep file at `path`
 /// and the run file it reads.
 fn left_out(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
@@ -4757,7 +4768,9 @@ pub fn sweep_form(text: &str) -> Value {
 /// that `fast` is for the sensitivities alone, else `null`; `extended_polars`
 /// (T3682) is `{above, below, left, message}`: past which angles the section
 /// polars are made up with `extend_polars`, else `null` (then `files` has the
-/// key `extend_polars` when no polar can be carried on).
+/// key `extend_polars` when no polar can be carried on); `no_flap_table`
+/// (T3795) is `{controls, message}` when the sweep turns a control on strips
+/// with a polar and the side file has no flap table for it, else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4817,6 +4830,8 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
                     json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})
                 }),
+                "no_flap_table": no_flap_table(&s, path)
+                    .map(|f| json!({"controls": f.controls, "message": f.note()})),
             })
         }
         Err(e) => json!({

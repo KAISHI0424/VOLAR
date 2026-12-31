@@ -2446,6 +2446,18 @@ test("T2994: the section polars' file with its options, written together", async
   for (const nothing of [{}, { extended_polars: null }, { extended_polars: {} }]) {
     assert.deepStrictEqual(under(nothing), [undefined, undefined]);
   }
+  // T3795: the controls without a flap table, under the file's own field and nowhere else.
+  const told = (more: object) =>
+    f
+      .fieldsOf({ ...at(both, ["stall_margin"]), ...more })
+      .fields.filter((x) => x.info === "no flap table for flap" || x.note === "can't read it")
+      .map((x) => [x.id, x.info, x.note]);
+  const bare = { no_flap_table: { controls: ["flap"], message: "no flap table for flap" } };
+  assert.deepStrictEqual(told(bare), [["sweep.polars", "no flap table for flap", undefined]]);
+  assert.deepStrictEqual(told({ files: { polars: "can't read it" } }), [["sweep.polars", undefined, "can't read it"]]);
+  for (const nothing of [{}, { no_flap_table: null }, { no_flap_table: {} }]) {
+    assert.deepStrictEqual(told(nothing), []);
+  }
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.extend_polars", "true"), set("w.polars", true, 0.95, true));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.extend_polars", "false"), set("w.polars", null, null));
   assert.deepStrictEqual(f.changeOf(at(on), "sweep.wave_drag", "0.87"), set("w.polars", null, 0.87, true));

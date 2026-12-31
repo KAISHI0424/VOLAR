@@ -87,13 +87,13 @@ fn is_pair(v: &[Eigenvalue]) -> bool {
 
 #[test]
 fn rows_hold_the_lagged_loops_eigenvalues() {
-    let (mut rows_seen, mut pairs) = (0, 0);
+    let (mut rows_seen, mut pairs, mut moved) = (0, 0, 0);
     for (name, system, inp) in samples() {
         for (at, unit) in dampers(&system) {
             for lags in LAGS {
                 let gains = [0.0, 0.2, 1.0, 5.0, -0.5].map(|g| g * unit);
                 let rows = lagged_gain_locus(&system, &inp, at, lags, &gains).unwrap();
-                for (row, k) in rows.iter().zip(gains) {
+                for (n, (row, k)) in rows.iter().zip(gains).enumerate() {
                     let what = format!("{name} {at:?} {lags:?} {k}");
                     let a = lagged_loop(&system.a, &system.b, at, k, lags);
                     let own = eigenvalues(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
@@ -101,16 +101,47 @@ fn rows_hold_the_lagged_loops_eigenvalues() {
                     assert_eq!(bits(&found(row)), bits(&own), "{what}");
                     // One each. In an oscillation of the two the servo's is
                     // the half with the negative frequency; in one with a mode
-                    // of the airplane that mode's is.
+                    // of the airplane that mode's is. But a name stays in the
+                    // column that has it in the row before (T3785).
+                    let had = |c: usize, name: ModeName| {
+                        n > 0 && rows[n - 1].names.get(c).copied().flatten() == Some(name)
+                    };
+                    let stays = |own: &Eigenvalue, name: ModeName| {
+                        let at = |e: Eigenvalue| row.eigenvalues.iter().position(|x| *x == Some(e));
+                        let (here, mate) = (
+                            at(*own).unwrap(),
+                            at(Eigenvalue {
+                                re: own.re,
+                                im: -own.im,
+                            }),
+                        );
+                        assert_eq!(row.names[here], Some(name));
+                        (had(here, name), mate.is_some_and(|c| had(c, name)))
+                    };
                     let filter = called(row, ModeName::Filter);
                     let servo = called(row, ModeName::Servo);
                     let all = [filter.clone(), servo.clone()].concat();
-                    let both = is_pair(&all) && filter[0].im > 0.0;
+                    let both = is_pair(&all);
+                    if both && filter[0].im < 0.0 {
+                        let kept = [
+                            stays(&filter[0], ModeName::Filter).0,
+                            stays(&servo[0], ModeName::Servo).0,
+                        ];
+                        assert!(kept.contains(&true), "{what}");
+                        moved += 1;
+                    }
                     assert_eq!(filter.len(), usize::from(lags.0.is_finite()), "{what}");
                     assert_eq!(servo.len(), 1, "{what}: {servo:?}");
                     let mut shared = 0;
                     for own in all.iter().filter(|e| !both && e.im != 0.0) {
-                        assert!(own.im > 0.0, "{what}: {own:?}");
+                        let its = match filter.contains(own) {
+                            true => ModeName::Filter,
+                            false => ModeName::Servo,
+                        };
+                        let (kept, left) = stays(own, its);
+                        assert!(!left, "{what}: {its:?} left its column");
+                        assert!(own.im > 0.0 || kept, "{what}: {own:?}");
+                        moved += usize::from(own.im < 0.0);
                         let other = row.eigenvalues.iter().zip(&row.names);
                         let mut other = other.filter(|(e, _)| is_pair(&[*own, e.unwrap_or(*own)]));
                         let name = other.next().unwrap().1.unwrap();
@@ -125,7 +156,8 @@ fn rows_hold_the_lagged_loops_eigenvalues() {
             }
         }
     }
-    println!("{rows_seen} rows, {pairs} oscillations");
+    println!("{rows_seen} rows, {pairs} oscillations, {moved} the other way round");
+    assert!(moved > 0);
     assert!(rows_seen > 700 && pairs > 20, "{rows_seen} {pairs}");
 }
 
@@ -517,4 +549,44 @@ fn a_servo_turns_a_bank_hold_unstable() {
         let near = on.iter().map(|e| far(*e, there)).fold(ENDLESS, f64::min);
         assert!(near <= 1e-9, "{turn:?}: {near:e}");
     }
+}
+
+/// T3785: over a fine sweep the servo's and the filter's name change their
+/// column only where that column holds none of their oscillation: where the two
+/// halves are the pair that the row before had it in, never.
+#[test]
+fn a_name_stays_in_its_column_over_a_meeting() {
+    let (mut meetings, mut lower) = (0, 0);
+    for (name, system, inp) in samples() {
+        for (at, unit) in dampers(&system) {
+            for lags in LAGS {
+                let gains: Vec<f64> = (0..=80).map(|k| f64::from(k) * 0.05 * unit).collect();
+                let rows = lagged_gain_locus(&system, &inp, at, lags, &gains).unwrap();
+                for w in rows.windows(2) {
+                    for own in [ModeName::Filter, ModeName::Servo] {
+                        let column = |r: &LocusRow| r.names.iter().position(|n| *n == Some(own));
+                        let (Some(was), Some(is)) = (column(&w[0]), column(&w[1])) else {
+                            continue;
+                        };
+                        let value = |r: &LocusRow, c: usize| r.eigenvalues[c].unwrap();
+                        let now = value(&w[1], is);
+                        if now.im == 0.0 {
+                            continue;
+                        }
+                        let what = format!("{name} {at:?} {lags:?} {} {own:?}", w[1].value);
+                        let there = w[1].eigenvalues[was];
+                        let half = there.is_some_and(|e| is_pair(&[now, e]));
+                        // The other name of a filter and a servo that meet may
+                        // stand there with as good a right.
+                        let taken = w[1].names[was].is_some_and(|n| !n.is_airplanes());
+                        assert!(!half || taken, "{what}: from {was} to {is}");
+                        meetings += usize::from(value(&w[0], was).im == 0.0);
+                        lower += usize::from(now.im < 0.0);
+                    }
+                }
+            }
+        }
+    }
+    println!("{meetings} meetings, {lower} rows with the lower half");
+    assert!(meetings > 20 && lower > 20, "{meetings} {lower}");
 }

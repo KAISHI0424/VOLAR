@@ -770,7 +770,11 @@ export function fieldsOf(answer) {
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
   // T2994: the section polars, with their options once there is a file.
   const polars = polarsOf(answer);
-  add("sweep.polars", "Section polars", "text", polars.file ?? "", 0, note("polars", polars.file ?? ""));
+  add("sweep.polars", "Section polars", "text", polars.file ?? "", 0, {
+    ...note("polars", polars.file ?? ""),
+    // T3795: the controls it turns that the file has no flap table for.
+    ...(typeof answer.no_flap_table?.message === "string" ? { info: answer.no_flap_table.message } : {}),
+  });
   if (polars.file !== null) {
     add("sweep.karman_tsien", "Mach 0 polars", "bool", polars.karman_tsien ? "true" : "", 0, {
       hint: FIELD_HINTS.karman_tsien,

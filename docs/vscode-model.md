@@ -169,7 +169,11 @@ such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"e
 past which the section polars are made up, `null` where none goes on that way, how
 many stay as they are, and the words of `volar sweep`, which the form shows under
 "Carry polars on past stall"; `null` otherwise, and `files` has the refusal as
-`extend_polars` when none of them can be carried on),
+`extend_polars` when none of them can be carried on), `"no_flap_table"` (T3795:
+`{"controls", "message"}` when the sweep has a stall column and turns a control on
+strips with a polar, but the side file has no flap table for it: its names and the
+words of `volar sweep`, which the form shows under "Section polars"; `null` otherwise,
+and for more than 100,000 points),
 and `S` is:
 
 | Key | Type | Meaning |

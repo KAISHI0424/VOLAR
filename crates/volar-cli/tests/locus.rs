@@ -587,7 +587,8 @@ fn a_dampers_servo_matches_the_library() {
         lines,
         [
             "# the washout filter's own mode: re7 im7 from 0.000000e0 to -6.000000e-1, re5 im5 from -1.200000e0 to -3.000000e0",
-            "# the servo's own mode: re1 im1 from 0.000000e0 to -6.000000e-1, re7 im7 from -1.200000e0 to -3.000000e0",
+            // T3785: in its column past its meeting with a mode of the airplane too.
+            "# the servo's own mode: re1 im1 from 0.000000e0 to -3.000000e0",
             "# the servo's own mode: re4 im4 from -1.000000e0 to 5.000000e-1",
             "# the washout filter's own mode: re4 im4 from 0.000000e0 to -1.000000e0",
             "# the servo's own mode: re5 im5 from 0.000000e0 to -1.000000e0",

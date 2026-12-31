@@ -702,7 +702,14 @@ a Dutch roll that no longer oscillates is two real roots `a` and `b`: its
 `wn` and `zeta` are those of the two as one motion (T3371), `sqrt(a b)` and
 `-(a + b) / (2 sqrt(a b))`, so that a column runs on without a jump where
 the oscillation ends (`NaN` when one of the two grows), and its other
-columns are the more negative root's. Two
+columns are the more negative root's. Where two oscillations of a point go by one
+name, as in a steady sideslip or a banked turn
+([dynamics.md](dynamics.md#names-in-a-banked-turn)), the columns are the one's that
+the closed form is nearest to, which `volar modes` names too (T3796): on
+vanilla over `beta` from 0 to 20 degrees `dutch_roll.wn` goes from 1.091 to 0.993
+rad/s, though from 8 degrees on the phugoid at 0.24 is named Dutch roll as well and
+`phugoid.wn` is `NaN`. A level column stays the worst of the modes with its
+name. Test: `crates/volar-cli/tests/sweep_two_of_a_name.rs`. Two
 handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter

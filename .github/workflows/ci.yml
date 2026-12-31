@@ -41,12 +41,15 @@ jobs:
       # module builds it (T2201).
       - run: cargo clippy -p volar-cli --lib --no-default-features -- -D warnings
       # Every failure in one run (T2904): the slow machines need an hour each
-      # time. There the test programs run side by side (T3725), the same tests;
-      # Linux runs them as cargo does, one program after the other, with every
-      # test and the solver on all processors.
-      - if: runner.os != 'Linux'
+      # time. On Windows the test programs run side by side (T3725), the same
+      # tests, which saves 20 minutes; on a Mac it saved less than five, so
+      # there and on Linux cargo runs them, one program after the other, with
+      # every test and the solver on all processors (T3728).
+      - if: runner.os == 'Windows'
         shell: bash
         run: python3 tools/run_tests_apart.py --threads 2 --cargo --workspace
+      - if: runner.os == 'macOS'
+        run: cargo test --workspace --no-fail-fast
       # T3427: on Linux the log is kept too, for the list of the slowest
       # tests in the job's summary. `bash` here fails when cargo does.
       - if: runner.os == 'Linux'

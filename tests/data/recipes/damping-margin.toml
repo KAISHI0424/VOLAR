@@ -1,0 +1,12 @@
+# The pitch and yaw damping that bd can lose over the place of its center of gravity.
+[sweep]
+model = "bd.avl"
+
+[[parameter]]
+path = "X_cg"
+start = 2
+stop = 4.5
+step = 0.25
+
+[output]
+columns = ["static_margin", "margin(Cm_q)", "margin(Cn_r)"]
