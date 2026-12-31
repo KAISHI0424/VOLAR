@@ -2890,6 +2890,36 @@ def test_sweeps_say_which_polars_are_made_up(tmp_path):
     volar.sweep(path)  # a warning would be an error here
 
 
+def test_sweeps_say_which_flap_has_no_table(tmp_path):
+    """T3770: `no_flap_table` of `sweep_points` and `check_sweep` is the CLI's
+    for a stall column and a flap without a flap table, and `sweep` warns in
+    the CLI's words; nothing with the table."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        shutil.copy(f, tmp_path / f.name)
+    side = (tmp_path / "wing.polars").read_text()
+    (tmp_path / "bare.polars").write_text(side[: side.index("flap ")])
+    path = tmp_path / "s.toml"
+    text = (
+        '[sweep]\nmodel = "wing.avl"\npolars = "bare.polars"\n'
+        '[[parameter]]\npath = "flap"\nvalues = [0, 15]\n[output]\ncolumns = ["CL", "stall_margin"]\n'
+    )
+    path.write_text(text)
+    got, points = volar.check_sweep(path), volar.sweep_points(path)
+    out = subprocess.run([VOLAR, "check", "--json", str(path)], check=True, capture_output=True, text=True)
+    assert got == json.loads(out.stdout)
+    assert got["no_flap_table"] == points["no_flap_table"]
+    assert got["no_flap_table"]["controls"] == ["flap"]
+    note = f"volar check: note: {got['no_flap_table']['note']}\n"
+    assert subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr == note
+    for run in [volar.sweep, volar.sweep_csv]:
+        with pytest.warns(UserWarning) as told:
+            run(path)
+        assert [str(w.message) for w in told] == [got["no_flap_table"]["note"]]
+    path.write_text(text.replace("bare.polars", "wing.polars"))
+    assert "no_flap_table" not in volar.check_sweep(path) and "no_flap_table" not in volar.sweep_points(path)
+    volar.sweep(path)  # a warning would be an error here
+
+
 def test_sweeps_say_what_the_base_case_leaves_out(tmp_path):
     """T3324: without the run file's `X_cg` line `sweep_points` and
     `check_sweep` have the CLI's `left_out`, unless `X_cg` is swept."""
@@ -2984,7 +3014,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3012,7 +3042,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -4776,6 +4806,22 @@ def test_a_run_case_without_gravity(tmp_path):
     assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
+def test_modes_of_one_name():
+    """T3784: `same_name` is that of `volar modes --json` where two oscillations
+    go by one name, as in vanilla's sideslips; no other case has it."""
+    path = RUNS / "vanilla.avl"
+    out = subprocess.run([VOLAR, "modes", "--json", "-q", "--case", "3", str(path)], check=True, capture_output=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got, level = volar.modes(path, 3), volar.modes(path, 1)
+    assert got["same_name"] == json.loads(out.stdout)["cases"][0]["same_name"]
+    [same] = got["same_name"]
+    assert (same["name"], same["nearest"], len(same["frequencies"])) == ("dutch_roll", 2, 2)
+    dicts = _stub_dicts()
+    assert dicts["_SameName"][0] == set(same) and dicts["_SameNameKey"][1] == {"same_name"}
+    assert "same_name" not in level
+
+
 def test_modes_of_a_missing_file(tmp_path):
     """A missing `.avl` file gives `volar modes`'s message."""
     path = tmp_path / "nope.avl"
@@ -4868,7 +4914,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero"}
+    own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name"}
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
@@ -4935,12 +4981,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -9041,6 +9087,80 @@ def test_stall_curves_of_several_deflections(tmp_path, monkeypatch):
         warnings.simplefilter("ignore")
         wing.stall(0.0, polars="wing.polars", deflections={"flap": [10, 21]})
     assert ": flap 21 deg: " in str(e.value) and "outside its flap table's 0 to 20 deg" in str(e.value)
+
+
+def test_stall_about_several_places(tmp_path, monkeypatch):
+    """T3738: `xyz_ref` of `Prepared.stall`: a list with the dict of a setup
+    prepared about each place, bit for bit, at rest and in a rotation, with the
+    warnings naming the place, and what it refuses."""
+    import numpy as np
+
+    def equal(a, b):
+        if isinstance(a, dict):
+            return isinstance(b, dict) and list(a) == list(b) and all(equal(a[k], b[k]) for k in a)
+        if isinstance(a, np.ndarray):
+            return a.dtype == b.dtype and np.array_equal(a, b, equal_nan=a.dtype.kind == "f")
+        if isinstance(a, list):
+            return len(a) == len(b) and all(map(equal, a, b))
+        return type(a) is type(b) and a == b
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            return call(), [str(w.message) for w in seen]
+
+    stall_folder(tmp_path)
+    for name in ["bd.avl", "bd.run", "bd.mass", "fuseBD.dat", "ag35.dat", "ag36.dat", "ag37.dat", "ag38.dat"]:
+        shutil.copy(RUNS / name, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    test = volar.load("test.avl")
+    alphas = np.radians([0, 6, 12, 18])
+    held = {"cm_zero": ("elevator", -25, 15), "karman_tsien": True}
+    everything = {"induced_drag": True, "damping": True, "autorotation": "all", "refine": True, "at_cl": [0.9, 9]}
+    # A body, whose own setup goes with the place.
+    lines = [f"WING, {k}, stall.csv" for k in range(1, 6)]
+    (tmp_path / "bd.polars").write_text("\n".join(lines) + "\n")
+    bd, side = volar.load("bd.avl"), {"polars": "bd.polars"}
+    for given in [{}, {"wrot": [0.0, 0.02, 0.01]}]:
+        places = [[3.0, 0.0, 0.0], [3.6, 0.0, 0.2]]
+        got, _ = told(lambda: bd.prepare().stall(alphas, xyz_ref=places, **side, **given))
+        for place, mine in zip(places, got):
+            alone, _ = told(lambda: bd.prepare(xyz_ref=place).stall(alphas, **side, **given))
+            assert equal(alone, mine), (place, given)
+        assert not np.array_equal(got[0]["Cm"], got[1]["Cm"])
+    named = 0
+    for places, given in [
+        ([[0.2, 0.0, 0.0], [0.5, 0.0, 0.0], [0.45, 0.0, 0.3]], held),
+        (np.array([[0.3, 0.0, 0.0]]), {"beta": 0.05, "delcon": [5.0, 0.0, 1.0, 0.0]}),
+        ([[0.2, 0.0, 0.0], [0.6, 0.0, 0.1]], {"wrot": [0.02, 0.01, 0.0], "cm_zero": "elevator"}),
+        ([[0.2, 0.0, 0.0], [0.6, 0.0, 0.1]], everything),
+    ]:
+        got, said = told(lambda: test.prepare().stall(alphas, polars="stall.polars", xyz_ref=places, **given))
+        assert isinstance(got, list) and len(got) == len(places)
+        want = []
+        for place, mine in zip(np.asarray(places).tolist(), got):
+            alone, notes = told(lambda: test.prepare(xyz_ref=place).stall(alphas, polars="stall.polars", **given))
+            assert equal(alone, mine), (place, given)
+            x, y, z = (f"{v:g}" for v in place)
+            want += [n.replace("of test.avl: ", f"of test.avl: about [{x}, {y}, {z}]: ", 1) for n in notes]
+        assert said == want
+        named += len(want)
+        # The lift is the same about every place, the moment is not.
+        assert np.array_equal(got[0]["CL_lattice"], got[-1]["CL_lattice"]) or "wrot" in given or "cm_zero" in given
+        assert len(got) == 1 or not np.array_equal(got[0]["Cm"], got[1]["Cm"]) or "cm_zero" in given
+    assert named > 2
+
+    setup = test.prepare()
+    for given, text in [
+        ({"xyz_ref": []}, "xyz_ref: the list of places is empty"),
+        ({"xyz_ref": [[0.2, 0, math.nan]]}, "xyz_ref must be finite"),
+        ({"xyz_ref": [[0.2, 0, 0]], "deflections": {"flap": 1}}, "only one of deflections and xyz_ref may be given"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.stall(0.0, polars="stall.polars", **given)
+        assert str(e.value) == text
+    with pytest.raises(TypeError):
+        setup.stall(0.0, polars="stall.polars", xyz_ref=[0.2, 0.0, 0.0])
 
 
 def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):

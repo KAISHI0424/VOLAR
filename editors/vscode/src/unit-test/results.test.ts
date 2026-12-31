@@ -308,6 +308,24 @@ test("a caption goes with the copies and the report", async () => {
   massless.modes.no_apparent_mass = false;
   const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
   assert.strictEqual(not?.caption, note);
+  // T3784: two oscillations of one name, in the program's own words, after the missing name's note.
+  const run = massless as unknown as { modes: { cases: Record<string, unknown>[] } };
+  const caption = (same: unknown) => {
+    run.modes.cases[0].same_name = same;
+    return resultTables(run as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  };
+  const twice = {
+    name: "dutch_roll",
+    frequencies: [0.24, 1.07],
+    off_by: [4.49, 0.23],
+    nearest: 2,
+    note: "2 oscillations",
+  };
+  assert.strictEqual(caption([twice]), `${note}\n2 oscillations`);
+  assert.strictEqual(caption([twice, { ...twice, note: "3 more" }]), `${note}\n2 oscillations\n3 more`);
+  for (const nothing of [undefined, null, [], [{}], "2 oscillations"]) {
+    assert.strictEqual(caption(nothing), note);
+  }
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
   const { zeroNote: onPlots, zeroNotes } = (await import(
     pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href

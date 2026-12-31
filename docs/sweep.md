@@ -584,7 +584,12 @@ at each point that see such an angle: a sweep where it stays 0 never left the
 polars' own ends, and its other stall columns owe nothing to the formulas. The drag and the moments of the other
 columns still read the tables as they are. The side file may hold flap tables (`flap CONTROL,
 DEG = FILE; ...`) with one of these columns; they count for the stall alone,
-and without such a column a sweep refuses them. Test: `crates/volar-cli/tests/sweep_stall.rs`.
+and without such a column a sweep refuses them. Where the sweep or its base run
+case turns strips with a polar by a degree or more with a control that has no flap
+table, those strips stall as the section as drawn does ([stall.md](stall.md#without-a-flap-table)),
+and `volar sweep` and the checks say so (T3770; `no_flap_table` of their JSON). A
+control that the base case trims is not named, as only the solve knows its value.
+Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number
 
@@ -729,6 +734,14 @@ names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
 are `NaN` and the pair is in the `roll_spiral.*` columns and
 `roll_spiral_level` (T3162), which are `NaN` everywhere else; the
 `dutch_roll.*` columns are the real Dutch roll's.
+
+The short period's columns, `sp_level` and `cap` rest on the neutral point,
+which the vortex cores of a wing's wake can move where they reach the tail.
+With one of these columns `volar sweep` solves its first point again with
+cores and without them, and says on stderr where they move that point's
+neutral point by 2 % of `Cref` or more (T3766), as `volar modes` does for its
+run case; not with `-q` or `--json`. AVL's `vanilla.avl` is such a model (8.5 %
+at 1 degree). Tests: `crates/volar-cli/tests/sweep_cores_note.rs`.
 
 `margin(DERIVATIVE)` (T3155) says how near a point is to a mode that turns
 unstable: `margin(Cm_q)` is how many times its value the pitch damping has

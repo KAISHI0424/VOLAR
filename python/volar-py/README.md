@@ -129,6 +129,8 @@ says between which it does and why not further. With its stops,
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
 `deflections={"flap": [0, 10, 20]}` solves a curve for each of these deflections
 of one control, side by side, and gives a list with the dict of each.
+`xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]]` does so for several places of the center of
+gravity.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -217,7 +219,9 @@ session for the whole run file, as `volar modes --fresh` does, and
 `shapes=True` adds the size and phase of every state in each mode (`shape`),
 as `volar modes --shapes` does;
 `closed_forms=True` the textbook's formula for each mode beside it (`closed_form`), as
-`volar modes --closed-forms` does;
+`volar modes --closed-forms` does; a case with two oscillations of one name, as a
+steady sideslip can have, has `same_name` too, which says which of them that
+formula is nearest to;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets.
@@ -600,7 +604,9 @@ have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
 nothing, because every point is trimmed and there are no sensitivities. And both
 have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are
-made up, and how many polars stay as they are.
+made up, and how many polars stay as they are, and `no_flap_table` (`controls`
+and `note`) when it asks for a stall column and turns a flap by a degree or more
+that the side file has no flap table for.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

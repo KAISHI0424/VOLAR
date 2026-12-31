@@ -48,7 +48,9 @@ New options:
 - `volar.solve(decamber=True)` has the same `CDind` in `decambered`, and the
   pitching moment `Cm` of `Prepared.stall`.
 - `Prepared.stall(deflections={"flap": [0, 10, 20]})` gives a curve for each of
-  several deflections of one control, solved side by side.
+  several deflections of one control, solved side by side, and
+  `xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]]` one for each of several places of the
+  center of gravity.
 - `volar.stall_polar` and `Prepared.stall`: `damping=True` also gives the yawing
   moment of a roll, `Cnp`, and of each control, `Cn_d(NAME)`, and the moments of
   a yaw rate, `Clr` and `Cnr`, past stall. `Prepared.stall` then says in
@@ -129,7 +131,8 @@ New options:
   (`margins=`), the size and phase of every state in each mode (`shapes=`),
   the textbook's formula for each mode (`closed_forms=`), each case from a
   session of its own (`fresh=`), and with `rate_terms=` each mode before its
-  terms (`without_rate_terms`).
+  terms (`without_rate_terms`). Where two oscillations go by one name, `same_name`
+  says which is nearest to that name's formula.
 - `volar.grid`: a design variable among the `vary` values, such as
   `{"twist": [-2, 0, 2]}`, each state solved from the one setup; its column is
   `g1` for the file's first. A warning says that the states keep the run
@@ -151,6 +154,9 @@ New options:
 - `volar.check_sweep` and `volar.sweep_points` have `extended_polars` when the
   sweep file has `extend_polars = true`: the angles past which its section polars
   are made up. `volar.sweep` and `volar.sweep_csv` say it in a UserWarning.
+- They have `no_flap_table` when the sweep file asks for a stall column and turns
+  a flap that the side file has no flap table for, whose strips then stall as
+  the section as drawn does; the two sweeps warn of it too.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the

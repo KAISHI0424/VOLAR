@@ -13,6 +13,14 @@ pub use volar_io::polar_side::{FLAP_KEYWORD, FlapLineProblem};
 use crate::decamber::FlapTable;
 use crate::polar::{SideFileError, SpanPolars, read_lines};
 
+/// Where docs/stall.md says what a stall without a flap table gets wrong.
+pub const WITHOUT_FLAP_TABLE: &str =
+    "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#without-a-flap-table";
+
+/// The least deflection of a strip, degrees, that counts as turned (T3768): a trim
+/// tab's fraction of a degree moves the stall by as little.
+pub const TURNED: f64 = 1.0;
+
 /// A control's flap table read from a side file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SideFlap {

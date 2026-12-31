@@ -40,6 +40,8 @@ def main(folder: pathlib.Path) -> None:
     deep = volar.stall_polar("test.avl", [0.0, 30.0], polars="deep.polars", extend_polars=True)
     for flapped in prepared.stall([0.1, 0.3], polars="stall.polars", deflections={"flap": [0.0, 10.0]}):
         print(flapped["CLmax"])
+    placed = prepared.stall([0.1, 0.3], polars="stall.polars", cm_zero="elevator", xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]])
+    print([one["CLmax"] for one in placed])
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     glide = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, refine=True)["best_glide"]
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)

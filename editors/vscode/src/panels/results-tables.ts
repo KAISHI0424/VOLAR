@@ -662,6 +662,16 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 }
 
 /**
+ * T3784: the notes of a run case with two or more oscillations of one name, as
+ * `volar modes --table` prints them (`same_name` of its answer, which an older
+ * `volar` lacks).
+ */
+export function sameNameNotes(same: unknown): string[] {
+  const notes = Array.isArray(same) ? same.map((s) => obj(s).note) : [];
+  return notes.filter((n): n is string => typeof n === "string");
+}
+
+/**
  * T3131: the note `volar modes` prints for a model without a mass file, whose
  * `no_apparent_mass` its JSON then holds.
  */
@@ -1627,6 +1637,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      ...sameNameNotes(m.same_name),
       obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),

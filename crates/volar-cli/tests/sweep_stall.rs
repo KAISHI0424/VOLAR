@@ -9,6 +9,7 @@
 //! - a changed geometry is solved as its edited `.avl` file, and a design
 //!   variable as `volar solve --design`;
 //! - flap tables in the side file count, and are refused without a stall column;
+//!   a flap without one is said (T3770);
 //! - a point whose polars end too early leaves `NaN` in the two cells, where
 //!   `volar trim --decamber` fails, and keeps the rest of its row;
 //! - `extend_polars = true` (T3674) carries the polars on as `volar trim
@@ -291,6 +292,94 @@ fn flap_tables_count_for_the_stall() {
     let (_, err) = volar(&d, &["sweep", "s.toml"], 1);
     assert!(err.starts_with("volar sweep: line 3: "), "{err}");
     assert!(err.contains("line 4: "), "{err}");
+}
+
+/// T3770: a flap without a flap table is said by the run, the dry run and the
+/// check, once and in the same words, when the sweep or its run case turns a
+/// strip with a polar by a degree or more.
+#[test]
+fn a_flap_without_a_table_is_said() {
+    let d = folder("bare");
+    let data = workspace_root().join("tests/data/flap-tables");
+    for e in std::fs::read_dir(data).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+    }
+    let side = std::fs::read_to_string(d.join("wing.polars")).unwrap();
+    let (sections, _) = side.split_once("flap ").unwrap();
+    std::fs::write(d.join("bare.polars"), sections).unwrap();
+    // Only the root, which the flap doesn't turn.
+    std::fs::write(d.join("root.polars"), "Wing, 1, up.csv\n").unwrap();
+    // The run case's own flap: set, and trimmed for no pitching moment.
+    let run = std::fs::read_to_string(d.join("wing.run")).unwrap();
+    let own = "flap         ->  flap        =   0.00000";
+    for (name, to) in [
+        ("set.run", "flap         ->  flap        =   -12.500"),
+        ("trims.run", "flap         ->  Cm pitchmom =   0.00000"),
+    ] {
+        assert!(run.contains(own));
+        std::fs::write(d.join(name), run.replace(own, to)).unwrap();
+    }
+    let flap = |values: &str| format!("[[parameter]]\npath = \"flap\"\nvalues = [{values}]\n");
+    let alpha = "[[parameter]]\npath = \"alpha\"\nvalues = [2, 6]\n";
+    let count = "stalled_strips";
+    for (polars, more, tables, column, most) in [
+        (
+            "bare",
+            "",
+            &*flap("0, 17.5, 5"),
+            "stall_margin",
+            Some("17.5"),
+        ),
+        ("bare", "", &flap("-20, 1"), count, Some("20")),
+        ("bare", "", &flap("0, 1"), count, Some("1")),
+        ("bare", "", &flap("0, 0.99"), count, None),
+        ("bare", "run = \"set.run\"", alpha, count, Some("12.5")),
+        // The sweep's own values take the run case's place.
+        ("bare", "run = \"set.run\"", &flap("0, 0.5"), count, None),
+        ("bare", "run = \"trims.run\"", alpha, count, None),
+        ("bare", "", alpha, count, None),
+        ("bare", "", &flap("0, 17.5"), "CL", None),
+        ("wing", "", &flap("0, 17.5"), count, None),
+        ("root", "", &flap("0, 17.5"), count, None),
+    ] {
+        let text = format!(
+            "[sweep]\nmodel = \"wing.avl\"\npolars = \"{polars}.polars\"\n{more}\n{tables}\
+             [output]\ncolumns = [\"{column}\"]\n"
+        );
+        std::fs::write(d.join("s.toml"), &text).unwrap();
+        let want = most.map(|most| {
+            format!(
+                "the side file has no flap table for flap, turned by up to {most} deg: the strips \
+                 it turns stall as the section as drawn does, so the stall columns aren't those \
+                 of the flapped wing; see https://github.com/KAISHI0424/VOLAR/blob/main/docs/\
+                 stall.md#without-a-flap-table"
+            )
+        });
+        for (args, who) in [
+            (&["sweep", "s.toml", "--no-summary"][..], "sweep"),
+            (&["sweep", "s.toml", "--dry-run"], "sweep"),
+            (&["check", "s.toml"], "check"),
+        ] {
+            let (_, err) = volar(&d, args, 0);
+            let said: Vec<&str> = err.lines().filter(|l| l.contains("flap table")).collect();
+            let line = want.as_ref().map(|w| format!("volar {who}: note: {w}"));
+            assert_eq!(said, line.iter().collect::<Vec<_>>(), "{args:?} {text}");
+        }
+        let (_, quiet) = volar(&d, &["sweep", "s.toml", "-q"], 0);
+        assert!(!quiet.contains("flap table"), "{quiet}");
+        for args in [
+            &["sweep", "s.toml", "--dry-run", "--json"][..],
+            &["check", "s.toml", "--json"],
+        ] {
+            let v: Value = serde_json::from_str(&volar(&d, args, 0).0).unwrap();
+            let json = want
+                .as_ref()
+                .map(|w| serde_json::json!({"controls": ["flap"], "note": w}));
+            assert_eq!(v.get("no_flap_table"), json.as_ref(), "{args:?} {text}");
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// deep.polars ends at 20 deg: a strip at a higher angle has no solution.

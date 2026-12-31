@@ -4207,6 +4207,86 @@ fn sweep_extended_polars_output() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T3784: `volar modes --json` of a case with two oscillations of one name.
+#[test]
+fn modes_same_name_output() {
+    let s = schema("modes.schema.json");
+    let args = ["modes", "vanilla.avl", "--case", "1,3", "--json", "-q"];
+    let v = volar(&runs_dir(), &args);
+    assert_eq!(check_against(&v, &s), None);
+    assert!(v["cases"][0].get("same_name").is_none());
+    for (key, wrong) in [
+        ("name", json!("servo")),
+        ("frequencies", json!([0.24])),
+        ("off_by", json!(["4.5", 0.2])),
+        ("nearest", json!(0)),
+        ("note", json!("")),
+        ("other", json!(1)),
+    ] {
+        let mut m = v.clone();
+        let same = &mut m["cases"][1]["same_name"][0];
+        same[key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        if key != "other" {
+            let same = &mut m["cases"][1]["same_name"][0];
+            same.as_object_mut().unwrap().remove(key);
+            assert!(check_against(&m, &s).is_some(), "without {key}");
+        }
+    }
+    let mut m = v.clone();
+    m["cases"][1]["same_name"] = json!([]);
+    assert!(check_against(&m, &s).is_some());
+}
+
+/// T3770: so does their `no_flap_table`, for a stall column and a flap that
+/// the side file has no table for; none with its table.
+#[test]
+fn sweep_no_flap_table_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-flap-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(workspace_root().join("tests/data/flap-tables")).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+    }
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    std::fs::write(dir.join("bare.polars"), side.split("flap ").next().unwrap()).unwrap();
+    let bare = "[sweep]\nmodel = \"wing.avl\"\npolars = \"bare.polars\"\n\
+                [[parameter]]\npath = \"flap\"\nvalues = [10]\n\
+                [output]\ncolumns = [\"stall_margin\"]\n";
+    for (name, args) in [
+        ("check-sweep", &["check", "s.toml", "--json"][..]),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run", "--json"]),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        std::fs::write(dir.join("s.toml"), bare).unwrap();
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert_eq!(v["no_flap_table"]["controls"], json!(["flap"]), "{name}");
+        for (key, wrong) in [
+            ("controls", json!("flap")),
+            ("controls", json!([1])),
+            ("note", json!("")),
+            ("other", json!(1)),
+        ] {
+            let mut m = v.clone();
+            m["no_flap_table"][key] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{name} {key} {wrong}");
+            if key != "other" {
+                m["no_flap_table"].as_object_mut().unwrap().remove(key);
+                assert!(check_against(&m, &s).is_some(), "{name} without {key}");
+            }
+        }
+        std::fs::write(dir.join("s.toml"), bare.replace("bare.", "wing.")).unwrap();
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert!(v.get("no_flap_table").is_none(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// T3324: so does their `left_out`, for a base run case without its `X_cg`
 /// line; none with that line's file, and none in a sweep of `X_cg`.
 #[test]

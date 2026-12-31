@@ -156,6 +156,14 @@ pub fn run(
         if let Some(found) = volar_aero::sweep::extended_polars(path) {
             volar_cli::tell_line!("volar sweep: note: {}", found.note());
         }
+        // T3770: the flaps whose strips stall as if they weren't turned.
+        if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+            volar_cli::tell_line!("volar sweep: note: {}", found.note());
+        }
+        // T3766: what the short period's columns rest on.
+        if let Some(moved) = volar_cli::wake_cores::in_sweep(path, &s) {
+            volar_cli::tell_line!("volar sweep: note: point 1: {}", moved.note());
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
@@ -424,6 +432,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         volar_cli::tell_line!("volar check: note: {}", found.note());
     }
+    // T3770: the flaps whose strips stall as if they weren't turned.
+    if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+        volar_cli::tell_line!("volar check: note: {}", found.note());
+    }
     ExitCode::SUCCESS
 }
 
@@ -489,6 +501,10 @@ pub fn check_json(path: &Path) -> (String, bool) {
     // T3679: what `extend_polars` makes up.
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
+    }
+    // T3770: the flaps without a flap table.
+    if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+        v["no_flap_table"] = serde_json::json!({"controls": found.controls, "note": found.note()});
     }
     (format!("{v}\n"), true)
 }
@@ -652,6 +668,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(found) = volar_aero::sweep::extended_polars(path) {
             v["extended_polars"] = volar_cli::extend_polars::extended_json(&found);
         }
+        // T3770: the flaps without a flap table.
+        if let Some(found) = volar_aero::sweep::bare_flaps(path) {
+            v["no_flap_table"] =
+                serde_json::json!({"controls": found.controls, "note": found.note()});
+        }
         volar_cli::say_line!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -706,6 +727,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     }
     // T3674: what `extend_polars` makes up.
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
+        volar_cli::tell_line!("volar sweep: note: {}", found.note());
+    }
+    // T3770: the flaps whose strips stall as if they weren't turned.
+    if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         volar_cli::tell_line!("volar sweep: note: {}", found.note());
     }
     if let Some(g) = groups {
