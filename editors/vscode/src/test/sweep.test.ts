@@ -955,6 +955,38 @@ suite("sweep editor", () => {
     const wanted = ["0", "0.3"].map((mach) => (byCl.filter((i) => lines[i][1] === mach).pop() as number) + 1);
     assert.deepStrictEqual(rings, wanted);
 
+    // T3825: the filter asks both questions again, of the rows that it keeps.
+    const askedAgain = async (text: string) => {
+      const ofReach = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, `CL, ${text}`);
+      const ofBest = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `best, ${text}`);
+      editor.filterResults(doc, text);
+      const [reach, best] = [await ofReach, await ofBest];
+      assert.ok(reach.type === "reached" && best.type === "best-rows");
+      return [reach.lines, best.lines];
+    };
+    const ofKept = "Of the rows that the filter keeps.";
+    assert.deepStrictEqual(await askedAgain("Mach = 0.3"), [
+      [answers[1], ofKept],
+      [perMach[1], ofKept],
+    ]);
+    const ofAll = "Of all rows: a filter with words, or with a number of any column, is not for this question.";
+    assert.deepStrictEqual(await askedAgain("> -99"), [
+      [...answers, ofAll],
+      [...perMach, ofAll],
+    ]);
+    assert.deepStrictEqual(await askedAgain("row <= 4"), [
+      [...answers, ofKept],
+      // Rows 5 and 6 have the greatest lift.
+      perMach
+        .map((l, k) => {
+          const [r, alpha] = [k + 2, lines[k + 2][0]];
+          const alone = "at an end of alpha: a wider range may have a greater value";
+          return l.replace(/alpha = .*/, `alpha = ${alpha}, in row ${r + 1}: ${short(cl(r))}, ${alone}`);
+        })
+        .concat(ofKept),
+    ]);
+    assert.deepStrictEqual(await askedAgain(""), [answers, perMach]);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

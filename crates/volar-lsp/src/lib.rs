@@ -1979,13 +1979,20 @@ impl Server {
                     "bad volar/sweepFirst parameters".to_string(),
                 );
             };
+            let Some(kept) = sweep::conditions(&r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepFirst parameters".to_string(),
+                );
+            };
             let asked = (column, value, text("per"));
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     Response::new_ok(
                         r.id,
-                        sweep::sweep_first(cli.as_deref(), doc.text(), &path, asked),
+                        sweep::sweep_first(cli.as_deref(), doc.text(), &path, asked, &kept),
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
@@ -2010,13 +2017,20 @@ impl Server {
                     "bad volar/sweepBest parameters".to_string(),
                 );
             };
+            let Some(kept) = sweep::conditions(&r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepBest parameters".to_string(),
+                );
+            };
             let asked = (column, greatest, text("per"));
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     Response::new_ok(
                         r.id,
-                        sweep::sweep_best(cli.as_deref(), doc.text(), &path, asked),
+                        sweep::sweep_best(cli.as_deref(), doc.text(), &path, asked, &kept),
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),

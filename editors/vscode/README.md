@@ -1008,6 +1008,8 @@ Its buttons:
   like, and with **Open row**. The plot has a larger ring at each point found
   when it shows that output, and a dashed one where the parabola through that
   row and the two beside it turns (`volar sweep --best --between`).
+  While a filter such as `Mach = 0.3` is in the box over the results, both
+  lines answer for the rows that it keeps (`--where`).
 - **Sensitivities** lists the dimensions of the model (chords, positions, twists
   and the like) that an output changes most with, and by how much it and the
   other outputs change for one percent more of each. Picking another output

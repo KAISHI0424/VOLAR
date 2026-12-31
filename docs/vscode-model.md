@@ -257,11 +257,14 @@ OUTPUT reach VALUE": the same parameters with `column`, `value` (as typed, a
 text) and `per` (a parameter, or `null`). It answers `{"csv", "first",
 "error"}`: `first` is what `volar sweep --summary CSV --first COLUMN=VALUE
 --between --json` prints (with `--per PARAMETER`, when there is one), and
-`error` as above, so the refusals are the program's.
+`error` as above, so the refusals are the program's. `where` (T3825; a list,
+which may be left out) holds conditions such as `Mach = 0.3`, passed on as
+`--where`: the editor gives those of the filter over the results, so that the
+answer is of the rows that the plot shows.
 
 `volar/sweepBest` (T2621) is behind the line after that one, "Where is OUTPUT
 least": the same parameters with `column`, `greatest` (`true` for the greatest
-value; `false` when left out) and `per` as above. It answers `{"csv", "best",
+value; `false` when left out), `per` and `where` as above. It answers `{"csv", "best",
 "error"}`: `best` is what `volar sweep --summary CSV --best COLUMN --json`
 prints (with `--greatest` and `--per PARAMETER` as asked), and T3303 with
 `--between` where one parameter varies and the output is no level and no count

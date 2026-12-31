@@ -4046,16 +4046,32 @@ pub const FIRST_METHOD: &str = "volar/sweepFirst";
 /// [`sweep_summary`]: `{"csv", "first", "error"}`, with `first` what `volar
 /// sweep --summary CSV --first COLUMN=VALUE --between --json` prints
 /// (docs/schema/sweep-first.schema.json), a row for each value of the
-/// parameter `per` when it is given.
+/// parameter `per` when it is given, among the rows that fit `kept`
+/// ([`conditions`]).
 pub fn sweep_first(
     cli: Option<&std::path::Path>,
     text: &str,
     path: &std::path::Path,
     (column, value, per): (&str, &str, Option<&str>),
+    kept: &[String],
 ) -> Value {
     let mut more = vec![format!("--first={column}={value}"), "--between".into()];
     more.extend(per.map(|p| format!("--per={p}")));
+    more.extend(kept.iter().map(|c| format!("--where={c}")));
     summary_answer(cli, text, path, "first", &more)
+}
+
+/// The conditions of a request's `where` (T3825), a list of texts as `volar
+/// sweep --summary --where` takes them: none without the key or with `null`,
+/// and `None` for anything else.
+pub fn conditions(params: &Value) -> Option<Vec<String>> {
+    match params.get("where") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(Value::Array(all)) => (all.iter())
+            .map(|c| Some(c.as_str()?.to_string()))
+            .collect(),
+        Some(_) => None,
+    }
 }
 
 /// The request that answers which rows of that CSV have an output's least
@@ -4068,16 +4084,19 @@ pub const BEST_METHOD: &str = "volar/sweepBest";
 /// --json` prints (docs/schema/sweep-best.schema.json), a row for each value
 /// of the parameter `per` when it is given. T3303: with `--between`, where the
 /// parabola through each row and the two beside it turns, unless several
-/// parameters vary or the output counts something.
+/// parameters vary or the output counts something. `kept` as in
+/// [`sweep_first`].
 pub fn sweep_best(
     cli: Option<&std::path::Path>,
     text: &str,
     path: &std::path::Path,
     (column, greatest, per): (&str, bool, Option<&str>),
+    kept: &[String],
 ) -> Value {
     let mut more = vec![format!("--best={column}")];
     more.extend(greatest.then(|| "--greatest".into()));
     more.extend(per.map(|p| format!("--per={p}")));
+    more.extend(kept.iter().map(|c| format!("--where={c}")));
     let counts = [PAST_MCR, STALL_COLUMNS[1], STALL_COLUMNS[2]];
     if !LEVEL_COLUMNS.contains(&column) && !counts.contains(&column) {
         let between = [&more[..], &["--between".into()]].concat();

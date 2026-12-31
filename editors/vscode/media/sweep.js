@@ -439,10 +439,40 @@ function showStrongest() {
 let summary = null;
 
 // T2702: what "Reaches" asked last and the answer, kept across redraws.
-let reach = { column: null, value: "", per: null, reply: null };
+let reach = { column: null, value: "", per: null, reply: null, of: [] };
 
 // T2621: what "Where is ... least" asked last and the answer, as `reach`.
-let best = { column: null, greatest: false, per: null, reply: null };
+let best = { column: null, greatest: false, per: null, reply: null, of: [] };
+
+// T3825: the conditions of the results' filter, among whose rows both look
+// (filteredResults' `where`).
+let kept = [];
+let askAgain;
+
+/** Asks what was asked again, of the rows that the filter keeps by now. */
+function filterKeeps(where) {
+  if (JSON.stringify(where) === JSON.stringify(kept)) {
+    return;
+  }
+  kept = where;
+  clearTimeout(askAgain);
+  // T3825, a second late: the answers are of the rows before until then.
+  askAgain = setTimeout(() => {
+    for (const [asked, ask] of [[reach, askReach], [best, askBest]]) {
+      if (asked.reply !== null) {
+        ask();
+      }
+    }
+  }, 300);
+}
+
+/** T3825: a last line that says of which rows an answer of `asked` is. */
+function ofRows(asked) {
+  const text = asked.of === null
+    ? "Of all rows: a filter with words, or with a number of any column, is not for this question."
+    : "Of the rows that the filter keeps.";
+  return asked.of?.length === 0 ? [] : [{ text, row: null }];
+}
 
 /** A list of a question under the summary: `names` are its `[value, text]` choices. */
 function choice(cls, label, names, chosen) {
@@ -500,11 +530,13 @@ function bestLine(reply) {
 }
 
 function askReach() {
-  vscode.postMessage({ type: "first", column: reach.column, value: reach.value, per: reach.per || null });
+  reach.of = kept;
+  vscode.postMessage({ type: "first", column: reach.column, value: reach.value, per: reach.per || null, where: kept ?? [] });
 }
 
 function askBest() {
-  vscode.postMessage({ type: "best", column: best.column, greatest: best.greatest, per: best.per || null });
+  best.of = kept;
+  vscode.postMessage({ type: "best", column: best.column, greatest: best.greatest, per: best.per || null, where: kept ?? [] });
 }
 
 /** A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row. */
@@ -522,13 +554,13 @@ function showLines(cls, lines, csv) {
 function showReach(reply) {
   reach.reply = reply;
   replot();
-  showLines("reached", reachLines(reply), summaryCsv(reply));
+  showLines("reached", [...reachLines(reply), ...ofRows(reach)], summaryCsv(reply));
 }
 
 function showBest(reply) {
   best.reply = reply;
   replot();
-  showLines("best-rows", bestLines(reply, answer), summaryCsv(reply));
+  showLines("best-rows", [...bestLines(reply, answer), ...ofRows(best)], summaryCsv(reply));
 }
 
 // T1771: the summary of the CSV the sweep wrote.
@@ -744,7 +776,9 @@ function showResults(reply, other = null) {
   }
   box.append(filterLine);
   filterLine.before(head);
-  const { table, note: says } = filteredResults(whole, filterBox.value);
+  const { table, note: says, where } = filteredResults(whole, filterBox.value);
+  // Of the differences the program knows no conditions.
+  filterKeeps(minus !== null && where?.length !== 0 ? null : where);
   filterSays.textContent = says;
   const only = says === "" || table === whole ? "" : ` (${filterBox.value.trim().replace(/\s+/g, " ")})`;
   const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
@@ -1004,6 +1038,7 @@ function draw() {
     showResults(results.reply, results.other);
   } else {
     results = null;
+    filterKeeps([]);
   }
   if (summary !== null && summary.csv !== null && summary.csv === (answer?.sweep?.csv ?? null)) {
     showSummary(summary.reply);
