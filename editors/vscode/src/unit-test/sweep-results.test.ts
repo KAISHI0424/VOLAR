@@ -854,16 +854,20 @@ test("T3536: another sweep's lines beside this one's", async () => {
 
 test("T3542: the differences as the program's CSV", async () => {
   const r = await results();
-  // Every digit, no exponent, and the same number read back.
+  // The program's `csv_number` (T3866), and the same number read back.
   const texts: [number, string][] = [
     [0, "0"],
     [-0, "-0"],
     [0.5, "0.5"],
-    [1e-7, "0.0000001"],
-    [-1.25e-9, "-0.00000000125"],
-    [-5.551115123125783e-17, "-0.00000000000000005551115123125783"],
-    [1e21, "1000000000000000000000"],
-    [-1.5e22, "-15000000000000000000000"],
+    [0.00001, "0.00001"],
+    [9.999999999999999e-6, "9.999999999999999e-6"],
+    [1e-7, "1e-7"],
+    [-1.25e-9, "-1.25e-9"],
+    [-5.551115123125783e-17, "-5.551115123125783e-17"],
+    [-9999999999999998, "-9999999999999998"],
+    [1e16, "1e16"],
+    [1e300, "1e300"],
+    [-1.5e22, "-1.5e22"],
     [123456789.125, "123456789.125"],
     [NaN, "NaN"],
   ];
@@ -871,6 +875,7 @@ test("T3542: the differences as the program's CSV", async () => {
     assert.strictEqual(r.decimal(x), want);
     assert.ok(Object.is(Number(want), x), want);
   }
+  assert.deepStrictEqual([r.decimal(Infinity), r.decimal(-Infinity)], ["inf", "-inf"]);
   const own = r.readResults("alpha,CL,CD,error\n0,0.3,NaN,\n2,0.0000001,1,\n4,,,no, trim\n6,1,1,\n");
   const copy = "alpha,CL,CD,error\n0,0.1,1,\n2,0.0000003,1,\n4,1,1,\n6,,,bad\n";
   const table = r.comparedTable(own, 1, "out.csv", { csv: "copy.csv", text: copy, error: null });
@@ -878,6 +883,14 @@ test("T3542: the differences as the program's CSV", async () => {
   const small = r.decimal(1e-7 - 3e-7);
   const want = `alpha,CL,CD,error\n0,${0.3 - 0.1},NaN,\n2,${small},0,\n4,,,no, trim\n6,,,copy.csv: bad\n`;
   assert.strictEqual(r.differencesCsv({ header: table.header, rows: table.rows }), want);
+  // T3866: byte for byte the file of `volar compare --output` (crates/volar-cli/tests/compare.rs), with
+  // very small, very large and infinite numbers.
+  const [first, second, program] = ["a", "b", "a-minus-b"].map((name) =>
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "tests", "data", "compare-numbers", `${name}.csv`), "utf8"),
+  );
+  const numbers = r.comparedTable(r.readResults(first), 1, "a.csv", { csv: "b.csv", text: second, error: null });
+  assert.ok(numbers.header !== undefined && numbers.rows !== undefined);
+  assert.strictEqual(r.differencesCsv({ header: numbers.header, rows: numbers.rows }), program);
   assert.strictEqual(differencesFileName("out.csv", "copy.CSV"), "out-minus-copy.csv");
   assert.strictEqual(differencesFileName("out", "a.b.csv"), "out-minus-a.b.csv");
 });
