@@ -281,6 +281,45 @@ pub fn off_by(a: Eigenvalue, full: Eigenvalue) -> f64 {
     (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im)
 }
 
+/// `modes` and their `infos` in the order given, but for a name that two or more
+/// oscillations go by, as in a steady sideslip: the one that the name's closed
+/// form in the system `a` is nearest to comes first of them (T3796), so that who
+/// takes the first of a name stays on the same motion there. That form is
+/// [`nearer_form_of`]'s where the name has one.
+///
+/// # Panics
+/// When `modes` and `infos` differ in length.
+#[must_use]
+pub fn nearest_first(
+    modes: Vec<crate::eigen::Mode>,
+    infos: Vec<crate::names::ModeInfo>,
+    a: &[[f64; NSYS]; NSYS],
+) -> (Vec<crate::eigen::Mode>, Vec<crate::names::ModeInfo>) {
+    assert_eq!(modes.len(), infos.len(), "one info per mode");
+    let ap = mode_approximations(a);
+    let off = |k: usize| {
+        let (name, full) = (infos[k].name, modes[k].value);
+        let form = nearer_form_of(&ap, name, full);
+        off_by(
+            form.unwrap_or_else(|| approximation_of(&ap, name, full)),
+            full,
+        )
+    };
+    let mut order: Vec<usize> = (0..modes.len()).collect();
+    for name in infos.iter().map(|i| i.name).filter(|n| n.is_airplanes()) {
+        let turning = |&k: &usize| infos[k].name == name && modes[k].value.im > 0.0;
+        let all: Vec<usize> = (0..modes.len()).filter(turning).collect();
+        let nearest = all.iter().min_by(|&&a, &&b| off(a).total_cmp(&off(b)));
+        let first = order.iter().position(|&k| infos[k].name == name);
+        if let (true, Some(&k), Some(first)) = (all.len() > 1, nearest, first) {
+            order.retain(|&o| o != k);
+            order.insert(first, k);
+        }
+    }
+    let modes = order.iter().map(|&k| modes[k].clone()).collect();
+    (modes, order.iter().map(|&k| infos[k]).collect())
+}
+
 /// A run case's modes next to their approximations, for people: one line
 /// per mode with its name, the full system's eigenvalue, the
 /// approximation ([`approximation_of`]) and their distance relative to

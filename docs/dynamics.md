@@ -188,7 +188,9 @@ Dutch rolls. The table then says so, and which
 of them the closed form with the roll is nearest to (T3784, `same_name` of the
 JSON): in case 3 it is 449 % off the one at 0.24 rad/s and 23 % off the one at 1.07,
 so the faster is the Dutch roll of level flight, and the slower took the
-phugoid's place (`crates/volar-cli/tests/modes_same_name.rs`).
+phugoid's place (`crates/volar-cli/tests/modes_same_name.rs`). A sweep's
+`dutch_roll.*` columns stay on that one (`volar_dyn::approx::nearest_first`, T3796,
+[sweep.md](sweep.md#mode-columns)).
 
 ### The phugoid in closed form
 

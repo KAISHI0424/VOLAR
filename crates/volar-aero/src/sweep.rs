@@ -2226,7 +2226,9 @@ struct Wanted<'a> {
 /// the trimmed state stored as `MODE` stores it), the eigenmodes ordered
 /// as `volar modes` lists them (by real part, the positive imaginary part
 /// first) and named; each mode's cells come from the first of that name
-/// with a non-negative imaginary part, and are `NaN` when there is none.
+/// with a non-negative imaginary part, and are `NaN` when there is none. Of two
+/// oscillations with that name they are the one's that its closed form is
+/// nearest to ([`volar_dyn::approx::nearest_first`], T3796).
 ///
 /// T1603: `approximate` takes the system by Etkin's approximate
 /// expressions (`APPMAT`, as the MODE menu's `C` after `N`) and
@@ -2289,6 +2291,8 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = volar_dyn::mode_infos(&modes, vee);
+    // T3796: of two oscillations of one name the cells are always the same one's.
+    let (modes, infos) = volar_dyn::approx::nearest_first(modes, infos, &system.a);
     let cond = |c: &usize| *c < HQ_FIRST && c % MODE_QUANTITIES.len() == 4;
     let kappas = if wanted.iter().any(cond) {
         volar_dyn::eigen::condition_numbers(&system.a, &modes)

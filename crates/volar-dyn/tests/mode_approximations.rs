@@ -16,7 +16,8 @@
 //! 3. the phugoid with the lag of the fast states (T3779): its definition,
 //!    its order, and its gap to the mode beside the reduced form's;
 //! 4. the same of the Dutch roll with the airplane's roll (T3783);
-//! 5. how many of the 39 run cases each form serves (T3787).
+//! 5. how many of the 39 run cases each form serves (T3787);
+//! 6. which of two oscillations of one name comes first (T3796).
 
 mod common;
 
@@ -24,7 +25,8 @@ use common::inputs_of;
 use faer::Mat;
 use faer::linalg::solvers::DenseSolveCore;
 use volar_dyn::approx::{
-    approximation_of, char_poly4, mode_approximations, nearer_form_of, quadratic_roots,
+    approximation_of, char_poly4, mode_approximations, nearer_form_of, nearest_first,
+    quadratic_roots,
 };
 use volar_dyn::eigen::{Eigenvalue, eigenmodes};
 use volar_dyn::names::{ModeName, mode_infos};
@@ -542,4 +544,72 @@ fn how_often_a_formula_will_do() {
             "bd run 3 spiral",
         ]
     );
+}
+
+/// T3796: of two oscillations of one name the one that the closed form is
+/// nearest to comes first of them and the rest keeps its order; no order
+/// changes where every name has one. The samples have no such case, so the
+/// phugoid is called Dutch roll here, before the Dutch roll and after it.
+#[test]
+fn nearest_first_of_two_with_one_name() {
+    let (mut moved, mut stayed) = (0, 0);
+    for (what, a, vee, bref, unitl) in systems() {
+        let mut modes = eigenmodes(&a, vee, bref, unitl).unwrap();
+        for faster_first in [false, true] {
+            let size = |m: &volar_dyn::eigen::Mode| m.value.re.hypot(m.value.im);
+            modes.sort_by(|x, y| match faster_first {
+                true => size(y).total_cmp(&size(x)),
+                false => size(x).total_cmp(&size(y)),
+            });
+            let infos = mode_infos(&modes, vee);
+            let of = |infos: &[volar_dyn::ModeInfo], name: ModeName| -> Vec<usize> {
+                let all = 0..modes.len();
+                all.filter(|&k| infos[k].name == name && modes[k].value.im > 0.0)
+                    .collect()
+            };
+            let (same, names) = nearest_first(modes.clone(), infos.clone(), &a);
+            assert_eq!((&same, &names), (&modes, &infos), "{what}");
+
+            let (slow, dutch) = (
+                of(&infos, ModeName::Phugoid),
+                of(&infos, ModeName::DutchRoll),
+            );
+            let ([slow], [dutch]) = (&slow[..], &dutch[..]) else {
+                continue;
+            };
+            let mut called = infos.clone();
+            for i in called.iter_mut().filter(|i| i.name == ModeName::Phugoid) {
+                i.name = ModeName::DutchRoll;
+            }
+            let (got, names) = nearest_first(modes.clone(), called.clone(), &a);
+            let ap = mode_approximations(&a);
+            let off = |k: usize| {
+                let full = modes[k].value;
+                rel(
+                    nearer_form_of(&ap, ModeName::DutchRoll, full).unwrap(),
+                    full,
+                )
+            };
+            assert!(
+                off(*dutch) < off(*slow),
+                "{what}: {} {}",
+                off(*dutch),
+                off(*slow)
+            );
+            // By hand: the Dutch roll's half goes where the name stood first.
+            let first = called.iter().position(|i| i.name == ModeName::DutchRoll);
+            let mut want: Vec<usize> = (0..modes.len()).filter(|k| k != dutch).collect();
+            want.insert(first.unwrap(), *dutch);
+            for (at, &k) in want.iter().enumerate() {
+                assert_eq!(got[at], modes[k], "{what}");
+                assert_eq!(names[at], called[k], "{what}");
+            }
+            if first == Some(*dutch) {
+                stayed += 1;
+            } else {
+                moved += 1;
+            }
+        }
+    }
+    assert!(moved > 30 && stayed > 30, "{moved} {stayed}");
 }
