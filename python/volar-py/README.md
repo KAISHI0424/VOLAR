@@ -129,6 +129,8 @@ says between which it does and why not further. With its stops,
 between them, `CLmax`, and the angles `from` and `to` where it stays there.
 `deflections={"flap": [0, 10, 20]}` solves a curve for each of these deflections
 of one control, side by side, and gives a list with the dict of each.
+`xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]]` does so for several places of the center of
+gravity.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:

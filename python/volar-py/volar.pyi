@@ -1507,6 +1507,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> _Stall: ...
     @overload
     def stall(
@@ -1527,6 +1528,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1547,6 +1549,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1567,6 +1570,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     @overload
     def stall(
@@ -1587,6 +1591,7 @@ class Prepared:
         refine: bool = False,
         deflections: None = None,
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
     ) -> dict[str, Any]: ...
     # Each deflection of one control: a dict for each.
     @overload
@@ -1608,6 +1613,29 @@ class Prepared:
         refine: bool = False,
         deflections: Mapping[str, Union[float, Sequence[float], _Floats]],
         at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: None = None,
+    ) -> list[dict[str, Any]]: ...
+    # Each place of the center of gravity: a dict for each.
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        induced_drag: bool = False,
+        damping: bool = False,
+        autorotation: _Rolls = False,
+        cm_zero: Optional[_Held] = None,
+        extend_polars: bool = False,
+        refine: bool = False,
+        deflections: None = None,
+        at_cl: Union[float, Sequence[float], None] = None,
+        xyz_ref: Union[Sequence[Sequence[float]], _Floats],
     ) -> list[dict[str, Any]]: ...
     @overload
     def trim(

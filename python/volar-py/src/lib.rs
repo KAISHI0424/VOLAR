@@ -345,6 +345,27 @@ fn outputs<'py>(py: Python<'py>, s: &Solution) -> PyResult<Bound<'py, PyDict>> {
 }
 
 impl Prepared {
+    /// This setup about each of the `places` (T3738), with its design
+    /// variables. The solutions without a rotation are the same about every
+    /// place; for one that is `turning` each place has a setup of its own, for
+    /// a moved one is that to rounding only.
+    fn about(&self, places: &[[f64; 3]], turning: bool) -> Result<Vec<RustPrepared>, SolveError> {
+        let (file, mesh) = (&self.model.case.avl, &self.model.mesh);
+        let of = |&place: &[f64; 3]| {
+            let setup = if turning {
+                RustPrepared::new(file, mesh, self.mach, place, place)
+            } else {
+                self.prepared.moved_to(file, mesh, place)
+            };
+            let setup = setup?;
+            Ok(match self.deldes.iter().all(|&d| d == 0.0) {
+                true => setup,
+                false => setup.twisted(&self.deldes),
+            })
+        };
+        places.iter().map(of).collect()
+    }
+
     fn point(
         &self,
         alpha: f64,
@@ -985,6 +1006,10 @@ impl Prepared {
     /// these deflections of one control (degrees, in place of the one in
     /// `delcon`), side by side, and returns a list with the dict of each.
     /// Its warnings and errors name the deflection.
+    /// `xyz_ref=[[0.2, 0, 0], [0.4, 0, 0]]` does the same for each of these
+    /// places of the center of gravity, in place of the setup's own: the lift
+    /// stays, the moment and what holds it change. A list too, and not with
+    /// `deflections`.
     /// `at_cl=0.8` also looks for the angle that carries this lift, between
     /// the angles of `alpha` and from the one nearest to 0 on, so before the
     /// stall, as `volar stall --at-cl` does. `at_CL` is then a dict with that
@@ -993,7 +1018,7 @@ impl Prepared {
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
     /// and `message` says why. For a list of lifts it is a list of such
     /// dicts.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1013,10 +1038,12 @@ impl Prepared {
         refine: bool,
         deflections: Option<std::collections::HashMap<String, Alphas>>,
         at_cl: Option<Alphas>,
+        xyz_ref: Option<Vec<[f64; 3]>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
         let at_cl = lifts(at_cl)?;
+        let one = xyz_ref.is_none() && deflections.is_none();
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
                 "stall takes a setup without force options (trailing_legs, profile_drag, \
@@ -1047,21 +1074,38 @@ impl Prepared {
             refine,
             at_cl: &at_cl.0,
         };
-        let states = match &deflections {
-            None => vec![(String::new(), point)],
-            Some(of) => at_deflections(&m.case.avl, &name, (of, cm_zero), &point)?,
+        let states = match (&deflections, &xyz_ref) {
+            (None, None) => vec![(String::new(), point)],
+            (Some(of), None) => at_deflections(&m.case.avl, &name, (of, cm_zero), &point)?,
+            (None, Some(places)) => about(places, &point)?,
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err(
+                    "only one of deflections and xyz_ref may be given",
+                ));
+            }
+        };
+        let turning = damping || autorotation != Rolls::None || wrot != [0.0; 3];
+        let setups = match &xyz_ref {
+            None => Vec::new(),
+            Some(places) => py
+                .detach(|| self.about(places, turning))
+                .map_err(|e| solve_err(&e))?,
+        };
+        let prep = match &setups[..] {
+            [] => vec![prep; states.len()],
+            setups => setups.iter().collect(),
         };
         let tables = stall_tables(
-            py, m, prep, self.case, &states, &alphas, &polars, &args, wanted,
+            py, m, &prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
         let dicts = tables
             .into_iter()
             .map(|(table, critical)| stall_items(py, &table, critical, &alphas, (refine, at_cl.1)));
         let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
-        match deflections {
-            None => Ok(dicts.remove(0).into_any()),
-            Some(_) => Ok(pyo3::types::PyList::new(py, dicts)?.into_any()),
+        if one {
+            return Ok(dicts.remove(0).into_any());
         }
+        Ok(pyo3::types::PyList::new(py, dicts)?.into_any())
     }
 
     /// Solve many states at once, in parallel over the states, each as
@@ -1460,7 +1504,7 @@ impl Prepared {
 }
 
 /// The lift curves past stall at the angles `alphas` (radians) about each of
-/// the `states` of run case `case` (T3072: with its name for messages, empty
+/// the `states`, each with its setup of `prepared`, of run case `case` (T3072: with its name for messages, empty
 /// or like `flap 10 deg: `), with the side file `side`, and with the
 /// Karman-Tsien rule the lists of the strips past and near their critical
 /// Mach number at the largest lift. Its notes are UserWarnings.
@@ -1468,7 +1512,7 @@ impl Prepared {
 fn stall_tables(
     py: Python<'_>,
     m: &Loaded,
-    prepared: &RustPrepared,
+    prepared: &[&RustPrepared],
     case: usize,
     states: &[(String, OperatingPoint)],
     alphas: &[f64],
@@ -1489,7 +1533,7 @@ fn stall_tables(
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
-    let solved = |(_, point): &(String, OperatingPoint)| {
+    let solved = |((_, point), prepared): (&(String, OperatingPoint), &&RustPrepared)| {
         let model = (&m.case.avl, &m.mesh);
         let mut table = volar_cli::stall_table::stall_table(
             prepared,
@@ -1510,7 +1554,7 @@ fn stall_tables(
     };
     // T3072: side by side.
     use rayon::prelude::*;
-    let tables: Vec<_> = py.detach(|| states.par_iter().map(solved).collect());
+    let tables: Vec<_> = py.detach(|| states.par_iter().zip(prepared).map(solved).collect());
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
     let mut out = Vec::with_capacity(states.len());
     for (table, (at, point)) in tables.into_iter().zip(states) {
@@ -1580,6 +1624,26 @@ fn at_deflections(
         (format!("{control} {deg} deg: "), point)
     };
     Ok(list.iter().map(at).collect())
+}
+
+/// The states of `Prepared.stall`'s `xyz_ref` (T3738): `point` about each of
+/// the places, with the place for messages.
+fn about(places: &[[f64; 3]], point: &OperatingPoint) -> PyResult<Vec<(String, OperatingPoint)>> {
+    if places.is_empty() {
+        return Err(PyValueError::new_err(
+            "xyz_ref: the list of places is empty",
+        ));
+    }
+    if places.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err("xyz_ref must be finite"));
+    }
+    let at = |&place: &[f64; 3]| {
+        let mut point = point.clone();
+        point.xyz_ref = place;
+        let [x, y, z] = place;
+        (format!("about [{x}, {y}, {z}]: "), point)
+    };
+    Ok(places.iter().map(at).collect())
 }
 
 /// `Prepared.stall`'s dict of a table at the angles `alphas` (radians), with
@@ -4056,7 +4120,15 @@ fn stall_polar<'py>(
     };
     let state = [(String::new(), point)];
     let tables = stall_tables(
-        py, m, &prepared, case, &state, &radians, &side, &args, wanted,
+        py,
+        m,
+        &[&prepared],
+        case,
+        &state,
+        &radians,
+        &side,
+        &args,
+        wanted,
     )?;
     let (table, _) = tables.into_iter().next().expect("one state has one table");
     let points = &table.sweep.points;

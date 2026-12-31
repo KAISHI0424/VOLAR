@@ -9043,6 +9043,80 @@ def test_stall_curves_of_several_deflections(tmp_path, monkeypatch):
     assert ": flap 21 deg: " in str(e.value) and "outside its flap table's 0 to 20 deg" in str(e.value)
 
 
+def test_stall_about_several_places(tmp_path, monkeypatch):
+    """T3738: `xyz_ref` of `Prepared.stall`: a list with the dict of a setup
+    prepared about each place, bit for bit, at rest and in a rotation, with the
+    warnings naming the place, and what it refuses."""
+    import numpy as np
+
+    def equal(a, b):
+        if isinstance(a, dict):
+            return isinstance(b, dict) and list(a) == list(b) and all(equal(a[k], b[k]) for k in a)
+        if isinstance(a, np.ndarray):
+            return a.dtype == b.dtype and np.array_equal(a, b, equal_nan=a.dtype.kind == "f")
+        if isinstance(a, list):
+            return len(a) == len(b) and all(map(equal, a, b))
+        return type(a) is type(b) and a == b
+
+    def told(call):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            return call(), [str(w.message) for w in seen]
+
+    stall_folder(tmp_path)
+    for name in ["bd.avl", "bd.run", "bd.mass", "fuseBD.dat", "ag35.dat", "ag36.dat", "ag37.dat", "ag38.dat"]:
+        shutil.copy(RUNS / name, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    test = volar.load("test.avl")
+    alphas = np.radians([0, 6, 12, 18])
+    held = {"cm_zero": ("elevator", -25, 15), "karman_tsien": True}
+    everything = {"induced_drag": True, "damping": True, "autorotation": "all", "refine": True, "at_cl": [0.9, 9]}
+    # A body, whose own setup goes with the place.
+    lines = [f"WING, {k}, stall.csv" for k in range(1, 6)]
+    (tmp_path / "bd.polars").write_text("\n".join(lines) + "\n")
+    bd, side = volar.load("bd.avl"), {"polars": "bd.polars"}
+    for given in [{}, {"wrot": [0.0, 0.02, 0.01]}]:
+        places = [[3.0, 0.0, 0.0], [3.6, 0.0, 0.2]]
+        got, _ = told(lambda: bd.prepare().stall(alphas, xyz_ref=places, **side, **given))
+        for place, mine in zip(places, got):
+            alone, _ = told(lambda: bd.prepare(xyz_ref=place).stall(alphas, **side, **given))
+            assert equal(alone, mine), (place, given)
+        assert not np.array_equal(got[0]["Cm"], got[1]["Cm"])
+    named = 0
+    for places, given in [
+        ([[0.2, 0.0, 0.0], [0.5, 0.0, 0.0], [0.45, 0.0, 0.3]], held),
+        (np.array([[0.3, 0.0, 0.0]]), {"beta": 0.05, "delcon": [5.0, 0.0, 1.0, 0.0]}),
+        ([[0.2, 0.0, 0.0], [0.6, 0.0, 0.1]], {"wrot": [0.02, 0.01, 0.0], "cm_zero": "elevator"}),
+        ([[0.2, 0.0, 0.0], [0.6, 0.0, 0.1]], everything),
+    ]:
+        got, said = told(lambda: test.prepare().stall(alphas, polars="stall.polars", xyz_ref=places, **given))
+        assert isinstance(got, list) and len(got) == len(places)
+        want = []
+        for place, mine in zip(np.asarray(places).tolist(), got):
+            alone, notes = told(lambda: test.prepare(xyz_ref=place).stall(alphas, polars="stall.polars", **given))
+            assert equal(alone, mine), (place, given)
+            x, y, z = (f"{v:g}" for v in place)
+            want += [n.replace("of test.avl: ", f"of test.avl: about [{x}, {y}, {z}]: ", 1) for n in notes]
+        assert said == want
+        named += len(want)
+        # The lift is the same about every place, the moment is not.
+        assert np.array_equal(got[0]["CL_lattice"], got[-1]["CL_lattice"]) or "wrot" in given or "cm_zero" in given
+        assert len(got) == 1 or not np.array_equal(got[0]["Cm"], got[1]["Cm"]) or "cm_zero" in given
+    assert named > 2
+
+    setup = test.prepare()
+    for given, text in [
+        ({"xyz_ref": []}, "xyz_ref: the list of places is empty"),
+        ({"xyz_ref": [[0.2, 0, math.nan]]}, "xyz_ref must be finite"),
+        ({"xyz_ref": [[0.2, 0, 0]], "deflections": {"flap": 1}}, "only one of deflections and xyz_ref may be given"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.stall(0.0, polars="stall.polars", **given)
+        assert str(e.value) == text
+    with pytest.raises(TypeError):
+        setup.stall(0.0, polars="stall.polars", xyz_ref=[0.2, 0.0, 0.0])
+
+
 def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     """T2710: an angle no solution is found at keeps its row; what the
     method refuses."""
