@@ -116,6 +116,8 @@ interface FormModule {
     rows: SensitivityRow[];
     failed: { path: string; error: string }[];
   };
+  sensitivityQuestion(a: unknown): Record<string, unknown> | null;
+  oldSensitivities(question: unknown, a: unknown): string;
   meshLine(r: unknown): string;
   strongestTable(t: { columns: string[]; rows: SensitivityRow[]; failed: { path: string; error: string }[] }): {
     header: string[];
@@ -2964,6 +2966,73 @@ test("T3408: numbers that twice the vortex counts change", async () => {
   const plain = f.strongestRows({ json: alone }, null, "CL");
   assert.ok(!plain.caption.includes("arrow"), plain.caption);
   assert.ok(plain.rows.every((r) => r.twice === null && r.apart?.every((a) => !a)));
+});
+
+test("T3870: which changes of a sweep file make its sensitivities old", async () => {
+  const f = await form();
+  // full.json has a model, a mass and a run file, case 2, `fast`, a step and a tolerance.
+  const full = answer("full");
+  const question = f.sensitivityQuestion(full);
+  const note = (change: object) => {
+    const other = structuredClone(full) as { sweep: object };
+    Object.assign(other.sweep, change);
+    return f.oldSensitivities(question, other);
+  };
+  const old = (what: string) => `Of the sweep file as it was before its ${what} changed: press Find for new ones.`;
+  const polars = { file: "p.polars", karman_tsien: false, wave_drag: null, extend_polars: false };
+  const changes: [string, object][] = [
+    ["model", { model: "other.avl" }],
+    ["mass file", { mass: null }],
+    ["run file", { run: "other.run" }],
+    ["run case", { case: 1 }],
+    ["polars", { polars }],
+    ["fast path", { fast: false }],
+    ["sensitivity steps", { sensitivity_steps: [1e-3] }],
+    ["sensitivity tolerance", { sensitivity_tol: null }],
+    ["model, run case", { model: "other.avl", case: null }],
+  ];
+  for (const [what, change] of changes) {
+    assert.strictEqual(note(change), old(what), what);
+  }
+  // The points, the outputs and the CSV are none of it, nor are lines that moved.
+  for (const change of [
+    {},
+    { csv: "other.csv" },
+    { csv: null },
+    { parameters: [] },
+    { columns: [{ name: "CD", line: 3 }] },
+    { max_points: 7 },
+    { sampling: { kind: "zip" } },
+    { derived: [] },
+    { kappa: null, hq: null, mode_system: null },
+    {
+      sensitivities: [
+        { name: "Sref", line: 99 },
+        { name: "Cref", line: 99 },
+      ],
+    },
+  ]) {
+    assert.strictEqual(note(change), "", JSON.stringify(change));
+  }
+  // No key is as good as its default: case 1, and the fast path.
+  const bare = (sweep: object) => ({ sweep: { model: "a.avl", mass: null, run: null, sensitivities: [], ...sweep } });
+  const plain = f.sensitivityQuestion(bare({ case: null, fast: null, polars: null }));
+  assert.strictEqual(f.oldSensitivities(plain, bare({ case: 1, fast: true })), "");
+  // The polars' own options, but not how stall goes on.
+  const polar = f.sensitivityQuestion(bare({ polars }));
+  assert.strictEqual(f.oldSensitivities(polar, bare({ polars: { ...polars, extend_polars: true } })), "");
+  assert.strictEqual(f.oldSensitivities(polar, bare({ polars: { ...polars, wave_drag: 0.95 } })), old("polars"));
+  assert.strictEqual(f.oldSensitivities(polar, bare({ polars: { ...polars, karman_tsien: true } })), old("polars"));
+  // Steps belong to their paths, in whatever order.
+  const two = (names: string[], steps: number[]) =>
+    bare({ sensitivities: names.map((name) => ({ name })), sensitivity_steps: steps });
+  const stepped = f.sensitivityQuestion(two(["A", "B"], [1, 2]));
+  assert.strictEqual(f.oldSensitivities(stepped, two(["B", "A"], [2, 1])), "");
+  assert.strictEqual(f.oldSensitivities(stepped, two(["B", "A"], [1, 2])), old("sensitivity steps"));
+  // A file that does not read just now, and no question yet.
+  assert.strictEqual(f.sensitivityQuestion({ sweep: null, error: "line 1" }), null);
+  assert.strictEqual(f.oldSensitivities(question, { sweep: null, error: "line 1" }), "");
+  assert.strictEqual(f.oldSensitivities(null, full), "");
 });
 
 test("T3429: the counts of what the mesh decides, in the program's words", async () => {

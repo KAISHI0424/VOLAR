@@ -1482,6 +1482,46 @@ export function sensitivityPaths(text) {
 }
 
 /**
+ * T3870: what of the sweep of `answer` the sensitivities depend on, each with
+ * its name for people: `volar sweep --sensitivities` solves the base run case,
+ * not the points, so the parameters and the `[output]` columns are none of it.
+ * null for an answer without a sweep.
+ */
+export function sensitivityQuestion(answer) {
+  const s = answer?.sweep;
+  if (!s) {
+    return null;
+  }
+  const steps = (s.sensitivity_steps ?? []).map((step, k) => [s.sensitivities[k]?.name, step]);
+  const p = s.polars ?? null;
+  return {
+    model: s.model,
+    "mass file": s.mass,
+    "run file": s.run,
+    "run case": s.case ?? 1,
+    polars: p === null ? null : [p.file, p.karman_tsien, p.wave_drag],
+    "fast path": s.fast ?? true,
+    "sensitivity steps": steps.sort(([a], [b]) => (a < b ? -1 : 1)),
+    "sensitivity tolerance": s.sensitivity_tol ?? null,
+  };
+}
+
+/**
+ * T3870: the note on sensitivities asked for at `question` when the file asks
+ * another one now; "" while it is the same, or while the file does not read.
+ */
+export function oldSensitivities(question, answer) {
+  const now = sensitivityQuestion(answer);
+  if (question === null || now === null) {
+    return "";
+  }
+  const changed = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(question[k]));
+  return changed.length === 0
+    ? ""
+    : `Of the sweep file as it was before its ${changed.join(", ")} changed: press Find for new ones.`;
+}
+
+/**
  * T3429: how many of the numbers of an answer at twice the vortex counts the
  * mesh decides (`mesh_decides`), in the words of `volar sweep`'s note
  * (`MeshDecides` in crates/volar-cli/src/sensitivities.rs); "" for an answer

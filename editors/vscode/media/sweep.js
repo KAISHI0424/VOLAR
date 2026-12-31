@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, readsLine, titleOf, keepPreview, listCompletions, meshLine, namesFor, offeredFor, oldSensitivities, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, sensitivityPaths, sensitivityQuestion, shortNumber, strongestOutputs, strongestRows, strongestTable, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, allMarks, bestMarks, cellText, comparedTable, differencesCsv, filteredResults, inputColumns, largestChanges, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSize, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows, theirsKey } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, moreSides, pngOf, shadeHidden, shownPicture, sizedAgain, themeColours } from "./plot-page.js";
@@ -290,9 +290,9 @@ function showPreview(points) {
 
 // T2643, T3378: the last answer on the sensitivities, kept across redraws, the
 // output it is sorted by, the paths asked for as typed, whether at twice the
-// vortex counts too (T3408), whether all the rows are listed, and whether an
-// answer is being worked out.
-let strongest = { shown: false, column: null, paths: "", doubled: false, all: false, reply: null, busy: false };
+// vortex counts too (T3408), whether all the rows are listed, whether an
+// answer is being worked out, and what the file asked then (T3870).
+let strongest = { shown: false, column: null, paths: "", doubled: false, all: false, reply: null, busy: false, question: null };
 
 /** How many of the sensitivities show before "Show all". */
 const STRONGEST_ROWS = 10;
@@ -303,7 +303,8 @@ function reportStrongest() {
     const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
     const listed = document.querySelectorAll("#strongest tr.dimension").length;
     const mesh = document.querySelector("#strongest .strongest-mesh")?.textContent ?? "";
-    vscode.postMessage({ type: "strongest-shown", caption, mesh, columns, dimensions: rows, failed, listed });
+    const old = document.querySelector("#strongest .strongest-old")?.textContent ?? "";
+    vscode.postMessage({ type: "strongest-shown", caption, mesh, old, columns, dimensions: rows, failed, listed });
   }
 }
 
@@ -363,7 +364,7 @@ function showStrongest() {
     class: "strongest-of",
     onsubmit: (e) => {
       e.preventDefault();
-      strongest = { ...strongest, all: false, reply: null, busy: true };
+      strongest = { ...strongest, all: false, reply: null, busy: true, question: sensitivityQuestion(answer) };
       const { column, paths, doubled } = strongest;
       vscode.postMessage({ type: "strongest", column, paths: sensitivityPaths(paths), doubled });
       showStrongest();
@@ -381,6 +382,11 @@ function showStrongest() {
   const { caption, columns, rows, failed } = strongestRows(strongest.reply, answer, strongest.column);
   const line = el("p", { class: "strongest-caption", role: "status" }, caption);
   box.append(line);
+  // T3870: a cancelled or refused question has no numbers to be old.
+  const old = strongest.reply.json ? oldSensitivities(strongest.question, answer) : "";
+  if (old !== "") {
+    box.append(el("p", { class: "note strongest-old", role: "status" }, old));
+  }
   const mesh = meshLine(strongest.reply);
   if (mesh !== "") {
     box.append(el("p", { class: "strongest-mesh" }, mesh));
@@ -392,14 +398,14 @@ function showStrongest() {
       class: "copy-strongest",
       title: "Copy every row as tab-separated text, with the derivatives themselves",
       onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(whole) }),
-    }, "Copy"), " ", markdownButton("strongest", "every row", () => previewMarkdown(caption.replace(/:$/, ""), whole)));
+    }, "Copy"), " ", markdownButton("strongest", "every row", () => previewMarkdown(`${caption.replace(/:$/, "")}${old === "" ? "" : `. ${old}`}`, whole)));
     const table = el("table", { class: "preview strongest" });
     table.append(el("tr", {}, ...["Dimension", "", "Value", ...columns.map((c) => `${c} for +1%`)].map((h) => el("th", {}, h))));
     for (const r of strongest.all ? rows : rows.slice(0, STRONGEST_ROWS)) {
       const change = onePercentParameter(answer, r.path, r.value);
       const button = el("button", {
         class: "sweep-this",
-        title: r.sweep
+        title: old !== "" ? old : r.sweep
           ? `Add ${r.path} to the parameters, one percent either way`
           : r.value === 0 ? "One percent of zero is nothing" : "Already a parameter of this sweep",
         onclick: () => {
@@ -407,7 +413,7 @@ function showStrongest() {
           vscode.postMessage({ type: "change", change });
         },
       }, "Sweep this");
-      button.disabled = !r.sweep;
+      button.disabled = old !== "" || !r.sweep;
       // Three digits: more would be the step's error in some of them.
       const short = (c) => shortNumber(Number(c.toPrecision(3)));
       const changes = r.changes.map((c, k) =>
@@ -1105,7 +1111,12 @@ window.addEventListener("message", (e) => {
     trusted = m.trusted;
     name = typeof m.name === "string" ? m.name : "";
     showError(null);
+    const note = () => document.querySelector("#strongest .strongest-old")?.textContent ?? "";
+    const before = note();
     draw();
+    if (note() !== before) {
+      reportStrongest();
+    }
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length, reads: readsShown() });
   } else if (m.type === "summary") {
     showSummary(m.reply);

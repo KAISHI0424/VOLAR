@@ -90,6 +90,8 @@ export type SweepReport =
       readonly caption: string;
       /** The line about twice the vortex counts, "" without one. */
       readonly mesh: string;
+      /** T3870: that the numbers are of an earlier version of the file, "" otherwise. */
+      readonly old: string;
       readonly columns: readonly string[];
       readonly dimensions: readonly {
         path: string;
@@ -479,6 +481,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             uri,
             caption: String(m.caption),
             mesh: String(m.mesh),
+            old: String(m.old),
             columns: m.columns as [],
             dimensions: m.dimensions as [],
             failed: m.failed as [],
@@ -1115,6 +1118,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   table.results td { white-space: nowrap; }
   table.strongest td { white-space: nowrap; }
   /* T3408: a number that twice the vortex counts change. */
+  .strongest-old { color: var(--vscode-editorWarning-foreground); }
   table.strongest td.apart { color: var(--vscode-editorWarning-foreground); }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
