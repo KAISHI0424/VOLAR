@@ -825,6 +825,12 @@ impl Server {
                             uri,
                             (p.range.start.line, p.range.end.line),
                         ))
+                        // T3863: and the gravity and the density that it lacks.
+                        .chain(mass::not_set_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
                         .map(lsp_types::CodeActionOrCommand::CodeAction)
                         .collect()
                 }

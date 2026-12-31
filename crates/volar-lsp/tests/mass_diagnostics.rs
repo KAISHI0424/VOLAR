@@ -428,3 +428,106 @@ fn a_missing_gravity_or_density_is_told() {
         assert_eq!(marks(&format!("{sizes}{set}")), [], "{set:?}, no names");
     }
 }
+
+/// T3863: its quick fixes write the earth's gravity and the air's density in
+/// the file's units after its last parameter; read back, the file gives both
+/// and in SI units they are 9.80665 m/s^2 and 1.225 kg/m^3.
+#[test]
+fn a_missing_gravity_or_density_is_filled_in() {
+    use volar_lsp::mass::not_set_fixes;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let slug = 0.45359237 * 9.80665 / 0.3048;
+    for (units, end, titles, (l, m, t)) in [
+        (
+            ["1 m", "1 kg", "1 s"],
+            "\n",
+            ["g = 9.80665 m/s^2", "rho = 1.225 kg/m^3"],
+            (1.0, 1.0, 1.0),
+        ),
+        (
+            ["0.0833 ft", "1.0 slug", "1.0 s"],
+            "\r\n",
+            ["g = 32.174 ft/s^2", "rho = 0.00237689 slug/ft^3"],
+            (0.3048, slug, 1.0),
+        ),
+        (
+            ["1 in", "0.1 lb", "1 min"],
+            "\n",
+            ["g = 1389919 in/min^2", "rho = 4.42559e-5 lb/in^3"],
+            (0.0254, 0.45359237, 60.0),
+        ),
+    ] {
+        let [a, b, c] = units;
+        // The time unit comes after a row, as AVL allows.
+        let text = format!(
+            "# a{end}Lunit = {a}{end}Munit = {b}{end} 1 0 0 0{end}Tunit = {c}{end} 2 1 0 0{end}"
+        );
+        let fixes = not_set_fixes(&text, &uri, (0, 9));
+        let got: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+        let want = [
+            format!("Write {} (the earth's gravity)", titles[0]),
+            format!("Write {} (air at sea level)", titles[1]),
+        ];
+        assert_eq!(got, want);
+        // One after the other, as somebody presses them.
+        let mut now = text.clone();
+        for k in 0..2 {
+            let fix = &not_set_fixes(&now, &uri, (1, 1))[0];
+            let edit = &fix.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+            let last = 4 + k;
+            assert_eq!(edit.range.start, edit.range.end);
+            assert_eq!(edit.range.start.line, last);
+            let mut lines: Vec<String> = now.split(end).map(String::from).collect();
+            assert_eq!(
+                edit.range.start.character as usize,
+                lines[last as usize].len()
+            );
+            lines[last as usize].push_str(&edit.new_text);
+            now = lines.join(end);
+        }
+        assert_eq!(
+            now,
+            text.replace(
+                &format!("Tunit = {c}"),
+                &format!("Tunit = {c}{end}{}{end}{}", titles[0], titles[1])
+            )
+        );
+        let file = volar_io::mass::parse_mass(&now);
+        assert!(file.warnings.is_empty() && file.not_set().is_empty());
+        let near = |got: f64, want: f64| assert!((got / want - 1.0).abs() < 1e-5, "{got} {want}");
+        near(file.gravity.value * l / (t * t), 9.80665);
+        near(file.density.value * m / f64::powi(l, 3), 1.225);
+        assert_eq!(file.items.len(), 2);
+        assert!(not_set_fixes(&now, &uri, (0, 9)).is_empty());
+    }
+    let count = |text: &str, rows| not_set_fixes(text, &uri, rows).len();
+    // A unit of unknown size: only what does not need it.
+    assert_eq!(
+        count("Lunit = 1 cubit\nMunit = 1 kg\nTunit = 1 s\n", (0, 9)),
+        0
+    );
+    assert_eq!(
+        count("Lunit = 1 m\nMunit = 1 stone\nTunit = 1 s\n", (0, 9)),
+        1
+    );
+    assert_eq!(count("Lunit = 1 m\nMunit = 1 kg\n", (0, 9)), 1);
+    // The last line without an end, other lines asked for, nothing named, nothing at all.
+    assert_eq!(count("Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s", (0, 0)), 2);
+    assert_eq!(count("Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s", (1, 9)), 0);
+    assert_eq!(count(" 1 0 0 0\n", (0, 9)), 0);
+    assert_eq!(count("", (0, 9)), 0);
+    // Through the server, on the note's line.
+    let mut s = Server::new();
+    let text = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\ng = 9.81\n";
+    open(&mut s, uri.as_str(), "avl-mass", text);
+    let at = lsp_types::Position::new(0, 0);
+    let r = s.handle_request(lsp_server::Request::new(
+        1.into(),
+        "textDocument/codeAction".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri}, "range": lsp_types::Range::new(at, at),
+            "context": {"diagnostics": []}}),
+    ));
+    let r = r.response_result.unwrap();
+    assert_eq!(r.as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(r[0]["title"], "Write rho = 1.225 kg/m^3 (air at sea level)");
+}
