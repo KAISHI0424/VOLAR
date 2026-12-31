@@ -18,6 +18,15 @@ does. `volar check` prints a note for an `.avl` file read this way:
 
 - `read as Latin-1: the file is not UTF-8`
 
+The files that only VOLAR reads, a `.polars` side file and the polar tables it
+names, are read the same way (T3850), so the side file may have another
+encoding than its model: the surfaces are found by their letters. A UTF-8 byte
+order mark, as Excel's "CSV UTF-8" writes, counts for nothing there. Two kinds
+of files are refused:
+
+- `the file is UTF-16 text: save it as UTF-8`
+- `the file is not text`
+
 AVL prints names and units byte for byte, so a Latin-1 file's text comes
 out of AVL as Latin-1 bytes. VOLAR prints it the same way: `volar check`
 writes the file's text in its warnings and errors (names, quoted lines) as

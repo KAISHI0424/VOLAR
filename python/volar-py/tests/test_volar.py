@@ -413,6 +413,28 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
     assert any(clamped)
 
 
+def test_polars_in_other_encodings(tmp_path):
+    """T3850: a side file or a table in Latin-1, or with a UTF-8 byte order
+    mark, is read as the plain one."""
+    shutil.copy(RUNS / "plane.avl", tmp_path)
+    shutil.copy(RUNS / "plane.run", tmp_path)
+    shutil.copy(RUNS / "plane.mass", tmp_path)
+    side, table = tmp_path / "plane.polars", tmp_path / "p.csv"
+    lines = "WING, 1, p.csv\nWING, 2, p.csv\n"
+    rows = "re,mach,alpha,cl,cd,cm\n"
+    rows += "".join(f"{re},0,-9,-0.9,0.02,0\n{re},0,12,1.2,0.03,0\n" for re in ["1e3", "1e8"])
+    solved = []
+    for encoding, note in [("ascii", ""), ("latin-1", "# gr\u00f6\u00dfte\n"), ("utf-8-sig", "# gr\u00f6\u00dfte\n")]:
+        side.write_bytes((note + lines).encode(encoding))
+        table.write_bytes((note + rows).encode(encoding))
+        solved.append(volar.solve(tmp_path / "plane.avl", polars=side)["totals"])
+    assert solved[0] == solved[1] == solved[2]
+    assert solved[0]["CD"] > volar.solve(tmp_path / "plane.avl")["totals"]["CD"] + 0.005
+    table.write_text(rows, encoding="utf-16")
+    with pytest.raises(ValueError, match="the file is UTF-16 text: save it as UTF-8"):
+        volar.solve(tmp_path / "plane.avl", polars=side)
+
+
 def test_swept_polars_say_so(tmp_path):
     """T2670: `swept` in every dict solved with `polars=` is the program's:
     true with the side file's `swept` line, and the solve is then the

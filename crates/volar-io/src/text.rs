@@ -85,6 +85,26 @@ impl Mark {
     }
 }
 
+/// The text of a file that only VOLAR reads, a `.polars` side file or a polar
+/// table (T3850): UTF-8 without its byte order mark, which AVL does not see
+/// here and Excel's "CSV UTF-8" writes, or else Latin-1 as in [`decode`].
+///
+/// # Errors
+/// The system's, or [`std::io::ErrorKind::InvalidData`] for UTF-16 and for a
+/// file that is neither UTF-8 nor text (it has a NUL byte).
+pub fn read_polar_text(path: &Path) -> std::io::Result<String> {
+    let refused = |why: &str| Err(std::io::Error::new(std::io::ErrorKind::InvalidData, why));
+    let bytes = std::fs::read(path)?;
+    if is_utf16(&bytes) {
+        return refused("the file is UTF-16 text: save it as UTF-8");
+    }
+    let text = decode(bytes.strip_prefix(UTF8_MARK).unwrap_or(&bytes));
+    if text.latin1 && bytes.contains(&0) {
+        return refused("the file is not text");
+    }
+    Ok(text.text.into_owned())
+}
+
 /// Text read back as Latin-1 bytes: each character U+0000 to U+00FF as its
 /// byte, or `None` if the text has a character beyond U+00FF.
 pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
@@ -394,6 +414,37 @@ mod tests {
                 proptest::prop_assert_eq!(utf8, latin1);
             }
         }
+    }
+
+    /// T3850: UTF-8 without its mark, Latin-1, and what is no text.
+    #[test]
+    fn a_polar_files_text() {
+        let path =
+            std::env::temp_dir().join(format!("volar-polar-text-{}", volar_testdata::test_id()));
+        let read = |bytes: &[u8]| {
+            std::fs::write(&path, bytes).unwrap();
+            read_polar_text(&path).map_err(|e| (e.kind(), e.to_string()))
+        };
+        for text in ["", "Fl\u{fc}gel, 1\r\n", "a\0b", "\u{221e}"] {
+            assert_eq!(read(text.as_bytes()).as_deref(), Ok(text));
+            let marked = [UTF8_MARK, text.as_bytes()].concat();
+            assert_eq!(read(&marked).as_deref(), Ok(text));
+        }
+        // One mark goes, not two; every other byte is a letter.
+        let twice = [UTF8_MARK, UTF8_MARK].concat();
+        assert_eq!(read(&twice).as_deref(), Ok("\u{feff}"));
+        let bytes: Vec<u8> = (1..=255).collect();
+        assert_eq!(latin1_bytes(&read(&bytes).unwrap()), Some(bytes));
+        let invalid = std::io::ErrorKind::InvalidData;
+        let utf16 = "the file is UTF-16 text: save it as UTF-8".to_string();
+        for bytes in [b"\xff\xfea\0", b"\xfe\xff\0a"] {
+            assert_eq!(read(bytes), Err((invalid, utf16.clone())));
+        }
+        let binary = (invalid, "the file is not text".to_string());
+        assert_eq!(read(b"PK\0\xe9"), Err(binary));
+        std::fs::remove_file(&path).unwrap();
+        let gone = read_polar_text(&path).unwrap_err();
+        assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]

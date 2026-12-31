@@ -632,3 +632,81 @@ fn the_commands_write_avls_files() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The words of docs/non-ascii.md on the files that are no text.
+const NOT_TEXT: [&str; 2] = [
+    "the file is UTF-16 text: save it as UTF-8",
+    "the file is not text",
+];
+
+/// T3850: a side file of section polars in either encoding, or with a UTF-8
+/// byte order mark, beside the model in either encoding, gives each strip the
+/// same polar, bit for bit; so do polar tables with an accented comment or
+/// that mark. A UTF-16 file and one that is no text are refused by name.
+#[test]
+fn section_polars_in_either_encoding() {
+    let latin1 = |text: &str| volar_io::text::latin1_bytes(text).unwrap();
+    let marked = |text: &str| [volar_io::text::UTF8_MARK, text.as_bytes()].concat();
+    let side = "swept\n# T\u{fc}rkische Fl\u{fc}gel\nTragfl\u{fc}gel, 1, h\u{f6}he.csv\n\
+                Tragfl\u{fc}gel, 2, h\u{f6}he.csv\n";
+    let table = "# gr\u{f6}\u{df}te\nre,mach,alpha,cl,cd,cm\n1e6,0,-9,-0.9,0.02,0\n1e6,0,3,0.4,0.01,-0.01\n\
+                 1e6,0,12,1.1,0.03,0\n";
+    let args = ["solve", "plane.avl", "--polars=p.polars", "--json"];
+    let mut answers = Vec::new();
+    for encoding in ["latin1", "utf8"] {
+        let dir = model(encoding, "sides");
+        let mut answers_here = Vec::new();
+        for text in [side.as_bytes().to_vec(), latin1(side), marked(side)] {
+            for csv in [table.as_bytes().to_vec(), latin1(table), marked(table)] {
+                std::fs::write(dir.join("p.polars"), &text).unwrap();
+                std::fs::write(dir.join("h\u{f6}he.csv"), &csv).unwrap();
+                let out = volar(&dir, &args);
+                let err = String::from_utf8_lossy(&out.stderr).into_owned();
+                assert_eq!(out.status.code(), Some(0), "{err}");
+                answers_here.push((String::from_utf8(out.stdout).unwrap(), err));
+            }
+        }
+        let first = answers_here[0].clone();
+        assert!(answers_here.iter().all(|a| *a == first), "{encoding}");
+        let v: serde_json::Value = serde_json::from_str(&first.0).unwrap();
+        assert_eq!(v["swept"], true);
+        let case = &v["cases"][0];
+        assert_eq!(case["clamped"].as_array().unwrap().len(), 8);
+        assert_eq!(case["re_range_at"]["high"]["surface"], "Tragfl\u{fc}gel");
+        answers.push(first.0);
+        // What no editor saves as text.
+        let utf16: Vec<u8> = "\u{feff}swept"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let binary = b"PK\x03\x04\x14\0\xe9".to_vec();
+        for (bytes, words) in [utf16, binary].iter().zip(NOT_TEXT) {
+            std::fs::write(dir.join("h\u{f6}he.csv"), bytes).unwrap();
+            let out = volar(&dir, &args);
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert_eq!(out.status.code(), Some(1), "{err}");
+            assert!(
+                err.contains("p.polars: line 3: ") && err.contains(words),
+                "{err}"
+            );
+            std::fs::write(dir.join("h\u{f6}he.csv"), table).unwrap();
+            std::fs::write(dir.join("p.polars"), bytes).unwrap();
+            for command in [&args[..], &["check", "plane.avl", "--polars=p.polars"]] {
+                let out = volar(&dir, command);
+                let err = String::from_utf8(out.stderr).unwrap();
+                assert_eq!(out.status.code(), Some(1), "{err}");
+                assert!(
+                    err.contains(&format!("can't read p.polars: {words}")),
+                    "{err}"
+                );
+            }
+            std::fs::write(dir.join("p.polars"), side).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    assert_eq!(answers[0], answers[1]);
+    let page = volar_testdata::doc_text("docs/non-ascii.md");
+    for words in NOT_TEXT {
+        assert!(page.contains(&format!("\n- `{words}`\n")), "{words}");
+    }
+}

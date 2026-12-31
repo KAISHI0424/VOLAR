@@ -558,7 +558,7 @@ impl<'a> SideReader<'a> {
                         path: path.clone(),
                         message,
                     };
-                    let text = std::fs::read_to_string(path)
+                    let text = crate::text::read_polar_text(path)
                         .map_err(|e| err(crate::text::missing(self.dir, path, &e)))?;
                     for set in read_table_text(&text).map_err(err)? {
                         if sets
@@ -624,7 +624,7 @@ impl<'a> SideReader<'a> {
                 path: path.clone(),
                 message,
             };
-            let text = std::fs::read_to_string(&path)
+            let text = crate::text::read_polar_text(&path)
                 .map_err(|e| unread(crate::text::missing(self.dir, &path, &e)))?;
             let mut sets = read_table_text(&text).map_err(unread)?;
             if sets.len() != 1 {

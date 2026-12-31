@@ -50,9 +50,10 @@ export function utf8Unsaved(name: string): string {
   return `VOLAR: save or undo the changes of ${name} first, then save it as UTF-8.`;
 }
 
-/** The note for the file `name`. */
+/** The note for the file `name`; AVL itself does not read a `.polars` file (T3850). */
 export function latin1Note(name: string): string {
-  return `VOLAR: ${name} is not in UTF-8, so its accented letters show as ${UNREAD}, and saving it now would lose them. AVL and VOLAR read such a file as Latin-1.`;
+  const readers = name.toLowerCase().endsWith(".polars") ? "VOLAR reads" : "AVL and VOLAR read";
+  return `VOLAR: ${name} is not in UTF-8, so its accented letters show as ${UNREAD}, and saving it now would lose them. ${readers} such a file as Latin-1.`;
 }
 
 /** What is said when the file can't be read again, because its editor has changes that would go. */

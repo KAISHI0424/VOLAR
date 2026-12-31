@@ -126,7 +126,8 @@ fn read_with(
     read: impl Fn(&str, &Path) -> Result<(SpanPolars, Vec<SideFlap>), SideFileError>,
 ) -> Result<Polars, String> {
     let shown = side.display();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let text =
+        volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let (span, flaps) = read(&text, dir).map_err(|e| format!("{shown}: {e}"))?;
     // T1456: the `swept` line switches on simple sweep theory
@@ -417,8 +418,8 @@ pub fn add_side_json(v: &mut Value, side: &Path) {
 /// can't be read.
 #[must_use]
 pub fn side_swept(side: &Path) -> bool {
-    std::fs::read(side)
-        .is_ok_and(|b| volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b)))
+    volar_io::text::read_polar_text(side)
+        .is_ok_and(|text| volar_aero::polar::side_file_swept(&text))
 }
 
 /// T1461: the line before a text listing solved with swept polars read

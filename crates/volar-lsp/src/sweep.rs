@@ -2817,7 +2817,7 @@ fn extended_polars(
     let folder = |p: &std::path::Path| p.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
     let avl = std::fs::read(&model).ok()?;
     let avl = volar_geom::input::load_avl_bytes(&avl, &folder(&model)).ok()?;
-    let text = std::fs::read_to_string(&side).ok()?;
+    let text = volar_io::text::read_polar_text(&side).ok()?;
     let found = Extended::of_side_file(&text, &avl, &folder(&side)).ok()?;
     Some(if found.above.is_none() && found.below.is_none() {
         Err(format!("`extend_polars`: {NONE_PAST_STALL}"))

@@ -55,11 +55,17 @@ suite("run cases from a .run file", () => {
       };
       // The others are looked at before the Latin-1 model, which is waited for.
       const others = [await open("utf8", "plane.avl"), await open("latin1", "plane.mass")];
+      // T3850: a section polars file gets the note too.
+      const side = path.join(dir, "side.polars");
+      fs.writeFileSync(side, Buffer.from("# gr\u00f6\u00dfte\n", "latin1"));
+      const polars = await vscode.workspace.openTextDocument(side);
+      await vscode.window.showTextDocument(polars);
       const { file, doc } = await open("latin1", "plane.avl");
       for (let k = 0; k < 100 && !a.latin1.noted(doc.uri); k++) {
         await new Promise((r) => setTimeout(r, 50));
       }
       assert.ok(a.latin1.noted(doc.uri), "the note came");
+      assert.ok(a.latin1.noted(polars.uri), "and the one of the polars file");
       for (const o of others) {
         assert.ok(!a.latin1.noted(o.doc.uri), o.file);
       }

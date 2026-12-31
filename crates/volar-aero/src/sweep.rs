@@ -5073,7 +5073,8 @@ fn polar_base(
     use crate::polar::{read_side_file, side_file_swept, unit_scales};
     use crate::side_flaps::read_side_file_with_flaps;
     let shown = side.display();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let text =
+        volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(std::path::Path::new(""));
     let read = match stall {
         true => read_side_file_with_flaps(&text, &case.avl, dir),

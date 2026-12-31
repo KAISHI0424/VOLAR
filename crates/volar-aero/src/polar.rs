@@ -1433,7 +1433,7 @@ pub fn side_file_polars(
         error,
         message,
     };
-    let text = std::fs::read_to_string(path).map_err(|e| fail(None, e.to_string()))?;
+    let text = volar_io::text::read_polar_text(path).map_err(|e| fail(None, e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
     read_side_file(&text, &case.avl, dir).map_err(|e| fail(Some(e), String::new()))
 }
@@ -1449,7 +1449,7 @@ pub fn case_polars_swept(case: &volar_io::case::Case) -> Result<bool, CasePolars
     if !path.is_file() {
         return Ok(false);
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| CasePolarsError {
+    let text = volar_io::text::read_polar_text(&path).map_err(|e| CasePolarsError {
         path: path.clone(),
         error: None,
         message: e.to_string(),
@@ -2751,7 +2751,7 @@ impl PolarSession {
             sweep_cos: None,
         };
         // The file was read above.
-        let swept = std::fs::read_to_string(side).is_ok_and(|text| side_file_swept(&text));
+        let swept = volar_io::text::read_polar_text(side).is_ok_and(|text| side_file_swept(&text));
         Ok(if swept { session.swept(mesh) } else { session })
     }
 

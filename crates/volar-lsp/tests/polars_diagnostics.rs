@@ -353,3 +353,36 @@ fn the_hovers_ranges_are_volar_checks() {
     }
     assert!(files >= 3, "{files} polar files");
 }
+
+/// T3850: a polar table that is Latin-1, or starts with a UTF-8 byte order
+/// mark, is read as any other; one that is UTF-16 is marked with why.
+#[test]
+fn polar_files_in_other_encodings() {
+    let dir = folder("encodings");
+    let side = dir.join("test.polars");
+    let mark = volar_io::text::UTF8_MARK;
+    let latin1 = [b"# gr\xf6\xdfte\n", POLAR.as_bytes()].concat();
+    let utf16: Vec<u8> = format!("\u{feff}{POLAR}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for (bytes, want) in [
+        (latin1, vec![]),
+        ([mark, POLAR.as_bytes()].concat(), vec![]),
+        (
+            utf16,
+            vec![(0, "the file is UTF-16 text: save it as UTF-8")],
+        ),
+    ] {
+        std::fs::write(dir.join("a.csv"), bytes).unwrap();
+        let mut server = Server::default();
+        open(&mut server, &side, "avl-polars", "Wing, 1, a.csv\n");
+        let got = marks(&mut server, &side).unwrap();
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for ((row, message), (at, words)) in got.iter().zip(want) {
+            assert_eq!(*row, at);
+            assert!(message.ends_with(words), "{message}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

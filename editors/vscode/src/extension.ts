@@ -785,7 +785,8 @@ function openLatin1(uri: vscode.Uri, encoding = LATIN1): Thenable<vscode.TextDoc
 /** T3194: says when an AVL file's accented letters are shown wrong, once per file, and offers to read it as Latin-1. */
 function noteLatin1(context: vscode.ExtensionContext): Latin1Notes {
   const noted = new Set<string>();
-  const languages: readonly string[] = [LANGUAGE_IDS.configuration, LANGUAGE_IDS.mass, LANGUAGE_IDS.run];
+  const ids = LANGUAGE_IDS;
+  const languages: readonly string[] = [ids.configuration, ids.mass, ids.run, ids.polars];
   const reopen = async (document: vscode.TextDocument): Promise<boolean> => {
     if (document.isDirty) {
       void vscode.window.showWarningMessage(latin1Unsaved(vscode.workspace.asRelativePath(document.uri)));

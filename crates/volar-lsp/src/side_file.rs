@@ -506,7 +506,7 @@ fn named_files<'a>(raw: &'a str, line: u32, model: Option<&AvlFile>) -> Vec<(&'a
 
 /// The polar file at `path`, or why it can't be read.
 fn polar_file(path: &Path) -> Result<Vec<PolarSet>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = volar_io::text::read_polar_text(path).map_err(|e| e.to_string())?;
     read_table_text(&text)
 }
 

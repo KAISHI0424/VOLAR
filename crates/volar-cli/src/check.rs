@@ -893,7 +893,8 @@ enum SideReport {
 /// Reads `side` for `file`; `Err` when it can't be read.
 fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
     let name = side.display().to_string();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
+    let text =
+        volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let read = volar_aero::side_flaps::read_side_file_with_flaps(&text, file, dir);
     Ok(match read {
