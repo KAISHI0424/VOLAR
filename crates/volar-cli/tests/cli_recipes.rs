@@ -77,6 +77,13 @@ fn beam_loads(dir: &Path) {
         assert!(r[..n].iter().all(|r| r.0 == "strip"));
         assert!(r[n..].iter().all(|r| r.0 == "body" && r.1[8..] == [0.0; 3]));
     }
+    // T3893: the pull-up's lift is 2.5 times that of level flight.
+    let pull = rows("pull-up.csv");
+    let level = "volar loads b737.avl --load-factor 1 --q 11875 --per-strip -o level.csv --force";
+    assert_eq!(run(dir, level).status.code(), Some(0));
+    let lift = |rows: &[(String, Vec<f64>)]| rows.iter().map(|r| r.1[7]).sum::<f64>();
+    let ratio = lift(&pull) / lift(&rows("level.csv"));
+    assert!((ratio - 2.5).abs() < 0.02, "{ratio}");
     // The recipe's own command without `--at` and without `--couples`.
     let again = |more: &str| {
         let line = format!(
@@ -354,7 +361,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 208);
+    assert_eq!(list.len(), 210);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1382,6 +1389,22 @@ fn elevator_per_g(page: &str, dir: &Path, ran: &Ran) {
         flat.contains(&format!("must stay behind {front:.2} feet")),
         "{front}"
     );
+    // T3893: and `--load-factor`'s own lift and pitch rate put it there too.
+    let own = String::from_utf8(
+        ran["volar trim b737.avl --cg 63.01 --load-factor 2"]
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    let row = own.lines().find(|l| l.trim_start().starts_with("elevator"));
+    let turned: f64 = row
+        .unwrap()
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((turned + 5.0).abs() < 0.02, "{turned}");
     let ((a, before), (b, after)) = (per_g[3], per_g[4]);
     assert!(before < 0.0 && after > 0.0);
     let maneuver = a - before * (b - a) / (after - before);

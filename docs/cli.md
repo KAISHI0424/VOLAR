@@ -257,6 +257,7 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them; - reads it from standard input |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -304,6 +305,7 @@ Usage: `volar hinge [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -410,6 +412,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--extend-polars` |  |  | With --decamber: carry every section polar that ends past stall on to 90 degrees, as `volar stall --extend-polars` does, so that a strip past its table's last row has a margin too; the other listings read the tables as they are, a line on stderr says from which angles the polars are made up, and the block's last line how many strips see such an angle; with --json, extended_polars and each decambered's made_up |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -445,6 +448,7 @@ Usage: `volar shear [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -512,6 +516,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -559,6 +564,7 @@ Usage: `volar survey [OPTIONS] <--points <FILE>|--line <X,Y,Z:X,Y,Z:COUNT>|--gri
 | `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` or `volar solve --json` wrote to this file for the --case: its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection; - reads it from standard input |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -595,6 +601,7 @@ Usage: `volar pressures [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
@@ -627,6 +634,7 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES) for the case's state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
+| `--load-factor` | `<N>` |  | Trim for a pull-up from level flight with the lift at N times the weight (below 1 a push-over), wings level: the CL is N times that of level flight and the pitch rate (N - 1) g / V, at --velocity or the run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop without the weight) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |

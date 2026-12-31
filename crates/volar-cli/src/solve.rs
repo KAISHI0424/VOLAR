@@ -278,11 +278,14 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     let rate_flag = (0..3)
         .find(|&i| overrides.rates[i].is_some())
         .map(|i| RATE_FLAGS[i]);
-    if (overrides.velocity.is_some() || !moment_zero.is_empty() || rate_flag.is_some())
+    let level = overrides.velocity.is_some() || overrides.load_factor.is_some();
+    if (level || !moment_zero.is_empty() || rate_flag.is_some())
         && !matches!(run, RunFile::Read { .. })
     {
         let flag = if overrides.velocity.is_some() {
             "--velocity"
+        } else if level {
+            "--load-factor"
         } else if let Some(f) = rate_flag {
             f
         } else {
@@ -298,6 +301,24 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // .mass file).
     let mass_file = volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok();
     let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
+    // T3893: a pull-up needs the weight and the speed.
+    if let (Some(n), RunFile::Read { tables, .. }) = (overrides.load_factor, &run) {
+        let cases = case_numbers(&case, &run);
+        for k in cases.into_iter().filter(|k| (1..=tables.nrun).contains(k)) {
+            let speed = overrides.velocity;
+            if let Some(what) = volar_cli::trim_edit::load_factor_lacks(tables, k, speed, &mass) {
+                let give = if what == "velocity" {
+                    "; give one with --velocity"
+                } else {
+                    ""
+                };
+                return fail(format!(
+                    "--load-factor {n}: run case {k} of {} has no {what} above zero{give}",
+                    run_path.display()
+                ));
+            }
+        }
+    }
     let design_names = file.design_names();
     let mut deldes = vec![0.0; mesh.n_designs];
     for (wanted, value) in &overrides.designs {
@@ -565,6 +586,8 @@ pub struct Overrides {
     /// `volar trim --velocity V` (T1631): level flight at this velocity, as
     /// the C1 menu's `V` sets it (the CL from the run case's weight).
     pub velocity: Option<f64>,
+    /// `volar trim --load-factor N` (T3893): a pull-up at N times the weight.
+    pub load_factor: Option<f64>,
     /// `volar trim --cm-zero`, `--roll-zero`, `--yaw-zero` (T1631): each
     /// control driven to zero of that moment, with the option's name.
     pub zero_moments: Vec<(Constraint, String, &'static str)>,
@@ -2602,6 +2625,7 @@ impl Model<'_> {
             controls: self.controls.clone(),
             moment_zero: self.moment_zero.clone(),
             velocity: o.velocity,
+            load_factor: o.load_factor,
             mach: o.mach,
             x_cg: o.x_cg,
         }

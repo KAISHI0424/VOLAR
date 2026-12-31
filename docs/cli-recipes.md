@@ -556,6 +556,14 @@ beam/bd_case1.csv
 beam/bd_case3.csv
 ```
 
+A wing is sized for a pull-up. `--load-factor 2.5` trims the airplane for one
+from level flight, the lift at 2.5 times the weight, at the run case's speed or
+at `--velocity`, so no `.run` file needs that lift and that pitch rate:
+
+```console
+$ volar loads b737.avl --load-factor 2.5 --q 11875 --per-strip -o pull-up.csv
+```
+
 ## The flow around the aircraft
 
 `volar survey` prints the velocity at any points off the surfaces, over the
@@ -852,8 +860,9 @@ same numbers are the case's `margins`.
 
 The commands that print something of a run case take `volar trim`'s targets, so
 no `.run` file needs a change: `--cl` finds the angle of attack for a lift
-coefficient, `--velocity` that of level flight at a speed, and `--cm-zero`,
-`--roll-zero` and `--yaw-zero` the deflection of a control without that moment.
+coefficient, `--velocity` that of level flight at a speed, `--load-factor` that
+of a pull-up at so many times the weight, and `--cm-zero`, `--roll-zero` and
+`--yaw-zero` the deflection of a control without that moment.
 
 ```console
 $ volar derivs plane.avl --cl 0.6 --cm-zero elevator
@@ -1651,7 +1660,14 @@ degrees (-5) in this pull-up:
 $ volar sweep --summary maneuver.csv --where "qc2V=0.0002631" --first "trim(elevator)=-5" --between
 ```
 
-The weight must stay behind 63.01 feet. A lattice doesn't stall, so ask too
+The weight must stay behind 63.01 feet. `volar trim --load-factor` works out the
+lift and the pitch rate itself, for one place and one load:
+
+```console
+$ volar trim b737.avl --cg 63.01 --load-factor 2
+```
+
+A lattice doesn't stall, so ask too
 whether the wing and the tail carry such a lift at all: at 2 g the `CL` is 1.09,
 at Mach 0.7.
 
