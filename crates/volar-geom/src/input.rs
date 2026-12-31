@@ -316,7 +316,8 @@ fn stations(kind: ShapeKind) -> usize {
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
 /// [`empty_interval_warnings`]' warning, each with strips without area
-/// [`no_area_warnings`]', and each body without a shape
+/// [`no_area_warnings`]', surfaces of one component at one place
+/// [`same_place_warnings`]', and each body without a shape
 /// [`shapeless_body_warnings`]', and each section whose thickness nodes
 /// take an earlier surface's leftover outline
 /// [`thickness_leftover_warnings`]'. AVL's 500-strip arrays are checked as
@@ -402,6 +403,7 @@ fn load_printing(
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(no_area_warnings(&file));
+    body_warnings.extend(same_place_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(empty_body_warnings(&file));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
@@ -2004,6 +2006,99 @@ pub fn no_area_warnings(file: &AvlFile) -> Vec<Warning> {
                     s.name,
                     k + 1,
                     k + 2
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// VOLAR's own notes (T3820; AVL 3.52 loads these files silently) on two
+/// surfaces of one component with strips at one place and the same chordwise
+/// spacing: every vortex of such a strip lies on one of the other's, so the
+/// influence matrix has the same column twice and no single solution: which
+/// one comes out, if any, is up to round-off (AVL prints `**********` for
+/// `tests/data/degenerate-solve/dup`). Surfaces of different
+/// components get the finite core between them and are solved. An image counts
+/// too: of a wing drawn on both sides of its `YDUPLICATE` plane; one that lies
+/// wholly on that plane has [`symmetry_warnings`]'. "At one place" allows 1e-9
+/// of the surface's size. A note per pair of surfaces, on the second one's
+/// `Nchordwise` line.
+pub fn same_place_warnings(file: &AvlFile) -> Vec<Warning> {
+    struct Placed {
+        surface: usize,
+        image: bool,
+        component: i32,
+        strips: Vec<[(crate::Vec3, f64); 2]>,
+        tol: f64,
+    }
+    let mut placed: Vec<Placed> = Vec::new();
+    for a in crate::strips::avl_surfaces(file) {
+        let s = &file.surfaces[a.surface];
+        // A surface AVL stops on has been refused before this.
+        let Ok(mut strips) = crate::strips::surface_strips(s) else {
+            return Vec::new();
+        };
+        if let (true, Some(yd)) = (a.image, s.y_duplicate) {
+            strips = crate::strips::image_strips(&strips, yd);
+        }
+        let edges: Vec<_> = strips
+            .iter()
+            .map(|t| [(t.le1, t.chord1), (t.le2, t.chord2)])
+            .collect();
+        let points: Vec<_> = edges.iter().flatten().map(|e| e.0).collect();
+        let chord = edges.iter().flatten().fold(0.0, |c: f64, e| c.max(e.1));
+        placed.push(Placed {
+            surface: a.surface,
+            image: a.image,
+            component: a.component,
+            tol: 1e-9 * extent(&points).max(chord),
+            strips: edges,
+        });
+    }
+    let mut out = Vec::new();
+    for (k, b) in placed.iter().enumerate() {
+        for a in &placed[..k] {
+            let (sa, sb) = (&file.surfaces[a.surface], &file.surfaces[b.surface]);
+            let spacing = (sa.n_chord, sa.c_space) == (sb.n_chord, sb.c_space);
+            if a.component != b.component || !spacing || sa.n_chord < 1 {
+                continue;
+            }
+            let tol = a.tol.max(b.tol);
+            let on: Vec<(usize, usize)> = (b.strips.iter().enumerate())
+                .filter_map(|(j, t)| {
+                    let same = |u: &[(Vec3, f64); 2]| crate::strips::same_place(*u, *t, tol);
+                    a.strips.iter().position(same).map(|i| (j + 1, i + 1))
+                })
+                .collect();
+            let Some((j, i)) = on.first() else { continue };
+            let own = a.surface == b.surface;
+            if own
+                && let Some(yd) = sb.y_duplicate
+                && (b.strips.iter().flatten()).all(|(p, _)| (p.y - yd).abs() <= tol)
+            {
+                continue;
+            }
+            let (n, many) = (on.len(), if on.len() == 1 { "lies" } else { "lie" });
+            let strips = if n == 1 { "strip" } else { "strips" };
+            let name = |p: &Placed, s: &Surface| match p.image {
+                true => format!("the YDUPLICATE image of surface '{}'", s.name),
+                false => format!("surface '{}'", s.name),
+            };
+            let (of, advice) = if own {
+                let advice = "a surface drawn on both sides of that plane needs no YDUPLICATE";
+                ("the surface itself".into(), advice)
+            } else {
+                (name(a, sa), "a COMPONENT of its own makes it solvable")
+            };
+            out.push(Warning {
+                line: sb.line,
+                message: format!(
+                    "{n} {strips} of {} {many} at the place of strips of {of}, in the same \
+                     COMPONENT {} (strip {j} on strip {i}): the influence matrix is singular, so \
+                     AVL 3.52's forces are uncertain or print as ********** ({advice})",
+                    name(b, sb),
+                    b.component
                 ),
             });
         }
