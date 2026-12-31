@@ -51,6 +51,12 @@ fn row(s: &mut Server, dir: &Path, csv: &str, row: usize) -> Value {
     ask(s, ROW_MODEL_METHOD, p)
 }
 
+/// Whether `got` is the path `want`: on Windows a path from a URI has `/`
+/// where the folder's own has `\`.
+fn is_path(got: &Value, want: &Path) -> bool {
+    volar_lsp::same_path(Path::new(got.as_str().unwrap()), want)
+}
+
 fn models(dir: &Path) {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
         .current_dir(dir)
@@ -78,7 +84,7 @@ fn every_row_has_the_model_that_the_program_writes() {
     let mut s = Server::new();
     for (k, name) in names.iter().enumerate() {
         let got = row(&mut s, &dir, "a.csv", k + 1);
-        assert_eq!(got["path"], json!(dir.join(name).to_string_lossy()));
+        assert!(is_path(&got["path"], &dir.join(name)), "{got}");
         let written = std::fs::read_to_string(dir.join("out").join(name)).unwrap();
         assert_eq!(got["text"], json!(written), "{name}");
         assert_eq!(got.as_object().unwrap().len(), 2);
@@ -125,10 +131,9 @@ fn a_sweep_of_run_case_values_has_its_own_model() {
     );
     std::fs::write(dir.join("a.csv"), "alpha,CL,error\n0,1,\n2,1,\n").unwrap();
     for k in [1, 2] {
-        assert_eq!(
-            row(&mut Server::new(), &dir, "a.csv", k),
-            json!({"path": dir.join("b737.avl").to_string_lossy(), "text": null})
-        );
+        let got = row(&mut Server::new(), &dir, "a.csv", k);
+        assert!(is_path(&got["path"], &dir.join("b737.avl")), "{got}");
+        assert!(got["text"].is_null() && got.as_object().unwrap().len() == 2);
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
