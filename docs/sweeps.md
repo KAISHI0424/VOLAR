@@ -147,7 +147,7 @@ table with those rows replaced, or a `RerunError` when the CSV is
 unreadable or its columns don't match the file. `failed_parameters` makes the
 same checks and returns the failed points as `[[parameter]]` tables, as
 the editor's "Copy as parameters" copies them
-(`sweep_failed_parameters.rs`). `sweep_file_refusal` (T2780) gives what the run refuses before its first point, without solving. `checked_sweep_file` makes the same reads and checks
+(`sweep_failed_parameters.rs`). `sweep_file_refusal` (T2780) gives what the run refuses before its first point, without solving. `first_neutral_point` (T3766) solves the first point alone, with the model changed as the caller says, for the note about wake cores. `checked_sweep_file` makes the same reads and checks
 without solving and returns the parsed file with its model, mass and run
 paths (`volar sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
 the geometries and design sets the points make (`PointGroups` from

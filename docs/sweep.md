@@ -730,6 +730,14 @@ are `NaN` and the pair is in the `roll_spiral.*` columns and
 `roll_spiral_level` (T3162), which are `NaN` everywhere else; the
 `dutch_roll.*` columns are the real Dutch roll's.
 
+The short period's columns, `sp_level` and `cap` rest on the neutral point,
+which the vortex cores of a wing's wake can move where they reach the tail.
+With one of these columns `volar sweep` solves its first point again with
+cores and without them, and says on stderr where they move that point's
+neutral point by 2 % of `Cref` or more (T3766), as `volar modes` does for its
+run case; not with `-q` or `--json`. AVL's `vanilla.avl` is such a model (8.5 %
+at 1 degree). Tests: `crates/volar-cli/tests/sweep_cores_note.rs`.
+
 `margin(DERIVATIVE)` (T3155) says how near a point is to a mode that turns
 unstable: `margin(Cm_q)` is how many times its value the pitch damping has
 left where that happens as it shrinks to nothing, so that 0.7 means it can lose

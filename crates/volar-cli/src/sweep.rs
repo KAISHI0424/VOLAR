@@ -156,6 +156,10 @@ pub fn run(
         if let Some(found) = volar_aero::sweep::extended_polars(path) {
             volar_cli::tell_line!("volar sweep: note: {}", found.note());
         }
+        // T3766: what the short period's columns rest on.
+        if let Some(moved) = volar_cli::wake_cores::in_sweep(path, &s) {
+            volar_cli::tell_line!("volar sweep: note: point 1: {}", moved.note());
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {

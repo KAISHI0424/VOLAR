@@ -5472,7 +5472,52 @@ fn run_parsed(
     points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
+    run_edited(path, axes, fast, points, None, progress)
+}
+
+/// What [`first_neutral_point`] changes in a sweep: its `[output]` columns
+/// and its model.
+type Edit<'a> = (&'a [&'a str], &'a dyn Fn(&mut volar_io::avl::AvlFile));
+
+/// The neutral point of a sweep's first point (T3766), solved or trimmed as
+/// [`run_sweep_file`] does, with the sweep's model changed by `edit` before
+/// the point's own values go in; `None` where the point fails or has none.
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn first_neutral_point(
+    path: &std::path::Path,
+    edit: &dyn Fn(&mut volar_io::avl::AvlFile),
+) -> Result<Option<f64>, RunSweepError> {
+    let (sweep, ..) = checked_sweep_file(path)?;
+    let first: Vec<Vec<f64>> = sweep.points().into_iter().take(1).collect();
+    let edit: Edit = (&["neutral_point"], edit);
+    let axes = AxisOptions::default();
+    let (_, text) = run_edited(path, axes, None, Some(&first), Some(edit), &mut |_, _| {})?;
+    let mut rows = text.lines().map(|l| l.split(','));
+    let head = rows.next().into_iter().flatten();
+    let mut cells = head.zip(rows.next().into_iter().flatten());
+    let cell = cells.find(|(name, _)| *name == "neutral_point");
+    let xnp = cell.and_then(|(_, x)| x.parse::<f64>().ok());
+    Ok(xnp.filter(|x| x.is_finite()))
+}
+
+/// [`run_parsed`], the sweep changed by `edit`.
+fn run_edited(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: Option<&[Vec<f64>]>,
+    edit: Option<Edit>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
     let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
+    if let Some((columns, _)) = edit {
+        sweep.columns = columns.iter().map(|c| (*c).to_string()).collect();
+        sweep.column_lines = vec![0; columns.len()];
+        sweep.sensitivities.clear();
+        sweep.sensitivity_lines.clear();
+    }
     // T1787: the given points as a zip sweep over lists.
     if let Some(points) = points {
         for (k, p) in sweep.parameters.iter_mut().enumerate() {
@@ -5488,7 +5533,10 @@ fn run_parsed(
             message: e.message,
         })));
     }
-    let (case, latin1) = load_model(&model, &mass, &run)?;
+    let (mut case, latin1) = load_model(&model, &mass, &run)?;
+    if let Some((_, model)) = edit {
+        model(&mut case.avl);
+    }
     check_surfaces(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
     let follows = !matches!(case.run, volar_io::case::RunFile::Read { .. });
     check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;
