@@ -323,8 +323,8 @@ fn a_log_of_programs_side_by_side() {
 }
 
 /// T3427: the Linux job keeps cargo's exit code through `tee`, and lists the
-/// slowest tests also after a failure; the other systems run the same tests, a
-/// program per processor at a time (T3728).
+/// slowest tests also after a failure; the Mac runs them the same way, and Windows
+/// the same tests, a program per processor at a time (T3728).
 #[test]
 fn the_linux_job_lists_them() {
     let ci = doc_text(".github/workflows/ci.yml");
@@ -340,9 +340,12 @@ fn the_linux_job_lists_them() {
     };
     // GitHub's `shell: bash` is `bash --noprofile --norc -eo pipefail`.
     let others = one(apart);
-    assert!(others.starts_with("if: runner.os != 'Linux'\n        shell: bash\n"));
+    assert!(others.starts_with("if: runner.os == 'Windows'\n        shell: bash\n"));
     assert!(others.lines().any(|l| l.trim() == apart));
-    let linux = one(tests);
+    let mac = one("if: runner.os == 'macOS'");
+    let mac = format!("{mac}\n");
+    assert!(mac.starts_with(&format!("if: runner.os == 'macOS'\n        run: {tests}\n")));
+    let linux = one("| tee ");
     assert!(linux.starts_with("if: runner.os == 'Linux'\n        shell: bash\n"));
     assert!(linux.contains(&format!("{tests} 2>&1 | tee \"$RUNNER_TEMP/tests.log\"")));
     let last = steps.last().unwrap();
