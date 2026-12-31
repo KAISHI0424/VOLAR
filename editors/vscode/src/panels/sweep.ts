@@ -98,6 +98,8 @@ export type SweepReport =
       readonly lines: readonly string[];
       /** T3856: a redrawn page shows the last answer once more. */
       readonly again: boolean;
+      /** T3857: how many times the page has asked it. */
+      readonly asked: number;
     }
   | {
       readonly type: "results-shown";
@@ -463,6 +465,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             uri,
             lines: (m.lines as unknown[]).map(String),
             again: m.again === true,
+            asked: Number(m.asked),
           });
         } else if (m.type === "rerun-failed") {
           // T1788: complete the CSV in place, or a new sweep file (T1786).
@@ -754,6 +757,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T2702: fill in and press "Find" under the summary of `document`'s sweep editor (for the tests). */
   findReach(document: vscode.TextDocument, column: string, value: string, per?: string): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "ask-first", column, value, per });
+  }
+
+  /** T3857: show `reply` (`sweepSummary`'s) as the summary of a CSV written anew (for the tests). */
+  postSummary(document: vscode.TextDocument, reply: unknown): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "summary", reply });
   }
 
   /** T2621: the same for the line after it, "Where is `column` least" (`end` "least" or "greatest"; for the tests). */

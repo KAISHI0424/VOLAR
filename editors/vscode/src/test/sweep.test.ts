@@ -893,7 +893,21 @@ suite("sweep editor", () => {
     };
     const cl = (k: number) => Number(lines[k][head.indexOf("CL")]);
     const middle = (cl(0) + cl(2)) / 2;
+    // T3857: the summary of a CSV written anew comes while the first question is
+    // still out: it is asked once more, and the first answer is not shown.
+    const firstShown = next(
+      editor.onDidReport,
+      (r) => r.type === "reached" && r.uri === uri && !r.again,
+      30_000,
+      "the first answer shown",
+    );
+    const anew = await editor.sweepSummary(doc);
+    editor.findReach(doc, "CL", String(middle), "Mach");
+    editor.postSummary(doc, anew);
+    const second = await firstShown;
     const answers = await reached(String(middle), "Mach");
+    assert.ok(second.type === "reached" && second.asked >= 2, JSON.stringify(second));
+    assert.deepStrictEqual(second.lines, answers);
     assert.deepStrictEqual([lines[0][1], lines[1][1], lines[2][0]], ["0", "0.3", "2"]);
     assert.strictEqual(answers[0], `at Mach = 0, CL reaches ${middle} at alpha = 1, between rows 1 and 3`);
     assert.match(
