@@ -53,10 +53,10 @@ AVL's outcomes:
 ## Files whose load text VOLAR does not have in full
 
 `volar check --avl-text` prints the text AVL prints while it loads a file,
-byte for byte. For four kinds of file it stops with exit code 2 and names
+byte for byte. For three kinds of file it stops with exit code 2 and names
 the reason instead, because AVL reads or writes something there that is not
 in the file. In quotes: the words of the message that tell the kind. The
-files are the ones among the 402 loads recorded with AVL
+files are the ones among the 409 loads recorded with AVL
 (`tests/data/startup/load-text.txt`; folders of `tests/data/`).
 
 - "can't be trusted" (14 files): a limit AVL does not check when it goes over
@@ -71,11 +71,6 @@ files are the ones among the 402 loads recorded with AVL
   `avl-quirks/nsmax/a08_ydup_first_then_over.avl`, `avl-quirks/nvmax/b04_one_5050.avl`,
   `avl-quirks/nvmax/b11_two_surfaces_5001.avl`, `avl-quirks/nvmax/b12_ydup_then_over.avl`,
   `avl-quirks/nvmax/b13_both_over.avl`, `avl-quirks/strips500/two_surfaces_500.avl`.
-- "past its arrays" (2 files): a `CDCL` polar without a middle point (all
-  its `CL` values equal, or one of them NaN). AVL looks for the middle point
-  outside the polar's three and prints what stands there: 0 for the drag
-  bucket's numbers, and then that the previous section has no polar. Files:
-  `avl-quirks/cdcl/c07_all_equal.avl`, `avl-quirks/cdcl/c08_nan.avl`.
 - "keeps body" (4 files): a `BFILE` that is missing or does not read, after
   an earlier airfoil or body file did. AVL builds the body from the points
   it read last and counts it, or fails to with messages of its own; VOLAR
@@ -85,6 +80,18 @@ files are the ones among the 402 loads recorded with AVL
 - "AVL cuts it inside" (1 file): a line over 256 bytes whose cut splits a
   UTF-8 character. AVL prints the character's first byte, which is not text;
   VOLAR drops the character. File: `avl-quirks/utf8-lines/w05_quote_past_byte_256.avl`.
+
+A `CDCL` polar without a middle point (no `CL` value above or below the
+first: all equal, or NaN) has AVL's text too, though AVL looks for the middle point
+outside the polar's three values and prints what stands there (T3115). In 225
+starts on the 9 recorded files of this kind that was 0 for both numbers of
+the drag bucket, and then the line that the previous section has no polar;
+builds with other optimisation print the same. A file that `LOAD` reads
+later in a session, after other commands, can meet an address of AVL's
+memory there, another one in each run: 6 of 25 equal sessions printed
+`-0.00000` for two of eight polars. `volar check --avl-text` prints the zeros,
+`volar check` warns of the polar, and VOLAR's own numbers use the points as
+they are written.
 
 ## Files saved with a byte order mark
 

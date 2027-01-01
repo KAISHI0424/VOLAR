@@ -219,7 +219,7 @@ fn coincident_image_and_ground_notes() {
         }
     }
     files.sort();
-    assert_eq!(files.len(), 654);
+    assert_eq!(files.len(), 661);
     let kinds = [
         "lies on its YDUPLICATE plane",
         "reaches below the ground plane",

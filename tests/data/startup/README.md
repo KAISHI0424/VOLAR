@@ -5,12 +5,16 @@ under `xvfb-run -a`; each log is the terminal text.
 
 - `load-text.txt`: AVL started on each scenario file of `avl-quirks`,
   `building-names`, `empty-strips` and `missing-shape-files` from the file's
-  own folder (`printf 'quit\n' | avl NAME.avl`), a record for each of the 402
+  own folder (`printf 'quit\n' | avl NAME.avl`), a record for each of the 409
   files it loads: `=== <path under tests/data> <length in bytes>`, a line
   end, then AVL's own bytes from the blank line before ` Reading file:` to
   the counts (up to the dashed line before the mass file), and a line end.
   `crates/volar-geom/tests/load_text.rs` compares
-  `volar_geom::input::load_avl_text` with it.
+  `volar_geom::input::load_avl_text` with it. The 7 files of
+  `avl-quirks/cdcl-equal` (T3115) hold a `CDCL` polar of three equal `CL`
+  values in other places than `cdcl/c07_all_equal.avl`: after a good polar, in
+  a second surface, in every section, for a whole surface, and after an
+  airfoil, a control and a design variable.
 - `files/odd.*`: a configuration of odd lines (Latin-1 names, a misplaced and
   an unknown keyword, a `CLAF` out of range, a polar for the surface and for a
   section, an airfoil file name with a blank and one with an open quote, a

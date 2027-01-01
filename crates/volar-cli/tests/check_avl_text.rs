@@ -66,7 +66,7 @@ fn every_recorded_load() {
             }
         }
     }
-    assert_eq!((equal, partial, refused), (378, 21, 3));
+    assert_eq!((equal, partial, refused), (387, 19, 3));
 }
 
 /// AVL names the file as it was typed; one that can't be read or that AVL

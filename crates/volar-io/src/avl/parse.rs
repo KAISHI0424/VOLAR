@@ -832,7 +832,7 @@ impl Printed {
     /// FORMAT 1700 or 1701: a `CDCL` polar in CL order.
     fn polar(&mut self, what: &str, polar: &CdCl) {
         let f = crate::fortran_fmt::fortran_f;
-        let [neg, mid, pos] = polar.ordered();
+        let [neg, mid, pos] = polar.as_printed();
         let row = |cl: &str, cd: &str, p: [f64; 2]| {
             format!("     {cl} = {}  {cd} = {}\n", f(p[0], 8, 3), f(p[1], 10, 5))
         };
@@ -1408,9 +1408,11 @@ fn parse(
                 // polar, or the surface's, or none: zero).
                 // (AVL 3.52 ainput.f, INPUT: 'previous section defined with no polar'.)
                 if let [.., prev, _] = surf.sections.as_slice() {
-                    let cd_min = prev.cdcl.or(surf.cdcl).map_or(0.0, |c| c.ordered()[1][1]);
-                    if cd_min <= 0.0 {
+                    let before = prev.cdcl.or(surf.cdcl);
+                    if before.is_none_or(|c| c.as_printed()[1][1] <= 0.0) {
                         printed.put(" * AINPUT: previous section defined with no polar\n");
+                    }
+                    if before.is_none_or(|c| c.ordered()[1][1] <= 0.0) {
                         warnings.push(Warning {
                             line: line.number,
                             message: "previous section defined with no polar".into(),
