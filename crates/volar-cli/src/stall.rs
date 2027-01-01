@@ -24,7 +24,7 @@ use volar_cli::strip_polars::no_side_file;
 
 use crate::modes::{load_with_run, wanted_cases};
 use crate::polars::design_values;
-use crate::solve::{emit, refuse_existing, warn_symmetry_plane};
+use crate::solve::{emit, refuse_existing, warn_polars};
 
 /// What `volar stall` sweeps.
 pub struct State<'a> {
@@ -270,7 +270,7 @@ fn table(
     let session =
         volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, Some(&polars))?;
     if !quiet {
-        warn_symmetry_plane("volar stall", &side, &session.polars, file);
+        warn_polars("volar stall", &side, &session.polars, &polars.doubts, file);
     }
     // T3007: with the side file's `swept` line (a swept session keeps its
     // cosines out of `session.polars`).

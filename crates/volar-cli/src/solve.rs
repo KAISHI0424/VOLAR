@@ -397,12 +397,12 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     }
     // T1509-T1512: every command of this family (`volar check --solve`
     // has its own report, T1181) names the polars that roll and yaw a
-    // symmetric airplane once per run.
+    // symmetric airplane, or can't be a section's (T3932), once per run.
     if let (Some(p), Some(side), false) =
         (&model.polars, &model.listings.polars, model.listings.quiet)
         && model.command() != "volar check"
     {
-        warn_symmetry_plane(model.command(), side, &p.span, &file);
+        warn_polars(model.command(), side, &p.span, &p.doubts, &file);
     }
     // T2782: the listings have no line for them, as AVL's have none.
     if !model.listings.quiet {
@@ -861,18 +861,24 @@ pub struct Listings {
     pub forces: ForceOptions,
 }
 
-/// T1509: `command`'s stderr lines for the section polars `span` (read
-/// from `side`) that would roll and yaw the symmetric airplane `file`
-/// (`volar_aero::polar::symmetry_plane_warnings`), one per table and
-/// surface, as `volar check --polars` prints them (T1181).
-pub(crate) fn warn_symmetry_plane(
+/// `command`'s stderr lines for the section polars `span` (read from `side`)
+/// in the words of `volar check --polars`: T1509: those that would roll and
+/// yaw the symmetric airplane `file`
+/// (`volar_aero::polar::symmetry_plane_warnings`), one per table and surface;
+/// T3932: the `doubts` about polar files that can't be a section's, at the
+/// side file's lines.
+pub(crate) fn warn_polars(
     command: &str,
     side: &Path,
     span: &volar_aero::polar::SpanPolars,
+    doubts: &[volar_aero::polar_doubt::SidePolarDoubt],
     file: &AvlFile,
 ) {
     for w in volar_aero::polar::symmetry_plane_warnings(span, file) {
         volar_cli::tell_line!("{command}: warning: {}: {w}", side.display());
+    }
+    for d in doubts {
+        volar_cli::tell_line!("{command}: warning: {}:{}: {d}", side.display(), d.line);
     }
 }
 

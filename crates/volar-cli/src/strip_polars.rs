@@ -43,6 +43,9 @@ pub struct Polars {
     /// The side file's flap tables (T1594), for the stall model; empty from
     /// [`read_polars`], which refuses them.
     pub flaps: Vec<SideFlap>,
+    /// The polar files whose lift or drag can't be a section's (T3932), which
+    /// the commands name as `volar check` does.
+    pub doubts: Vec<volar_aero::polar_doubt::SidePolarDoubt>,
 }
 
 impl Polars {
@@ -100,7 +103,7 @@ impl Polars {
 /// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
 /// the message.
 pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
-    read_with(side, avl_path, |text, dir| {
+    read_with(side, file, avl_path, |text, dir| {
         read_side_file(text, file, dir).map(|span| (span, Vec::new()))
     })
 }
@@ -114,7 +117,7 @@ pub fn read_polars_with_flaps(
     file: &AvlFile,
     avl_path: &Path,
 ) -> Result<Polars, String> {
-    read_with(side, avl_path, |text, dir| {
+    read_with(side, file, avl_path, |text, dir| {
         read_side_file_with_flaps(text, file, dir)
     })
 }
@@ -122,6 +125,7 @@ pub fn read_polars_with_flaps(
 /// [`read_polars`] with `read` for the side file's text and folder.
 fn read_with(
     side: &Path,
+    file: &AvlFile,
     avl_path: &Path,
     read: impl Fn(&str, &Path) -> Result<(SpanPolars, Vec<SideFlap>), SideFileError>,
 ) -> Result<Polars, String> {
@@ -130,6 +134,7 @@ fn read_with(
         volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let (span, flaps) = read(&text, dir).map_err(|e| format!("{shown}: {e}"))?;
+    let doubts = volar_aero::polar_doubt::side_polar_doubts(&text, file, dir);
     // T1456: the `swept` line switches on simple sweep theory
     // (`Polars::with_mesh` applies it).
     let swept = volar_aero::polar::side_file_swept(&text);
@@ -142,6 +147,7 @@ fn read_with(
         scales,
         swept,
         flaps,
+        doubts,
     })
 }
 
