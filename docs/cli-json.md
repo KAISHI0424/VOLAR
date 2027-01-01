@@ -1192,7 +1192,8 @@ angles given, so that the glide may be better beyond, else null. With `--refine`
 too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
 degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
-are stalled at `from` already.
+are stalled at `from` already. With `--other-drag` (T3972) each of these `CL/CD`
+counts the drag of what has no strips too, and `other_drag` is its coefficient.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a
 table over these: `CL`, the lift asked for, `alpha`, the angle between those given
 at which the strips on their polars carry it, `CDvis`, `Cm` and with

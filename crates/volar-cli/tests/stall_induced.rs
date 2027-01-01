@@ -472,3 +472,109 @@ fn the_page() {
     assert!(page.contains(&format!("|\n{table}\n")), "{table}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3972: `--other-drag` adds a drag of its own to the best glide's, the run
+/// case's `CDo` or the number given: the curve without it with that added by
+/// hand, in fine steps too; the table stays, and a zero changes the words only.
+#[test]
+fn the_best_glide_with_the_drag_of_what_has_no_strips() {
+    let dir = line_model("other-drag");
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    std::fs::copy(polar, dir.join("stall.csv")).unwrap();
+    let run_file = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let cdo = |cd: &str| {
+        let (head, rest) = run_file.split_once(" CDo       =").unwrap();
+        let rest = rest.split_once('\n').unwrap().1;
+        let text = format!("{head} CDo       =   {cd}\n{rest}");
+        std::fs::write(dir.join("test.run"), text).unwrap();
+    };
+    cdo("0.0175");
+    let run = |more: &[&str]| {
+        let args = [&["stall", "test.avl", "--induced-drag"][..], more].concat();
+        let (_, _, err) = volar(&dir, &args);
+        let lines = err.lines().filter(|l| l.contains("glide"));
+        let lines: Vec<String> = lines.map(str::to_string).collect();
+        (json_of(&dir, &args), lines)
+    };
+    let of = |v: &Value, key: &str| v[key].as_f64().unwrap();
+    for (how, held) in [
+        ("--control=elevator=0", false),
+        ("--cm-zero=elevator", true),
+    ] {
+        let given = &["--alpha=-6:20:27", how, "--refine"];
+        let (plain, plain_lines) = run(given);
+        // Every state of the fine steps about any of the glides here.
+        let (fine, _) = run(&["--alpha=-4:6:201", how]);
+        let most = |points: &Value, other: f64| {
+            let of = |p: &Value| {
+                let [cl, cdvis, cdind] = ["CL", "CDvis", "CDind"].map(|n| of(p, n));
+                (cl / (cdvis + cdind + other), of(p, "alpha"))
+            };
+            let glides = points.as_array().unwrap().iter().map(of);
+            glides.reduce(|a, b| if b.0 > a.0 { b } else { a }).unwrap()
+        };
+        let mut angles = vec![of(&plain["best_glide"], "alpha")];
+        for (option, cd, text) in [
+            ("--other-drag", 0.0175, "0.0175"),
+            ("--other-drag=0.05", 0.05, "0.05"),
+            ("--other-drag=0", 0.0, "0"),
+        ] {
+            let (mut v, lines) = run(&[&given[..], &[option]].concat());
+            let best = v["best_glide"].clone();
+            let (glide, alpha) = most(&plain["points"], cd);
+            assert_eq!((of(&best, "CL/CD"), of(&best, "alpha")), (glide, alpha));
+            assert_eq!(of(&best, "other_drag"), cd);
+            let (glide, alpha) = most(&fine["points"], cd);
+            let between = &best["refined"];
+            assert!(
+                (of(between, "CL/CD") / glide - 1.0).abs() < 1e-9,
+                "{option}"
+            );
+            assert!((of(between, "alpha") - alpha).abs() < 1e-9, "{option}");
+            let words = format!(" deg, with a CD of {text} for what has no strips");
+            assert!(lines[0].ends_with(&words) || held && lines[0].contains(&words[4..]));
+            assert_eq!((lines.len(), lines[1].contains("no strips")), (2, false));
+            if cd == 0.0 {
+                let said = lines[0].replace(&words[4..], "");
+                assert_eq!([&said, &lines[1]], [&plain_lines[0], &plain_lines[1]]);
+                v["best_glide"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("other_drag");
+                assert_eq!(v, plain);
+            } else {
+                angles.push(alpha);
+            }
+            v["best_glide"] = plain["best_glide"].clone();
+            assert_eq!(v, plain);
+        }
+        // The more of it, the slower the best glide.
+        assert!(angles.is_sorted() && angles[0] < angles[2], "{angles:?}");
+    }
+    // A run case without one.
+    cdo("0");
+    let (v, _) = run(&["--alpha=-6:20:27", "--other-drag"]);
+    assert_eq!(v["best_glide"]["other_drag"], json!(0.0));
+    // Nowhere lifting there is no glide.
+    let (v, lines) = run(&["--alpha=-20:-14:3", "--other-drag"]);
+    assert_eq!((&v["best_glide"], lines.len()), (&Value::Null, 0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_other_drag_refuses() {
+    let of = |more: &[&str]| {
+        let args = [&["stall", "wing.avl", "--alpha", "0"][..], more].concat();
+        let (code, out, err) = volar(&wing(), &args);
+        assert_eq!((code, &out[..]), (Some(2), ""), "{more:?}");
+        err
+    };
+    assert!(of(&["--other-drag"]).contains("--induced-drag"));
+    for bad in ["-0.01", "nan", "inf", "a"] {
+        let err = of(&["--induced-drag", &format!("--other-drag={bad}")]);
+        assert!(
+            err.contains("must be a finite number of zero or more"),
+            "{err}"
+        );
+    }
+}

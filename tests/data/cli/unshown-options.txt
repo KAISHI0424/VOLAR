@@ -17,7 +17,7 @@ response: body-velocity case force kappa karman-tsien lag lag-pairs mass no-prof
 run: body-velocity force kappa karman-tsien no-profile-drag trailing-legs wave-drag
 shear: alpha at beta body-velocity cg cl cm-zero control force kappa karman-tsien mach mass no-profile-drag roll-zero run trailing-legs velocity wave-drag yaw-zero
 solve: force mass
-stall: beta force kappa karman-tsien mach mass run
+stall: beta kappa karman-tsien mach mass run
 survey: beta body-velocity cg cl cm-zero control force load-factor mach mass no-profile-drag roll-zero run trailing-legs velocity yaw-zero
 sweep: fast force progress tol
 trim: alpha body-velocity elements force kappa mass no-profile-drag run trailing-legs

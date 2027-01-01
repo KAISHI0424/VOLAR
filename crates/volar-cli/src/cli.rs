@@ -2358,6 +2358,12 @@ pub enum Command {
         /// the largest CL/CD of the angles
         #[arg(long)]
         induced_drag: bool,
+        /// Count the drag of what has no strips, such as a fuselage or a
+        /// landing gear, in the best glide too: the run case's CDo, or CD, on
+        /// Sref, the same at every angle. Leave out of it what the sections'
+        /// polars have; CDvis and CDind stay as they are
+        #[arg(long, value_name = "CD", num_args = 0..=1, require_equals = true, value_parser = drag, requires = "induced_drag")]
+        other_drag: Option<Option<f64>>,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the
@@ -3052,6 +3058,12 @@ fn positive(s: &str) -> Result<f64, String> {
         Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
         _ => Err("must be a finite number above zero".into()),
     }
+}
+
+/// A drag coefficient, for `volar stall --other-drag`.
+fn drag(s: &str) -> Result<f64, String> {
+    let cd = finite(s).ok().filter(|cd| *cd >= 0.0);
+    cd.ok_or_else(|| "must be a finite number of zero or more".into())
 }
 
 /// A finite number of zero or more, for `volar loads --q`: what

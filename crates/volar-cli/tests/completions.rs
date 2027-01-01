@@ -1642,6 +1642,7 @@ fn stall_options_complete() {
         "control",
         "design",
         "induced-drag",
+        "other-drag",
         "damping",
         "autorotation",
         "cm-zero",

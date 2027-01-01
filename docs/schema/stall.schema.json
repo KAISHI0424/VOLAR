@@ -110,6 +110,11 @@
               "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
               "enum": ["least", "largest", "only", null]
             },
+            "other_drag": {
+              "description": "Only with --other-drag (T3972): the drag coefficient of what has no strips, which each CL/CD here counts besides CDvis + CDind",
+              "type": "number",
+              "minimum": 0
+            },
             "refined": {
               "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
               "type": "object",

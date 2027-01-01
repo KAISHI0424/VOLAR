@@ -50,6 +50,9 @@ pub struct State<'a> {
     pub kappa: Option<f64>,
     /// `--induced-drag` (T3726): the induced drag of the strips' lift.
     pub induced: bool,
+    /// `--other-drag[=CD]` (T3972): the drag of what has no strips, in the
+    /// best glide, the run case's `CDo` without a number.
+    pub other_drag: Option<Option<f64>>,
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
@@ -345,6 +348,7 @@ fn table(
             &radians,
             StallWanted {
                 induced: state.induced,
+                other_drag: state.other_drag.map(|cd| cd.unwrap_or(point.cdref)),
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,

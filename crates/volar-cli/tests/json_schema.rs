@@ -3917,6 +3917,15 @@ fn stall_output() {
         bad["best_glide"]["refined"][key] = value;
         assert_eq!(check_against(&bad, &s).is_none(), ok, "{key}");
     }
+    // T3972: the drag of what has no strips.
+    let other = glide(&["--refine", "--other-drag=0.02"]);
+    assert_eq!(other["best_glide"]["other_drag"], json!(0.02));
+    assert_eq!(check_against(&other, &s), None);
+    for value in [json!(-0.02), json!("0.02"), Value::Null] {
+        let mut bad = other.clone();
+        bad["best_glide"]["other_drag"] = value;
+        assert!(check_against(&bad, &s).is_some());
+    }
     let mut bad = fine;
     bad["best_glide"]["refined"] = Value::Null;
     assert!(check_against(&bad, &s).is_some());

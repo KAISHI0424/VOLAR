@@ -200,6 +200,9 @@ pub fn trim_column(name: &str) -> String {
 pub struct StallWanted<'a> {
     /// The induced drag of the strips' lift (T3726).
     pub induced: bool,
+    /// With [`Self::induced`] the drag coefficient, on `Sref`, of what has no
+    /// strips, which the best glide counts too (T3972).
+    pub other_drag: Option<f64>,
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
@@ -400,6 +403,9 @@ pub struct StallTable {
     /// lift ([`strip_induced_drag`]), when asked for (T3726); `None` for a
     /// state that did not solve.
     pub cdind: Option<Vec<Option<f64>>>,
+    /// What the best glide counts besides, as it was given
+    /// ([`StallWanted::other_drag`]).
+    pub other_drag: Option<f64>,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -849,6 +855,7 @@ pub fn stall_table(
         refined: None,
         refined_least: None,
         refined_glide: None,
+        other_drag: wanted.other_drag,
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1082,7 +1089,7 @@ pub fn stall_table(
             let cdind = strip_induced_drag((file, mesh), &d.cl, point.mach);
             let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
             let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
-            let drag = of(&cdvis) + of(&cdind);
+            let drag = of(&cdvis) + of(&cdind) + table.other_drag.unwrap_or(0.0);
             (drag > 0.0).then(|| airplane_lift((file, mesh), &d.cl) / drag)
         };
         let glides = (0..fine.len()).filter_map(|k| Some((k, glide(k)?)));
@@ -1926,7 +1933,8 @@ impl StallTable {
     }
 
     /// The best glide with `--induced-drag` (T3734): the state of the largest
-    /// `CL / (CDvis + CDind)` above zero, the first of equal ones, that number,
+    /// `CL / (CDvis + CDind)` above zero, [`Self::other_drag`] added to the
+    /// drag, the first of equal ones, that number,
     /// and which end of the angles given it is at, as [`Self::clmax_at_end`]
     /// says it. `None` without the drag or a state that lifts: a flat wing's
     /// rounding noise at 0 degrees is no lift.
@@ -1934,7 +1942,7 @@ impl StallTable {
     pub fn best_glide(&self) -> Option<(usize, f64, Option<&'static str>)> {
         let cdind = self.cdind.as_ref()?;
         let glides = (0..self.cl.len()).filter_map(|k| {
-            let drag = self.cdvis[k]? + cdind[k]?;
+            let drag = self.cdvis[k]? + cdind[k]? + self.other_drag.unwrap_or(0.0);
             let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
             (drag > 0.0).then_some((k, cl / drag))
         });
@@ -1969,10 +1977,17 @@ impl StallTable {
             let beyond = beyond(end);
             format!(", at the {end} angle given: it may be better {beyond}")
         });
+        let other = (self.other_drag).map(|cd| {
+            format!(
+                ", with a CD of {} for what has no strips",
+                volar_io::text::six_digits(cd)
+            )
+        });
         let mut lines = vec![format!(
-            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}",
+            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}",
             self.sweep.points[k].alpha.to_degrees(),
             held.unwrap_or_default(),
+            other.unwrap_or_default(),
             end.unwrap_or_default()
         )];
         lines.extend(self.refined_glide.map(|r| {
@@ -2289,6 +2304,9 @@ impl StallTable {
             }));
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = r.json();
+            }
+            if let (Some(best), Some(cd)) = (v["best_glide"].as_object_mut(), self.other_drag) {
+                best.insert("other_drag".into(), number(cd));
             }
         }
         // One lift is an object, several are a list (T3753).
