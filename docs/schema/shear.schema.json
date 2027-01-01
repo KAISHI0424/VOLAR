@@ -210,6 +210,14 @@
             }
           ]
         },
+        "joints": {
+          "description": "Only where a surface goes on from the tip of another (T3963): the loads at each such joint, which the inner surface's stations leave out",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/joint"
+          }
+        },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
           "type": "number"
@@ -279,6 +287,49 @@
         "y_min",
         "y_max",
         "stations"
+      ],
+      "additionalProperties": false
+    },
+    "joint": {
+      "type": "object",
+      "properties": {
+        "inner": {
+          "description": "The name of the surface whose tip it is",
+          "type": "string"
+        },
+        "outer": {
+          "description": "The name of the surface that goes on from there",
+          "type": "string"
+        },
+        "y": {
+          "description": "The y of the joint over half of Bref, 2Y/Bref",
+          "$ref": "#/$defs/float"
+        },
+        "shear": {
+          "description": "The shear force over q Sref that the outer surface hands over",
+          "$ref": "#/$defs/float"
+        },
+        "moment": {
+          "description": "The bending moment over q Bref Sref that it hands over, with the sign of the stations' moments",
+          "$ref": "#/$defs/float"
+        },
+        "root_shear": {
+          "description": "The shear force over q Sref at the inner surface's root with what the joint hands over",
+          "$ref": "#/$defs/float"
+        },
+        "root_moment": {
+          "description": "The bending moment over q Bref Sref at the inner surface's root with what the joint hands over",
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "inner",
+        "outer",
+        "y",
+        "shear",
+        "moment",
+        "root_shear",
+        "root_moment"
       ],
       "additionalProperties": false
     },

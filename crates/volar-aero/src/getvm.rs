@@ -46,19 +46,24 @@ impl SurfaceShear {
             .chain(std::iter::once(&self.tip))
     }
 
+    /// The sign that AVL gives the moments of an upward load: -1 on a surface
+    /// whose middle lies at a negative y.
+    #[must_use]
+    pub fn side(&self) -> f64 {
+        if self.y_min + self.y_max < 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
+
     /// T3961: the shear and the bending moment of the largest size along the
     /// span, each with its sign: positive for a load along the strips'
     /// normals, upward on a wing, on the left half too.
     #[must_use]
     pub fn largest(&self) -> (f64, f64) {
-        // Without the sign that AVL gives the left half.
-        let dir = if self.y_min + self.y_max < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
         let largest = |of: fn(&ShearStation) -> f64| (self.stations().map(of)).fold(0.0, larger);
-        (largest(|s| s.shear), dir * largest(|s| s.moment))
+        (largest(|s| s.shear), self.side() * largest(|s| s.moment))
     }
 }
 

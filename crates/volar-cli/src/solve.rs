@@ -3778,6 +3778,16 @@ impl Model<'_> {
                 axes,
             };
             self.push_mrf(&state, &l.listing)?;
+            // T3963: what the listing's curves leave out.
+            if l.shear && !l.quiet {
+                for note in volar_cli::shear_json::joint_notes(self.file, mesh, &solution) {
+                    volar_cli::tell_line!(
+                        "{}: note: run case {case} of {}: {note}",
+                        self.command(),
+                        self.name
+                    );
+                }
+            }
             if let Some(at) = l.torsion {
                 return Ok(state.shear_torsion_text(at));
             }

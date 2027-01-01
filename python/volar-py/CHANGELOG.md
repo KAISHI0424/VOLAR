@@ -203,6 +203,9 @@ New options:
   place of the center of gravity where that is zero.
 - Sweep files take `bending(Wing)` and `shear(Wing)` as columns: the largest
   bending moment and shear along a surface's span, as `volar.shear` has them.
+- `volar.shear` has `joints` where a wing stands in the file as two surfaces or
+  more: what the outer panel hands over, and the loads at the inner one's root
+  with it.
 - Sweep files take `margin(Cm_q)` as a column: how much of this derivative of
   the modes' system is left where a mode turns unstable as it shrinks.
 

@@ -708,7 +708,12 @@ its `name`, `image_of` (T3113; as in `volar solve --json`), `y_min` and
 the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)), with `--torsion`
 (T2668) its `torsion` too, T/(q*Bref*Sref) (see
-[listings.md](listings.md#torsion-along-a-surface)). Other errors print
+[listings.md](listings.md#torsion-along-a-surface)). Where a surface goes on from
+the tip of another, as the outer panel of a wing in two surfaces does (T3963),
+the case has `joints`: for each the names `inner` and `outer`, its place `y`
+(2Y/Bref), the `shear` and `moment` handed over there, and the `root_shear` and
+`root_moment` of the inner surface with them (see
+[listings.md](listings.md#a-wing-in-more-than-one-surface)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
 ## `volar modes --json <file.avl>` (T912, T857, T742)

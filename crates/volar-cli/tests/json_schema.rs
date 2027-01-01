@@ -1995,6 +1995,8 @@ fn shear_outputs() {
         &["shear", "--json", "--case", "all", "vanilla.avl"][..],
         &["shear", "--json", "bd.avl"],
         &["shear", "--json", "testdes.avl"],
+        // T3963: a wing in two surfaces.
+        &["shear", "--json", "supra.avl"],
         // T2668: with the torsion.
         &["shear", "--json", "--torsion", "bd.avl"],
     ] {
@@ -2005,7 +2007,18 @@ fn shear_outputs() {
         assert_mutations_fail(&v, &s, args[args.len() - 1]);
         cases += v["cases"].as_array().unwrap().len();
     }
-    assert_eq!(cases, 8);
+    assert_eq!(cases, 9);
+    let v = volar(&dir, &["shear", "--json", "supra.avl"]);
+    let joints = v["cases"][0]["joints"].as_array().unwrap();
+    assert_eq!(joints.len(), 2);
+    for key in joints[0].as_object().unwrap().keys() {
+        let mut bad = v.clone();
+        bad["cases"][0]["joints"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(check_against(&bad, &s).is_some(), "a joint without {key}");
+    }
     let v = volar(&dir, &["shear", "--json", "test.avl"]);
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),

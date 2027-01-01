@@ -1565,6 +1565,7 @@ plugged on. At the center the spar carries the inner panel's own moment and what
 the joint hands over: the outer panel's moment, and its shear times those
 31.5 inches. In the table's numbers that is
 `bending(Inner Wing) + bending(Outer Wing) + shear(Outer Wing) * 31.5 / 133.86`.
+For one state `volar shear supra.avl --case 5 --load-factor 7` says it in a note.
 
 | Twist, degrees | At the joint, N m | Change, % | At the center, N m | Change, % | Induced drag, % |
 |----------------|-------------------|-----------|--------------------|-----------|-----------------|

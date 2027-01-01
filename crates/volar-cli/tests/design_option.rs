@@ -35,7 +35,7 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// `volar` with `args`: exit code 0, nothing on stderr, stdout.
+/// `volar` with `args`: exit code 0, no warning on stderr, stdout.
 fn stdout(dir: &Path, args: &[&str]) -> String {
     let out = volar(dir, args);
     assert_eq!(
@@ -44,7 +44,17 @@ fn stdout(dir: &Path, args: &[&str]) -> String {
         "{args:?}: {}",
         text(&out.stderr)
     );
-    assert_eq!(text(&out.stderr), "", "{args:?}");
+    // T3963: and the note about supra's wing in two panels with its shear.
+    let err = text(&out.stderr);
+    let joints = (err.lines())
+        .filter(|l| l.contains(": Outer Wing goes on from the tip of Inner Wing at "))
+        .count();
+    let want = usize::from(args[..2] == ["shear", "supra.avl"]);
+    assert_eq!(
+        (joints, err.lines().count()),
+        (want, want),
+        "{args:?}: {err}"
+    );
     text(&out.stdout)
 }
 

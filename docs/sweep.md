@@ -671,7 +671,7 @@ positive for a load upward on either half, where AVL's listing gives the moments
 of a left half the other sign. A wing's largest moment is at its root in most
 cases. A wing that the file has as two surfaces, an inner and an outer one, has
 a curve for each, and the inner one's leaves out what the outer one hands over
-at the joint, as AVL's does. The numbers are
+at the joint, as AVL's does (`volar shear` tells it in a note). The numbers are
 `Vz/(q*Sref)` and `Mx/(q*Bref*Sref)`, as AVL's `VM` command has them: times the
 dynamic pressure `q`, `Sref` and, for the moment, `Bref`, they are a force and
 a moment. A sweep that changes `Sref` or `Bref` therefore needs those factors

@@ -1187,7 +1187,20 @@ class _ShearSurface(TypedDict):
     y_max: float
     stations: _Stations
 
-class _Shear(_PolarKeys):
+# Where a surface goes on from the tip of another (T3963).
+class _ShearJoint(TypedDict):
+    inner: str
+    outer: str
+    y: float
+    shear: float
+    moment: float
+    root_shear: float
+    root_moment: float
+
+class _ShearKeys(_PolarKeys, total=False):
+    joints: list[_ShearJoint]
+
+class _Shear(_ShearKeys):
     case: int
     title: str
     Mach: float
@@ -1209,7 +1222,7 @@ class _TorsionSurface(TypedDict):
     y_max: float
     stations: _TorsionStations
 
-class _ShearTorsion(_PolarKeys):
+class _ShearTorsion(_ShearKeys):
     case: int
     title: str
     Mach: float

@@ -7774,6 +7774,10 @@ def test_shear_equals_volar_shear_json(sample, cases):
             keys = zip(*columns.values())
             g["stations"] = [dict(zip(columns, map(float, row))) for row in keys]
         assert got == record
+        # T3963: a wing in two surfaces, its halves apart.
+        joints = [(j["inner"], j["outer"]) for j in got.get("joints", [])]
+        halves = [("Inner Wing" + half, "Outer Wing" + half) for half in ["", " (YDUP)"]]
+        assert sample != "supra" or joints == halves
     assert stations > 20 * cases
     first = volar.shear(str(avl))
     assert first["case"] == 1 and first["CL"] == want[0]["CL"]

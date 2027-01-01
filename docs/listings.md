@@ -25,6 +25,31 @@ AVL's reference outputs are in `reference/outputs/<case>/text/<cmd>-1.txt` and `
 
 A command-line call with a task ID in brackets is planned: the task in `TASKS.md` adds it.
 
+## A wing in more than one surface
+
+AVL's `VM` starts each surface's curve at that surface's own tip. Where a wing
+stands in the file as an inner and an outer panel, as in supra.avl, the inner
+panel's curve therefore leaves out what the outer one hands over at the joint,
+and the moment at its root is too small for the spar. `volar shear` prints
+AVL's curves as they are and says so in a note (T3963, `volar_aero::joints`),
+with the shear and the moment at the inner root that count both:
+
+- A surface goes on from another when its root edge lies on the other's tip edge
+  in y and z, the two stand within 10 degrees of each other there, and no third
+  surface meets them. A winglet at a larger angle gets no note, for its moment
+  doesn't go over as it is.
+- At the inner root stand its own moment, the one handed over, and the shear
+  handed over times the inner panel's length. With three panels each joint has
+  what all the panels outside it carry.
+- AVL starts each curve with no load at the surface's tip, so at a joint a
+  quarter of a strip's load is missing: 0.5 percent of the root's shear for three
+  panels with 100 strips in all, and half of that with twice the strips.
+- On b737.avl it is the fuselage's lifting surface, `Fuselage H`, that carries
+  the wing. Fins that stand on each other are noted in a sideslip only.
+- `volar shear --json` has the numbers as `joints`. `-q` leaves the note out.
+
+Tests: `crates/volar-cli/tests/shear_joints.rs`.
+
 ## Torsion along a surface
 
 `volar shear --torsion` (T2668) adds a column AVL doesn't have to the `VM`

@@ -111,7 +111,17 @@ fn samples_at_avls_state() {
         args.extend(state.iter().map(String::as_str));
         let out = volar(&dir, &args);
         assert_eq!(out.status.code(), Some(0), "{name}: {}", text(&out.stderr));
-        assert_eq!(text(&out.stderr), "", "{name}");
+        // T3963: where a wing goes on from another surface, and nothing else.
+        let err = text(&out.stderr);
+        let joints = err
+            .lines()
+            .filter(|l| l.contains(" goes on from the tip of "));
+        let want = usize::from(["b737", "supra"].contains(&name));
+        assert_eq!(
+            (joints.count(), err.lines().count()),
+            (want, want),
+            "{name}: {err}"
+        );
         let (e, n) = compare(name, &text(&out.stdout), &avl_text(name));
         exact += e;
         noisy += n;
