@@ -350,7 +350,9 @@ sweep theory on. `karman_tsien=True` reads the side file's tables as
 measured at Mach 0, with the Karman-Tsien rule at the case's Mach number, as
 `--karman-tsien` does, and lists the strips past their critical Mach number
 (`critical_mach_strips`) and near it (`near_critical_strips`), with the
-technology factor `kappa=` (0.87); a `UserWarning` names them.
+technology factor `kappa=` (0.87); a `UserWarning` names them. So does one
+a polar file whose lift or drag can't be an airfoil's, as with its angles in
+radians or its drag in counts.
 `volar.hinge_moments("plane.avl", 1)` returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where

@@ -177,6 +177,12 @@ pub fn run(
             Err(msg) => return fail(msg),
         },
     };
+    // T3933: as the commands that solve with them.
+    if !quiet {
+        for w in volar_cli::strip_polars::side_file_warnings(path, &side) {
+            volar_cli::tell_line!("volar polars: warning: {w}");
+        }
+    }
     // T1355: Lock's wave drag for the mesh's strips.
     let wave = match wave_drag {
         None => None,

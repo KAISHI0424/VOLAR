@@ -270,7 +270,7 @@ fn table(
     let session =
         volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, Some(&polars))?;
     if !quiet {
-        warn_polars("volar stall", &side, &session.polars, &polars.doubts, file);
+        warn_polars("volar stall", &side, &polars, file);
     }
     // T3007: with the side file's `swept` line (a swept session keeps its
     // cosines out of `session.polars`).

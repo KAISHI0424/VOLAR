@@ -88,8 +88,10 @@ per section, `none` for a section without a polar.
 `volar_aero::polar_doubt::slope_doubt` gives the doubt about a table whose
 lift slope around zero lift is over three times a thin airfoil's at its Mach
 number, or under a third of one's, `drag_doubt` that about one whose least
-drag coefficient is over 0.1 or below a laminar flat plate's, and `side_polar_doubts` those of the files a
-side file names, for `volar check` and the editor's marks (T3899, T3931) and the lines of the commands that solve (T3932).
+drag coefficient is over 0.1 or below a laminar flat plate's, and
+`side_polar_doubts` those of the files a side file names, for `volar check`
+and the editor's marks (T3899, T3931), the lines of the commands that solve
+(T3932) and the Python functions' warnings (T3933).
 
 ## How a strip's cd and cm are found (`volar_aero::polar`)
 

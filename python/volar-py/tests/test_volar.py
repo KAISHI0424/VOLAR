@@ -9,6 +9,7 @@ python/volar-py; the `volar` program is taken from VOLAR_BIN or the
 workspace's target/release/volar.
 """
 
+import ast
 import csv
 import importlib.metadata
 import json
@@ -7915,6 +7916,82 @@ def volar_json(*args, code=0):
     out = subprocess.run([VOLAR, *args, "--json", "-q"], capture_output=True, text=True)
     assert out.returncode == code, out.stderr
     return json.loads(out.stdout), out.stderr
+
+
+def test_every_function_warns_of_polars_that_cant_be(tmp_path):
+    """T3933: a fin whose drag is in percent and whose moments roll and yaw the
+    symmetric airplane is named by every function with `polars=`, once and in
+    the words that the program prints on stderr; the sample's own side file
+    has neither warning."""
+    stall_folder(tmp_path)
+    avl, good, bad = (tmp_path / f for f in ["test.avl", "stall.polars", "fin.polars"])
+    header, *rows = (tmp_path / "stall.csv").read_text().splitlines()
+    cells = [row.split(",") for row in rows]
+    fin = [",".join([*c[:4], str(100 * float(c[4])), "-0.05"]) for c in cells]
+    (tmp_path / "fin.csv").write_text("\n".join([header, *fin]) + "\n")
+    bad.write_text(good.read_text() + "V-stab, 1, fin.csv\nV-stab, 2, fin.csv\n")
+
+    def of_the_file(texts):
+        return [t for t in texts if "flat plate's" in t or "plane of symmetry" in t]
+
+    def said(command, *args):
+        out = subprocess.run([VOLAR, command, avl, f"--polars={bad}", *args], capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr
+        head = f"volar {command}: warning: "
+        return of_the_file([x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)])
+
+    want = said("solve")
+    assert [w.split(": ", 1)[0] for w in want] == [str(bad), f"{bad}:6"], want
+    assert "surface V-stab lies in the plane of symmetry" in want[0]
+    assert want[1].endswith("is cd in percent? It has to be a coefficient")
+    assert said("polars", "--alpha=0,2") == want
+    assert said("polars", "--alpha=0,2", "-q") == []
+    setup = volar.load(avl).prepare()
+    calls = {
+        "Prepared.derivatives": lambda side: setup.derivatives(0.05, polars=side),
+        "Prepared.derivatives_batch": lambda side: setup.derivatives_batch([{"alpha": 0.05}], polars=side),
+        "Prepared.evaluate": lambda side: setup.evaluate(0.05, polars=side),
+        "Prepared.evaluate_arrays": lambda side: setup.evaluate_arrays(0.05, polars=side),
+        "Prepared.evaluate_batch": lambda side: setup.evaluate_batch([{"alpha": 0.05}], polars=side),
+        "Prepared.stall": lambda side: setup.stall([0.0, 2.0], polars=side),
+        "Prepared.trim": lambda side: setup.trim(polars=side),
+        "derivatives": lambda side: volar.derivatives(avl, polars=side),
+        "frequency_response": lambda side: volar.frequency_response(avl, [1.0], gust="w", polars=side),
+        "frequency_summary": lambda side: volar.frequency_summary(avl, gust="w", polars=side),
+        "grid": lambda side: volar.grid(avl, vary={"alpha": [0.0, 1.0]}, polars=side),
+        "hinge_moments": lambda side: volar.hinge_moments(avl, polars=side),
+        "loads": lambda side: volar.loads(avl, polars=side),
+        "locus": lambda side: volar.locus(avl, speed=[15, 20], polars=side),
+        "locus, each trimmed": lambda side: volar.locus(avl, speed=[15, 20], trim_each=True, polars=side),
+        "locus, cg": lambda side: volar.locus(avl, cg=[0.0, 0.1], polars=side),
+        "loop_margins": lambda side: volar.loop_margins(avl, "elevator", "q", 0.1, polars=side),
+        "modes": lambda side: volar.modes(avl, polars=side),
+        "response": lambda side: volar.response(avl, gust="w", step=1, polars=side),
+        "shear": lambda side: volar.shear(avl, polars=side),
+        "solve": lambda side: volar.solve(avl, polars=side),
+        "solve, decamber": lambda side: volar.solve(avl, polars=side, decamber=True),
+        "solve_table": lambda side: volar.solve_table(avl, polars=side),
+        "stall_polar": lambda side: volar.stall_polar(avl, [0.0, 2.0], polars=side),
+        "stall_polar, controls": lambda side: volar.stall_polar(
+            avl, [0.0, 2.0], controls={"elevator": [0.0, 1.0]}, polars=side
+        ),
+        "strip_polars": lambda side: volar.strip_polars(avl, [0.0, 2.0], polars=side),
+    }
+    stub = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text(encoding="utf-8"))
+    with_polars = {
+        (f"{at.name}." if isinstance(at, ast.ClassDef) else "") + f.name
+        for at in [stub, *stub.body]
+        for f in getattr(at, "body", [])
+        if isinstance(f, ast.FunctionDef) and "polars" in [a.arg for a in f.args.args + f.args.kwonlyargs]
+    }
+    assert {name.split(",")[0] for name in calls} == with_polars - {"check"}
+    for name, call in calls.items():
+        for side, expected in [(bad, want), (good, [])]:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                call(side)
+            assert all(w.category is UserWarning for w in caught), name
+            assert of_the_file([str(w.message) for w in caught]) == expected, name
 
 
 @pytest.mark.parametrize("beta, flap, mach", [(0.0, 0.0, 0.0), (5.0, -3.0, 0.3)])

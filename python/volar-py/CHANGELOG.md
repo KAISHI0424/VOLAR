@@ -220,6 +220,8 @@ Messages:
 - `volar.check`: `polars` has `slope_warnings` when the lift of a polar file
   can't be an airfoil's, as with its angles in radians, and `drag_warnings`
   when its drag can't, as in drag counts.
+- Every function with `polars=` gives these warnings as `UserWarning`s, and one
+  for polars that roll and yaw a symmetric airplane, as the program prints them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

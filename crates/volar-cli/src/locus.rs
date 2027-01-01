@@ -165,13 +165,7 @@ pub fn run(
             Ok(p) => {
                 // T1511: the polars that roll and yaw a symmetric airplane.
                 if !quiet {
-                    crate::solve::warn_polars(
-                        "volar locus",
-                        side,
-                        &p.span,
-                        &p.doubts,
-                        &loaded.file,
-                    );
+                    crate::solve::warn_polars("volar locus", side, &p, &loaded.file);
                 }
                 let o = volar_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.

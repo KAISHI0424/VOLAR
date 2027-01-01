@@ -59,6 +59,23 @@ impl Polars {
         self
     }
 
+    /// The warnings about these polars, read for `file` from `side`, in the
+    /// words of `volar check --polars`: T1509: those that would roll and yaw a
+    /// symmetric airplane (`volar_aero::polar::symmetry_plane_warnings`), one
+    /// per table and surface; T3932: the files that can't be a section's, at
+    /// the side file's lines.
+    #[must_use]
+    pub fn warnings(&self, side: &Path, file: &AvlFile) -> Vec<String> {
+        let side = side.display();
+        let planes = volar_aero::polar::symmetry_plane_warnings(&self.span, file);
+        let doubts = self
+            .doubts
+            .iter()
+            .map(|d| format!("{side}:{}: {d}", d.line));
+        let planes = planes.iter().map(|w| format!("{side}: {w}"));
+        planes.chain(doubts).collect()
+    }
+
     /// These polars, read for `file`, on another `mesh` of the same surfaces
     /// (T3212): what is per strip, the sweep and Lock's wave drag, anew.
     ///
@@ -120,6 +137,19 @@ pub fn read_polars_with_flaps(
     read_with(side, file, avl_path, |text, dir| {
         read_side_file_with_flaps(text, file, dir)
     })
+}
+
+/// [`Polars::warnings`] of the side file `side` for the configuration at
+/// `avl_path` (T3933), for what answers without its polars; none for files
+/// that can't be read.
+#[must_use]
+pub fn side_file_warnings(avl_path: &Path, side: &Path) -> Vec<String> {
+    let Ok(case) = volar_io::case::load(avl_path) else {
+        return Vec::new();
+    };
+    read_polars_with_flaps(side, &case.avl, avl_path)
+        .map(|p| p.warnings(side, &case.avl))
+        .unwrap_or_default()
 }
 
 /// [`read_polars`] with `read` for the side file's text and folder.

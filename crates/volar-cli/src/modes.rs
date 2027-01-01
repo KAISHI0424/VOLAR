@@ -314,13 +314,7 @@ pub fn run(
                 // T1510: the polars that roll and yaw a symmetric airplane,
                 // once per run (as `volar solve`, T1509).
                 if !quiet {
-                    crate::solve::warn_polars(
-                        "volar modes",
-                        side,
-                        &p.span,
-                        &p.doubts,
-                        &loaded.file,
-                    );
+                    crate::solve::warn_polars("volar modes", side, &p, &loaded.file);
                 }
                 let o = volar_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.

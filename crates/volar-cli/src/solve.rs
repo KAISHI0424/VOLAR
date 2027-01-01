@@ -402,7 +402,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         (&model.polars, &model.listings.polars, model.listings.quiet)
         && model.command() != "volar check"
     {
-        warn_polars(model.command(), side, &p.span, &p.doubts, &file);
+        warn_polars(model.command(), side, p, &file);
     }
     // T2782: the listings have no line for them, as AVL's have none.
     if !model.listings.quiet {
@@ -861,24 +861,11 @@ pub struct Listings {
     pub forces: ForceOptions,
 }
 
-/// `command`'s stderr lines for the section polars `span` (read from `side`)
-/// in the words of `volar check --polars`: T1509: those that would roll and
-/// yaw the symmetric airplane `file`
-/// (`volar_aero::polar::symmetry_plane_warnings`), one per table and surface;
-/// T3932: the `doubts` about polar files that can't be a section's, at the
-/// side file's lines.
-pub(crate) fn warn_polars(
-    command: &str,
-    side: &Path,
-    span: &volar_aero::polar::SpanPolars,
-    doubts: &[volar_aero::polar_doubt::SidePolarDoubt],
-    file: &AvlFile,
-) {
-    for w in volar_aero::polar::symmetry_plane_warnings(span, file) {
-        volar_cli::tell_line!("{command}: warning: {}: {w}", side.display());
-    }
-    for d in doubts {
-        volar_cli::tell_line!("{command}: warning: {}:{}: {d}", side.display(), d.line);
+/// `command`'s stderr lines for the section polars `polars` read from `side`
+/// for `file` ([`Polars::warnings`]).
+pub(crate) fn warn_polars(command: &str, side: &Path, polars: &Polars, file: &AvlFile) {
+    for w in polars.warnings(side, file) {
+        volar_cli::tell_line!("{command}: warning: {w}");
     }
 }
 
