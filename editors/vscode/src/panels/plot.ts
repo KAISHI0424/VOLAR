@@ -7,7 +7,8 @@ import * as vscode from "vscode";
 import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { newNames } from "./rename-order";
-import { loadPage, pageScript } from "./page-load";
+import { loadPage } from "./page-load";
+import { pageModules, pageScripts, scriptSources } from "./page-modules";
 import {
   pictureCopied,
   plotOf,
@@ -171,7 +172,7 @@ export abstract class PlotPanel implements vscode.Disposable {
 
   /** Takes back the panel VS Code restores after a reload; the page keeps its last plot. */
   restore(panel: vscode.WebviewPanel): void {
-    panel.webview.options = { enableScripts: true, localResourceRoots: [this.media()] };
+    panel.webview.options = { enableScripts: true, localResourceRoots: [] };
     this.attach(panel);
   }
 
@@ -277,7 +278,7 @@ export abstract class PlotPanel implements vscode.Disposable {
           this.page.viewType,
           this.page.title,
           { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [this.media()] },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
         ),
       );
     } else {
@@ -298,10 +299,6 @@ export abstract class PlotPanel implements vscode.Disposable {
     } else {
       this.queue.push(message);
     }
-  }
-
-  private media(): vscode.Uri {
-    return vscode.Uri.joinPath(this.extensionUri, "media");
   }
 
   private attach(panel: vscode.WebviewPanel): void {
@@ -359,11 +356,12 @@ export abstract class PlotPanel implements vscode.Disposable {
 
   private html(webview: vscode.Webview): string {
     const nonce = crypto.randomBytes(16).toString("base64");
-    const main = webview.asWebviewUri(vscode.Uri.joinPath(this.media(), this.page.script));
+    const { script } = this.page;
+    const modules = pageModules(vscode.Uri.joinPath(this.extensionUri, "media").fsPath, script);
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      scriptSources(nonce),
       // T2883: a saved plot's picture is drawn from its SVG text.
       "img-src data:",
     ].join("; ");
@@ -382,7 +380,7 @@ export abstract class PlotPanel implements vscode.Disposable {
 ${this.page.body}
 <div id="plot"></div>
 <div id="tip" hidden></div>
-${pageScript(nonce, main.toString())}
+${pageScripts(nonce, modules, script)}
 </body>
 </html>`;
   }

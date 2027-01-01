@@ -18,6 +18,7 @@ import { geometryPage } from "./geometry-page";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
 import { fileName, type NoteAct, type PlotNote } from "./plot";
 import { loadPage } from "./page-load";
+import { pageModules, pageScripts, scriptSources } from "./page-modules";
 import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { saveFile } from "../save-file";
 import { RanFiles } from "./ran-files";
@@ -344,7 +345,7 @@ export class GeometryPanel implements vscode.Disposable {
           VIEW_TYPE,
           "VOLAR 3D Geometry",
           { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.roots() },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
         ),
       );
     } else {
@@ -353,19 +354,11 @@ export class GeometryPanel implements vscode.Disposable {
     await this.update();
   }
 
-  private roots(): vscode.Uri[] {
-    return [
-      vscode.Uri.joinPath(this.extensionUri, "media"),
-      vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three"),
-    ];
-  }
-
   private attach(panel: vscode.WebviewPanel): void {
-    const [media, vendor] = this.roots();
     this.panel = panel;
     this.ready = false;
     this.shownUri = undefined;
-    loadPage(panel, () => this.html(panel.webview, media, vendor), scriptMissing);
+    loadPage(panel, () => this.html(panel.webview), scriptMissing);
     panel.webview.onDidReceiveMessage((m) => this.receive(m));
     panel.onDidDispose(() => {
       this.panel = undefined;
@@ -379,7 +372,7 @@ export class GeometryPanel implements vscode.Disposable {
    * keeps its camera from its saved state, and the tree's document is drawn.
    */
   async restore(panel: vscode.WebviewPanel): Promise<void> {
-    panel.webview.options = { enableScripts: true, localResourceRoots: this.roots() };
+    panel.webview.options = { enableScripts: true, localResourceRoots: [] };
     this.attach(panel);
     await this.update();
   }
@@ -971,12 +964,15 @@ export class GeometryPanel implements vscode.Disposable {
     }
   }
 
-  private html(webview: vscode.Webview, media: vscode.Uri, vendor: vscode.Uri): string {
+  private html(webview: vscode.Webview): string {
+    const nonce = crypto.randomBytes(16).toString("base64");
+    const file = (...at: string[]) => vscode.Uri.joinPath(this.extensionUri, ...at).fsPath;
+    const main = "geometry.js";
+    const modules = pageModules(file("media"), main, { three: file("out", "vendor", "three", "three.js") });
     return geometryPage({
-      nonce: crypto.randomBytes(16).toString("base64"),
       source: webview.cspSource,
-      three: webview.asWebviewUri(vscode.Uri.joinPath(vendor, "three.js")).toString(),
-      main: webview.asWebviewUri(vscode.Uri.joinPath(media, "geometry.js")).toString(),
+      scriptSources: scriptSources(nonce),
+      scripts: pageScripts(nonce, modules, main),
     });
   }
 
