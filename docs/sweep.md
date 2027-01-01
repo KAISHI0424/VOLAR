@@ -494,6 +494,11 @@ does not set, and, for a sweep with mode columns, when no solid body has the
 case's moments of inertia (T3940; `case_notes` of the JSON and of Python, a list).
 Tests: `crates/volar-cli/tests/left_out_notes.rs` and `json_schema.rs`.
 
+And they name surfaces of the model that meet at their ends, such as a wing's panels,
+but stand in different components, so that AVL's vortex cores weaken what they do to
+each other (T3969; `split_wings` of the JSON and of Python, and a mark on the `model`
+line in VS Code). Test: `crates/volar-cli/tests/split_wings_notes.rs`.
+
 `fast = true` (or `--fast`) changes nothing where every point goes through
 AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
 over geometries (T3609, "Mesh errors" below). The trim loop is used when the

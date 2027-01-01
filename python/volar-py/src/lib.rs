@@ -4414,7 +4414,8 @@ fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult
 
 /// The sweep's `case_notes` item (T3940), when its base run case is odd, and its
 /// `left_out` item (T3324), when that case leaves out what
-/// the model gives, as the program's JSON has it.
+/// the model gives, as the program's JSON has it; T3969: and `split_wings`,
+/// when surfaces of the model that meet stand in different components.
 fn left_out_item(
     d: &Bound<'_, PyDict>,
     sweep: &volar_io::sweep::SweepFile,
@@ -4436,6 +4437,11 @@ fn left_out_item(
     }
     if !odd.is_empty() {
         d.set_item("case_notes", odd)?;
+    }
+    let splits = volar_geom::split_wings::SplitWing::read(model);
+    if !splits.is_empty() {
+        let splits = volar_cli::wake_cores::splits_json(&splits);
+        d.set_item("split_wings", json_loads(d.py(), &splits)?)?;
     }
     Ok(())
 }
@@ -4674,7 +4680,8 @@ fn with_progress<T: Send>(
 /// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `volar sweep`
 /// prints it; that point's row fails. A sweep file with
 /// `extend_polars = true` gives a UserWarning that says past which angles the
-/// section polars are made up.
+/// section polars are made up, and a model whose surfaces meet but have different
+/// COMPONENT numbers one that names them, as `volar.load` gives it.
 /// `progress`, a callable, is called with the points done so far and their
 /// total whenever a set of points is solved, as `volar sweep --progress`
 /// counts them; an exception it raises stops the sweep and comes out of
@@ -4721,6 +4728,12 @@ fn sweep_csv(
         warn(py, found.note())?;
     }
     warn_all(py, sweep_polar_warnings(&path))?;
+    // T3969: the model's surfaces that meet but stand in different components.
+    if let Ok((_, model, ..)) = volar_aero::sweep::checked_sweep_file(&path) {
+        let splits = volar_geom::split_wings::SplitWing::read(&model);
+        let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", model.display());
+        warn_all(py, splits.iter().map(note).collect())?;
+    }
     with_progress(py, progress, |report| match &points {
         Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
         None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),

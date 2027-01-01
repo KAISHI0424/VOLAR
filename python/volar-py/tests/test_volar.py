@@ -2752,10 +2752,25 @@ def test_a_wing_in_split_panels_warns(tmp_path):
         assert len(said) == 1, (name, said)
         assert "Root, Mid and Tip meet at their ends but stand in components 1, 3 and 5, so AVL's" in said[0], name
         assert str(path) in said[0], name
+    # T3969: a sweep of it too, once for all its points, and what only reads the file has the item.
+    file = tmp_path / "s.toml"
+    file.write_text('[sweep]\nmodel = "w.avl"\n[[parameter]]\npath = "alpha"\nvalues = [1, 2]\n[output]\ncolumns = ["CL"]\n')
+    calls = {"sweep": volar.sweep, "sweep_csv": volar.sweep_csv, "points": lambda p: volar.sweep_csv(p, points=[[3.0]])}
+    for name, call in calls.items():
+        with warnings.catch_warnings(record=True) as all_said:
+            warnings.simplefilter("always")
+            call(file)
+        said = [str(w.message) for w in all_said]
+        assert len(said) == 1 and said[0].startswith(f"{path}: Root, Mid and Tip meet at their ends"), (name, said)
+    for args, here in [(["check"], volar.check_sweep(file)), (["sweep", "--dry-run"], volar.sweep_points(file))]:
+        out = subprocess.run([VOLAR, *args, str(file), "--json"], check=True, capture_output=True, text=True)
+        assert here["split_wings"] == [split] == json.loads(out.stdout)["split_wings"]
     with pytest.warns(UserWarning, match="`COMPONENT` 1 in each joins them$"):
         apart = volar.solve(path, alpha=4.0)["totals"]["CL"]
     path.write_text(wing("COMPONENT\n1\n"))
     joined = volar.solve(path, alpha=4.0)["totals"]["CL"]
+    volar.sweep(file)
+    assert "split_wings" not in volar.check_sweep(file) and "split_wings" not in volar.sweep_points(file)
     assert apart / joined == pytest.approx(1 - 0.2619, abs=1e-4)
 
 
@@ -3252,7 +3267,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3280,7 +3295,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -5483,12 +5498,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -5505,6 +5520,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "left_out", "_SweepLeftOut"),
         (check, "case_notes", "_SweepLeftOut"),
         (dry, "case_notes", "_SweepLeftOut"),
+        (check, "split_wings", "_SplitWing"),
+        (dry, "split_wings", "_SplitWing"),
         (check, "uses", "_SweepUses"),
         (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),

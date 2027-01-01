@@ -186,6 +186,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     dropped_trims?: unknown;
     left_out?: { message?: unknown } | null;
     case_notes?: unknown;
+    split_wings?: unknown;
     used_lines?: unknown;
   };
   if (a.error !== null) {
@@ -221,7 +222,11 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   // T3332: and what that case leaves out though the model gives it (T3329).
   // T3940: and what is odd about it.
   const odd = (Array.isArray(a.case_notes) ? a.case_notes : []) as { message?: unknown }[];
-  const notes = [...t, a.left_out, ...odd].map((x) => x?.message).filter((x): x is string => typeof x === "string");
+  // T3969: and the model's surfaces that weaken each other.
+  const weakened: unknown[] = Array.isArray(a.split_wings) ? a.split_wings : [];
+  const notes = [...[...t, a.left_out, ...odd].map((x) => x?.message), ...weakened].filter(
+    (x): x is string => typeof x === "string",
+  );
   const trims = notes.length > 0 ? { trims: notes.join("\n") } : {};
   // T3096: null for a sweep that `volar check` refuses.
   const uses =

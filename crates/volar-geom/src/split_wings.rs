@@ -47,6 +47,19 @@ impl SplitWing {
         mesh.map_or(Vec::new(), |m| m.split_wings(file.header.core_used()))
     }
 
+    /// Those of the `.avl` file at `path`, for a sweep's model (T3969); none
+    /// for a file that can't be read.
+    #[must_use]
+    pub fn read(path: &Path) -> Vec<Self> {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let Ok(bytes) = std::fs::read(path) else {
+            return Vec::new();
+        };
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let file = crate::input::load_avl_bytes(&bytes, dir);
+        file.map_or(Vec::new(), |f| Self::of(&f, dir, latin1))
+    }
+
     /// Their names as `a, b and c`.
     #[must_use]
     pub fn listed(&self) -> String {

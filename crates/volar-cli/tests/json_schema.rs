@@ -373,6 +373,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "no_flap_table",
             "polar_warnings",
             "case_notes",
+            "split_wings",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -5157,6 +5158,87 @@ fn sweep_case_notes_output() {
             wrong(&|n| n[0]["message"] = json!(""));
             wrong(&|n| n[0]["other"] = json!(1));
             for key in ["line", "message"] {
+                wrong(&|n| drop(n[0].as_object_mut().unwrap().remove(key)));
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3969: so does their `split_wings`, the one of `volar check` of the model;
+/// none where the panels share a component.
+#[test]
+fn sweep_split_wings_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-split-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n",
+    )
+    .unwrap();
+    let wing = |own: &str| {
+        let panel = |name: &str, a: u8, b: u8| {
+            format!(
+                "SURFACE\n{name}\n4 1 10 0\n{own}YDUPLICATE\n0\nSECTION\n0 {a} 0 1 2\nSECTION\n0 {b} 0 1 2\n"
+            )
+        };
+        let panels = [panel("In", 0, 2), panel("Out", 2, 4)].concat();
+        format!("W\n0\n0 0 0\n8 1 8\n0.1 0 0\n{panels}")
+    };
+    let rerun = ["sweep", "s.toml", "--rerun-failed", "old.csv", "--force"];
+    let commands = [
+        ("check-sweep", vec!["check", "s.toml", "--json"]),
+        (
+            "sweep-dry-run",
+            vec!["sweep", "s.toml", "--dry-run", "--json"],
+        ),
+        (
+            "sweep-rerun",
+            [&rerun[..], &["-o", "new.csv", "--json", "-q"]].concat(),
+        ),
+    ];
+    for (own, count) in [("", 1), ("COMPONENT\n1\n", 0)] {
+        std::fs::write(dir.join("w.avl"), wing(own)).unwrap();
+        let csv = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "s.toml", "-q"])
+            .output()
+            .unwrap();
+        std::fs::write(dir.join("old.csv"), csv.stdout).unwrap();
+        let model = volar(&dir, &["check", "w.avl", "--json"]);
+        let of_model = model
+            .get("split_wings")
+            .or(model["files"][0].get("split_wings"));
+        assert_eq!(of_model.is_some(), count == 1, "{model}");
+        for (name, args) in &commands {
+            let s = schema(&format!("{name}.schema.json"));
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            assert_eq!(v.get("split_wings"), of_model, "{name}");
+            if count == 0 {
+                continue;
+            }
+            let want = json!([{"surfaces": ["In", "Out"], "components": [1, 3], "component": 1}]);
+            assert_eq!(v["split_wings"], want, "{name}");
+            let wrong = |change: &dyn Fn(&mut Value)| {
+                let mut m = v.clone();
+                change(&mut m["split_wings"]);
+                assert!(
+                    check_against(&m, &s).is_some(),
+                    "{name}: {}",
+                    m["split_wings"]
+                );
+            };
+            wrong(&|n| *n = json!([]));
+            wrong(&|n| n[0]["surfaces"] = json!(["In"]));
+            wrong(&|n| n[0]["components"] = json!(["1", "3"]));
+            wrong(&|n| n[0]["component"] = json!(1.5));
+            wrong(&|n| n[0]["other"] = json!(1));
+            for key in ["surfaces", "components", "component"] {
                 wrong(&|n| drop(n[0].as_object_mut().unwrap().remove(key)));
             }
         }

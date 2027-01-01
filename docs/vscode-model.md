@@ -170,7 +170,9 @@ which the form shows under "Run case" and the Sweeps view in its tooltip;
 `null` otherwise), `"case_notes"` (T3940: an array of such objects, when that
 case's center of gravity lies far outside the airplane or, with mode columns,
 no solid body has its inertias, shown at the same two places; empty without
-any), `"exact_points"` (T3397: that `fast` is for the
+any), `"split_wings"` (T3969: an array of the notes of `volar sweep` on surfaces of
+the model that meet but stand in different components, which the form shows under
+"Model (.avl)" and the Sweeps view in its tooltip), `"exact_points"` (T3397: that `fast` is for the
 sensitivities alone, because the base run case trims, the sweep has section
 polars or (T3421) an output column has every point go through AVL's trim loop,
 such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"extended_polars"`

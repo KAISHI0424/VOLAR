@@ -378,6 +378,42 @@
         "additionalProperties": false
       }
     },
+    "split_wings": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Only when, in a sweep that passes, surfaces of the model that meet at their ends, such as a wing's panels, stand in different components (T3964, T3969), so that AVL's vortex cores weaken what they do to each other: one object per group",
+      "items": {
+        "type": "object",
+        "properties": {
+          "surfaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "description": "The surfaces that meet, in the file's order"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "description": "The component of each: its COMPONENT number, or its place in the file without one"
+          },
+          "component": {
+            "type": "integer",
+            "description": "The COMPONENT that joins them when each has it: the first one's"
+          }
+        },
+        "required": [
+          "surfaces",
+          "components",
+          "component"
+        ],
+        "additionalProperties": false
+      }
+    },
     "left_out": {
       "type": "object",
       "description": "T3324: only when a sweep that passes has a base run case without a line for a value that the .avl file gives (X_cg, Y_cg, Z_cg, Mach or CDo) and that the sweep does not set: AVL takes 0 there.",

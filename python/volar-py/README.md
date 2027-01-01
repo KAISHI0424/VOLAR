@@ -630,7 +630,9 @@ Both have `left_out` (`line` and `message`) when the base run case has no line
 for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there. Both
 have `case_notes`, a list of the same, when that case's center of gravity lies
 far outside the airplane, or when no solid body has its moments of inertia and the
-sweep asks for modes. Both have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
+sweep asks for modes. Both have `split_wings`, as `volar.check` has it, when surfaces
+of the model that meet have different `COMPONENT` numbers, which `volar.sweep` and
+`sweep_csv` warn of. Both have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
 nothing, because every point is trimmed and there are no sensitivities. And both
 have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are

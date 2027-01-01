@@ -321,6 +321,14 @@ fn model_warnings(path: &Path) {
     print_left_out(&sweep, &model, &run);
 }
 
+/// T3969: the model's surfaces that meet but stand in different components, as
+/// the run prints them ([`crate::check::solve_lines`]), for what solves nothing.
+fn print_splits(model: &Path) {
+    for split in volar_geom::split_wings::SplitWing::read(model) {
+        volar_cli::tell_line!("{}: note: {split}", model.display());
+    }
+}
+
 /// T3323: what the base run case leaves out though the model gives it, on
 /// stderr as `volar solve` prints it.
 fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) {
@@ -432,6 +440,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     volar_cli::say!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
+    print_splits(&model);
     print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
     for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
@@ -521,7 +530,8 @@ pub fn check_json(path: &Path) -> (String, bool) {
 /// The notes on a sweep that the files alone tell, a key each: a `fast` key
 /// that it has no use for (T3406), what `extend_polars` makes up (T3679), the
 /// flaps without a flap table (T3770), the warnings about its section polars
-/// (T3934), and what is odd about its base run case (T3940).
+/// (T3934), what is odd about its base run case (T3940), and the surfaces of
+/// its model that meet but stand in different components (T3969).
 fn add_notes(
     v: &mut serde_json::Value,
     path: &Path,
@@ -542,6 +552,10 @@ fn add_notes(
     if !odd.is_empty() {
         let item = |(line, message)| serde_json::json!({"line": line, "message": message});
         v["case_notes"] = odd.into_iter().map(item).collect();
+    }
+    let splits = volar_geom::split_wings::SplitWing::read(model);
+    if !splits.is_empty() {
+        v["split_wings"] = volar_cli::wake_cores::splits_json(&splits);
     }
     let polars = polar_warnings(path, sweep, model);
     if !polars.is_empty() {
@@ -747,6 +761,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("volar sweep", &sweep, &points);
+    print_splits(&model);
     print_left_out(&sweep, &model, &run);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {

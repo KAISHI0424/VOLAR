@@ -788,6 +788,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     # Only when the base run case's center of gravity lies far outside the
     # airplane, or its inertias are no solid body's and the sweep has modes.
     case_notes: list[_SweepLeftOut]
+    # Only when surfaces of the model that meet stand in different components.
+    split_wings: list[_SplitWing]
     # Only when fast = true changes nothing in the sweep.
     idle_fast: str
     # Only when the sweep has extend_polars = true.
@@ -1076,6 +1078,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     # Only when a passing sweep's base run case's center of gravity lies far outside
     # the airplane, or its inertias are no solid body's and the sweep has modes.
     case_notes: list[_SweepLeftOut]
+    # Only when surfaces of a passing sweep's model that meet stand in different components.
+    split_wings: list[_SplitWing]
     # Only when fast = true changes nothing in a passing sweep.
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.
