@@ -258,7 +258,7 @@ fn held_fixes(
         let Some(edit) = edit else { continue };
         let marks: Vec<Diagnostic> = published
             .iter()
-            .filter(|d| d.message == h.sensitivity)
+            .filter(|d| Some(&d.message) == h.sensitivity.as_ref())
             .cloned()
             .collect();
         out.push(lsp_types::CodeAction {
@@ -276,22 +276,20 @@ fn held_fixes(
     out
 }
 
-/// A header value that the base run case holds its own of, with what
-/// `volar sweep` says to a sweep over it (`None` for `Mach`, which sweeps the
-/// run case's own) and to its sensitivity.
+/// A header value that the base run case holds its own of, or (T3960) a name that
+/// the sweep's `load_factor` sets or takes, with what `volar sweep` says to a
+/// sweep over it (`None` where there is one, as for `Mach`, which sweeps the run
+/// case's own) and to its sensitivity (`None` where nothing holds it).
 struct Held {
     path: &'static str,
     swept: Option<String>,
-    sensitivity: String,
+    sensitivity: Option<String>,
 }
 
-/// T3249: every [`Held`] value of the sweep at `path`; none without a run
-/// file that has its base run case. A sweep over a control or design variable
+/// T3249: every [`Held`] value of the sweep at `path`, those of the run case only
+/// with a run file that has it. A sweep over a control or design variable
 /// with such a name is one over that variable.
 fn held_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<Held> {
-    let Some(run) = holding_run(s, path) else {
-        return Vec::new();
-    };
     let case = s.case.unwrap_or(1);
     let model = read_model(s, path);
     let named = |p: &str| {
@@ -301,15 +299,22 @@ fn held_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<Held> {
         model.as_ref().is_some_and(of)
     };
     let names = volar_io::sweep::HELD_NAMES.iter().map(|(p, _)| *p);
-    std::iter::once("Mach")
-        .chain(names)
-        .filter_map(|p| {
-            Some(Held {
+    let of_case = holding_run(s, path).map_or(Vec::new(), |run| {
+        (std::iter::once("Mach").chain(names))
+            .map(|p| Held {
                 path: p,
                 swept: volar_io::sweep::held_refusal(p, case, &run).filter(|_| !named(p)),
-                sensitivity: volar_io::sweep::held_sensitivity(p, case, &run)?,
+                sensitivity: volar_io::sweep::held_sensitivity(p, case, &run),
             })
-        })
+            .collect()
+    });
+    let flown = ["alpha", "qc2V", "CL", "Sref", "Cref"].map(|p| Held {
+        path: p,
+        swept: s.load_factor_sets(p).filter(|_| p != "CL" || !named(p)),
+        sensitivity: s.load_factor_holds(p),
+    });
+    (of_case.into_iter().chain(flown))
+        .filter(|h| h.swept.is_some() || h.sensitivity.is_some())
         .collect()
 }
 
@@ -513,7 +518,7 @@ fn typed_sweep(text: &str, at: usize) -> Option<SweepFile> {
             continue;
         };
         match (table, key.trim()) {
-            ("[sweep]", "model" | "run" | "case") => {
+            ("[sweep]", "model" | "run" | "case" | "load_factor") => {
                 head.push_str(t);
                 head.push('\n');
             }
@@ -1082,8 +1087,12 @@ pub fn sweep_path_completion(
         let held = typed.map_or_else(Vec::new, |s| held_paths(&s, path));
         let refused = |p: &str| {
             let of = held.iter().find(|h| h.path == p);
-            of.is_some_and(|h| sensitivity || h.swept.is_some())
+            of.is_some_and(|h| match sensitivity {
+                true => h.sensitivity.is_some(),
+                false => h.swept.is_some(),
+            })
         };
+        names.retain(|p| !refused(p));
         for p in volar_io::avl::model_paths(avl) {
             if !names.contains(&p) && !refused(&p) {
                 names.push(p);
@@ -4965,6 +4974,15 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
                     json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})
                 }),
+                // T3960: what the run case lacks for the load factor.
+                "load_factor_error": path
+                    .filter(|_| s.load_factor.is_some())
+                    .and_then(|p| s.case_beside(p.parent()?))
+                    .and_then(|case| {
+                        let all = s.load_factor_refusals(&case);
+                        all.into_iter().find(|e| e.line == s.load_factor_line)
+                    })
+                    .map(|e| e.message),
                 "no_flap_table": no_flap_table(&s, path)
                     .map(|f| json!({"controls": f.controls, "message": f.note()})),
                 "polar_warnings": polar_warnings(&s, path),
@@ -5023,6 +5041,8 @@ fn form(s: &SweepFile) -> Value {
         "mass": s.mass,
         "run": s.run,
         "case": s.case,
+        // T3960: at how many g every point is flown, or null.
+        "load_factor": s.load_factor,
         "sampling": sampling,
         "parameters": parameters,
         "derived": derived,

@@ -1147,19 +1147,9 @@ impl SweepFile {
         // A control or design variable of the same name comes before a target.
         let named = [case.avl.control_names(), case.avl.design_names()].concat();
         let parameters = self.parameters.iter().filter_map(|p| {
-            let sets = match p.path.as_str() {
-                "alpha" => "trims the angle of attack to",
-                "qc2V" => "gives the pitch rate of",
-                "CL" if !named.contains(&"CL") => "gives the lift coefficient of",
-                _ => return None,
-            };
-            Some(SweepError {
-                line: p.line,
-                message: format!(
-                    "`{}`: load_factor = {n} {sets} every point; leave one out",
-                    p.path
-                ),
-            })
+            let message = self.load_factor_sets(&p.path)?;
+            let line = p.line;
+            (p.path != "CL" || !named.contains(&"CL")).then_some(SweepError { line, message })
         });
         let slopes = (self.sensitivities.iter())
             .zip(&self.sensitivity_lines)
@@ -1181,6 +1171,23 @@ impl SweepFile {
             .chain(slopes)
             .chain(modes)
             .collect()
+    }
+
+    /// Why a sweep with a `load_factor` refuses the parameter `path` (T3959), which
+    /// that sets at every point. (A control or design variable named `CL` is not
+    /// the trim target, which the caller looks at.)
+    #[must_use]
+    pub fn load_factor_sets(&self, path: &str) -> Option<String> {
+        let n = self.load_factor?;
+        let sets = match path {
+            "alpha" => "trims the angle of attack to",
+            "qc2V" => "gives the pitch rate of",
+            "CL" => "gives the lift coefficient of",
+            _ => return None,
+        };
+        Some(format!(
+            "`{path}`: load_factor = {n} {sets} every point; leave one out"
+        ))
     }
 
     /// Whether the sweep sets by `path` the variable `variable` that its base run

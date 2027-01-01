@@ -1092,6 +1092,11 @@ A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`
 line, such as "run case 9: does not exist (7 read)".
 
+**Load factor** (T3960) flies every point of the sweep in the same pull-up,
+such as 2.5 for 2.5 g. Its note says what the run case lacks for it, and the
+parameters no longer offer the angle of attack, the pitch rate and the lift
+coefficient, which it sets.
+
 ### Field hints
 
 The line under each field while it has no note (T1981):
@@ -1106,6 +1111,7 @@ The line under each field while it has no note (T1981):
 | Wave drag factor | add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, 0.95 for a supercritical one; empty: none |
 | Carry polars on past stall | yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin, stalled_strips and made_up_strips, as volar trim --extend-polars; their rows out there are made up (default no: NaN where a polar ends too early) |
 | Run case | the base run case of the run file, from 1 (default 1) |
+| Load factor | fly every point in a pull-up with the lift at this many times the weight, such as 2.5, wings level at the run case's speed, as volar trim --load-factor; empty: the run case's own trim |
 | Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
 | Samples | points of the Latin hypercube, at least 1 |
 | Seed | the random seed: the same seed gives the same points on every system |

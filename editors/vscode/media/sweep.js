@@ -1223,6 +1223,11 @@ window.addEventListener("message", (e) => {
     document.querySelector("#summary .bests button").click();
   } else if (m.type === "results") {
     showResults(m.reply, m.other ?? null);
+  } else if (m.type === "type-field") {
+    // For the tests: a person's typing in the form's field `m.id`, and the Enter key.
+    const field = document.getElementById(m.id);
+    field.value = m.text;
+    field.dispatchEvent(new Event("change"));
   } else if (m.type === "press-fill") {
     // For the tests.
     document.querySelector("button.fill")?.click();
