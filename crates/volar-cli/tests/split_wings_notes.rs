@@ -121,7 +121,8 @@ fn every_command_that_flies_a_case_says_it_once() {
             let out = volar(&dir, &[&[command, &path], more, quiet].concat());
             (
                 String::from_utf8(out.stdout).unwrap(),
-                String::from_utf8(out.stderr).unwrap(),
+                // A sweep names its model beside its own file, on Windows as `in\split.avl`.
+                String::from_utf8(out.stderr).unwrap().replace('\\', "/"),
             )
         };
         let (answer, said) = fly("split", &[]);
