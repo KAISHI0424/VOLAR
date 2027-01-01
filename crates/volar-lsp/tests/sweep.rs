@@ -1589,13 +1589,11 @@ fn a_missing_mass_file_offers_the_mass_files_beside() {
         std::env::temp_dir().join(format!("volar-lsp-fix-mass-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(
-        volar_testdata::runs_dir().join("plane.avl"),
-        dir.join("plane.avl"),
-    )
-    .unwrap();
+    for f in ["plane.avl", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
     let here = dir.join("s.toml");
-    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0]\n\n\
                 [output]\ncolumns = [\"CL\", \"roll.re\"]\n";
     let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
     // No .mass file at all: nothing to offer.
@@ -1968,6 +1966,19 @@ fn only_the_mode_columns_need_a_mass_file() {
         })
         .collect();
     assert_eq!(marked, MODE_COLUMNS);
+    // T3941: the same columns take the run case's speed, mass and inertias.
+    let of_modes: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .filter(|c| volar_io::sweep::takes_modes(c))
+        .collect();
+    assert_eq!(of_modes, MODE_COLUMNS);
+    for (column, takes) in [
+        ("margin(Cm_q)", true),
+        ("CLa(roll)", false),
+        ("roll", false),
+        ("Wing.re", false),
+    ] {
+        assert_eq!(volar_io::sweep::takes_modes(column), takes, "{column}");
+    }
 }
 
 /// T1758: the mass and run files volar sweep reads (named, or the model's
@@ -5316,6 +5327,23 @@ fn part_columns_follow_the_models_surfaces() {
     assert!(
         told.starts_with(why) && told.ends_with("allegro.run can't be read)"),
         "{told}"
+    );
+
+    // T3941: and no mode without a run case; bd's has all that one takes.
+    let modes = text("\"CL\",\n  \"roll.re\", \"spiral.re\"");
+    assert_eq!(errors(&modes, Some(&beside)), []);
+    let dir = std::env::temp_dir().join(format!("volar-lsp-modes-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (from, to) in [("allegro.avl", "bd.avl"), ("bd.mass", "bd.mass")] {
+        std::fs::copy(volar_testdata::runs_dir().join(from), dir.join(to)).unwrap();
+    }
+    let told = errors(&modes, Some(&dir.join("sweep.toml")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let why = "mode column `roll.re` takes the speed, the mass and the inertias of a run case of \
+               a .run file, and bd.avl has none (";
+    assert!(
+        told.iter().any(|(k, m)| *k == 9 && m.starts_with(why)),
+        "{told:?}"
     );
 
     // As you type, each with its meaning.

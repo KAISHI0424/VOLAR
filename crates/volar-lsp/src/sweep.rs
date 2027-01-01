@@ -3730,14 +3730,15 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::held_refusal(p, s.case.unwrap_or(1), run.as_deref()?)?;
         Some((line, message))
     });
-    // T3944: the columns about a pull-up without the run case's speed or weight.
-    let pulls = s.columns.iter().any(|c| volar_io::sweep::is_pull_up(c));
-    let dir = path.filter(|_| pulls).and_then(std::path::Path::parent);
+    // T3944, T3941: the columns about a pull-up and the modes without the run
+    // case's speed, weight or inertias.
+    let asks = s.asks_of_the_case();
+    let dir = path.filter(|_| asks).and_then(std::path::Path::parent);
     let case = dir.and_then(|d| s.case_beside(d));
-    let pulls = case.map_or(Vec::new(), |case| s.pull_up_refusals(&case));
-    let pulls = pulls.into_iter().map(|e| (e.line, e.message));
+    let lacks = case.map_or(Vec::new(), |case| s.case_refusals(&case));
+    let lacks = lacks.into_iter().map(|e| (e.line, e.message));
     let named = model.chain(derived).chain(plain).chain(lagged);
-    named.chain(columns).chain(held).chain(pulls).collect()
+    named.chain(columns).chain(held).chain(lacks).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`

@@ -213,7 +213,7 @@ control's deflection (T3300), or how much one of the `MARGIN_DERIVATIVES` has le
 unstable (T3155, `is_margin`; from the modes' system), and the `MORE_DERIVATIVES` of the
 whole airplane that `DERIVATIVES` leaves out (T3280) and the `BALANCE_COLUMNS`
 `neutral_point` and `static_margin` (T3312), which `whole_column` tells apart, the columns
-about a pull-up (T3944, `is_pull_up`: `per_g(CONTROL)`, `maneuver_point`, `maneuver_margin`; `volar_aero::pull_up::per_g`), and so does a sweep with section polars (T2992): its
+about a pull-up (T3944, `is_pull_up`: `per_g(CONTROL)`, `maneuver_point`, `maneuver_margin`; `volar_aero::pull_up::per_g`; `case_refusals` names what the run case lacks for them and, T3941, for the modes, `takes_modes`), and so does a sweep with section polars (T2992): its
 `PolarBase` holds the side file's tables and what the strips' Reynolds
 numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
 `volar_aero::polar::CLAMPED_COLUMN`, and where the file asks for them the

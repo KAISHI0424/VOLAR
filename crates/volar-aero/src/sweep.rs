@@ -1687,8 +1687,8 @@ fn check_surfaces(
 
 /// T3242: the first path that changes nothing beside the base run case's own
 /// values ([`volar_io::sweep::SweepFile::held_refusals`]), else (T3944) the first
-/// column about a pull-up that the run case has no speed or weight for
-/// ([`volar_io::sweep::SweepFile::pull_up_refusals`]).
+/// column about a pull-up or (T3941) the modes that the run case has no speed,
+/// weight or inertia for ([`volar_io::sweep::SweepFile::case_refusals`]).
 fn check_held(
     sweep: &volar_io::sweep::SweepFile,
     case: &volar_io::case::Case,
@@ -1696,7 +1696,7 @@ fn check_held(
     sweep
         .held_refusals(case)
         .into_iter()
-        .chain(sweep.pull_up_refusals(case))
+        .chain(sweep.case_refusals(case))
         .next()
         .map_or(Ok(()), |e| {
             Err(SweepFileError::Bind(BindError {

@@ -188,7 +188,9 @@ the system's own message, which differs between systems.
 After these all three (the check since T2780, the dry run since T2781,
 neither of which solves anything) load the model and refuse, with their
 lines, an
-output column it does not know, a mode column without a mass file, a
+output column it does not know, a mode column without a mass file or a run
+case with a speed, a mass and inertias, a column about a pull-up without the
+run case's speed and weight, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
@@ -860,8 +862,11 @@ part, and are `NaN` when the point has no mode of that name. The mode
 columns follow the `iterations` and `trim(...)` columns, in the order
 asked. A sweep without a mass file is refused with the column's line
 ("mode column `roll.re` needs a mass file (the system's mass and
-inertia)"), and a point whose system can't be built (a zero velocity,
-mass or inertia) gets `modes: ` and AVL's message in `error`. A point
+inertia)"), and so is one whose run case has no velocity, mass, `Ixx`, `Iyy`
+or `Izz` above zero (T3941), since no path of a sweep sets one of them and every
+point would fail: "mode column `roll.re`: run case 1 of plane.run has no mass
+above zero; plane.mass gives mass, which AVL's `MSET 0` writes into the run
+cases". `volar check` and the editor say the same. A point
 that fails (its trim, solve or system) leaves its mode cells empty, like
 its other value cells, with the reason in `error` (T1897): `NaN` only
 means the point solved and has no mode of that name. An eigenvalue of zero,

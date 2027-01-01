@@ -248,6 +248,27 @@ pub fn is_pull_up(column: &str) -> bool {
     matches!(value, Some(PerG | ManeuverPoint | ManeuverMargin))
 }
 
+/// T3941: whether the `[output]` column `column` holds an eigenmode or a number
+/// of one (`volar_aero::sweep::MODE_COLUMNS`) or a [`is_margin`]: what takes the
+/// speed, the mass and the inertias of the base run case
+/// ([`SweepFile::mode_refusal`]).
+#[must_use]
+pub fn takes_modes(column: &str) -> bool {
+    let modes = [
+        "short_period",
+        "phugoid",
+        "dutch_roll",
+        "roll",
+        "spiral",
+        "roll_spiral",
+    ];
+    let of_one = |(mode, _): (&str, &str)| modes.contains(&mode);
+    column.split_once('.').is_some_and(of_one)
+        || LEVEL_COLUMNS.contains(&column)
+        || ["n_alpha", "cap"].contains(&column)
+        || is_margin(column)
+}
+
 /// T3280, T3312: what one of [`MORE_DERIVATIVES`] or [`BALANCE_COLUMNS`]
 /// holds of the whole airplane; `None` for every other column.
 #[must_use]
@@ -935,7 +956,7 @@ pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParamet
 /// nothing beside its run case ([`SweepFile::held_refusals`]) and, of both
 /// kinds, the `[output]` sensitivities, `lag_pairs` (T3251) and `downwash(...)`
 /// `Cma(...)` and `Cnd(...)` columns (T3259, T3277, T3300) and the columns about
-/// a pull-up ([`SweepFile::pull_up_refusals`]). An expression with the name
+/// a pull-up or the modes ([`SweepFile::case_refusals`]). An expression with the name
 /// of a parameter that is itself refused is not told for that. Empty for a
 /// file without any; a file that can't be read as a sweep at all has that one
 /// refusal.
@@ -1118,16 +1139,83 @@ impl SweepFile {
             })
             .collect()
     }
+
+    /// The first column of this sweep that takes the modes ([`takes_modes`]), at
+    /// its line, when the base run case of `case` has no speed, mass or inertia,
+    /// or there is no run file (T3941): no path of a sweep sets one of them, so
+    /// every point would fail. Those that the mass file has are named, since AVL
+    /// takes them from it only at `MSET`. None without a mass file, or when the
+    /// run file lacks the run case: errors of their own.
+    #[must_use]
+    pub fn mode_refusal(&self, case: &crate::case::Case) -> Option<SweepError> {
+        use crate::run::tables::Parameter::{self, Ixx, Iyy, Izz, Mass, Velocity};
+        let mass = case.mass.as_ref()?;
+        let at = self.columns.iter().position(|c| takes_modes(c))?;
+        let run = case.run_path.display();
+        let named = |all: &mut dyn Iterator<Item = Parameter>| {
+            let name = |p: Parameter| String::from_utf8_lossy(&p.name()).trim_end().to_string();
+            crate::run::read::listed(all.map(name))
+        };
+        let why = match &case.run {
+            crate::case::RunFile::Read { tables, .. } => {
+                let ir = self.case.unwrap_or(1);
+                let values = tables.parval.get(ir.checked_sub(1)?)?;
+                let needed = [Velocity, Mass, Ixx, Iyy, Izz].into_iter();
+                let lacks: Vec<Parameter> = needed.filter(|p| values[*p as usize] <= 0.0).collect();
+                if ir > tables.nrun || lacks.is_empty() {
+                    return None;
+                }
+                let given = crate::run::mass::given_by(mass, &lacks);
+                let given = given.iter().filter(|(_, v)| *v > 0.0).map(|(p, _)| *p);
+                let there = match named(&mut given.into_iter()) {
+                    none if none.is_empty() => none,
+                    names => format!(
+                        "; {} gives {names}, which AVL's `MSET 0` writes into the run cases",
+                        case.mass_path.display()
+                    ),
+                };
+                format!(
+                    ": run case {ir} of {run} has no {} above zero{there}",
+                    named(&mut lacks.into_iter())
+                )
+            }
+            _ => format!(
+                " takes the speed, the mass and the inertias of a run case of a .run file, and {} \
+                 has none ({run} can't be read)",
+                self.model
+            ),
+        };
+        Some(SweepError {
+            line: self.column_lines[at],
+            message: format!("mode column `{}`{why}", self.columns[at]),
+        })
+    }
+
+    /// Why the base run case of `case` can't give what the columns ask for:
+    /// [`Self::pull_up_refusals`], then [`Self::mode_refusal`].
+    #[must_use]
+    pub fn case_refusals(&self, case: &crate::case::Case) -> Vec<SweepError> {
+        let mut all = self.pull_up_refusals(case);
+        all.extend(self.mode_refusal(case));
+        all
+    }
+
+    /// Whether a column takes more of the base run case than its state and
+    /// controls, as [`Self::case_refusals`] asks.
+    #[must_use]
+    pub fn asks_of_the_case(&self) -> bool {
+        (self.columns.iter()).any(|c| is_pull_up(c) || takes_modes(c))
+    }
 }
 
 /// The model beside a sweep file.
 struct Beside(crate::avl::AvlFile);
 
-/// [`SweepFile::held_refusals`] and [`SweepFile::pull_up_refusals`] of the sweep
+/// [`SweepFile::held_refusals`] and [`SweepFile::case_refusals`] of the sweep
 /// file `file` in the folder `dir`.
 fn held_beside(file: &SweepFile, dir: &std::path::Path) -> Vec<SweepError> {
     file.case_beside(dir).map_or(Vec::new(), |case| {
-        [file.held_refusals(&case), file.pull_up_refusals(&case)].concat()
+        [file.held_refusals(&case), file.case_refusals(&case)].concat()
     })
 }
 
