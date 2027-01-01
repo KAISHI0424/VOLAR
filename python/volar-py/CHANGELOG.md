@@ -70,6 +70,9 @@ New options:
   twice the weight, as `volar trim --load-factor` does.
 - `cg=` in the functions of the two lines above and in `volar.modes`: the center of
   gravity somewhere else, trimmed again there, without editing the `.run` file.
+- `volar.sweep` and the other sweep functions: `load_factor = 2.5` in a sweep file's
+  `[sweep]` flies every point in such a pull-up; `volar.check_sweep` and
+  `volar.sweep_points` have it in `uses`.
 - `volar.solve` and `volar.derivatives`: `static_margin=10` puts the center of
   gravity where the trimmed case has that static margin, in percent of Cref.
 - `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of

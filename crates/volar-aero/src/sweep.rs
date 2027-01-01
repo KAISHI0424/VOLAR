@@ -2635,7 +2635,7 @@ pub fn sweep_file_csv_trimmed(
         base,
         base_deldes,
         axes,
-        (modes, None),
+        (modes, None, None),
         polars,
         progress,
     )
@@ -2653,7 +2653,7 @@ fn trimmed_csv(
     base: &crate::exec::RunConstraints,
     base_deldes: &[f64],
     axes: AxisOptions,
-    (modes, pull_up): (Option<&ModeBase>, Option<&PullUp>),
+    (modes, pull_up, flown): (Option<&ModeBase>, Option<&PullUp>, Option<&Flown>),
     polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
@@ -2875,13 +2875,21 @@ fn trimmed_csv(
     let paths = (model.iter().map(|&k| &sweep.parameters[k].path))
         .chain(sweep.derived.iter().map(|d| &d.path));
     let held = volar_io::sweep::HELD_NAMES;
-    let follows = follows && { paths }.any(|p| held.iter().any(|(n, _)| n == p));
+    let follows = follows && { paths.clone() }.any(|p| held.iter().any(|(n, _)| n == p));
+    // T3959: or the areas that the lift and the pitch rate at a load factor
+    // come from.
+    let flown = flown.filter(|_| { paths }.any(|p| p == "Sref" || p == "Cref"));
     // The run case and the design changes of a row.
     let row_case = |i: usize| {
         let mut c = base.clone();
-        if follows {
+        if follows || flown.is_some() {
             let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
-            from_header(&edited, &mut c.xyz_ref, &mut c.cdref);
+            if follows {
+                from_header(&edited, &mut c.xyz_ref, &mut c.cdref);
+            }
+            if let Some(f) = flown {
+                f.fly(&edited, &mut c.conval);
+            }
         }
         let mut deldes = base_deldes.to_vec();
         for (slot, &x) in slots.iter().zip(&rows[i]) {
@@ -5414,25 +5422,31 @@ pub fn doubled_sensitivities(
 pub fn base_sensitivity_paths(path: &std::path::Path) -> Result<Vec<String>, RunSweepError> {
     let (sweep, model, mass, run) = checked_sweep_file(path)?;
     let (case, _) = load_model(&model, &mass, &run)?;
-    Ok(all_paths(&case, sweep.case.unwrap_or(1)))
+    Ok(all_paths(&sweep, &case))
 }
 
-/// Every model path of `case` but those that its run case `ir` holds.
-fn all_paths(case: &volar_io::case::Case, ir: usize) -> Vec<String> {
+/// Every model path of `case` but those that the sweep's base run case or its
+/// `load_factor` holds.
+fn all_paths(sweep: &volar_io::sweep::SweepFile, case: &volar_io::case::Case) -> Vec<String> {
     let mut every = volar_io::avl::model_paths(&case.avl);
-    every.retain(|p| held_path(case, ir, p).is_none());
+    every.retain(|p| held_path(sweep, case, p).is_none());
     every
 }
 
-/// Why there is no sensitivity to the model path `p`: run case `ir` holds its
-/// own value of it (T3244).
-fn held_path(case: &volar_io::case::Case, ir: usize, p: &str) -> Option<String> {
-    match &case.run {
+/// Why there is no sensitivity to the model path `p`: the sweep's base run case
+/// holds its own value of it (T3244), or its `load_factor` takes it (T3959).
+fn held_path(
+    sweep: &volar_io::sweep::SweepFile,
+    case: &volar_io::case::Case,
+    p: &str,
+) -> Option<String> {
+    let ir = sweep.case.unwrap_or(1);
+    sweep.load_factor_holds(p).or_else(|| match &case.run {
         volar_io::case::RunFile::Read { tables, .. } if ir <= tables.nrun => {
             volar_io::sweep::held_sensitivity(p, ir, &case.run_path)
         }
         _ => None,
-    }
+    })
 }
 
 /// [`base_sensitivities`], or with `doubled` [`doubled_sensitivities`].
@@ -5455,6 +5469,14 @@ fn case_sensitivities(
             RunSweepError::Mesh { path, message }
         })?;
     }
+    // T3959: the load factor's own refusals, at their line.
+    if let Some(e) = sweep.load_factor_refusals(&case).into_iter().next() {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line: e.line,
+            message: e.message,
+        })));
+    }
+    let flown = Flown::set_up(&sweep, &mut case);
     let ir = sweep.case.unwrap_or(1);
     // T3413: with the sweep's section polars, as its points are solved.
     let polars = sweep_polars(&sweep, path, &case, ir)?;
@@ -5484,12 +5506,12 @@ fn case_sensitivities(
         let at = sweep.sensitivities.iter().position(|s| s == p)?;
         control.steps.get(at).copied()
     };
-    if let Some(message) = paths.iter().find_map(|p| held_path(&case, ir, p)) {
+    if let Some(message) = paths.iter().find_map(|p| held_path(&sweep, &case, p)) {
         return Err(RunSweepError::Sensitivity(message));
     }
     let every;
     let paths = if paths == [ALL_PATHS] {
-        every = all_paths(&case, ir);
+        every = all_paths(&sweep, &case);
         &every
     } else if paths == [SHAPE_PATHS] {
         every = volar_io::avl::shape_paths(&case.avl);
@@ -5499,7 +5521,7 @@ fn case_sensitivities(
     };
     let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
-        Ok(base) if polars.is_none() => {
+        Ok(base) if polars.is_none() && flown.is_none() => {
             let all = estimated_with(&case.avl, meshing, &base, &deldes, &paths, tol, axes, fast)
                 .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
@@ -5518,7 +5540,8 @@ fn case_sensitivities(
             });
             Ok((columns.map(|c| (*c).to_string()).collect(), rows.collect()))
         }
-        // With section polars every state goes through the trim loop.
+        // With section polars or a load factor every state goes through the
+        // trim loop.
         Ok(_) | Err(crate::exec::DirectError::Trimmed { .. }) => {
             let c =
                 crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
@@ -5713,6 +5736,64 @@ fn run_parsed(
     run_edited(path, axes, fast, points, None, progress)
 }
 
+/// T3959: the base run case of a sweep with a `load_factor`, as every point is
+/// flown.
+struct Flown {
+    /// The run file's tables, with the case at the load factor.
+    tables: volar_io::run::read::RunTables,
+    /// The case, from 1.
+    case: usize,
+    load_factor: f64,
+    mass: volar_io::run::mass::MassValues,
+}
+
+impl Flown {
+    /// Trims the base run case of `case` for the sweep's `load_factor`, as `volar
+    /// trim --load-factor` does; none without one, or without the run case.
+    /// [`check_held`] has refused a case without a speed or a weight.
+    fn set_up(sweep: &volar_io::sweep::SweepFile, case: &mut volar_io::case::Case) -> Option<Self> {
+        let load_factor = sweep.load_factor?;
+        let ir = sweep.case.unwrap_or(1);
+        let refs = flight_references(&case.avl);
+        let mass = volar_io::run::mass::MassValues::from_file(case.mass.as_ref());
+        let volar_io::case::RunFile::Read { tables, .. } = &mut case.run else {
+            return None;
+        };
+        if ir > tables.nrun {
+            return None;
+        }
+        tables.fly_level(ir, (None, Some(load_factor)), refs, &mass);
+        Some(Self {
+            tables: tables.clone(),
+            case: ir,
+            load_factor,
+            mass,
+        })
+    }
+
+    /// The constraints' values `conval` with the lift coefficient and the pitch
+    /// rate of `file`'s own reference area and chord.
+    fn fly(&self, file: &volar_io::avl::AvlFile, conval: &mut [f64]) {
+        use volar_io::run::tables::Constraint::{Cl, PitchRate};
+        let mut tables = self.tables.clone();
+        let refs = flight_references(file);
+        tables.fly_level(self.case, (None, Some(self.load_factor)), refs, &self.mass);
+        for c in [Cl, PitchRate] {
+            conval[c.index() - 1] = tables.conval[self.case - 1][c.index() - 1];
+        }
+    }
+}
+
+/// The reference area, chord and span of `file` as the flight setups take them.
+fn flight_references(file: &volar_io::avl::AvlFile) -> volar_io::run::flight::FlightReferences {
+    let r = crate::references(&file.header);
+    volar_io::run::flight::FlightReferences {
+        sref: r.sref,
+        cref: r.cref,
+        bref: r.bref,
+    }
+}
+
 /// What [`first_neutral_point`] changes in a sweep: its `[output]` columns
 /// and its model.
 type Edit<'a> = (&'a [&'a str], &'a dyn Fn(&mut volar_io::avl::AvlFile));
@@ -5778,6 +5859,7 @@ fn run_edited(
     check_surfaces(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
     let follows = !matches!(case.run, volar_io::case::RunFile::Read { .. });
     check_held(&sweep, &case).map_err(RunSweepError::Sweep)?;
+    let flown = Flown::set_up(&sweep, &mut case);
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
         RunSweepError::Mesh {
@@ -5806,7 +5888,7 @@ fn run_edited(
     }
     // T2680, T2828, T3259, T3277, T3280: and so do the critical Mach count, the
     // mesh errors, the columns about one surface and the other derivatives.
-    let with_exec = polars.is_some() || exact_column(&sweep).is_some();
+    let with_exec = flown.is_some() || polars.is_some() || exact_column(&sweep).is_some();
     let fast = fast.or(sweep.fast).unwrap_or(false);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
@@ -5830,7 +5912,7 @@ fn run_edited(
             &c,
             &deldes,
             axes,
-            (modes.as_ref(), pull_up.as_ref()),
+            (modes.as_ref(), pull_up.as_ref(), flown.as_ref()),
             polars.as_ref(),
             progress,
         )

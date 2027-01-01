@@ -7456,7 +7456,8 @@ fn check_sweep_output() {
     assert_eq!(
         ok,
         serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": [], "uses": {
-            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "polars": null,
+            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "load_factor": null,
+            "polars": null,
             "mode_system": {"approximate": false, "rate_terms": false, "lag": null, "lag_pairs": []},
         }})
     );

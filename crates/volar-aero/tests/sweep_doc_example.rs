@@ -496,6 +496,48 @@ fn the_polars_example_is_a_drag_rise() {
     }
 }
 
+/// T3959: the pull-up: the lift of every row is 2.5 times b737's weight, at one
+/// angle of attack.
+#[test]
+fn the_pull_up_example_holds_the_load() {
+    let page = page();
+    let at = page.find("load_factor = 2.5\n\n").unwrap();
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-pull-up-doc-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, start).as_str())
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(table.rows.len(), 3);
+    let alpha = (table.outputs.iter()).position(|o| o == "trim(alpha)");
+    let (q, unit) = (0.5 * 0.38 * 250.0 * 250.0, 0.3048);
+    let angles: Vec<f64> = (table.rows.iter())
+        .map(|r| {
+            let v = r.result.as_ref().unwrap_or_else(|e| panic!("{r:?}: {e}"));
+            let n = v[0] * r.values[0] * unit * unit * q / (77146.0 * 9.81);
+            assert!((n - 2.5).abs() < 1e-12 * 2.5, "{n}");
+            v[alpha.unwrap()]
+        })
+        .collect();
+    assert!(
+        angles.iter().all(|a| (a - angles[0]).abs() < 1e-9),
+        "{angles:?}"
+    );
+}
+
 /// T3667: the stall example: the wing stalls between the two angles and flap
 /// settings where the margin passes zero.
 #[test]
@@ -581,6 +623,7 @@ fn every_complete_example_is_run() {
         ("columns = [\"CL\", \"spiral.re\", \"roll.re\"]\n```", false),
         ("polars = \"b737-wing.polars\"\nwave_drag", false),
         ("polars = \"stall.polars\"", false),
+        ("load_factor = 2.5\n\n", false),
     ] {
         let at = if last {
             page.rfind(marker)
@@ -600,7 +643,7 @@ fn every_complete_example_is_run() {
         run, complete,
         "a [sweep] example no test runs (or a test runs a fragment)"
     );
-    assert_eq!(complete.len(), 11);
+    assert_eq!(complete.len(), 12);
 }
 
 /// The fragment blocks of the page (no `[sweep]` table), in page order.

@@ -2879,7 +2879,8 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     uses = volar.check_sweep("ok.toml")["uses"]
     system = {"approximate": False, "rate_terms": False, "lag": None, "lag_pairs": []}
     assert uses == {
-        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "polars": None, "mode_system": system,
+        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "load_factor": None, "polars": None,
+        "mode_system": system,
     }
     assert "uses" not in volar.check_sweep("gone.toml")
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}

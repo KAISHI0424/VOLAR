@@ -95,6 +95,17 @@
           "minimum": 1,
           "description": "The base run case."
         },
+        "load_factor": {
+          "description": "T3959: how many times the weight the lift of every point is, or null.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "polars": {
           "description": "The section polars' side file and its options, or null without.",
           "oneOf": [
@@ -197,6 +208,7 @@
         "mass",
         "run",
         "case",
+        "load_factor",
         "polars",
         "mode_system"
       ],

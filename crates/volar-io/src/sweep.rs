@@ -44,6 +44,12 @@ pub struct SweepFile {
     pub run: Option<String>,
     /// The run case, from 1, if given.
     pub case: Option<usize>,
+    /// T3959: how many times the weight every point's lift is (`load_factor`),
+    /// if given: a pull-up from level flight at the run case's speed, as
+    /// `volar trim --load-factor` trims it.
+    pub load_factor: Option<f64>,
+    /// The line of `load_factor`, from 1 (0 when not given).
+    pub load_factor_line: usize,
     /// How the parameters' values combine.
     pub sampling: Sampling,
     /// The swept parameters, in file order.
@@ -714,11 +720,12 @@ pub struct Parameter {
 pub const TABLES: [&str; 4] = ["sweep", "parameter", "output", "derived"];
 
 /// The keys a `[sweep]` table may hold (T2287), in the parser's order.
-pub const SWEEP_KEYS: [&str; 13] = [
+pub const SWEEP_KEYS: [&str; 14] = [
     "model",
     "mass",
     "run",
     "case",
+    "load_factor",
     "sampling",
     "samples",
     "seed",
@@ -1111,6 +1118,97 @@ impl SweepFile {
         (ir <= tables.nrun).then(|| PullUp::of(tables, ir, &mass))
     }
 
+    /// Why every point can't be flown at the `load_factor` (T3959): the base run
+    /// case of `case` has no speed or no weight, a path or a sensitivity is of
+    /// what the load factor sets, or a column takes the modes, which are those
+    /// of a steady flight. None without a `load_factor`, or when the run file
+    /// lacks the run case, which has an error of its own.
+    #[must_use]
+    pub fn load_factor_refusals(&self, case: &crate::case::Case) -> Vec<SweepError> {
+        let Some(n) = self.load_factor else {
+            return Vec::new();
+        };
+        let run = case.run_path.display();
+        let ir = self.case.unwrap_or(1);
+        let lacks = match &case.run {
+            crate::case::RunFile::Read { tables, .. } if ir > tables.nrun => return Vec::new(),
+            crate::case::RunFile::Read { .. } => (self.pull_up(case))
+                .and_then(|p| p.lacks())
+                .map(|what| format!("run case {ir} of {run} has no {what} above zero")),
+            _ => Some(format!(
+                "it takes the speed and the weight of a run case of a .run file, and {} has none ({run} can't be read)",
+                self.model
+            )),
+        };
+        let lacks = lacks.map(|why| SweepError {
+            line: self.load_factor_line,
+            message: format!("`load_factor`: {why}"),
+        });
+        // A control or design variable of the same name comes before a target.
+        let named = [case.avl.control_names(), case.avl.design_names()].concat();
+        let parameters = self.parameters.iter().filter_map(|p| {
+            let sets = match p.path.as_str() {
+                "alpha" => "trims the angle of attack to",
+                "qc2V" => "gives the pitch rate of",
+                "CL" if !named.contains(&"CL") => "gives the lift coefficient of",
+                _ => return None,
+            };
+            Some(SweepError {
+                line: p.line,
+                message: format!(
+                    "`{}`: load_factor = {n} {sets} every point; leave one out",
+                    p.path
+                ),
+            })
+        });
+        let slopes = (self.sensitivities.iter())
+            .zip(&self.sensitivity_lines)
+            .filter_map(|(path, &line)| {
+                let message = self.load_factor_holds(path)?;
+                Some(SweepError { line, message })
+            });
+        let modes = (self.columns.iter().zip(&self.column_lines))
+            .filter(|(c, _)| takes_modes(c))
+            .map(|(c, &line)| SweepError {
+                line,
+                message: format!(
+                    "mode column `{c}`: the modes are those of a steady flight, not of a pull-up at load_factor = {n}"
+                ),
+            });
+        lacks
+            .into_iter()
+            .chain(parameters)
+            .chain(slopes)
+            .chain(modes)
+            .collect()
+    }
+
+    /// Whether the sweep sets by `path` the variable `variable` that its base run
+    /// case trims ([`sets_variable`]), which drops that trim. At a `load_factor`
+    /// (T3959) the run case's own trims of alpha and the rates are gone already.
+    #[must_use]
+    pub fn drops_trim(&self, path: &str, variable: &str) -> bool {
+        let flown = ["alpha", "pb2V", "qc2V", "rb2V"].contains(&path);
+        !(flown && self.load_factor.is_some()) && sets_variable(path, variable)
+    }
+
+    /// Why a sweep with a `load_factor` has no sensitivity to the header value
+    /// `path` (T3959): the lift coefficient or the pitch rate of a point comes
+    /// from it, which a sensitivity holds.
+    #[must_use]
+    pub fn load_factor_holds(&self, path: &str) -> Option<String> {
+        let n = self.load_factor?;
+        let what = match path {
+            "Sref" => "lift coefficient",
+            "Cref" => "pitch rate",
+            _ => return None,
+        };
+        Some(format!(
+            "no sensitivity to `{path}`: the {what} at load_factor = {n} comes from it, and a \
+             sensitivity holds that; leave it out"
+        ))
+    }
+
     /// The columns of this sweep about a pull-up ([`is_pull_up`]), each at its
     /// line, when the base run case of `case` has no speed or no weight (T3944).
     /// None when the run file lacks the run case, which has an error of its own.
@@ -1192,10 +1290,12 @@ impl SweepFile {
     }
 
     /// Why the base run case of `case` can't give what the columns ask for:
-    /// [`Self::pull_up_refusals`], then [`Self::mode_refusal`].
+    /// [`Self::load_factor_refusals`], [`Self::pull_up_refusals`], then
+    /// [`Self::mode_refusal`].
     #[must_use]
     pub fn case_refusals(&self, case: &crate::case::Case) -> Vec<SweepError> {
-        let mut all = self.pull_up_refusals(case);
+        let mut all = self.load_factor_refusals(case);
+        all.extend(self.pull_up_refusals(case));
         all.extend(self.mode_refusal(case));
         all
     }
@@ -1204,7 +1304,7 @@ impl SweepFile {
     /// controls, as [`Self::case_refusals`] asks.
     #[must_use]
     pub fn asks_of_the_case(&self) -> bool {
-        (self.columns.iter()).any(|c| is_pull_up(c) || takes_modes(c))
+        self.load_factor.is_some() || (self.columns.iter()).any(|c| is_pull_up(c) || takes_modes(c))
     }
 }
 
@@ -1387,6 +1487,8 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
         run_line: 0,
         run: None,
         case: None,
+        load_factor: None,
+        load_factor_line: 0,
         sampling: Sampling::Factorial,
         parameters: Vec::new(),
         columns: Vec::new(),
@@ -1425,6 +1527,10 @@ fn parse(text: &str, mut faults: Option<&mut Faults>) -> Result<SweepFile, Sweep
                 file.run_line = cx.line(k.span().start);
             }
             "case" => file.case = Some(cx.integer(key, v, 1)? as usize),
+            "load_factor" => {
+                file.load_factor = Some(cx.number(key, v)?);
+                file.load_factor_line = cx.line(k.span().start);
+            }
             "sampling" => {
                 let s = cx.string(key, v)?;
                 if !["factorial", "zip", "lhs"].contains(&s.as_str()) {
@@ -1995,6 +2101,9 @@ pub fn write_sweep(file: &SweepFile) -> String {
     if let Some(c) = file.case {
         let _ = writeln!(out, "case = {c}");
     }
+    if let Some(n) = file.load_factor {
+        let _ = writeln!(out, "load_factor = {}", toml_float(n));
+    }
     match file.sampling {
         Sampling::Factorial => out.push_str("sampling = \"factorial\"\n"),
         Sampling::Zip => out.push_str("sampling = \"zip\"\n"),
@@ -2238,7 +2347,8 @@ impl SweepFile {
     pub fn used_lines(&self, model: &str, mass: Option<&str>, run: Option<&str>) -> Vec<String> {
         let case = self.case.unwrap_or(1);
         let files = files_line(model, mass, run);
-        let mut lines = vec![format!("{files}, run case {case}")];
+        let pulled = (self.load_factor).map_or(String::new(), |n| format!(", load factor {n}"));
+        let mut lines = vec![format!("{files}, run case {case}{pulled}")];
         if let Some(p) = &self.polars {
             let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
             let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));

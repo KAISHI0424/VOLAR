@@ -13,6 +13,8 @@ fn file(sampling: Sampling, values: Vec<Values>) -> SweepFile {
         mass: None,
         run: None,
         case: None,
+        load_factor: None,
+        load_factor_line: 0,
         sampling,
         parameters: values
             .into_iter()

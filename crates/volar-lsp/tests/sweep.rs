@@ -1981,6 +1981,69 @@ fn only_the_mode_columns_need_a_mass_file() {
     }
 }
 
+/// T3959: what can't go with a `load_factor` is marked on its line in the words
+/// of `volar sweep`; the run case's own trim of alpha is no dropped trim beside
+/// it, and `fast` has nothing to do.
+#[test]
+fn what_a_load_factor_sets_is_marked() {
+    let beside = volar_testdata::runs_dir().join("pull.sweep.toml");
+    let text = |model: &str, path: &str, more: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}.avl\"\nload_factor = 2.5\nfast = true\n\n\
+             [[parameter]]\npath = \"{path}\"\nvalues = [0.5]\n\n[output]\n{more}"
+        )
+    };
+    let marks = |text: &str| -> Vec<(u32, String)> {
+        (sweep_diagnostics_at(text, Some(&beside)).into_iter())
+            .filter(|d| !d.message.contains("fast changes nothing"))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(marks(&text("b737", "beta", "")), []);
+    for (path, sets) in [
+        ("alpha", "trims the angle of attack to"),
+        ("CL", "gives the lift coefficient of"),
+        ("qc2V", "gives the pitch rate of"),
+    ] {
+        let why = format!("`{path}`: load_factor = 2.5 {sets} every point; leave one out");
+        assert_eq!(marks(&text("b737", path, "")), [(5, why)]);
+    }
+    let slope = text("b737", "beta", "sensitivities = [\"Sref\"]\n");
+    let why = "no sensitivity to `Sref`: the lift coefficient at load_factor = 2.5 comes from it, \
+               and a sensitivity holds that; leave it out";
+    assert_eq!(marks(&slope), [(10, why.to_string())]);
+    let modes = text("b737", "beta", "columns = [\"CL\", \"roll.re\"]\n");
+    let why = "mode column `roll.re`: the modes are those of a steady flight, not of a pull-up at \
+               load_factor = 2.5";
+    assert_eq!(marks(&modes), [(10, why.to_string())]);
+    // allegro has no run file, and test.avl's run case no speed.
+    let [(2, why)] = &marks(&text("allegro", "beta", ""))[..] else {
+        panic!("one mark on the line of `load_factor`");
+    };
+    let told = "`load_factor`: it takes the speed and the weight of a run case of a .run file, and \
+                allegro.avl has none (";
+    assert!(why.starts_with(told), "{why}");
+    let [(2, why)] = &marks(&text("test", "beta", ""))[..] else {
+        panic!("one mark on the line of `load_factor`");
+    };
+    assert!(
+        why.ends_with("test.run has no velocity above zero"),
+        "{why}"
+    );
+
+    let idle = "fast changes nothing here: at load_factor = 2.5 every point is trimmed exactly, \
+                and the sweep asks for no sensitivities";
+    let all = sweep_diagnostics_at(&text("b737", "beta", ""), Some(&beside));
+    let told: Vec<&str> = all.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(told, [idle]);
+    // The key as you type it, with its meaning.
+    let typed = "[sweep]\nmodel = \"b737.avl\"\nload\n";
+    let items = volar_lsp::sweep::sweep_key_completion(typed, Position::new(2, 4));
+    let item = items.iter().find(|i| i.label == "load_factor").unwrap();
+    let detail = item.detail.as_deref().unwrap();
+    assert!(detail.contains("volar trim --load-factor"), "{detail}");
+}
+
 /// T1758: the mass and run files volar sweep reads (named, or the model's
 /// companions) and the run file's cases.
 #[test]

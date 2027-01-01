@@ -703,6 +703,7 @@ fn dry_run_as_json() {
                 "mass": null,
                 "run": Path::new("sub.run").display().to_string(),
                 "case": 1,
+                "load_factor": null,
                 "polars": null,
                 "mode_system": {
                     "approximate": false, "rate_terms": false, "lag": null, "lag_pairs": [],

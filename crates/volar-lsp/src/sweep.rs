@@ -869,6 +869,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         ("[sweep]", "seed") => "the Latin-hypercube seed (\"lhs\" only)",
         ("[sweep]", "max_points") => "the most points the sweep may have",
         ("[sweep]", "fast") => "true or false: the fast solve path",
+        ("[sweep]", "load_factor") => {
+            "every point is a pull-up with the lift at this many times the weight, wings level, at the run case's speed (volar trim --load-factor)"
+        }
         ("[sweep]", "polars") => {
             "the section polars' side file, relative to the sweep file: every point trims with them (volar trim --polars)"
         }
@@ -1968,7 +1971,9 @@ fn exact_why(s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
         let trim = c["trim"].as_array();
         c["number"].as_u64() == Some(number as u64) && trim.is_some_and(|t| !t.is_empty())
     };
-    let why = if cases.iter().any(trims) {
+    let why = if let Some(n) = s.load_factor {
+        format!("at load_factor = {n} every point is trimmed exactly")
+    } else if cases.iter().any(trims) {
         format!("run case {number} trims, so every point is trimmed exactly")
     } else if s.polars.is_some() {
         "with section polars every point is solved exactly".to_string()
@@ -2000,7 +2005,7 @@ fn trimmed_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, 
         .filter(|p| {
             trim.iter()
                 .filter_map(Value::as_str)
-                .any(|v| volar_io::sweep::sets_variable(&p.path, v))
+                .any(|v| s.drops_trim(&p.path, v))
         })
         .map(|p| {
             let name = &p.path;
@@ -3622,6 +3627,10 @@ fn base_trims(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, Str
 /// target `name` ([`volar_io::sweep::TARGET_NAMES`]): the base run case
 /// trims no variable to it, or only ones the sweep sets directly.
 fn target_error(name: &str, s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
+    // T3959: refused for the load factor, which gives every point's lift.
+    if name == "CL" && s.load_factor.is_some() {
+        return None;
+    }
     let constraint = volar_io::sweep::target_constraint(name)?.name();
     let to_it: Vec<String> = base_trims(s, path)
         .into_iter()

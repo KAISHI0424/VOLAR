@@ -4501,7 +4501,7 @@ fn mass<'py>(
 /// variable whose trim in the base run case the sweep drops), and for a
 /// sweep that passes `uses`, a dict with what it reads: the `model`, `mass`
 /// and `run` files (None for a companion that does not exist), the base run
-/// `case`, `polars` (None, or a dict with `file`, `karman_tsien`,
+/// `case`, its `load_factor` (None without), `polars` (None, or a dict with `file`, `karman_tsien`,
 /// `wave_drag` and `extend_polars`) and `mode_system` (a dict with `approximate`, `rate_terms`,
 /// `lag` and `lag_pairs`), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that

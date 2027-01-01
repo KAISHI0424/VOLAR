@@ -1052,6 +1052,8 @@ class _SweepUses(TypedDict):
     mass: Optional[str]
     run: Optional[str]
     case: int
+    # Every point is a pull-up at this many times the weight.
+    load_factor: Optional[float]
     polars: Optional[_SweepPolars]
     mode_system: _SweepModeSystem
 

@@ -86,6 +86,7 @@ pub fn uses_json(
         "mass": found(mass),
         "run": found(run),
         "case": sweep.case.unwrap_or(1),
+        "load_factor": sweep.load_factor,
         "polars": polars,
         "mode_system": {
             "approximate": system.approximate == Some(true),
@@ -121,11 +122,7 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
     sweep
         .parameters
         .iter()
-        .filter(|p| {
-            trims
-                .iter()
-                .any(|v| volar_io::sweep::sets_variable(&p.path, v))
-        })
+        .filter(|p| trims.iter().any(|v| sweep.drops_trim(&p.path, v)))
         .map(|p| {
             let name = &p.path;
             (
@@ -168,7 +165,9 @@ pub fn idle_fast(
         return None;
     }
     let case = sweep.case.unwrap_or(1);
-    let why = if !case_trims(model, run, case).is_empty() {
+    let why = if let Some(n) = sweep.load_factor {
+        format!("at load_factor = {n} every point is trimmed exactly")
+    } else if !case_trims(model, run, case).is_empty() {
         format!("run case {case} trims, so every point is trimmed exactly")
     } else if sweep.polars.is_some() {
         "with section polars every point is solved exactly".to_string()
