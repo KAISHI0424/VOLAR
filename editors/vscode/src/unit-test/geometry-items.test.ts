@@ -817,7 +817,8 @@ test("T2859: a drawing fits the panel at the camera's angles", async () => {
       aspect: number,
       deep: boolean,
     ): View | null;
-    pointCamera(camera: object, view: object, fov: number, aspect: number, reach: number): void;
+    pointCamera(camera: object, view: object, fov: number, aspect: number, reach: number, beside?: number): void;
+    besideScale(taken: number, width: number): number;
   };
   const three = (await import(
     pathToFileURL(path.join(ROOT, "node_modules", "three", "build", "three.module.js")).href
@@ -852,6 +853,37 @@ test("T2859: a drawing fits the panel at the camera's angles", async () => {
             }
           }
         }
+      }
+    }
+  }
+  // T3876: in the room that the colour scale leaves at its left, in the middle of that.
+  assert.strictEqual(s.besideScale(166, 900), 166 / 900);
+  // None for no scale, nor for one that takes too much of a narrow panel.
+  assert.deepStrictEqual([s.besideScale(0, 900), s.besideScale(166, 415), s.besideScale(166, 414)], [0, 0.4, 0]);
+  const points = [...geometry.surfaces.flatMap((q) => q.strips.flat()), ...nodes];
+  for (const angles of Object.values(s.VIEWS)) {
+    for (const [width, height] of [
+      [900, 560],
+      [500, 900],
+      [1600, 500],
+    ]) {
+      for (const deep of [false, true]) {
+        const beside = s.besideScale(166, width);
+        const view = s.fittedView(geometry, new Set(), angles, 40, ((1 - beside) * width) / height, deep);
+        assert.ok(view);
+        const camera = deep ? new three.PerspectiveCamera() : new three.OrthographicCamera();
+        s.pointCamera(camera, { ...angles, ...view }, 40, width / height, 1e4, beside);
+        const seen = points.map((p) => new three.Vector3(...p).project(camera));
+        // In pixels: how far from the room's middle, as a part of its half.
+        const room = width - 166;
+        const outermost = Math.max(
+          ...seen.map((p) => Math.max(Math.abs(((p.x + 1) * width) / 2 - room / 2) / (room / 2), Math.abs(p.y))),
+        );
+        const what = JSON.stringify([angles, width, height, deep, outermost]);
+        assert.ok(Math.abs(outermost - s.FIT) < 1e-9, what);
+        // Without the scale the same camera stands in the panel's middle again.
+        s.pointCamera(camera, { ...angles, ...view }, 40, width / height, 1e4);
+        assert.ok(Math.abs(new three.Vector3(...view.target).project(camera).x) < 1e-9, what);
       }
     }
   }

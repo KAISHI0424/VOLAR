@@ -18,6 +18,7 @@ import { crc32 } from "node:zlib";
 import { bodeData, bodeFile } from "../media/bode.js";
 import {
   autoRange,
+  besideScale,
   buildScene,
   fittedView,
   legendTitle,
@@ -133,7 +134,10 @@ function viewParts() {
   const counts = summary(buildScene(geometry));
   const data = panelValues(geometry, { cases: [run] }, VIEW.quantity);
   const { min, max } = colourRange(data.min, data.max, autoRange(VIEW.quantity, data.max));
-  const { target, distance } = fittedView(geometry, new Set(), VIEWS.iso, 40, VIEW.width / VIEW.height, false);
+  // T3876: beside the colour scale, 150 pixels wide with 8 on either side.
+  const beside = besideScale(166, VIEW.width);
+  const aspect = ((1 - beside) * VIEW.width) / VIEW.height;
+  const { target, distance } = fittedView(geometry, new Set(), VIEWS.iso, 40, aspect, false);
   const panels = geometry.surfaces.flatMap((s, i) =>
     s.panels.map((corners, k) => {
       const colour = cssColour(VIEW.map, fraction(data.values[i][k], min, max));
@@ -144,7 +148,7 @@ function viewParts() {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${VIEW.width}" height="${VIEW.height}">`,
     `<text>${counts.sources} surfaces, ${counts.surfaces} with images, ${counts.panels} panels, ${counts.bodies} bodies</text>`,
     legendSvg({ title: legendTitle(VIEW.quantity), min, max, map: VIEW.map }),
-    `<g data-camera="${[...target, distance].join(" ")}"></g>`,
+    `<g data-camera="${[...target, distance, beside].join(" ")}"></g>`,
     ...panels,
     "</svg>",
   ].join("\n");

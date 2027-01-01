@@ -807,7 +807,8 @@ colour scale as a picture, twice the size it has on the screen; **Copy
 picture** beside it puts the same picture on the clipboard, to paste into a
 slide or a message (the plots have it too). Under the
 colour scale stands the run case the colours are from, and a note when the
-file has changed since that run.
+file has changed since that run. The airplane is fitted into the room beside the
+scale.
 
 **Off-body flow:** ticked in the Show menu after a run, it draws the flow's
 velocity at points off the model, as the `P` of AVL's `OB` menu does; hovering

@@ -189,6 +189,14 @@ export function frame(bounds, fovDeg = 40, aspect = 1) {
   return { target, radius, distance: radius / Math.sin(across) };
 }
 
+/** T3876: the most of a panel's width that the colour scale takes from the drawing; in a narrower one it lies over it. */
+const MOST_BESIDE = 0.4;
+
+/** T3876: the part of a panel `width` wide that the `taken` pixels of the colour scale at its right leave no drawing. */
+export function besideScale(taken, width) {
+  return taken > 0 && taken <= MOST_BESIDE * width ? taken / width : 0;
+}
+
 /** T2859: how much of the panel, from its middle, a fitted drawing takes. */
 export const FIT = 0.9;
 
@@ -637,15 +645,22 @@ export function parsedAngles(text) {
  * T2856: points `camera` (three.js, z up) as orbit `view` says, for a
  * drawing `aspect` wide by 1 high. Without perspective (an
  * OrthographicCamera) it is as large as with it at the target, and shows
- * all of a model within `reach` of the target.
+ * all of a model within `reach` of the target. T3876: the target stands in
+ * the middle of what `beside` leaves, that part of the width at the right.
  */
-export function pointCamera(camera, view, fovDeg, aspect, reach) {
+export function pointCamera(camera, view, fovDeg, aspect, reach, beside = 0) {
   if (camera.isOrthographicCamera) {
     const half = view.distance * Math.tan(((fovDeg / 2) * Math.PI) / 180);
     Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
     Object.assign(camera, { near: view.distance - reach, far: view.distance + reach });
   } else {
     Object.assign(camera, { fov: fovDeg, aspect, near: view.distance / 1000, far: view.distance * 100 });
+  }
+  if (beside > 0) {
+    // With perspective this sets the camera's aspect too.
+    camera.setViewOffset(aspect, 1, (aspect * beside) / 2, 0, aspect, 1);
+  } else {
+    camera.clearViewOffset();
   }
   camera.up.set(0, 0, 1);
   camera.position.set(...orbitPosition(view.target, view.distance, view.azimuth, view.elevation));

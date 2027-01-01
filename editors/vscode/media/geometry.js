@@ -55,6 +55,7 @@
 import * as THREE from "three";
 import {
   buildScene,
+  besideScale,
   fittedView,
   frame,
   hiddenParts,
@@ -297,7 +298,7 @@ function placeCamera() {
   const { w, h } = area();
   camera = show.perspective ? cameras.with : cameras.without;
   // The target stays near the model: the loading's arrows and trailing legs reach some sizes past it.
-  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance));
+  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance), besides().beside);
   light.position.copy(camera.position);
 }
 
@@ -326,10 +327,19 @@ function area() {
   return { w: window.innerWidth, h: Math.max(window.innerHeight - head.offsetHeight, 1) };
 }
 
+/** T3876: the pixels at the right edge that the colour scale takes: its width, and 8 on either side. */
+let scaleWidth = 0;
+
+/** T3876: the part of the width beside the colour scale, and how wide that room is by 1 high. */
+function besides() {
+  const { w, h } = area();
+  const beside = besideScale(scaleWidth, w);
+  return { beside, aspect: ((1 - beside) * w) / h };
+}
+
 /** The whole model of `bounds` framed in the panel as it is now (T2834: also a narrow one). */
 function framed(bounds) {
-  const { w, h } = area();
-  return frame(bounds, FOV, w / h);
+  return frame(bounds, FOV, besides().aspect);
 }
 
 /** The toolbar's height the drawing was last fitted under. */
@@ -813,7 +823,14 @@ function hatchMadeUp() {
 /** T2865: the colour scale, no higher than the panel. */
 function drawScale() {
   scaleRoom = area().h - 16;
-  document.getElementById("legend").innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  const legend = document.getElementById("legend");
+  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  // T3876: the drawing makes room for it, and takes that back once it goes.
+  const width = legend.offsetWidth === 0 ? 0 : legend.offsetWidth + 16;
+  if (width !== scaleWidth) {
+    scaleWidth = width;
+    keepFraming();
+  }
 }
 
 /** T138: the orientation triad, turned with the camera. */
@@ -1594,10 +1611,9 @@ function showStrip(surface, strip) {
     return;
   }
   select({ kind: "strip", index: surface, strip });
-  const { w, h } = area();
   const near = zoomedDistance(stripSize(geometryAnswer, surface, strip), view.distance, FOV);
   const far = near < view.distance && view.distance > (fitDistance ?? view.distance) * (1 + 1e-9);
-  if (inView(centre, view, FOV, w / h, show.perspective) && !far) {
+  if (inView(centre, view, FOV, besides().aspect, show.perspective) && !far) {
     report(false);
     return;
   }
@@ -1626,9 +1642,9 @@ function showSelection() {
     report(false);
     return;
   }
-  const { w, h } = area();
-  const { target, distance } = frame(box, FOV, w / h);
-  if (inView(target, view, FOV, w / h, show.perspective)) {
+  const { aspect } = besides();
+  const { target, distance } = frame(box, FOV, aspect);
+  if (inView(target, view, FOV, aspect, show.perspective)) {
     report(false);
     return;
   }
@@ -1793,9 +1809,8 @@ const surveyPoints = () => (survey?.points ?? []).map((p) => p.point.map(Number)
 
 /** T2859: points the camera at the shown parts, as large as they fit at its angles. */
 function fit() {
-  const { w, h } = area();
   const others = [...surveyPoints(), ...player.places(endPoints(geometryAnswer, hidden))];
-  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective, others);
+  const f = fittedView(geometryAnswer, hidden, view, FOV, besides().aspect, show.perspective, others);
   const { target, distance } = f ?? framed(current.scene.bounds);
   Object.assign(view, { target, distance });
   fitted = JSON.stringify(view);
