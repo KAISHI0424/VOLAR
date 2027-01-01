@@ -904,6 +904,14 @@ pub fn add_zero_json(v: &mut Value, zero: &[&str]) {
     }
 }
 
+/// The key `odd_inertia` of a run case whose inertias no solid body has
+/// ([`CaseSystem::inertia_note`]'s words), in `v` (T3937).
+pub fn add_inertia_json(v: &mut Value, note: Option<String>) {
+    if let Some(note) = note {
+        v["odd_inertia"] = note.into();
+    }
+}
+
 /// One case of `volar modes --json`'s `cases` from its trimmed system
 /// (`case`, `state`, `eigenvalues` and `modes`; the binary adds the keys
 /// of its polar options), for the reference span `bref` and the mass
@@ -965,6 +973,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "modes": modes,
     });
     add_zero_json(&mut out, &cs.zero());
+    add_inertia_json(&mut out, cs.inertia_note());
     add_same_names(&mut out, &same);
     add_closed_form_limits(&mut out, &limits);
     if o.cg_margin {

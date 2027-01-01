@@ -5,7 +5,7 @@
 
 import { BODE_STATES } from "./bode.js";
 import { nearest } from "./plot-frame.js";
-import { coresNote, massNote, zeroNote } from "./numbers.js";
+import { coresNote, inertiaNote, massNote, zeroNote } from "./numbers.js";
 import { Notes } from "./plot-notes.js";
 import { areaAt, boxRange, Zoom } from "./plot-zoom.js";
 import {
@@ -150,6 +150,7 @@ export function inputPage(vscode, page) {
       message?.stale === true ? "The file has unsaved changes: the response is the saved file's." : "",
       massNote(message?.result),
       zeroNote(message?.case, message?.result?.zero),
+      inertiaNote(message?.case, message?.result?.odd_inertia),
       coresNote(message?.case, message?.result?.moved_by_cores),
       data !== null && drawnStates.length === 0 ? "No state is picked that this input moves." : "",
     ]

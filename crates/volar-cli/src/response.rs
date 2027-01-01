@@ -239,6 +239,7 @@ pub fn run(
     let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
     let moved = moved.flatten();
     let zero;
+    let inertia;
     let (system, vee, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
@@ -262,6 +263,7 @@ pub fn run(
             }
             let vee = cs.parval[ip::VEE];
             zero = cs.zero();
+            inertia = cs.inertia_note();
             (
                 cs.system,
                 vee,
@@ -435,6 +437,7 @@ pub fn run(
         }
         volar_cli::force_options::add_json(&mut v, forces);
         volar_cli::modes_json::add_zero_json(&mut v, &zero);
+        volar_cli::modes_json::add_inertia_json(&mut v, inertia);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

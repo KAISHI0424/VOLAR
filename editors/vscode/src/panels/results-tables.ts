@@ -776,6 +776,11 @@ export function zeroNote(run: unknown, zero: unknown): string | null {
   return `run case ${String(run)}: its ${what} zero, so this is not how the airplane flies; see ${RUN_PAGE}`;
 }
 
+/** T3937: the note `volar modes` prints for a run case whose inertias no solid body has (`odd_inertia`), or null. */
+export function inertiaNote(run: unknown, odd: unknown): string | null {
+  return typeof odd === "string" && odd !== "" ? `run case ${String(run)}: ${odd}` : null;
+}
+
 /** The page on run files, as the program's messages name it. */
 const RUN_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
 
@@ -1862,6 +1867,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...sameNameNotes(m.same_name),
       noMassFile ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
+      inertiaNote(m.case, m.odd_inertia),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"

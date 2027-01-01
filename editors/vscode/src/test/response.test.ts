@@ -76,6 +76,34 @@ suite("Time response panel", () => {
     assert.strictEqual((await roots).note, `${told(2)} (5 more cases too)`);
   });
 
+  test("T3937: a run case with the inertias of no body is told above its responses, its roots and its modes", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.response && api.bode && api.roots);
+    const run = path.join(dir, "bd.run");
+    const text = fs.readFileSync(run, "latin1");
+    const odd = text.replace(/^ Izz .*$/m, " Izz = 9 kg-m^2");
+    assert.notStrictEqual(odd, text);
+    fs.writeFileSync(run, odd, "latin1");
+    const uri = vscode.Uri.file(path.join(dir, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const told = /^run case 1: Izz 9 is over Ixx \+ Iyy = 0\.28\d*, which no body's is: .* in other units\?$/;
+    for (const [panel, command] of [
+      [api.response, "volar.showTimeResponse"],
+      [api.bode, "volar.showFrequencyResponse"],
+    ] as const) {
+      const plot = next<{ note: string; states: readonly string[]; title: string }>(
+        panel.onDidDraw,
+        command,
+        (d) => d.states.length > 0 && d.title.includes("case 1:"),
+      );
+      assert.strictEqual(await vscode.commands.executeCommand(command, uri, 1), true);
+      assert.match((await plot).note, told);
+    }
+    const roots = next(api.roots.onDidDraw, "the roots", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    assert.match((await roots).note, told);
+  });
+
   test("T3760, T3884: a missing mass file and wake cores that move the neutral point are told above the responses and the roots", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.response && api.bode && api.roots);

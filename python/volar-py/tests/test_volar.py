@@ -5016,6 +5016,9 @@ def test_a_run_case_with_the_inertias_of_no_body(tmp_path):
         with pytest.warns(UserWarning) as said:
             assert ask()
         assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    with pytest.warns(UserWarning):
+        assert volar.modes(path)["odd_inertia"] == note
+    assert "odd_inertia" not in volar.modes(RUNS / "plane.avl")
 
 
 def test_modes_of_one_name():
@@ -5141,6 +5144,7 @@ def test_modes_stubs_follow_the_schema():
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
     own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name", "closed_form_limits"}
+    own.add("odd_inertia")
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])

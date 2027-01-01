@@ -31,7 +31,9 @@ use volar_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, solve_lines, warning_lines};
 use crate::solve::{left_out_notes, number, run_file};
-use volar_cli::modes_json::{Hq, add_zero_json, no_run_cases, no_run_file, order, rg_ordered};
+use volar_cli::modes_json::{
+    Hq, add_inertia_json, add_zero_json, no_run_cases, no_run_file, order, rg_ordered,
+};
 use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
@@ -370,7 +372,7 @@ pub fn run(
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
-    let mut states: Vec<([serde_json::Value; 3], Vec<&str>)> = Vec::new();
+    let mut states: Vec<([serde_json::Value; 3], Vec<&str>, Option<String>)> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     // Per case its `modes`, `same_name` and `closed_form_limits`.
@@ -616,7 +618,7 @@ pub fn run(
                     volar_cli::modes_json::parameters_json(&cs),
                     volar_cli::modes_json::motion_json(&cs),
                 ];
-                states.push((state, cs.zero()));
+                states.push((state, cs.zero(), cs.inertia_note()));
                 systems.push(cs.system);
                 critical.push(past_near);
             }
@@ -672,7 +674,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), ([state, parameters, motion], zero)), (modes, (same, limits))), clamped), critical), cdw), margin_keys),
+                    (((((((k, values), ([state, parameters, motion], zero, inertia)), (modes, (same, limits))), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -683,6 +685,7 @@ pub fn run(
                         {"case": k, "state": state, "parameters": parameters, "motion": motion, "eigenvalues": eig, "modes": modes}
                     );
                     add_zero_json(&mut c, &zero);
+                    add_inertia_json(&mut c, inertia);
                     volar_cli::modes_json::add_same_names(&mut c, &same);
                     volar_cli::modes_json::add_closed_form_limits(&mut c, &limits);
                     if let Some((clamps, re_range)) = clamped {

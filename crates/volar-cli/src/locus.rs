@@ -341,6 +341,7 @@ pub fn run(
         }
         volar_cli::force_options::add_json(&mut v, forces);
         volar_cli::modes_json::add_zero_json(&mut v, &cs.zero());
+        volar_cli::modes_json::add_inertia_json(&mut v, cs.inertia_note());
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

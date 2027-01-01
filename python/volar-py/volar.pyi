@@ -686,6 +686,10 @@ class _MatricesKey(TypedDict, total=False):
 class _ZeroKey(TypedDict, total=False):
     zero: list[Literal["density", "gravity"]]
 
+# Only for a run case whose Ixx, Iyy and Izz no solid body has: why.
+class _OddInertiaKey(TypedDict, total=False):
+    odd_inertia: str
+
 class _SameName(TypedDict):
     name: Literal["short_period", "phugoid", "dutch_roll", "roll_spiral"]
     frequencies: list[float]
@@ -702,7 +706,7 @@ class _SameNameKey(TypedDict, total=False):
 class _ClosedFormLimitsKey(TypedDict, total=False):
     closed_form_limits: list[str]
 
-class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey, _ClosedFormLimitsKey):
+class _ModesCase(_MatricesKey, _ZeroKey, _OddInertiaKey, _SameNameKey, _ClosedFormLimitsKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters

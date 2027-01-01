@@ -332,10 +332,14 @@ test("a caption goes with the copies and the report", async () => {
   }
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
   const {
+    inertiaNote,
+    inertiaNotes,
     massNote,
     zeroNote: onPlots,
     zeroNotes,
   } = (await import(pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href)) as {
+    inertiaNote: (run: unknown, odd: unknown) => string;
+    inertiaNotes: (cases: { case: number; odd_inertia?: string }[]) => string;
     massNote: (result: unknown) => string;
     zeroNote: (run: unknown, zero: unknown) => string;
     zeroNotes: (cases: { case: number; zero?: string[] }[]) => string;
@@ -354,6 +358,20 @@ test("a caption goes with the copies and the report", async () => {
     assert.strictEqual(onPlots(1, zero), want);
   }
   assert.deepStrictEqual([onPlots(1, undefined), onPlots(1, [])], ["", ""]);
+  // T3937: and one whose inertias no solid body has.
+  const why = "Iyy 4 is over Ixx + Izz = 3, which no body's is";
+  const odd = answer("spiral") as unknown as { modes: { cases: Record<string, unknown>[] } };
+  odd.modes.cases[0].odd_inertia = why;
+  const oddCaption = resultTables(odd as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  assert.strictEqual(oddCaption, `${note}\nrun case 1: ${why}`);
+  assert.deepStrictEqual(
+    [why, "", undefined, null, 3].map((x) => inertiaNote(2, x)),
+    [`run case 2: ${why}`, "", "", "", ""],
+  );
+  const o = (run: number) => ({ case: run, odd_inertia: why });
+  assert.strictEqual(inertiaNotes([{ case: 1 }]), "");
+  assert.strictEqual(inertiaNotes([{ case: 1 }, o(2)]), `run case 2: ${why}`);
+  assert.strictEqual(inertiaNotes([o(1), { case: 2 }, o(3)]), `run case 1: ${why} (1 more case too)`);
   // T3884: and a model without a mass file.
   assert.strictEqual(massNote({ no_apparent_mass: true }), NO_APPARENT_MASS);
   assert.deepStrictEqual([{}, undefined, null, { no_apparent_mass: false }].map(massNote), ["", "", "", ""]);

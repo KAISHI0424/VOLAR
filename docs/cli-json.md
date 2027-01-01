@@ -727,7 +727,8 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 
 A case whose density or gravity is zero, as it is without its line in the
 run file, also holds `zero`, an array with `"density"`, `"gravity"` or both
-(T3568): see [run-files.md](run-files.md).
+(T3568): see [run-files.md](run-files.md). One whose moments of inertia no solid
+body has holds `odd_inertia`, the text output's note (T3937).
 
 A case with two or more oscillations of one name, as a steady sideslip or a
 banked turn can have, also holds `same_name` (T3784), an array with an object per such name: `name`, their
@@ -868,7 +869,8 @@ its control, in the control's units (T3359).
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138). `moved_by_cores` is that of `volar modes --json`, for this case
 (T3759). `zero` names the run case's `"density"` or `"gravity"`
-that is zero, only where one is (T3568).
+that is zero, only where one is (T3568), and `odd_inertia` says why no solid body
+has its moments of inertia, only where none has (T3937).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`

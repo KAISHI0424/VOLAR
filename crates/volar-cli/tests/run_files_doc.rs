@@ -343,7 +343,16 @@ fn a_run_case_with_the_inertias_of_no_body() {
         assert_eq!((code, err), (Some(0), said), "{args:?}");
         let quiet = volar(&d, &[args, &["-q"]].concat());
         assert_eq!(quiet, (Some(0), out, String::new()), "{args:?}");
+        // T3937: the same in the JSON, and no key with a body's inertias.
+        let key = || -> serde_json::Value {
+            let (_, json, _) = volar(&d, &[args, &["--json", "-q"]].concat());
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let of_case = v.get("odd_inertia").or(v["cases"][0].get("odd_inertia"));
+            of_case.cloned().unwrap_or_default()
+        };
+        assert_eq!(key(), note.trim_end(), "{args:?}");
         std::fs::write(d.join("plane.run"), fine).unwrap();
+        assert_eq!(key(), serde_json::Value::Null, "{args:?}");
         let (code, _, err) = volar(&d, args);
         assert_eq!((code, err), (Some(0), String::new()), "{args:?}");
     }

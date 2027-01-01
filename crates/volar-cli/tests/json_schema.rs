@@ -4839,6 +4839,45 @@ fn sweep_no_flap_table_output() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T3937: `odd_inertia` of the four commands that build a run case's modes, a
+/// text and only for a case with the inertias of no solid body.
+#[test]
+fn odd_inertia_outputs() {
+    let dir = std::env::temp_dir().join(format!("volar-json-inert-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    for (command, more, at) in [
+        ("modes", &[][..], "/cases/0"),
+        ("locus", &["--speed=20:30:3"], ""),
+        ("response", &["--control=elevator", "--step=1"], ""),
+        ("bode", &["--control=elevator"], ""),
+    ] {
+        let s = schema(&format!("{command}.schema.json"));
+        let args = [&[command, "plane.avl", "--json", "-q"], more].concat();
+        std::fs::write(dir.join("plane.run"), &run).unwrap();
+        let fine = volar(&dir, &args);
+        assert_eq!(check_against(&fine, &s), None, "{command}");
+        assert!(fine.pointer(at).unwrap().get("odd_inertia").is_none());
+        let odd = run.replace("2.09500", "9.00000");
+        std::fs::write(dir.join("plane.run"), odd).unwrap();
+        let mut v = volar(&dir, &args);
+        assert_eq!(check_against(&v, &s), None, "{command}");
+        let said = &v.pointer(at).unwrap()["odd_inertia"];
+        assert!(
+            said.as_str().unwrap().starts_with("Izz 9 is over "),
+            "{command}"
+        );
+        for wrong in [json!(""), json!(true), json!(null), json!([])] {
+            v.pointer_mut(at).unwrap()["odd_inertia"] = wrong.clone();
+            assert!(check_against(&v, &s).is_some(), "{command} {wrong}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3934: and so do their `polar_warnings` and those of `--rerun-failed`, for a
 /// section polar with its drag in percent, as the text outputs warn of it; none
 /// for the sample's own.
