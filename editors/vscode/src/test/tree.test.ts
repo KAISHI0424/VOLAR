@@ -10,6 +10,7 @@ import type { VolarApi } from "../extension";
 import { BUNDLED, MISSING, solved } from "./bundled";
 import type { RunEvent } from "../commands/report";
 import type { Node } from "../tree/nodes";
+import { REFRESH_DELAY_MS } from "../tree/provider";
 
 function sample(name: string): vscode.Uri {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -714,6 +715,29 @@ suite("model tree", () => {
       new Promise((_, reject) => setTimeout(() => reject(new Error("no rebuild after the CSV")), 5000)),
     ]);
     assert.strictEqual(tree.getChildren(tree.getChildren().slice(-1)[0])[0].description, "3 points, factorial");
+  });
+
+  // Another editor or a panel opened at once left the tree, and the 3D view
+  // with it, at the file before.
+  test("T3911: an AVL file left again at once is the tree's file", async () => {
+    const { tree } = await api();
+    assert.ok(tree);
+    const notes = await vscode.workspace.openTextDocument({ content: "notes", language: "plaintext" });
+    for (const name of ["b737.avl", "vanilla.avl", "b737.avl"]) {
+      const uri = sample(name);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: false });
+      await vscode.window.showTextDocument(notes, { preview: false });
+      await until(name, () => (tree.document?.toString() === uri.toString() ? true : undefined), 5000);
+    }
+    // A file closed before the tree turned to it isn't shown.
+    await vscode.window.showTextDocument(notes, { preview: false });
+    const unsaved = await vscode.workspace.openTextDocument({ content: "", language: "avl" });
+    await vscode.window.showTextDocument(unsaved, { preview: false });
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await until("the closed file", () => (unsaved.isClosed ? true : undefined), 20000);
+    await new Promise((r) => setTimeout(r, 2 * REFRESH_DELAY_MS));
+    assert.strictEqual(tree.document?.toString(), sample("b737.avl").toString());
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
   // T2838: the click of a tree node, of the 3D view and of a results row.

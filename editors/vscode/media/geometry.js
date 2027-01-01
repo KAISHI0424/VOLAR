@@ -23,7 +23,7 @@
 //                       {type: "break-shader", on}   (T3656, for tests: the surfaces' shader no longer compiles)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
-//                       {type: "drawn", summary, renderer, error}
+//                       {type: "drawn", uri, summary, renderer, error}
 //                       {type: "refused", error}   (T3656: the graphics card refuses a shader of the drawing, whose
 //                       part is missing; null once the drawing needs it no more)
 //                       {type: "context", lost}   (T3657: the graphics card dropped the whole drawing; false: drawn again)
@@ -696,7 +696,7 @@ function draw(geometry, keepView) {
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
   showStatus();
   render();
-  vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
+  vscode.postMessage({ type: "drawn", uri: model?.uri ?? "", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
 }
 
 /**

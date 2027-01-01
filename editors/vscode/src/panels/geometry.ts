@@ -822,7 +822,8 @@ export class GeometryPanel implements vscode.Disposable {
       queued.forEach((q) => this.post(q));
     } else if (m.type === "drawn") {
       const report = {
-        uri: this.shownUri ?? "",
+        // The drawing's own file: the panel may have turned to another since.
+        uri: String(m.uri),
         summary: m.summary as DrawnReport["summary"],
         renderer: String(m.renderer),
         error: (m.error as string | null) ?? null,
