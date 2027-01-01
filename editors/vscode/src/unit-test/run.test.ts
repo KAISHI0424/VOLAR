@@ -447,30 +447,23 @@ test("Trim's center of gravity as a static margin", () => {
   const b737 = marginReference(last, 11);
   assert.ok(b737);
   assert.strictEqual(b737.neutralPoint.toFixed(5), "68.10878");
-  const ten = placeTarget("10 %", b737);
-  assert.deepStrictEqual(ten, {
-    cg: 67.0088,
-    note: "x 67.0088: 10 % of Cref 11 ahead of the last run's neutral point, x 68.1088",
-  });
-  // The static-margin recipe of docs/cli-recipes.md, whose sweep trims at each place.
-  const recipes = path.join(__dirname, "..", "..", "..", "..", "docs", "cli-recipes.md");
-  const answer = /The answer is ([\d.]+) feet: 10 % of 11 feet/.exec(fs.readFileSync(recipes, "utf8"));
-  assert.ok(answer && "cg" in ten && Math.abs(Number(answer[1]) - ten.cg) < 0.1, answer?.[1]);
+  // T3914: the trim finds the place (volar trim --static-margin: 66.9993); the box says about where.
+  const ahead = "% of Cref ahead of the trimmed case's neutral point";
+  assert.deepStrictEqual(placeTarget("10 %", b737), { trimStaticMargin: 10, note: `10 ${ahead}, near x 67.0088` });
 
   const at = { neutralPoint: 2, cref: 0.5 };
-  for (const [text, cg, words] of [
-    ["10%", 1.95, "10 % of Cref 0.5 ahead of"],
-    [" +25 % ", 1.875, "25 % of Cref 0.5 ahead of"],
-    ["0%", 2, "0 % of Cref 0.5 ahead of"],
-    ["-1e1 %", 2.05, "10 % of Cref 0.5 behind"],
+  for (const [text, percent, cg, words] of [
+    ["10%", 10, 1.95, `10 ${ahead}`],
+    [" +25 % ", 25, 1.875, `25 ${ahead}`],
+    ["0%", 0, 2, `0 ${ahead}`],
+    ["-1e1 %", -10, 2.05, `10 ${ahead.replace("ahead of", "behind")}`],
   ] as const) {
-    const got = placeTarget(text, at);
-    assert.deepStrictEqual(got, { cg, note: `x ${cg}: ${words} the last run's neutral point, x 2` }, text);
+    assert.deepStrictEqual(placeTarget(text, at), { trimStaticMargin: percent, note: `${words}, near x ${cg}` }, text);
+    // It needs no run before it.
+    assert.deepStrictEqual(placeTarget(text), { trimStaticMargin: percent, note: words }, text);
   }
   // A place is a place, with or without a run.
-  assert.deepStrictEqual(placeTarget("10", at), { cg: 10 });
-  const first = "a static margin is measured from the neutral point of this case's last run: run the case first";
-  assert.deepStrictEqual(placeTarget("10 %"), { error: first });
+  assert.deepStrictEqual(placeTarget("10", at), { trimCg: 10 });
   for (const bad of ["%", " % ", "ten %", "10 % %", "%10", "1,5 %", "1e999 %"]) {
     assert.ok(Object.values(placeTarget(bad, at))[0].toString().startsWith("a number, "), bad);
   }
@@ -503,7 +496,7 @@ test("Trim's center of gravity", () => {
     ["+.5", 0.5],
     ["0", 0],
   ] as const) {
-    assert.deepStrictEqual(placeTarget(text), { cg }, text);
+    assert.deepStrictEqual(placeTarget(text), { trimCg: cg }, text);
   }
   const error = {
     error:
@@ -517,6 +510,18 @@ test("Trim's center of gravity", () => {
   assert.deepStrictEqual(trimOptions({ trimCg: -1, convergence: true }), { trimCg: -1 });
   assert.deepStrictEqual(compareOptions({ trimCg: 67, trimCl: 0.5 }), { trimCl: 0.5, trimCg: 67 });
   assert.deepStrictEqual(optionsOf({ trimCg: 67, shear: true }), { trimCg: 67, shear: true });
+  // T3914: a static margin goes along with a re-run and a comparison too.
+  const margin = { trimStaticMargin: -7.5 };
+  for (const f of [trimOptions, compareOptions, optionsOf]) {
+    assert.deepStrictEqual(f(margin), margin);
+  }
+  assert.strictEqual(runParams("file:///a.avl", 1, { trimStaticMargin: 0 }).trimStaticMargin, 0);
+  assert.ok(!("trimStaticMargin" in runParams("file:///a.avl", 1, { trimCg: 0 })));
+  const asked = { uri: "file:///a.avl", case: 2, answer: null, ...margin };
+  assert.strictEqual(forcesParams(asked).trimStaticMargin, -7.5);
+  const described = "trimming with the center of gravity at a static margin of -7.5 %";
+  assert.strictEqual(runDescription(margin), described);
+  assert.strictEqual(runDescription(margin, 1.23456789), described.replace("at a", "at x 1.23457, a"));
   // T3298: a re-run and a comparison take the case by itself again.
   for (const f of [trimOptions, compareOptions, optionsOf]) {
     assert.deepStrictEqual(f({ modes: true, fresh: true }), { modes: true, fresh: true });

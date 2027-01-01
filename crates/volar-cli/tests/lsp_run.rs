@@ -773,6 +773,52 @@ fn a_cl_target_is_volar_trim_cl_and_derivs_at_its_state() {
     }
 }
 
+/// T3914: a static margin is `volar trim --static-margin`, and all else the
+/// run is asked for is that of the place it found.
+#[test]
+fn a_static_margin_is_volar_trims_and_the_rest_is_at_its_place() {
+    let (mut s, uri) = server_with("b737");
+    let mut ask = |target: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true,
+            "modes": true, "convergence": true, "wholeAngles": true, "shear": true,
+            "zeroMoments": {"cm": ["elevator"]}});
+        for (k, v) in target.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s.handle_request(Request::new(
+            RequestId::from(3),
+            volar_lsp::run::METHOD.to_string(),
+            p,
+        ));
+        got.response_result.unwrap()
+    };
+    let file = served_path("b737").display().to_string();
+    for percent in [10.0, -7.5] {
+        let got = ask(json!({"trimStaticMargin": percent}));
+        assert_eq!(got["ok"], json!(true), "{got}");
+        assert_eq!(got["error"], Value::Null);
+        let margin = format!("--static-margin={percent}");
+        let args = ["trim", &file, "--case", "1", "--json", "--quiet"];
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .args(args)
+            .args(["--cm-zero", "elevator", &margin])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let own: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["result"], own);
+        let reached = &got["derivatives"]["cases"][0]["static_margin"];
+        let reached = reached.as_f64().unwrap();
+        assert!((reached - percent / 100.0).abs() < 1e-9, "{reached}");
+        for key in ["modes", "margins", "shear", "convergence"] {
+            assert!(got[key].is_object(), "{key}");
+        }
+        // The same as with that place typed in.
+        let x = &got["result"]["cases"][0]["reference"]["xyz"][0];
+        assert_eq!(got, ask(json!({"trimCg": x})), "{percent}");
+    }
+}
+
 /// T1648: `volar/run` with `"trimVelocity": V` and `"zeroMoments"` is `volar
 /// trim FILE --case N --json --quiet --velocity V --cm-zero NAME ...`, and
 /// its derivatives are `volar derivs` at the trimmed alpha and deflections.

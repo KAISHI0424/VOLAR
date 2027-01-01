@@ -3,7 +3,15 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import { ranForces, ranWith, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
+import {
+  placeOf,
+  ranForces,
+  ranWith,
+  runDescription,
+  USUAL_FACTOR,
+  type RunAnswer,
+  type RunOptions,
+} from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { avlNumber, spreadsheetCell } from "../numbers";
 import { caseName, imageOf, titleApart } from "../tree/nodes";
@@ -11,16 +19,17 @@ import { caseName, imageOf, titleApart } from "../tree/nodes";
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
  * the run's description words them ("... (trimmed to CL 0.5)"), so its
- * tables, copies and reports are told apart from an untrimmed run's.
+ * tables, copies and reports are told apart from an untrimmed run's. T3914:
+ * with the place a static margin put the center of gravity at.
  */
-export function withTargets(r: Results, opts: RunOptions): Results {
-  const d = trimmedAs(opts);
+export function withTargets(r: Results, opts: RunOptions & { answer?: RunAnswer | null }): Results {
+  const d = trimmedAs(opts, placeOf(opts.answer));
   return d === undefined ? r : { ...r, heading: `${r.heading} (${d})` };
 }
 
 /** T1675: the trim targets of `opts` as "trimmed to CL 0.5", or undefined for none. */
-export function trimmedAs(opts: RunOptions): string | undefined {
-  const d = runDescription(opts);
+export function trimmedAs(opts: RunOptions, found?: number): string | undefined {
+  const d = runDescription(opts, found);
   return d === "solving" ? undefined : d.replace(/^trimming/, "trimmed");
 }
 

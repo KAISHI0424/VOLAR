@@ -423,7 +423,10 @@ or `modes`), trims for a pull-up with the lift at that many times the weight,
 at `trimVelocity` or the run case's speed (`--load-factor N`). T3316: `"trimCg"`, a finite number, with or without the
 other targets, puts the center of gravity at that x in the `.avl` file's
 lengths (`--cg=X`), for the trim, the derivatives (`volar derivs --cg=X`)
-and all else the run is asked for. With a trim, `modes` runs `volar modes` with the same targets
+and all else the run is asked for. T3914: `"trimStaticMargin"`, a finite
+number (not with `trimCg`), puts it at that static margin instead, in percent
+of Cref (`volar trim --static-margin=N`); the rest of the run then takes the
+place this trim found, which is the `reference` of its answer. With a trim, `modes` runs `volar modes` with the same targets
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);

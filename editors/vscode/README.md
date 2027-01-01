@@ -1157,7 +1157,7 @@ The line under each field while it has no note (T1981):
   velocity for level flight, a load factor for a pull-up such as 2 g at the
   run case's speed, or the run case's own constraints, which it can fly with
   the center of gravity at another place: an x, or a static margin such as
-  `10 %`, counted from the neutral point of the case's last run), then which
+  `10 %`, which the trim finds the place for), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes (a pull-up has none: it is no steady flight). It shows the trimmed
   answer, its derivatives and (when asked) its modes table in the results

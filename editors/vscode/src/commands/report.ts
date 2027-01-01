@@ -62,6 +62,8 @@ export interface RunEvent {
   readonly trimLoadFactor?: number;
   /** T3316: the center of gravity's x the run had instead of the run case's. */
   readonly trimCg?: number;
+  /** T3914: the static margin, in percent of Cref, the run put the center of gravity at. */
+  readonly trimStaticMargin?: number;
   /** T1648: the controls the run trimmed to zero moment. */
   readonly zeroMoments?: ZeroMoments;
 }
@@ -148,6 +150,8 @@ export interface RunOptions {
   readonly trimLoadFactor?: number;
   /** T3316: the center of gravity's x, in the .avl file's lengths (`volar trim --cg`), with or without the other targets. */
   readonly trimCg?: number;
+  /** T3914: the static margin, in percent of Cref, to put the center of gravity at (`volar trim --static-margin`), not with `trimCg`. */
+  readonly trimStaticMargin?: number;
   /** T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`, `--yaw-zero`), not with `modes`. */
   readonly zeroMoments?: ZeroMoments;
 }
@@ -219,9 +223,9 @@ export function ranWith(a: RunAnswer | null): string {
 
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
-  const { trimCl, trimVelocity, trimLoadFactor, trimCg, zeroMoments } = e;
+  const { trimCl, trimVelocity, trimLoadFactor, trimCg, trimStaticMargin, zeroMoments } = e;
   return {
-    ...runParams(e.uri, e.case, { trimCl, trimVelocity, trimLoadFactor, trimCg, zeroMoments }),
+    ...runParams(e.uri, e.case, { trimCl, trimVelocity, trimLoadFactor, trimCg, trimStaticMargin, zeroMoments }),
     derivatives: false,
     criticalMach: false,
     forces: true,
@@ -292,6 +296,7 @@ export function runParams(
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(opts.trimLoadFactor !== undefined ? { trimLoadFactor: opts.trimLoadFactor } : {}),
     ...(opts.trimCg !== undefined ? { trimCg: opts.trimCg } : {}),
+    ...(opts.trimStaticMargin !== undefined ? { trimStaticMargin: opts.trimStaticMargin } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
     ...(casesOf === undefined ? {} : { casesOf }),
   };
@@ -300,8 +305,9 @@ export function runParams(
 /**
  * T1648: what a run does, for its progress message: "solving", or the
  * trim's targets, such as "trimming to V 230, elevator to Cm = 0".
+ * T3914: `found` is where a static margin put the center of gravity, once known.
  */
-export function runDescription(opts: RunOptions): string {
+export function runDescription(opts: RunOptions, found?: number): string {
   const targets: string[] = [];
   if (opts.trimCl !== undefined) {
     targets.push(`to CL ${opts.trimCl}`);
@@ -315,6 +321,10 @@ export function runDescription(opts: RunOptions): string {
   }
   if (opts.trimCg !== undefined) {
     targets.push(`with the center of gravity at x ${opts.trimCg}`);
+  }
+  if (opts.trimStaticMargin !== undefined) {
+    const x = found === undefined ? "" : `x ${sixDigits(found)}, `;
+    targets.push(`with the center of gravity at ${x}a static margin of ${opts.trimStaticMargin} %`);
   }
   const z = zeroMomentsParam(opts.zeroMoments);
   for (const m of MOMENTS) {
@@ -397,6 +407,7 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
     ...(t.trimLoadFactor !== undefined ? { trimLoadFactor: t.trimLoadFactor } : {}),
     ...(t.trimCg !== undefined ? { trimCg: t.trimCg } : {}),
+    ...(t.trimStaticMargin !== undefined ? { trimStaticMargin: t.trimStaticMargin } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
     ...(modes ? { modes: true } : {}),
     ...(modes && t.fresh === true ? { fresh: true } : {}),
@@ -502,15 +513,27 @@ export function marginReference(
     : undefined;
 }
 
+function sixDigits(v: number): number {
+  return Number(v.toPrecision(6));
+}
+
+/** T3914: where the run `answer` had its center of gravity (its x). */
+export function placeOf(answer: RunAnswer | null | undefined): number | undefined {
+  const cases = (answer?.result as { cases?: { reference?: { xyz?: unknown[] } }[] } | null | undefined)?.cases;
+  const x = cases?.[0]?.reference?.xyz?.[0];
+  return typeof x === "number" ? x : undefined;
+}
+
 /**
  * T3316: Trim's center of gravity as typed: a finite number, else the message
- * to show. T3318: or a static margin, `10 %`: the place that far ahead of the
- * neutral point `reference`, with six digits, and a `note` that says so.
+ * to show. T3318: or a static margin, `10 %`, which the trim finds the place
+ * of (T3914), with a `note`: about where it is, from the last run's neutral
+ * point `reference`, where there is one.
  */
 export function placeTarget(
   text: string,
   reference?: MarginReference,
-): { cg: number; note?: string } | { error: string } {
+): { trimCg: number } | { trimStaticMargin: number; note: string } | { error: string } {
   const t = text.trim();
   const share = t.endsWith("%");
   const number = share ? t.slice(0, -1).trimEnd() : t;
@@ -519,19 +542,13 @@ export function placeTarget(
     return { error: "a number, the center of gravity's x in the .avl file's lengths, such as 0.5, or a static margin, such as 10 %" }; // prettier-ignore
   }
   if (!share) {
-    return { cg: x };
+    return { trimCg: x };
   }
-  if (reference === undefined) {
-    return { error: "a static margin is measured from the neutral point of this case's last run: run the case first" };
-  }
-  const { neutralPoint, cref } = reference;
-  const six = (v: number) => Number(v.toPrecision(6));
-  const cg = six(neutralPoint - (x / 100) * cref);
   const way = x < 0 ? "behind" : "ahead of";
-  return {
-    cg,
-    note: `x ${cg}: ${Math.abs(x)} % of Cref ${six(cref)} ${way} the last run's neutral point, x ${six(neutralPoint)}`,
-  };
+  const margin = `${Math.abs(x)} % of Cref ${way} the trimmed case's neutral point`;
+  const near =
+    reference === undefined ? "" : `, near x ${sixDigits(reference.neutralPoint - (x / 100) * reference.cref)}`;
+  return { trimStaticMargin: x, note: `${margin}${near}` };
 }
 
 /**
