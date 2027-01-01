@@ -145,6 +145,10 @@ function setOpen(h, table, open) {
   saveState();
 }
 
+// T3930: the number of the drawing shown, as the panel sent it; 0 for the
+// one the page draws by itself when it comes back.
+let drawing = 0;
+
 function draw(r) {
   // T1729: the row orders of the tables sorted in this drawing.
   orders.clear();
@@ -518,6 +522,7 @@ function draw(r) {
   postOrders();
   vscode.postMessage({
     type: "drawn",
+    drawing,
     heading: r.heading,
     tables: r.tables.length,
     differences,
@@ -1305,6 +1310,7 @@ window.addEventListener("message", (e) => {
     if (typeof e.data.was === "string" && shown?.file === e.data.was) {
       shown = { ...shown, file: e.data.results.file };
     }
+    drawing = e.data.drawing;
     draw(e.data.results);
     // T1724: a run picked in the All cases table can go back to it.
     document.getElementById("back").hidden = e.data.back !== true;

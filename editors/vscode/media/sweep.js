@@ -1145,7 +1145,7 @@ window.addEventListener("message", (e) => {
     if (note() !== before) {
       reportStrongest();
     }
-    vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length, reads: readsShown() });
+    vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length, reads: readsShown(), version: m.version });
   } else if (m.type === "summary") {
     showSummary(m.reply);
   } else if (m.type === "times") {

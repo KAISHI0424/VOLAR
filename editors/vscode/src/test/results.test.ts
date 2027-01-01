@@ -13,6 +13,7 @@ import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf, unlike } from "./png";
 import { solved } from "./bundled";
 import { removeFolder } from "./folders";
+import { nextReport } from "./reports";
 import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
@@ -73,14 +74,7 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results && a.runner, "the server is running");
     const results = a.results;
-    const drawn = new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
-      const d = results.onDidReport((r) => {
-        if (r.type === "drawn") {
-          d.dispose();
-          resolve(r);
-        }
-      });
-    });
+    const drawn = nextReport(results, "drawn");
     await vscode.commands.executeCommand("volar.runCase", uri, 1);
     const r = await drawn;
     assert.strictEqual(results.last?.case, 1);
@@ -223,15 +217,7 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results);
     const results = a.results;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
     const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
@@ -485,15 +471,7 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results);
     const results = a.results;
-    const drawn = () =>
-      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === "drawn") {
-            d.dispose();
-            resolve(r);
-          }
-        });
-      });
+    const drawn = () => nextReport(results, "drawn");
     const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
     const answer = () => {
       const read = JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
@@ -873,15 +851,7 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results);
     const results = a.results;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     const fixture = path.resolve(
       __dirname,
       "..",
@@ -1367,15 +1337,7 @@ suite("results panel", () => {
     const results = a.results;
     const runs = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
     const read = (name: string) => JSON.parse(fs.readFileSync(path.join(runs, name), "utf8")) as object;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     for (const [answer, ask, want] of [
       [
         { ...read("bd.json"), ...read("bd-shear.json") },
@@ -1407,15 +1369,7 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results);
     const results = a.results;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     const view = () => {
       const v = next("view");
       results.view();
@@ -1481,15 +1435,7 @@ suite("results panel", () => {
     const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(a?.results);
     const results = a.results;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     const view = () => {
       const v = next("view");
       results.view();
@@ -1543,15 +1489,7 @@ suite("results panel", () => {
     const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(a?.results);
     const results = a.results;
-    const next = <T extends ResultsReport["type"]>(type: T) =>
-      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === type) {
-            d.dispose();
-            resolve(r as Extract<ResultsReport, { type: T }>);
-          }
-        });
-      });
+    const next = <T extends ResultsReport["type"]>(type: T) => nextReport(results, type);
     const marks = async () => {
       const v = next("view");
       results.view();
@@ -2095,6 +2033,34 @@ suite("results panel", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Windows may still hold a file of the folder for a moment: retry.
     await removeFolder(dir);
+  });
+
+  // T3930: on a slow machine a drawing is reported after the next step began.
+  test("T3930: the next report of a drawing is not the one still on its way", async () => {
+    const results = (await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate())?.results;
+    assert.ok(results);
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
+    const uri = vscode.Uri.file(path.join(runs, "bd.avl")).toString();
+    const show = (n: number, file: string) => {
+      const answer = JSON.parse(fs.readFileSync(path.join(runs, file), "utf8")) as RunAnswer;
+      results.show({ uri, case: n, answer });
+    };
+    // The page is there: one that still loads is sent only the last.
+    const there = nextReport(results, "drawn");
+    show(1, "bd.json");
+    await there;
+    const headings: string[] = [];
+    const d = results.onDidReport((r) => void (r.type === "drawn" && headings.push(r.heading)));
+    const first = nextReport(results, "drawn");
+    show(1, "bd.json");
+    const second = nextReport(results, "drawn");
+    show(2, "bd-2.json");
+    const [one, two] = [await first, await second];
+    d.dispose();
+    assert.deepStrictEqual(headings, [one.heading, two.heading]);
+    assert.ok(one.heading.includes("run case 1") && two.heading.includes("run case 2"), JSON.stringify(headings));
+    assert.strictEqual(two.drawing, one.drawing + 1);
+    assert.strictEqual(two.drawing, results.drawings);
   });
 
   // T3156: the same two run cases, compared as runs and as saved files.

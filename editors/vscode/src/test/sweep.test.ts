@@ -241,11 +241,13 @@ suite("sweep editor", () => {
     const text = `${TEXT.replace("vanilla", "b737")}\n[output]\ncolumns = ["roll.re"]\nrate_terms = true\n`;
     fs.writeFileSync(file.fsPath, text);
     const doc = await vscode.workspace.openTextDocument(file);
-    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    // T3930: the form of a text after version `after`, not one still on its way.
+    const drawn = (after = 0) =>
+      next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString() && r.version > after);
     const first = drawn();
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
-    const again = drawn();
+    const again = drawn(doc.version);
     editor.pressFill(doc);
     await again;
     const paired = `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`;
@@ -254,10 +256,10 @@ suite("sweep editor", () => {
     const wrong = new vscode.WorkspaceEdit();
     const at = doc.positionAt(paired.indexOf("roll.re"));
     wrong.replace(file, new vscode.Range(at, at.translate(0, "roll.re".length)), "rol.re");
-    const misspelt = drawn();
+    const misspelt = drawn(doc.version);
     await vscode.workspace.applyEdit(wrong);
     await misspelt;
-    const right = drawn();
+    const right = drawn(doc.version);
     editor.pressFill(doc);
     await right;
     assert.strictEqual(doc.getText(), paired);
@@ -1178,7 +1180,13 @@ suite("sweep editor", () => {
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
     const uri = file.toString();
-    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the form drawn");
+    const drawn = (after = 0) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "drawn" && r.uri === uri && r.version > after,
+        30_000,
+        "the form drawn",
+      );
     const first = drawn();
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
@@ -1236,7 +1244,7 @@ suite("sweep editor", () => {
     const row = dimensions.findIndex((d) => d.sweep);
     const { path: swept, value } = dimensions[row];
     // The button writes the parameter, and the server takes it for the model's.
-    const redrawn = drawn();
+    const redrawn = drawn(doc.version);
     editor.pressStrongest(doc, { row });
     await redrawn;
     const near = [0.99, 1, 1.01].map((k) => Number((k * value).toPrecision(12))).sort((x, y) => x - y);
