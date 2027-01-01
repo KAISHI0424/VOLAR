@@ -281,33 +281,31 @@ impl Mesh {
     /// is no wider than `width` ([`UnevenJoint::strips`]).
     fn evened(&self, file: &AvlFile, dir: &Path, k: usize, end: usize, width: f64) -> Option<i32> {
         let own = crate::strips::avl_surfaces(file).get(k)?.surface;
-        let now = file.surfaces[own].span.as_ref()?.n_span;
-        let with = |file: &AvlFile, own: usize, n: i32| {
-            let mut file = file.clone();
-            let span = file.surfaces[own].span.as_mut();
-            span.into_iter().for_each(|s| s.n_span = n);
-            file
-        };
-        // The surface alone, bare: what else there is has no say in its strips.
-        let mut bare = file.clone();
-        bare.bodies.clear();
-        bare.surfaces = vec![file.surfaces[own].clone()];
-        let s = &mut bare.surfaces[0];
-        let sides = if s.y_duplicate.take().is_some() { 2 } else { 1 };
-        s.n_chord = 1;
-        s.sections.iter_mut().for_each(|c| c.airfoil = None);
-        let even = |n: &i32| {
-            Mesh::from_avl(&with(&bare, 0, *n), dir, false).is_ok_and(|mesh| {
-                let own = mesh.own_ends();
-                own[0].1[end].width <= width * (1.0 + 1e-9)
-            })
-        };
+        let mut s = file.surfaces[own].clone();
+        let now = s.span.as_ref()?.n_span;
         // As many as AVL has room for.
+        let sides = if s.y_duplicate.is_some() { 2 } else { 1 };
         let others = self.strips.len() - sides * self.surface_strips(k).len();
         let most = crate::input::NSMAX.saturating_sub(others) / sides;
         let most = i32::try_from(most).unwrap_or(i32::MAX);
+        // Every count is tried: a strip edge moved to a section can make one
+        // wider than that of a lower count.
+        let even = |n: &i32| {
+            s.span.iter_mut().for_each(|s| s.n_span = *n);
+            let strips = crate::strips::surface_strips(&s).unwrap_or_default();
+            let there = if end == 0 {
+                strips.first()
+            } else {
+                strips.last()
+            };
+            there.is_some_and(|t| t.width <= width * (1.0 + 1e-9))
+        };
         let n = (now > 0).then(|| (now + 1..=most).find(even))??;
-        let fixed = with(file, own, n);
+        let mut fixed = file.clone();
+        fixed.surfaces[own]
+            .span
+            .iter_mut()
+            .for_each(|s| s.n_span = n);
         let uses = crate::input::limit_uses(&fixed, dir)?;
         let fits = crate::input::check_array_limits(&fixed).is_ok();
         (fits && uses.iter().all(|u| u.used <= u.limit)).then_some(n)

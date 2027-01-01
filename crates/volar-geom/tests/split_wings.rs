@@ -345,3 +345,75 @@ fn two_samples_have_uneven_strips_at_a_joint_and_a_gap_has_no_joint() {
         .replace("0 3 0 1 0\nSECTION\n0 5", "0 3.2 0 1 0\nSECTION\n0 5");
     assert_eq!(uneven(&apart), []);
 }
+
+/// T3977: a wide surface of `sections` evenly spaced sections at random places,
+/// strips by any of AVL's spacings, moved, scaled and mirrored: the count is the
+/// lowest whose strip in the mesh is no wider than the other's.
+#[test]
+fn the_count_is_the_lowest_of_the_mesh() {
+    use proptest::prelude::*;
+    let some = std::cell::Cell::new(0);
+    let of = |n: u32, space: f64, cuts: &[f64], far: bool, dup: bool, fine: u32| {
+        let y0 = if far { 7.0 } else { 3.0 };
+        let mut at: Vec<f64> = cuts.iter().map(|c| 3.0 + 2.0 * c).collect();
+        at.extend([3.0, 5.0]);
+        at.sort_by(f64::total_cmp);
+        let sections: String = (at.iter())
+            .map(|y| format!("SECTION\n0 {} 0 1 0\n", (y - 1.0) / 2.0))
+            .collect();
+        let dup = if dup { YDUP } else { "" };
+        // `Out` is from 3 to 5 once it is scaled and moved; `In` is inside or
+        // outside it.
+        let (a, b) = if far { (5.0, y0) } else { (0.0, y0) };
+        format!(
+            "M\n0.0\n0 0 0.0\n8. 1. 8.\n0. 0. 0.\n\
+             SURFACE\nIn\n1 1. {fine} 0\n{dup}SECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n\
+             SURFACE\nOut\n1 1. {n} {space}\n{dup}SCALE\n1 2 1\nTRANSLATE\n0 1 0\n{sections}"
+        )
+    };
+    let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+        cases: 200,
+        ..ProptestConfig::default()
+    });
+    let any = (
+        2u32..6,
+        prop_oneof![Just(0.0), Just(1.0), Just(2.0), Just(-2.0), -3.0..3.0],
+        proptest::collection::vec(0.1..0.9, 0..4),
+        any::<bool>(),
+        any::<bool>(),
+        20u32..90,
+    );
+    let run = runner.run(&any, |(n, space, cuts, far, dup, fine)| {
+        let text = of(n, space, &cuts, far, dup, fine);
+        let Ok(mesh) = Mesh::from_avl(&parse_avl(&text).unwrap(), Path::new(""), false) else {
+            return Ok(()); // fewer strips than it has sections
+        };
+        let found = mesh.uneven_joints(&parse_avl(&text).unwrap(), Path::new(""));
+        let Some(j) = found.first() else {
+            return Ok(());
+        };
+        let [narrow, wide] = j.surfaces;
+        prop_assert_eq!(j.names.clone(), ["In".to_string(), "Out".to_string()]);
+        let even = |k: u32| {
+            let text = of(k, space, &cuts, far, dup, fine);
+            // A count too low for the sections, where AVL stops.
+            let Ok(mesh) = Mesh::from_avl(&parse_avl(&text).unwrap(), Path::new(""), false) else {
+                return false;
+            };
+            let (a, b) = (mesh.surface_strips(narrow), mesh.surface_strips(wide));
+            let (a, b) = if far {
+                (a.start, b.end - 1)
+            } else {
+                (a.end - 1, b.start)
+            };
+            mesh.strips[b].width <= mesh.strips[a].width * (1.0 + 1e-9)
+        };
+        let most = if dup { 250 - fine } else { 500 - fine };
+        let lowest = (n + 1..=most).find(|k| even(*k));
+        some.set(some.get() + usize::from(lowest.is_some()));
+        prop_assert_eq!(j.strips, lowest.map(|k| k as i32));
+        Ok(())
+    });
+    run.unwrap();
+    assert!(some.get() > 50, "{} with a count", some.get());
+}
