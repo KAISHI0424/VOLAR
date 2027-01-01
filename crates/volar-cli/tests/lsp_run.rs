@@ -1915,10 +1915,17 @@ fn whole_angles_are_volar_trims() {
 /// --quiet` under `"shear"` and changes nothing else; without it (or with
 /// false) there is no key. bd's curves are the results panel's fixture
 /// crates/volar-lsp/tests/run/bd-shear.json (bit for bit with glibc's math,
-/// 1e-12 of the peak off it; `VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).
+/// 1e-12 of the peak off it; `VOLAR_UPDATE_SNAPSHOTS=1` rewrites it), and
+/// supra's case 5 another with its `joints` (T3965), supra-shear.json.
 #[test]
 fn shear_is_volar_shears_and_the_panel_fixture() {
-    for (name, case) in [("plane", 1), ("bd", 1), ("bd", 2), ("b737", 1)] {
+    for (name, case) in [
+        ("plane", 1),
+        ("bd", 1),
+        ("bd", 2),
+        ("b737", 1),
+        ("supra", 5),
+    ] {
         let (mut s, uri) = server_with(name);
         let mut ask = |shear: Option<bool>| {
             let mut p = json!({"textDocument": {"uri": uri}, "case": case});
@@ -1978,12 +1985,20 @@ fn shear_is_volar_shears_and_the_panel_fixture() {
                 );
             }
         }
-        if name != "bd" || case != 1 {
-            continue;
-        }
-        let got = json!({"shear": {"cases": [{"case": 1, "surfaces": surfaces}]}});
-        let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../volar-lsp/tests/run/bd-shear.json");
+        let mut one = json!({"case": case, "surfaces": surfaces});
+        let fixture = match (name, case) {
+            ("bd", 1) => {
+                assert!(shear["cases"][0].get("joints").is_none());
+                "../volar-lsp/tests/run/bd-shear.json"
+            }
+            ("supra", 5) => {
+                one["joints"] = shear["cases"][0]["joints"].clone();
+                "../volar-lsp/tests/run/supra-shear.json"
+            }
+            _ => continue,
+        };
+        let got = json!({"shear": {"cases": [one]}});
+        let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture);
         if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
             std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         }
@@ -1991,7 +2006,7 @@ fn shear_is_volar_shears_and_the_panel_fixture() {
             serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
         match volar_testdata::exact_match_tol() {
             None => assert_eq!(got, fixture),
-            Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd shear"),
+            Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), name),
         }
     }
 }

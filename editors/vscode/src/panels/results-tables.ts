@@ -1188,6 +1188,37 @@ const SHEAR_CURVES = [
 ] as const;
 
 /**
+ * T3965: a line for each place where a surface goes on from the tip of
+ * another (`joints`): what the inner one carries at its root with the loads
+ * that the outer one hands over there, which its own curve leaves out. The
+ * mirror image's only where its numbers have another size.
+ */
+function jointLines(joints: unknown, surfaces: readonly Json[], num: (v: unknown, d: number) => string): string[] {
+  const seen = new Set<string>();
+  return (Array.isArray(joints) ? (joints as Json[]) : []).flatMap((j) => {
+    const { inner, outer } = j;
+    if (typeof inner !== "string" || typeof outer !== "string") {
+      return [];
+    }
+    const own = surfaces.find((f) => f.name === inner);
+    const sizes = [j.root_shear, j.root_moment].map((v) => num(Math.abs(Number(v)), 7));
+    const key = [inner.replace(/ \(YDUP\)$/, ""), outer.replace(/ \(YDUP\)$/, ""), ...sizes].join("\n");
+    // A fin without a sideslip hands over round-off, which shows as 0.
+    const nothing = [j.shear, j.moment].every((v) => Number(num(v, 7)) === 0);
+    if (own === undefined || nothing || seen.has(key)) {
+      return [];
+    }
+    seen.add(key);
+    const root = (own.stations as Json[])[0];
+    return [
+      `${outer} goes on from the tip of ${inner} at 2y/Bref ${num(j.y, 4)}: with what it hands over there, the root of ` +
+        `${inner} carries shear ${num(j.root_shear, 7)} (its own curve ${num(root.shear, 7)}) and bending ` +
+        `${num(j.root_moment, 7)} (${num(root.moment, 7)}).`,
+    ];
+  });
+}
+
+/**
  * T2671: the answer of `volar shear --torsion --json` as tables: a row per
  * surface and curve with the curve's largest value (by size) and its place,
  * which a click charts, then each surface's stations, folded. The curves
@@ -1238,6 +1269,7 @@ function shearTables(answer: unknown, num: (v: unknown, d: number) => string): T
       charts: curves.map((c) => c.chart),
       caption: [
         `What each surface carries of the loads outboard of a station, as AVL's VM: ${SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`).join(", ")} about the quarter chord. Click a row to chart it.`,
+        ...jointLines(run.joints, surfaces, num),
         ...(flat.length === 0 ? [] : [`No chart without a span along y: ${flat.join(", ")}`]),
       ].join("\n"),
     },

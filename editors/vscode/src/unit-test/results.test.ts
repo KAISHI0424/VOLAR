@@ -2978,6 +2978,39 @@ test("the shear, bending and torsion tables", () => {
   assert.deepStrictEqual(s6.rows[8], ["Horizontal tail: torsion", "-8.25109e-7", "0.00000"]);
 });
 
+// T3965: what an outer panel hands over, supra's case 5 (`joints`).
+test("the shear table says what the outer panel of a wing hands over", () => {
+  const of = (of: object, format?: "significant") => {
+    const t = resultTables({ ...load("bd"), ...of } as RunAnswer, 5, format).tables.find(
+      (t) => t.title === SHEAR_TABLE,
+    );
+    return (t?.caption ?? "").split("\n").slice(1);
+  };
+  const shear = load("supra-shear") as unknown as {
+    shear: { cases: { surfaces: { stations: Record<string, number>[] }[]; joints: Record<string, number>[] }[] };
+  };
+  const flat = "No chart without a span along y: Fin";
+  const line =
+    "Outer Wing goes on from the tip of Inner Wing at 2y/Bref 0.4706: with what it hands over there, the root of " +
+    "Inner Wing carries shear 0.0545581 (its own curve 0.0330559) and bending 0.0110163 (0.0037485).";
+  // The mirror image's has the same sizes: one line.
+  assert.deepStrictEqual(of(shear), [line, flat]);
+  const [six] = of(shear, "significant");
+  assert.ok(six.includes("carries shear 0.0545581 (its own curve 0.0330559) and bending 0.0110163 (0.00374849)."), six);
+  // In a sideslip they differ: a line each, the left one with its sign.
+  const slip = structuredClone(shear);
+  slip.shear.cases[0].joints[1].root_moment *= 1.5;
+  const [, left, last] = of(slip);
+  assert.ok(left.startsWith("Outer Wing (YDUP) goes on from the tip of Inner Wing (YDUP) at 2y/Bref -0.4706: "), left);
+  assert.ok(left.includes(" and bending -0.0165245 (-0.0037485)."), left);
+  assert.strictEqual(last, flat);
+  // Round-off alone, no joints (bd) and an older `volar`: none.
+  const none = structuredClone(shear);
+  none.shear.cases[0].joints.forEach((j) => Object.assign(j, { shear: 1e-18, moment: -1e-19 }));
+  assert.deepStrictEqual(of(none), [flat]);
+  assert.deepStrictEqual(of(load("bd-shear")), ["No chart without a span along y: Vertical tail"]);
+});
+
 test("T2906: a charted row has its points in the run compared with", () => {
   const shear = load("bd-shear") as unknown as { shear: { cases: { surfaces: { name: string }[] }[] } };
   const now = resultTables({ ...load("bd"), ...shear } as RunAnswer, 1);

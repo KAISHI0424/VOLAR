@@ -311,6 +311,8 @@ keeps all of these together:
   where it is, a click on a row charts the curve (up to four of the same kind
   together, to compare surfaces), and a click on a dot of the chart opens that
   station's numbers; the mouse on it outlines the strip there in the 3D view.
+  For a wing in panels a line under the table gives the loads at the root with
+  what the outer panel hands over, which the inner one's curve leaves out.
   From the Command Palette with a trimmed run shown, they are that run's.
 - **VOLAR: Check Mesh Convergence** solves the case again with twice the
   vortices along the chord and the span and adds a Mesh convergence table: how

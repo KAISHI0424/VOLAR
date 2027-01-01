@@ -19,6 +19,7 @@ largest number elsewhere. `tools/update_snapshots.py` rewrites them.
 | `bd-modes-aft.json` | bd's modes with the centre of gravity aft of the neutral point | `modes_at_an_aft_cg_are_the_panel_fixture` |
 | `bd-shear.json` | bd case 1's shear and bending moment | `shear_is_volar_shears_and_the_panel_fixture` |
 | `empty-strips.json` | surfaces without a loaded strip | `empty_strips_fixture` |
+| `supra-shear.json` | supra case 5's shear and bending moment, with what the outer wing hands over (`joints`) | `shear_is_volar_shears_and_the_panel_fixture` |
 | `vanilla-dcp.json` | vanilla case 1's Delta Cp by strip | `elements_give_each_strip_its_delta_cp` |
 | `greff-slopes.json` | greff's control derivatives with the slopes of `volar derivs --trefftz-slopes` | `both_planes_add_the_right_trefftz_slopes` |
 | `plane-margins.json` | how far plane's derivatives can change before a mode crosses neutral stability | `margins_are_volar_modes_and_the_panel_fixture` |
