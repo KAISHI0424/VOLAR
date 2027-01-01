@@ -3,8 +3,8 @@
 //! values, a block that offers those of an option with a list of them. For
 //! every shell (T3432, T3629, T3634, T3639) lines that offer the controls,
 //! design variables, surfaces and bodies of the model on the command line and
-//! the run cases of its `.run` file, and the columns of a sweep's CSV (T3700),
-//! which `volar __names` lists.
+//! the run cases of its `.run` file, and the columns of a sweep's CSV (T3700)
+//! or of a sweep file (T3716), which `volar __names` lists.
 
 use std::fmt::Write as _;
 
@@ -55,7 +55,10 @@ pub const NAMES_COMMAND: &str = "__names";
 /// `surface`s and bodies (T3639); or the
 /// number of each `case` of a `.run` file, or of the one beside an `.avl`
 /// file, and for `cases` the word `all` too; or the output `column`s of a
-/// sweep's CSV, or its `parameter`s (T3700). `None` for other words, or a file
+/// sweep's CSV, or its `parameter`s (T3700), or what a condition on its rows
+/// can name (`where=`, T3716); or the `output`s of a sweep file's
+/// sensitivities, and for `outputs` those that follow the comma-separated ones
+/// `typed` so far (T3716). `None` for other words, or a file
 /// that can't be read: a shell then offers nothing.
 #[must_use]
 pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
@@ -73,8 +76,11 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     if let ("case" | "cases", "") = (kind, end) {
         return case_numbers(path, kind == "cases");
     }
-    if let ("column", _) | ("parameter", "") = (kind, end) {
-        return csv_columns(path, kind == "parameter", end);
+    if let ("column", _) | ("parameter", "") | ("where", "=") = (kind, end) {
+        return csv_columns(path, kind, end);
+    }
+    if let ("output" | "outputs", "") = (kind, end) {
+        return sweep_outputs(path, (kind == "outputs").then_some(typed));
     }
     let states = &volar_dyn::response::CSV_HEADER[1..];
     if (kind, end) == ("state", "=") {
@@ -127,20 +133,40 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     Some(names.iter().map(|n| format!("{n}{end}\n")).collect())
 }
 
-/// The output columns of the CSV of a sweep or a grid, or its `parameters`, a
-/// line each with `end` after the name. Its first line is read alone, and no
-/// more than a megabyte of it.
-fn csv_columns(file: &std::path::Path, parameters: bool, end: &str) -> Option<String> {
+/// The columns of the derivatives that `volar sweep FILE --sensitivities`
+/// prints, a line each. With `typed`, a list with commas, each after the names
+/// that the list already has, which are not offered again; a name that holds a
+/// comma itself can't stand in one.
+fn sweep_outputs(file: &std::path::Path, typed: Option<&str>) -> Option<String> {
+    let axes = volar_aero::exec::AxisOptions::default();
+    let (columns, _) = volar_aero::sweep::base_sensitivities(file, &[], None, axes, true).ok()?;
+    let Some(typed) = typed else {
+        return Some(columns.iter().map(|n| format!("{n}\n")).collect());
+    };
+    let (head, had) = match typed.rsplit_once(',') {
+        Some((had, _)) => (&typed[..=had.len()], had.split(',').collect()),
+        None => ("", vec![]),
+    };
+    let more = columns
+        .iter()
+        .filter(|n| !n.contains(',') && !had.contains(&n.as_str()));
+    Some(more.map(|n| format!("{head}{n}\n")).collect())
+}
+
+/// The output columns of the CSV of a sweep or a grid (`kind` `column`), its
+/// `parameter`s, or for `where` both and `row`, a line each with `end` after
+/// the name. Its first line is read alone, and no more than a megabyte of it.
+fn csv_columns(file: &std::path::Path, kind: &str, end: &str) -> Option<String> {
     use std::io::{BufRead as _, Read as _};
     let mut header = Vec::new();
     let file = std::fs::File::open(file).ok()?;
     let mut start = std::io::BufReader::new(file).take(1 << 20);
     start.read_until(b'\n', &mut header).ok()?;
     let table = volar_aero::sweep::read_sweep_file_csv(std::str::from_utf8(&header).ok()?).ok()?;
-    let names = if parameters {
-        table.parameters
-    } else {
-        table.outputs
+    let names = match kind {
+        "parameter" => table.parameters,
+        "where" => [table.parameters, table.outputs, vec!["row".to_string()]].concat(),
+        _ => table.outputs,
     };
     Some(names.iter().map(|n| format!("{n}{end}\n")).collect())
 }
@@ -164,7 +190,8 @@ fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
 /// Each option of a subcommand that takes the name of a control, a design
 /// variable, a variable of a grid (T3671), a state of a loop (T3685), a
 /// damper (T3695), a surface, a run case (T3639; but `compare`'s, whose files
-/// are no models) or a column of a sweep's CSV (T3700): the subcommand, the option without its dashes, and what
+/// are no models), a column of a sweep's CSV (T3700, T3716) or an output of a
+/// sweep file (T3716): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
     let mut all = Vec::new();
@@ -184,6 +211,9 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("first", _) if sub.get_name() == "sweep" => "column=",
                 ("best", _) if sub.get_name() == "sweep" => "column",
                 ("per", _) if sub.get_name() == "sweep" => "parameter",
+                ("where", _) if sub.get_name() == "sweep" => "where=",
+                ("sort", _) if sub.get_name() == "sweep" => "output",
+                ("columns", _) if sub.get_name() == "sweep" => "outputs",
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", _) if value.contains("all") => "cases",
                 ("case", _) => "case",
@@ -197,7 +227,7 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
 
 /// Lines after clap_complete's script that put a completer before its own: it
 /// answers with the model's names after an option that takes one, when an
-/// `.avl` file is on the line (for a sweep's columns, its `.csv`). bash splits
+/// `.avl` file is on the line (for a sweep's columns, its `.csv` or `.toml`). bash splits
 /// `--cm-zero=ele` into three words, and at each colon too: `head` is what a
 /// damper's or a column's word has before the one being typed. A name goes in quoted, and is never run through the shell.
 fn bash_names(cmd: &Command) -> String {
@@ -217,7 +247,7 @@ fn bash_names(cmd: &Command) -> String {
     format!(
         r#"
 _volar_names() {{
-    local cur="$2" kind="" file="" run="" csv="" head="" word name at=$((COMP_CWORD - 1))
+    local cur="$2" kind="" file="" run="" csv="" toml="" head="" word name at=$((COMP_CWORD - 1))
     if [[ "${{COMP_WORDS[COMP_CWORD]}}" == ":" ]]; then
         cur=""
         head="${{COMP_WORDS[at]}}:"
@@ -245,10 +275,12 @@ _volar_names() {{
         [[ "$word" == *.avl ]] && file="$word"
         [[ "$word" == *.run ]] && run="$word"
         [[ "$word" == *.csv ]] && csv="$word"
+        [[ "$word" == *.toml ]] && toml="$word"
     done
     [[ "$kind" == case* && -n "$run" ]] && file="$run"
     case "$kind" in
-        column* | parameter) file="$csv" ;;
+        column* | parameter | where=) file="$csv" ;;
+        output*) file="$toml" ;;
         damper=) ;;
         *) [[ -n "$head" ]] && kind="" ;;
     esac
@@ -282,7 +314,7 @@ fi
 
 /// Lines after clap_complete's script that offer the model's names after an
 /// option that takes one, when an `.avl` file is on the line, or a sweep's
-/// columns when its `.csv` is. fish quotes what
+/// columns when its `.csv` or `.toml` is. fish quotes what
 /// it puts in itself, and leaves no space after a `=` or a `:`.
 fn fish_names(cmd: &Command) -> String {
     let mut out = format!(
@@ -291,7 +323,8 @@ function __fish_volar_names
     set -l words (string replace -r -- '^--(run|summary)=' '' (commandline -opc))
     set -l file (string match -- '*.avl' $words)
     string match -q -- 'case*' $argv; and set -p file (string match -- '*.run' $words)
-    string match -qr -- '^(column|parameter)' $argv; and set file (string match -- '*.csv' $words)
+    string match -qr -- '^(column|parameter|where)' $argv; and set file (string match -- '*.csv' $words)
+    string match -q -- 'output*' $argv; and set file (string match -- '*.toml' $words)
     set -l typed (string replace -r -- '^--[a-z-]+=' '' (commandline -ct))
     set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] \"$typed\" 2>/dev/null
 end
@@ -361,7 +394,7 @@ fn zsh_names(cmd: &Command, script: &str) -> String {
         r#"
 (( $+functions[_volar_names] )) ||
 _volar_names() {{
-    local kind="${{@[-1]}}" file="" run="" csv="" word
+    local kind="${{@[-1]}}" file="" run="" csv="" toml="" word
     local -a names
     for word in "${{(@)words[2,-1]}}"; do
         word="${{${{${{(Q)word}}#--run=}}#--summary=}}"
@@ -369,9 +402,11 @@ _volar_names() {{
         [[ "$word" == *.avl ]] && file="$word"
         [[ "$word" == *.run ]] && run="$word"
         [[ "$word" == *.csv ]] && csv="$word"
+        [[ "$word" == *.toml ]] && toml="$word"
     done
     [[ "$kind" == case* && -n "$run" ]] && file="$run"
-    [[ "$kind" == (column*|parameter) ]] && file="$csv"
+    [[ "$kind" == (column*|parameter|where=) ]] && file="$csv"
+    [[ "$kind" == output* ]] && file="$toml"
     if [[ -z "$file" ]]; then
         _default "${{@[1,-2]}}"
         return
@@ -446,6 +481,7 @@ set edit:completion:arg-completer[volar] = {|@words|
     var file = ''
     var run = ''
     var csv = ''
+    var toml = ''
     if (> (count $words) 2) {
         set option = $words[1]' '$words[-2]
         for word $words[2..] {
@@ -455,13 +491,18 @@ set edit:completion:arg-completer[volar] = {|@words|
                 set run = (str:trim-prefix $word '--run=')
             } elif (str:has-suffix $word .csv) {
                 set csv = (str:trim-prefix $word '--summary=')
+            } elif (str:has-suffix $word .toml) {
+                set toml = $word
             }
         }
         if (and (not-eq $run '') (has-key $volar-kinds $option) (str:has-prefix $volar-kinds[$option] case)) {
             set file = $run
         }
-        if (and (has-key $volar-kinds $option) (has-value [column= column parameter] $volar-kinds[$option])) {
+        if (and (has-key $volar-kinds $option) (has-value [column= column parameter where=] $volar-kinds[$option])) {
             set file = $csv
+        }
+        if (and (has-key $volar-kinds $option) (str:has-prefix $volar-kinds[$option] output)) {
+            set file = $toml
         }
     }
     if (has-key $volar-values $option) {
@@ -509,7 +550,7 @@ fn power_shell_values(cmd: &Command) -> String {
 /// The lines after [`power_shell_values`]' that answer with the model's names
 /// when the word before the one being typed is an option that takes one and an
 /// `.avl` file is on the line (T3629), or a sweep's columns when its `.csv` is
-/// (T3700). A name with other characters goes in quoted, but one that a value is
+/// (T3700) or its `.toml` (T3716). A name with other characters goes in quoted, but one that a value is
 /// to follow with a backtick before each: a quote's end would end the word.
 /// After a file clap_complete's completer
 /// knows no subcommand and offers nothing: for an option it gets the
@@ -529,8 +570,11 @@ fn power_shell_names(cmd: &Command) -> String {
         $run = $texts -replace '^--run=', '' | Where-Object {{ $_ -like '*.run' }} | Select-Object -Last 1
         if ($run) {{ $file = $run }}
     }}
-    if ($kind -match '^(column|parameter)') {{
+    if ($kind -match '^(column|parameter|where)') {{
         $file = $texts -replace '^--summary=', '' | Where-Object {{ $_ -like '*.csv' }} | Select-Object -Last 1
+    }}
+    if ($kind -like 'output*') {{
+        $file = $texts | Where-Object {{ $_ -like '*.toml' }} | Select-Object -Last 1
     }}
     if ($kind -and $file) {{
         $file = $file -replace '^~(?=[/\\\\])', $HOME

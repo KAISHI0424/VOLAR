@@ -2869,9 +2869,11 @@ design variable, such as `--cm-zero` or `--design`, it offers the names in the
 `.avl` file on the line. After `volar stl --skip` it offers that file's
 surfaces and bodies, and after `--case` the numbers of the run cases in the
 `.run` file on the line, or in the one beside the `.avl` file. After `--first`,
-`--best` and `--per` of `volar sweep --summary` it offers the columns of the
-`.csv` file on the line. Run the lines for your shell once, then start a new
-one. The script is read at every start, so it follows an update of `volar`.
+`--best`, `--per` and `--where` of `volar sweep --summary` it offers the
+columns of the `.csv` file on the line, and after `--sort` and `--columns` of
+`volar sweep --sensitivities` the outputs of the `.toml` file on it (after a
+comma those not in the list yet). Run the lines for your shell once, then start
+a new one. The script is read at every start, so it follows an update of `volar`.
 
 bash:
 
