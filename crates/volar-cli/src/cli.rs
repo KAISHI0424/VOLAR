@@ -123,6 +123,13 @@ pub struct TrimArgs {
     /// of a .run file)
     #[arg(long, value_name = "V", value_parser = positive, conflicts_with = "cl")]
     pub velocity: Option<f64>,
+    /// Trim for a pull-up from level flight with the lift at N times the
+    /// weight (below 1 a push-over), wings level: the CL is N times that of
+    /// level flight and the pitch rate (N - 1) g / V, at --velocity or the
+    /// run case's speed (VOLAR's own; AVL's C2 menu turns at N g / V, a loop
+    /// without the weight)
+    #[arg(long = "load-factor", value_name = "N", value_parser = finite, allow_negative_numbers = true, conflicts_with = "cl")]
+    pub load_factor: Option<f64>,
     /// Trim this control to zero pitching moment (Cm), as a .run line
     /// `NAME -> Cm pitchmom = 0` does; may be given once per control
     #[arg(long = "cm-zero", value_name = "CONTROL")]
@@ -574,7 +581,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -584,15 +591,15 @@ pub enum Command {
         mach: Option<f64>,
         /// Set the roll rate p'b/2V (stability axes) directly, as a .run
         /// file's `pb/2V -> pb/2V = P` line does (a run case of a .run file)
-        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
+        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["velocity", "load_factor"])]
         roll_rate: Option<f64>,
         /// Set the pitch rate qc/2V directly, as a .run file's `qc/2V ->
         /// qc/2V = Q` line does (a run case of a .run file)
-        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
+        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["velocity", "load_factor"])]
         pitch_rate: Option<f64>,
         /// Set the yaw rate r'b/2V (stability axes) directly, as a .run
         /// file's `rb/2V -> rb/2V = R` line does (a run case of a .run file)
-        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true, conflicts_with = "velocity")]
+        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["velocity", "load_factor"])]
         yaw_rate: Option<f64>,
         /// Set a control's deflection directly (degrees); may be given
         /// once per control
@@ -605,7 +612,7 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
+            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls", "cl", "velocity", "load_factor", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
         #[command(flatten)]
@@ -724,7 +731,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1032,7 +1039,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1172,7 +1179,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1303,7 +1310,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1439,7 +1446,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -1458,7 +1465,7 @@ pub enum Command {
         #[arg(
             long = "state-from",
             value_name = "FILE",
-            conflicts_with_all = ["alpha", "beta", "controls", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"]
+            conflicts_with_all = ["alpha", "beta", "controls", "cl", "velocity", "load_factor", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
         #[command(flatten)]
@@ -1518,7 +1525,7 @@ pub enum Command {
         #[arg(long, value_name = "FILE", value_parser = named_file())]
         mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
-        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity"])]
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["cl", "velocity", "load_factor"])]
         alpha: Option<f64>,
         /// Set beta directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]

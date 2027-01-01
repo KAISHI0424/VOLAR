@@ -264,3 +264,134 @@ fn the_marks_come_before_the_answer() {
     running.join().unwrap().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3233: the files beside a model and the sweep files are marked as their
+/// editors mark them, each kind by its name.
+#[test]
+fn every_kind_of_file_gets_its_editors_marks() {
+    let dir = std::env::temp_dir().join(format!("volar-check-kinds-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = volar_testdata::workspace_root();
+    let mut files = Vec::new();
+    for from in ["reference/avl-3.52/runs", "tests/data/flap-tables"] {
+        for e in std::fs::read_dir(root.join(from)).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_file() {
+                std::fs::copy(e.path(), dir.join(e.file_name())).unwrap();
+                files.push(dir.join(e.file_name()));
+            }
+        }
+    }
+    // One with something wrong of each kind.
+    std::fs::copy(dir.join("wing.avl"), dir.join("bad.avl")).unwrap();
+    let run = std::fs::read_to_string(dir.join("wing.run")).unwrap();
+    let run = run.replace("->  flap ", "->  flup ");
+    for (name, text) in [
+        ("bad.MASS", "Lunit = zero ft\n1.0 0 0 nothing\n"),
+        ("bad.run", run.as_str()),
+        ("bad.polars", "Wing, 1, nowhere.csv\n"),
+        ("bad.sweep.toml", "[sweep]\nmodel = \"nowhere.avl\"\n"),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+        files.push(dir.join(name));
+    }
+    let kinds = [
+        (".mass", "avl-mass"),
+        (".run", "avl-run"),
+        (".polars", "avl-polars"),
+        (".sweep.toml", "volar-sweep"),
+    ];
+    files.sort();
+    let mut marked = [0; 4];
+    let mut seen = [0; 4];
+    let mut s = Server::new();
+    for file in &files {
+        let name = file.file_name().unwrap().to_string_lossy().to_lowercase();
+        let Some(k) = kinds.iter().position(|(end, _)| name.ends_with(end)) else {
+            continue;
+        };
+        let uri = path_to_uri(file).unwrap();
+        let answer = check(&mut s, &[&uri]);
+        let closed = published(&mut s).pop().unwrap();
+        assert_eq!(closed.0, uri.as_str());
+        let marks = closed.1.as_array().unwrap();
+        let of = |severity: u64| marks.iter().filter(|d| d["severity"] == severity).count();
+        assert_eq!(answer, json!([counts(&uri, of(1), of(2))]), "{name}");
+        seen[k] += 1;
+        marked[k] += usize::from(of(1) + of(2) > 0);
+        // An editor shows the text as UTF-8.
+        let text = String::from_utf8(std::fs::read(file).unwrap()).unwrap();
+        let document =
+            json!({"uri": uri.as_str(), "languageId": kinds[k].1, "version": 1, "text": text});
+        let mut editor = Server::new();
+        notify(
+            &mut editor,
+            "textDocument/didOpen",
+            json!({ "textDocument": document }),
+        );
+        assert_eq!(published(&mut editor), [closed], "{name}");
+        // Closed again, it has no marks: nobody asked for a check there.
+        notify(
+            &mut editor,
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri.as_str()}}),
+        );
+        assert_eq!(
+            published(&mut editor),
+            [(uri.as_str().to_owned(), json!([]))]
+        );
+    }
+    assert_eq!(seen, [11, 18, 2, 1]);
+    assert!(marked.iter().all(|&n| n > 0), "{marked:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3233: a checked file is marked again when a file that it reads changes;
+/// a table alone marks the side files alone.
+#[test]
+fn files_beside_a_model_follow_the_disk() {
+    let sweep = |model: &str| {
+        format!("[sweep]\nmodel = \"{model}\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1.0]\n")
+    };
+    let dir =
+        std::env::temp_dir().join(format!("volar-check-follow-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = volar_testdata::workspace_root().join("tests/data/flap-tables");
+    let mut table = None;
+    for e in std::fs::read_dir(from).unwrap() {
+        let to = dir.join(e.as_ref().unwrap().file_name());
+        std::fs::copy(e.unwrap().path(), &to).unwrap();
+        if to.extension().is_some_and(|x| x == "csv") {
+            table = Some(to);
+        }
+    }
+    std::fs::write(dir.join("a.sweep.toml"), sweep("wing.avl")).unwrap();
+    let uri = |name: &str| path_to_uri(&dir.join(name)).unwrap();
+    let names = ["wing.avl", "wing.run", "wing.polars", "a.sweep.toml"];
+    let uris = names.map(uri);
+    let mut s = Server::new();
+    check(&mut s, &uris.each_ref());
+    let first = published(&mut s);
+    assert_eq!(first[2].1, json!([]));
+    // The table goes: the side file says so, and the others are left alone.
+    let table = table.unwrap();
+    std::fs::remove_file(&table).unwrap();
+    changed(&mut s, &table);
+    let now = published(&mut s);
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].0, uris[2].as_str());
+    assert_ne!(now[0].1, json!([]));
+    // The sweep's model goes, then the sweep file itself is mended.
+    std::fs::rename(dir.join("wing.avl"), dir.join("other.avl")).unwrap();
+    changed(&mut s, &dir.join("wing.avl"));
+    let now = published(&mut s);
+    assert_eq!(now.len(), 4);
+    assert_ne!(now[3].1, first[3].1);
+    std::fs::write(dir.join("a.sweep.toml"), sweep("other.avl")).unwrap();
+    changed(&mut s, &dir.join("a.sweep.toml"));
+    let now = published(&mut s);
+    assert_eq!((now.len(), &now[3]), (4, &first[3]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

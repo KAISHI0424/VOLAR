@@ -220,12 +220,43 @@ impl StripCamber {
     }
 }
 
+/// The lift slope per radian, at Mach 0, that a very long unswept wing of strip
+/// `j`'s chordwise vortices has (T3828): the lift of the strip's bound legs
+/// and control points as a flat plate's in two dimensions. `2 pi` times the
+/// strip's `CLAF` whatever the number of vortices and their spacing, but for a
+/// percent or two with a few of them, a cosine spacing and a `CLAF` other than
+/// 1. Only the places of the points along the chord count, not the camber.
+///
+/// `2 pi` for a strip without vortices, which has no lift.
+#[must_use]
+pub fn lattice_slope(mesh: &Mesh, j: usize) -> f64 {
+    let strip = &mesh.strips[j];
+    let points = &mesh.vortices[strip.first_vortex..strip.first_vortex + strip.n_vortices];
+    let n = points.len();
+    if n == 0 {
+        return std::f64::consts::TAU;
+    }
+    // A plate at one radian in a stream of speed one: the vortices `gam` have
+    // the downwash `sum(gam / (2 pi (x_control - x_vortex)))` of one.
+    let rows: Vec<f64> = (points.iter())
+        .flat_map(|c| points.iter().map(move |v| (c, v)))
+        .map(|(c, v)| 1.0 / (std::f64::consts::TAU * (c.control_point.x - v.center.x)))
+        .collect();
+    // No places to tell the vortices by (a chord of zero): the thin plate's.
+    let Ok(gam) = Lu::solve_once(&rows, &vec![1.0; n]) else {
+        return std::f64::consts::TAU;
+    };
+    let sum: f64 = gam.iter().sum();
+    2.0 * sum / strip.chord
+}
+
 /// A section's lift curve in its linear range (T1035): the slope per
 /// radian and the zero-lift angle (radians), as the decambering residual
 /// turns a lattice lift coefficient into an effective angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LiftCurve {
-    /// `dcl/dalpha`, per radian.
+    /// `dcl/dalpha`, per radian: the lattice's where the curve turns its lift
+    /// into an angle ([`StripSection::on_lattice`]).
     pub slope: f64,
     /// The angle of zero lift, radians.
     pub zero_lift: f64,
@@ -477,7 +508,8 @@ pub struct StripSection {
 
 impl StripSection {
     /// A strip section with the polar's own lift curve
-    /// ([`LiftCurve::from_set`]).
+    /// ([`LiftCurve::from_set`]), for a lattice as steep as that. On any other
+    /// the strip's lift isn't quite the polar's: [`Self::on_lattice`].
     ///
     /// # Errors
     /// As [`LiftCurve::from_set`], and [`DecamberError::SteepLift`] for a jump
@@ -485,6 +517,25 @@ impl StripSection {
     pub fn new(polar: volar_io::polar::PolarSet) -> Result<Self, DecamberError> {
         let curve = LiftCurve::from_set(&polar)?;
         Self::with_curve(polar, curve)
+    }
+
+    /// A strip section of a lattice whose lift slope is `slope` per radian at
+    /// Mach 0 (T3828; [`lattice_slope`]). The angle that the section sees comes
+    /// from the lattice's lift, so it takes the lattice's slope; only the angle
+    /// of zero lift is the polar's.
+    ///
+    /// The slope is the lattice's at the polar's own Mach number, by the
+    /// Prandtl-Glauert rule. A polar that was measured at another one than the
+    /// strip flies at then takes nothing off the lift that the lattice has for
+    /// the difference. At Mach 1 and above, where there is no such slope, it is
+    /// the polar's own.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn on_lattice(polar: volar_io::polar::PolarSet, slope: f64) -> Result<Self, DecamberError> {
+        let own = LiftCurve::from_set(&polar)?;
+        let slope = crate::prandtl_glauert(polar.mach).map_or(own.slope, |beta| slope / beta);
+        Self::with_curve(polar, LiftCurve { slope, ..own })
     }
 
     /// As [`Self::new`], with `curve` instead of the polar's own.
@@ -2147,6 +2198,34 @@ pub fn state_derivative(
     derivative(prepared, mesh, camber, state, variable, &still)
 }
 
+/// How much more lift the polar of `above` gives than that of `below`, two
+/// sections that are almost the same, at a strip's lattice lift `cl` and
+/// decambering `delta`. The rows and angles of the two are subtracted, not the
+/// two lifts, so that the round-off goes with the difference, not with the
+/// lift; `None` where the strip's angles lie between other rows of the two.
+fn lift_between(below: &StripSection, above: &StripSection, cl: f64, delta: f64) -> Option<f64> {
+    let row = |s: &StripSection| {
+        let at = s.curve.effective_alpha(cl, delta).to_degrees();
+        let k = s.turned.alpha.partition_point(|&a| a < at);
+        (at, k)
+    };
+    let ((at, k), (_, other)) = (row(below), row(above));
+    let (b, a) = (&below.turned, &above.turned);
+    if k != other || k == 0 || k >= b.alpha.len().min(a.alpha.len()) {
+        return None;
+    }
+    let turn = (cl / above.curve.slope - cl / below.curve.slope)
+        + (above.curve.zero_lift - below.curve.zero_lift);
+    let between = |v: &[f64]| v[k] - v[k - 1];
+    let (wide, wider) = (between(&b.alpha), between(&a.alpha));
+    // The angle's place between the two rows, 0 to 1, and how much further it is.
+    let place = (at - b.alpha[k - 1]) / wide;
+    let moved = turn.to_degrees() - (a.alpha[k - 1] - b.alpha[k - 1]);
+    let further = (moved - place * (wider - wide)) / wider;
+    let steeper = (a.cl[k] - b.cl[k]) - (a.cl[k - 1] - b.cl[k - 1]);
+    Some((a.cl[k - 1] - b.cl[k - 1]) + place * steeper + further * between(&a.cl))
+}
+
 /// [`state_derivative`] with respect to control `control` (from 0) where its
 /// deflection also changes the strips' polars (T3019, a side file's flap
 /// tables): `around` holds the strips' sections at a control value a little
@@ -2172,9 +2251,17 @@ pub fn flapped_derivative(
     control: usize,
     (below, above, apart): (&[Option<StripSection>], &[Option<StripSection>], f64),
 ) -> Result<StateDerivative, DecamberError> {
-    let left = |sections| residuals(&solution.cl, &solution.delta, sections);
+    let (cl, delta) = (&solution.cl, &solution.delta);
+    let left = |sections| residuals(cl, delta, sections);
     let lift = left(below)?.into_iter().zip(left(above)?);
-    let lift: Vec<f64> = lift.map(|(b, a)| (b - a) / apart).collect();
+    let lift: Vec<f64> = lift
+        .enumerate()
+        .map(|(i, (b, a))| {
+            let near = below[i].as_ref().zip(above[i].as_ref());
+            let more = near.and_then(|(b, a)| lift_between(b, a, cl[i], delta[i]));
+            more.unwrap_or(b - a) / apart
+        })
+        .collect();
     let state = (point, sections, solution);
     let variable = StateVariable::Control(control);
     derivative(prepared, mesh, camber, state, variable, &lift)
@@ -2483,13 +2570,14 @@ pub fn strip_deflection(mesh: &Mesh, strip: usize, control: usize, delcon: &[f64
 
 /// The strips' sections with control `control`'s flap table (T1040): each
 /// strip the control moves gets the table's polar at its deflection
-/// ([`strip_deflection`], [`FlapTable::polar_at`]) and that polar's own
-/// lift curve ([`StripSection::new`]); every other strip keeps its entry
+/// ([`strip_deflection`], [`FlapTable::polar_at`]) with the lattice's lift
+/// slope ([`StripSection::on_lattice`]); every other strip keeps its entry
 /// of `sections`.
 ///
 /// # Errors
 /// [`DecamberError::FlapOutside`] for the first moved strip whose
-/// deflection lies outside the table, and [`StripSection::new`]'s errors.
+/// deflection lies outside the table, and [`StripSection::on_lattice`]'s
+/// errors.
 ///
 /// # Panics
 /// If `sections` does not hold one entry per strip.
@@ -2523,13 +2611,66 @@ pub fn flapped_sections(
                         table.deflections[table.deflections.len() - 1],
                     ),
                 })?;
-            StripSection::new(polar).map(Some)
+            StripSection::on_lattice(polar, lattice_slope(mesh, j)).map(Some)
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    /// [`super::lift_between`] is the difference of the two sections' lifts
+    /// without its round-off: angles that differ in their last bits, as the
+    /// two halves of a wing have them, get the same slope to 1e-13.
+    #[test]
+    fn the_lift_between_two_flap_deflections() {
+        use super::{FlapTable, StripSection, lift_between, residuals};
+        let polar = |cl: [f64; 5]| volar_io::polar::PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            alpha: vec![-10.0, 0.0, 8.0, 12.0, 20.0],
+            cl: cl.to_vec(),
+            cd: vec![0.01; 5],
+            cm: vec![0.0; 5],
+        };
+        let up = polar([-1.0, 0.0, 0.8, 1.1, 0.7]);
+        let down = polar([-0.4, 0.61, 1.37, 1.52, 1.21]);
+        let table = FlapTable::new(vec![0.0, 10.0], vec![up, down]).unwrap();
+        let section =
+            |flap: f64| StripSection::on_lattice(table.polar_at(flap).unwrap(), 5.8).unwrap();
+        let beside = 1e-6;
+        let (below, above) = (section(4.0 - beside), section(4.0 + beside));
+        let slope =
+            |cl: f64, delta: f64| lift_between(&below, &above, cl, delta).unwrap() / (2.0 * beside);
+        for (cl, delta) in [
+            (-0.5, 0.0),
+            (0.3, 0.01),
+            (0.9, -0.02),
+            (1.2, 0.1),
+            (1.0, -0.15),
+        ] {
+            let got = slope(cl, delta);
+            // The plain difference over a longer way, whose error goes with
+            // its square.
+            let left = |flap: f64| residuals(&[cl], &[delta], &[Some(section(flap))]).unwrap()[0];
+            let plain = |h: f64| (left(4.0 - h) - left(4.0 + h)) / (2.0 * h);
+            let want = (4.0 * plain(1e-3) - plain(2e-3)) / 3.0;
+            assert!((got - want).abs() < 1e-10, "{cl} {delta}: {got} {want}");
+            assert!(got.abs() > 1e-4, "{got}");
+            for bits in 1..8 {
+                let near = f64::from_bits(cl.to_bits() + bits);
+                let off = slope(near, delta) - got;
+                assert!(off.abs() < 1e-13, "{cl} {delta} {bits}: {off:e}");
+            }
+        }
+        // Between other rows of the two: a row's angle lies between them.
+        let at = |s: &StripSection| (s.turned.alpha[2].to_radians() - s.curve.zero_lift) * 5.8;
+        let middle = 0.5 * (at(&below) + at(&above));
+        assert_eq!(lift_between(&below, &above, middle, 0.0), None);
+        // Below the first row and above the last.
+        assert_eq!(lift_between(&below, &above, -9.0, 0.0), None);
+        assert_eq!(lift_between(&below, &above, 9.0, 0.0), None);
+    }
+
     /// T3470: the angles of the messages: short, and never one that lies
     /// inside the range that it is said to be outside of.
     #[test]

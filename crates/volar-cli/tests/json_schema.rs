@@ -3328,7 +3328,7 @@ fn stall_output() {
         assert_eq!(check_against(&v, &s), None, "{alpha}");
         v
     };
-    let v = stall("0:20:11,24", 1);
+    let v = stall("0:20:11,26", 1);
     let points = v["points"].as_array().unwrap();
     assert_eq!(points.len(), 12);
     assert!(points[0]["warning"].is_null() && points[10]["warning"].is_string());
@@ -3387,9 +3387,9 @@ fn stall_output() {
     // T3382: the steady rolls of --autorotation.
     let out = Command::cargo_bin("volar")
         .unwrap()
-        .current_dir(&dir)
-        .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
-        .args(["--alpha", "0,10,28", "--autorotation"])
+        .current_dir(workspace_root().join("tests/data/dropped-wing"))
+        .args(["stall", "wing.avl", "--json"])
+        .args(["--alpha", "0,20,80", "--autorotation"])
         .output()
         .unwrap();
     let rolls: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -3406,7 +3406,7 @@ fn stall_output() {
         bad["points"][1]["autorotation"]["left"][key] = json!(true);
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
-    // T3417: 24 degrees have no solution there.
+    // T3417: 80 degrees have no solution there.
     assert_eq!(rolls.get("autorotation_from"), Some(&Value::Null));
     for (from, valid) in [
         (json!(17.5), true),

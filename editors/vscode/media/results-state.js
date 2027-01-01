@@ -112,6 +112,8 @@ export function restoredChart(state) {
       l.dots.every((d) => typeof d?.table === "string" && Number.isInteger(d.row) && d.row >= 0)
         ? { dots: l.dots.map(({ table, row }) => ({ table, row })) }
         : {}),
+      // T3891: the dot that its second half starts with, across a gap.
+      ...(Number.isInteger(l.gap) && l.gap > 0 && l.gap < l.points.length ? { gap: l.gap } : {}),
       // T2906: the compared run's curve behind it.
       ...(typeof l.was?.name === "string" && Array.isArray(l.was.points) && l.was.points.every(pair)
         ? { was: { name: l.was.name, points: l.was.points } }

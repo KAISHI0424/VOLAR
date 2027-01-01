@@ -79,7 +79,7 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual([plot.states[0][0], plot.errors], [0, []]);
     // T3439: a narrow panel says both in fewer words.
     assert.match(plot.peak, /^(largest )?CL 1\.\d+ at 1\d(\.\d+)? deg$/);
-    assert.match(plot.onset, /^stall (starts )?at 9\.\d+ deg(, strip \d+ \(Wing, y -?\d\.\d+\))?$/);
+    assert.match(plot.onset, /^stall (starts )?at 10\.\d+ deg(, strip \d+ \(Wing, y -?\d\.\d+\))?$/);
     assert.match(plot.note, /^largest CL 1\.\d+ at alpha 1\d\.\d+ deg$/m);
     assert.doesNotMatch(plot.note, /force options/);
 
@@ -203,20 +203,24 @@ suite("Stall curve panel", () => {
     panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
     assert.strictEqual((await unzoomed).rolls.length, 7);
     // T3401: the roll that a dropped wing settles at, solved with `--autorotation`: none below
-    // stall, which the program's words say, and one at 10 degrees.
+    // stall, which the program's words say, and one at 10 degrees with the polars carried on: the
+    // roll takes strips past their ends (T3828).
     const calm = drawn("the rolls that die out", (d) => d.note.includes("a dropped wing's roll dies out"));
     panel.type("angles", "0,4");
     panel.type("lower", "p'b/2V right");
     assert.deepStrictEqual([(await calm).roll, (await calm).rolls], ["", []]);
-    const spun = drawn("the dropped wing's roll", (d) => d.roll === "p'b/2V right" && d.alphas === "0,10");
+    const spun = drawn("the dropped wing's roll", (d) => d.rolling !== "" && d.extendPolars && d.alphas === "0,10");
+    panel.type("extend", "on");
     panel.type("angles", "0,10");
     const { rolls: settled, froms, rolling } = await spun;
     assert.match(rolling, /^(keeps rolling|rolls) from 10 deg$/);
     assert.ok(settled.length === 1 && settled[0][0] === 10 && settled[0][1] > 0.1, String(settled));
     // T3404: the rate it is driven from is under it.
     assert.ok(froms.length === 1 && froms[0][0] === 10 && froms[0][1] < settled[0][1], String(froms));
-    const undamped = drawn("the angles before", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length === 7);
+    const unrolled = (d: StallDrawn) => d.alphas === "0:12:4, 8:0:3" && !d.extendPolars && d.states.length === 7;
+    const undamped = drawn("the angles before", unrolled);
     panel.type("lower", "");
+    panel.type("extend", "");
     panel.type("angles", "0:12:4, 8:0:3");
     await undamped;
     const alone = drawn("the lift alone", (d) => d.roll === "");
@@ -370,26 +374,29 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual([before, madeUp], [both.states, false]);
 
     // T3489: the largest lift between the angles, a dot in its ring; the states stay.
+    const upTo16 = volar("0:16:5,8:0:3");
     const closer = drawn("the largest lift between the angles", (d) => d.refine && d.fines > 0);
+    panel.type("angles", "0:16:5, 8:0:3");
     panel.type("refine", "on");
     const fine = await closer;
-    assert.deepStrictEqual([fine.states, fine.fines, fine.rings], [both.states, 1, 1]);
+    assert.deepStrictEqual([fine.states, fine.fines, fine.rings], [upTo16, 1, 1]);
     const said = /in steps of 0\.05 deg from .* deg the largest CL is ([\d.]+) at ([\d.]+) deg/.exec(fine.note);
     assert.ok(said !== null, fine.note);
-    assert.ok(Number(said[1]) > Math.max(...both.states.map(([, cl]) => cl)), fine.note);
+    assert.ok(Number(said[1]) > Math.max(...upTo16.map(([, cl]) => cl)), fine.note);
     assert.ok(fine.peak.endsWith(`at ${Number(Number(said[2]).toPrecision(4))} deg`), `${fine.peak} ${fine.note}`);
     // A page restored after a reload keeps it.
     panel["shown"] = undefined;
     panel["refine"] = false;
-    const told = drawn("the page's word of it", (d) => d.limits.x === "0 12 4");
-    panel.type("x", "0 12 4");
+    const told = drawn("the page's word of it", (d) => d.limits.x === "0 16 4");
+    panel.type("x", "0 16 4");
     await told;
     const kept2 = drawn("the dot again", (d) => d.fines === 1);
     await panel.resolve();
     assert.strictEqual((await kept2).refine, true);
-    const coarse = drawn("the states' own largest", (d) => !d.refine && d.fines === 0 && d.states.length > 0);
+    const coarse = drawn("the states' own largest", (d) => !d.refine && d.fines === 0 && d.states.length === 7);
     panel.type("x", "auto");
     panel.type("refine", "");
+    panel.type("angles", "0:12:4, 8:0:3");
     assert.deepStrictEqual((await coarse).states, both.states);
 
     // T3751: the angle that carries a lift, on both curves, in both themes, and why none does.

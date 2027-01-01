@@ -3,7 +3,8 @@
 //! (a separate reading of a table by angle) blended by hand.
 
 use proptest::prelude::*;
-use volar_aero::decamber::{DecamberError, LiftCurve};
+use std::f64::consts::TAU;
+use volar_aero::decamber::{DecamberError, LiftCurve, lattice_slope};
 use volar_aero::polar::{
     SpanPolars, StripWeight, quarter_chord_sweep_cos, read_side_file, strip_weights,
 };
@@ -75,7 +76,7 @@ fn the_samples_strips_blend_their_two_sections() {
         let reynolds: Vec<f64> = (0..n)
             .map(|j| 3e5 * 10f64.powf(j as f64 / (n - 1) as f64))
             .collect();
-        let got = strip_sections(&polars, &weights, &reynolds, 0.0).unwrap();
+        let got = strip_sections(&polars, &weights, &reynolds, 0.0, &vec![TAU; n]).unwrap();
         assert_eq!(got.sections.len(), n);
         let mut clamped = Vec::new();
         for (j, (s, w)) in got.sections.iter().zip(&weights).enumerate() {
@@ -104,7 +105,10 @@ fn the_samples_strips_blend_their_two_sections() {
                     &format!("{sample} strip {j} at {a}"),
                 );
             }
-            assert_eq!(s.curve, LiftCurve::from_set(&s.polar).unwrap());
+            // T3828: the lattice's slope, the polar's zero lift.
+            let own = LiftCurve::from_set(&s.polar).unwrap();
+            assert_eq!((s.curve.slope, s.curve.zero_lift), (TAU, own.zero_lift));
+            assert_ne!(own.slope, TAU);
         }
         assert_eq!(got.clamped, clamped);
         assert!(!clamped.is_empty() && clamped.len() < n);
@@ -131,7 +135,7 @@ fn one_sided_swept_and_refused_strips() {
     };
     let weights = [weight(0, 0.25), weight(1, 0.6), weight(2, 0.5)];
     let re = [8e5; 3];
-    let got = strip_sections(&polars, &weights, &re, 0.12).unwrap();
+    let got = strip_sections(&polars, &weights, &re, 0.12, &[TAU; 3]).unwrap();
     assert!(got.clamped.is_empty() && got.sections[2].is_none());
     // The strip between a section with a polar and one without takes it whole.
     let (whole, _) = table_polar(&polars.tables[1], 8e5, 0.12).unwrap();
@@ -151,7 +155,7 @@ fn one_sided_swept_and_refused_strips() {
     // Simple sweep theory: Mach, angles, lift, drag and moment.
     let c = 0.8;
     polars.sweep_cos = Some(vec![c; 3]);
-    let swept = strip_sections(&polars, &weights[..1], &re[..1], 0.12 / c).unwrap();
+    let swept = strip_sections(&polars, &weights[..1], &re[..1], 0.12 / c, &[TAU]).unwrap();
     let swept = swept.sections[0].as_ref().unwrap();
     assert_eq!(swept.polar.alpha.len(), first.alpha.len());
     for a in [-5.0, 0.0, 2.9, 16.0] {
@@ -164,10 +168,12 @@ fn one_sided_swept_and_refused_strips() {
             &format!("swept {a}"),
         );
     }
+    // The normal Mach number is 0.12 in both.
     let slope = got.sections[0].as_ref().unwrap().curve.slope;
+    assert!((slope - TAU / (1.0 - 0.12f64 * 0.12).sqrt()).abs() <= 1e-14 * slope);
     assert!((swept.curve.slope - c * slope).abs() <= 1e-13 * slope);
 
-    let refused = |p: &SpanPolars| strip_sections(p, &weights, &re, 0.12).unwrap_err();
+    let refused = |p: &SpanPolars| strip_sections(p, &weights, &re, 0.12, &[TAU; 3]).unwrap_err();
     polars.sweep_cos = None;
     // Two sections whose angles never meet, and a polar that never lifts zero.
     polars.tables[1] = vec![set(1e6, 0.0, &[18.5, 19.0], 1.0)];
@@ -186,7 +192,14 @@ fn one_sided_swept_and_refused_strips() {
     polars.sections[0][1] = Some(0);
     polars.sections[0][2] = Some(1);
     polars.sections[0][3] = Some(1);
-    let e = strip_sections(&polars, &[weight(0, 0.5), weight(2, 0.5)], &re[..2], 0.0).unwrap_err();
+    let e = strip_sections(
+        &polars,
+        &[weight(0, 0.5), weight(2, 0.5)],
+        &re[..2],
+        0.0,
+        &[TAU; 2],
+    )
+    .unwrap_err();
     assert_eq!(
         e,
         StripSectionsError::Strip {
@@ -224,7 +237,7 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
     let weights = [weight(0, 0.3), weight(1, 0.4)];
     let re = [1e6; 2];
     for mach in [0.2, 0.5, 0.75] {
-        let got = strip_sections(&polars, &weights, &re, mach).unwrap();
+        let got = strip_sections(&polars, &weights, &re, mach, &[TAU; 2]).unwrap();
         // The table's Mach number is the rule's 0, not a clamp.
         assert!(got.clamped.is_empty());
         let raw = [&polars.tables[0][0], &polars.tables[1][0]];
@@ -255,8 +268,10 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
                 assert!((same.cm - own.cm[i]).abs() <= 1e-14, "{at}: {}", same.cm);
             }
         }
-        // The lift slope and the largest lift rise with the Mach number.
-        let slope = got.sections[0].as_ref().unwrap().curve.slope;
+        // The polar's lift slope rises with the Mach number, and the lattice's.
+        let slope = LiftCurve::from_set(own).unwrap().slope;
+        let lattice = got.sections[0].as_ref().unwrap().curve.slope;
+        assert!((lattice * (1.0 - mach * mach).sqrt() - TAU).abs() < 1e-14);
         let plain = LiftCurve::from_set(raw[0]).unwrap().slope;
         assert!(slope > plain, "{at}: {slope} vs {plain}", at = mach);
 
@@ -264,7 +279,7 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
         let c = 0.8;
         let mut swept = polars.clone();
         swept.sweep_cos = Some(vec![c; 2]);
-        let got = strip_sections(&swept, &weights, &re, mach).unwrap();
+        let got = strip_sections(&swept, &weights, &re, mach, &[TAU; 2]).unwrap();
         let own = &got.sections[0].as_ref().unwrap().polar;
         for i in 0..own.alpha.len() {
             let want = c * c * karman_tsien(raw[0].cl[i], c * mach);
@@ -273,14 +288,17 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
         }
     }
     // At Mach 0, and without the rule, the plain sections.
-    let zero = strip_sections(&polars, &weights, &re, 0.0).unwrap();
+    let zero = strip_sections(&polars, &weights, &re, 0.0, &[TAU; 2]).unwrap();
     polars.karman_tsien = false;
-    assert_eq!(zero, strip_sections(&polars, &weights, &re, 0.0).unwrap());
+    assert_eq!(
+        zero,
+        strip_sections(&polars, &weights, &re, 0.0, &[TAU; 2]).unwrap()
+    );
 
     // Lift so negative that the rule would turn its sign.
     polars.karman_tsien = true;
     polars.tables[1][0].cl[0] = -5.01;
-    let e = strip_sections(&polars, &weights, &re, 0.7).unwrap_err();
+    let e = strip_sections(&polars, &weights, &re, 0.7, &[TAU; 2]).unwrap_err();
     assert_eq!(
         e.to_string(),
         "strip 2: its section polar's lift or moment is too negative for the Karman-Tsien rule at \
@@ -289,14 +307,14 @@ fn mach_zero_tables_by_the_karman_tsien_rule() {
     // Just short of it the rule gives a lift of hundreds, which no section's
     // angle goes with.
     polars.tables[1][0].cl[0] = -4.98;
-    let e = strip_sections(&polars, &weights, &re, 0.7).unwrap_err();
+    let e = strip_sections(&polars, &weights, &re, 0.7, &[TAU; 2]).unwrap_err();
     let row = polars.tables[1][0].alpha[0];
     assert_eq!(
         e.to_string(),
         format!("strip 2: the polar's lift rises too steeply past alpha {row} deg")
     );
     polars.tables[1][0].cl[0] = -3.0;
-    strip_sections(&polars, &weights, &re, 0.7).unwrap();
+    strip_sections(&polars, &weights, &re, 0.7, &[TAU; 2]).unwrap();
 }
 
 /// Swept as the side file's `swept` line sets it: the cosine of b737's
@@ -321,8 +339,11 @@ fn b737_sections_follow_the_strips_sweep() {
         sweep_cos: None,
     };
     let re = vec![1e6; weights.len()];
-    let a = strip_sections(&plain, &weights, &re, 0.0).unwrap();
-    let b = strip_sections(&plain.swept(&mesh), &weights, &re, 0.0).unwrap();
+    let slopes: Vec<f64> = (0..weights.len())
+        .map(|j| lattice_slope(&mesh, j))
+        .collect();
+    let a = strip_sections(&plain, &weights, &re, 0.0, &slopes).unwrap();
+    let b = strip_sections(&plain.swept(&mesh), &weights, &re, 0.0, &slopes).unwrap();
     let mut slowed = 0;
     for ((a, b), s) in a.sections.iter().zip(&b.sections).zip(&mesh.strips) {
         let c = quarter_chord_sweep_cos(s);

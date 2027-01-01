@@ -813,6 +813,16 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
             json!({"zeroMoments": {"roll": ["aileron"]}}),
             vec!["--roll-zero", "aileron"],
         ),
+        // T3895: a pull-up, a push-over at another speed, and with a control.
+        (json!({"trimLoadFactor": 2}), vec!["--load-factor", "2"]),
+        (
+            json!({"trimLoadFactor": -0.5, "trimVelocity": 230}),
+            vec!["--load-factor=-0.5", "--velocity", "230"],
+        ),
+        (
+            json!({"trimLoadFactor": 2, "trimCg": 67, "zeroMoments": {"cm": ["elevator"]}}),
+            vec!["--load-factor", "2", "--cm-zero", "elevator", "--cg=67"],
+        ),
         // T3316: the center of gravity, by itself and with a target.
         (json!({"trimCg": 67}), vec!["--cg=67"]),
         (
@@ -851,6 +861,23 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         }
         assert_eq!(got["derivatives"], volar(&derivs), "{params}");
     }
+    // T3895: test.run's case has no speed: the program's reason comes back.
+    let (mut still, still_uri) = server_with("test");
+    let got = still
+        .handle_request(Request::new(
+            RequestId::from(6),
+            volar_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": still_uri}, "case": 1, "trimLoadFactor": 2}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(false), "{got}");
+    let why = got["error"].as_str().unwrap();
+    assert!(
+        why.contains("--load-factor 2: run case 1 of")
+            && why.contains("has no velocity above zero; give one with --velocity"),
+        "{why}"
+    );
     // T1649: bd case 2, a banked turn: the velocity turns its rates, and
     // the derivatives take them (and beta) from the trim.
     let (mut bd, bd_uri) = server_with("bd");
@@ -2583,6 +2610,10 @@ fn section_polars_go_to_every_command() {
         (json!({"trimCl": 0.3}), &["--cl=0.3"][..]),
         (json!({"trimVelocity": 20}), &["--velocity=20"]),
         (
+            json!({"trimLoadFactor": 2, "trimVelocity": 20}),
+            &["--load-factor=2", "--velocity=20"],
+        ),
+        (
             json!({"trimCl": 0.3, "zeroMoments": {"cm": ["elevator"], "roll": [], "yaw": []}}),
             &["--cl=0.3", "--cm-zero=elevator"],
         ),
@@ -3427,7 +3458,7 @@ fn decamber_gives_the_strips_that_stall() {
     for (more, args, stalls) in [
         (json!({}), &["solve"][..], false),
         (json!({"trimCl": 0.5}), &["trim", "--cl=0.5"], false),
-        (json!({"trimCl": 1.9}), &["trim", "--cl=1.9"], true),
+        (json!({"trimCl": 2.1}), &["trim", "--cl=2.1"], true),
     ] {
         let plain = ask(&mut s, more.clone());
         assert_eq!(plain.get("decambered"), None);

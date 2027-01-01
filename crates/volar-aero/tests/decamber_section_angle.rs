@@ -12,7 +12,7 @@
 //! section's angle, 27 deg too much at 56 deg, and ran past the end of the
 //! polar before 60.
 
-use volar_aero::decamber::{DecamberOptions, StripSection, stall_sweep};
+use volar_aero::decamber::{DecamberOptions, StripSection, lattice_slope, stall_sweep};
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -93,14 +93,16 @@ fn a_long_wings_sections_have_the_polars_lift_at_its_angle() {
     }
 }
 
-/// T3827: a polar less steep than the lattice. The method takes the angle of
-/// the lift with the polar's own slope, so that below stall the strips keep the
-/// lattice's lift and stall too early; with the lattice's slope
-/// ([`StripSection::with_curve`]) a long wing's sections have the polar's lift.
-/// docs/decambering.md has these numbers among the limits.
+/// T3827, T3828: a polar less steep than the lattice. With its own slope for
+/// the angle of the lift ([`StripSection::new`]) the strips keep the lattice's
+/// lift below stall and stall too early; with the lattice's, as `strip_sections`
+/// makes them, a long wing's have the polar's lift. docs/decambering.md has
+/// these numbers.
 #[test]
 fn a_less_steep_polar_needs_the_lattices_slope() {
     use volar_aero::decamber::{LiftCurve, stall_onset};
+    use volar_aero::polar::{SpanPolars, strip_weights};
+    use volar_aero::strip_sections::strip_sections;
     let wing = |span: f64| {
         let text = format!(
             "Wing\n0.0\n0 0 0.0\n{span} 1.0 {span}\n0.25 0.0 0.0\n0.0\n\
@@ -139,10 +141,8 @@ fn a_less_steep_polar_needs_the_lattices_slope() {
             ..DecamberOptions::default()
         };
         let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
-        let of = |slope: f64| {
-            let curve = LiftCurve { slope, ..own };
-            let section = StripSection::with_curve(polar.set.clone(), curve).unwrap();
-            let sections = vec![Some(section); mesh.strips.len()];
+        let n = mesh.strips.len();
+        let of = |sections: Vec<Option<StripSection>>| {
             let sweep = stall_sweep(&prep, &mesh, &camber, &base, &alphas, &sections, options);
             let d = sweep.points[10].solution.as_ref().unwrap();
             let strips = d.cl.iter().zip(&mesh.strips);
@@ -152,7 +152,18 @@ fn a_less_steep_polar_needs_the_lattices_slope() {
             );
             [lift, onset.unwrap().unwrap().alpha.to_degrees()]
         };
-        rows.push((span, of(own.slope), of(std::f64::consts::TAU)));
+        let polars = SpanPolars {
+            tables: vec![vec![polar.set.clone()]],
+            sections: vec![vec![Some(0); 2]],
+            karman_tsien: false,
+            wave_drag: None,
+            sweep_cos: None,
+        };
+        let slopes: Vec<f64> = (0..n).map(|j| lattice_slope(&mesh, j)).collect();
+        let weights = strip_weights(&file).unwrap();
+        let volar = strip_sections(&polars, &weights, &vec![1e6; n], 0.0, &slopes).unwrap();
+        let alone = StripSection::new(polar.set.clone()).unwrap();
+        rows.push((span, of(vec![Some(alone); n]), of(volar.sections)));
     }
     let at = |alpha: f64| polar.set.at_alpha(alpha).unwrap().cl;
     let (_, [high, early], [lift, onset]) = rows[0];
@@ -165,7 +176,110 @@ fn a_less_steep_polar_needs_the_lattices_slope() {
         "{high} {early}"
     );
     for (span, [own, first], [lattice, then]) in rows {
-        let row = format!("| {span} | {own:.3} | {lattice:.3} | {first:.1} | {then:.1} |\n");
+        let row = format!("| {span} | {lattice:.3} | {own:.3} | {then:.1} | {first:.1} |\n");
         assert!(page.contains(&row), "{row}");
+    }
+}
+
+/// T3828: the lattice's lift slope of a strip is `2 pi` times its `CLAF`, for
+/// every number of vortices and spacing where AVL's lattice has it exactly
+/// (`CLAF` 1, or equal spacing), and within 3 % of it elsewhere; it is the lift
+/// that a long wing has, on a swept or folded strip of any chord it stays, and a
+/// strip without vortices has the thin plate's.
+#[test]
+fn the_lattices_slope_is_two_pi_times_claf() {
+    let mesh = |n: usize, space: f64, claf: [f64; 2], tip: &str| {
+        let text = format!(
+            "Wing\n0.0\n0 0 0.0\n1000.0 1.0 1000.0\n0.25 0.0 0.0\n0.0\n\
+             SURFACE\nWing\n{n} {space} 6 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n0 0 0 1 0\nCLAF\n{}\nSECTION\n{tip}\nCLAF\n{}\n",
+            claf[0], claf[1]
+        );
+        let file = parse_avl(&text).unwrap();
+        let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+        (file, mesh)
+    };
+    let flat = "0 500 0 1 0";
+    let tau = std::f64::consts::TAU;
+    for n in [1, 2, 5, 12] {
+        for space in [0.0, 1.0, 2.0, -2.0, 3.0, 0.5] {
+            for claf in [1.0, 0.9, 1.1] {
+                for tip in [flat, "3 4 2 0.4 5"] {
+                    let (_, mesh) = mesh(n, space, [claf; 2], tip);
+                    let exact = claf == 1.0 || space == 0.0 || space == 3.0;
+                    let near = if exact { 1e-12 } else { 0.03 };
+                    for j in 0..mesh.strips.len() {
+                        let off = lattice_slope(&mesh, j) / (tau * claf) - 1.0;
+                        assert!(off.abs() < near, "{n} {space} {claf} {tip}: {off}");
+                    }
+                }
+            }
+        }
+    }
+    // From one CLAF to another along the span: between them.
+    let (_, blend) = mesh(6, 0.0, [0.8, 1.2], flat);
+    let along: Vec<f64> = (0..6).map(|j| lattice_slope(&blend, j) / tau).collect();
+    assert!(along.windows(2).all(|w| w[0] < w[1]), "{along:?}");
+    assert!(along[0] > 0.8 && along[5] < 1.2, "{along:?}");
+    // The lift of a wing 1000 chords long, half way along a side, where the
+    // slope isn't 2 pi either.
+    for (n, space, claf) in [(1, 1.0, 1.1), (4, 2.0, 1.1), (8, 1.0, 1.0)] {
+        let (file, mesh) = mesh(n, space, [claf; 2], flat);
+        let r = [0.25, 0.0, 0.0];
+        let prep = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+        let point = OperatingPoint {
+            alpha: 1f64.to_radians(),
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: Vec::new(),
+            mach: 0.0,
+            xyz_ref: r,
+            cdref: 0.0,
+        };
+        let cl = prep.strip_cl0(&mesh, &point, &[])[0];
+        let ratio = cl / point.alpha.sin() / lattice_slope(&mesh, 0);
+        assert!((0.99..1.0).contains(&ratio), "{n} {space} {claf}: {ratio}");
+    }
+    let (_, mut none) = mesh(3, 1.0, [1.1; 2], flat);
+    none.strips[0].n_vortices = 0;
+    assert_eq!(lattice_slope(&none, 0), tau);
+}
+
+/// T3828: the lattice's slope at the polar's own Mach number, and the polar's
+/// own slope where it has none.
+#[test]
+fn a_section_on_the_lattice_takes_its_slope_at_the_polars_mach() {
+    let csv =
+        std::fs::read_to_string(workspace_root().join("tests/data/polars/stall.csv")).unwrap();
+    let mut set = read_polar_csv(&csv).unwrap()[0].clone();
+    let own = StripSection::new(set.clone()).unwrap();
+    for (mach, slope) in [
+        (0.0, 6.0),
+        (0.6, 7.5),
+        (0.8, 10.0),
+        (1.0, own.curve.slope),
+        (1.3, own.curve.slope),
+    ] {
+        set.mach = mach;
+        let s = StripSection::on_lattice(set.clone(), 6.0).unwrap();
+        assert!(
+            (s.curve.slope - slope).abs() < 1e-14 * slope,
+            "{mach}: {}",
+            s.curve.slope
+        );
+        assert_eq!(s.curve.zero_lift, own.curve.zero_lift);
+        assert_eq!(s.polar.cl, own.polar.cl);
+    }
+    // Where the flow's angle is the polar's, so is the lift: on the lattice
+    // `cl = slope (sin e + delta cos e)`.
+    set.mach = 0.0;
+    let s = StripSection::on_lattice(set.clone(), 6.0).unwrap();
+    for alpha in [-6.0, 0.0, 3.5, 12.0, 21.0] {
+        let e = f64::to_radians(alpha) - own.curve.zero_lift;
+        let cl = s.polar.at_alpha(alpha).unwrap().cl;
+        let delta = (cl / 6.0 - e.sin()) / e.cos();
+        let sees = s.sees(cl, delta).to_degrees();
+        // Between two rows a straight line stands for the turn.
+        assert!((sees - alpha).abs() < 2e-3, "{alpha}: {sees}");
     }
 }

@@ -294,17 +294,42 @@ export function checkSweepDone(file: string, code: number): { text: string; fail
     : { text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`, failed: true };
 }
 
-/** T3218: a model in the answer of `volar/checkFiles` (null: it can't be read). */
+/** T3218: a file in the answer of `volar/checkFiles` (null: it can't be read). */
 export interface CheckedModel {
   readonly uri: string;
   readonly errors: number | null;
   readonly warnings: number | null;
 }
 
+/** T3233: the kinds of file that Check All Models marks, by the end of their names: one of them, several. */
+const CHECKED_KINDS = [
+  [".avl", "model", "models"],
+  [".mass", "mass file", "mass files"],
+  [".run", "run file", "run files"],
+  [".polars", "section polars file", "section polars files"],
+  [".sweep.toml", "sweep file", "sweep files"],
+] as const;
+
+/** T3233: the glob that finds them all, however their names are capitalized. */
+export const CHECKED_FILES = `**/*{${CHECKED_KINDS.map(([end]) =>
+  end.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`),
+).join(",")}}`;
+
+/**
+ * T3233: those of the files `uris` that Check All Models marks, sorted: every
+ * model and sweep file, and the mass, run and polars files with a model in
+ * their folder (another program's `.run` may be anything).
+ */
+export function filesToCheck(uris: readonly string[]): string[] {
+  const folder = (uri: string) => uri.replace(/[^/]*$/, "");
+  const models = new Set(uris.filter((u) => /\.avl$/i.test(u)).map(folder));
+  return uris.filter((u) => /\.(avl|sweep\.toml)$/i.test(u) || models.has(folder(u))).sort();
+}
+
 /** T3218: what Check All Models says about `files`, and whether the Problems panel has marks of them. */
 export function checkedModels(files: readonly CheckedModel[]): { text: string; marked: boolean } {
   if (files.length === 0) {
-    return { text: "VOLAR: the workspace has no .avl file.", marked: false };
+    return { text: "VOLAR: the workspace has no .avl or sweep file.", marked: false };
   }
   const kind = (what: string, of: readonly CheckedModel[]): string[] => {
     const names = of.map((f) => decodeURIComponent(f.uri.replace(/^.*\//, "")));
@@ -321,7 +346,12 @@ export function checkedModels(files: readonly CheckedModel[]): { text: string; m
       files.filter((f) => f.errors === null),
     ),
   ];
-  const count = `${files.length} model${files.length === 1 ? "" : "s"}`;
+  // T3233: how many of each kind.
+  const counts = CHECKED_KINDS.flatMap(([end, one, more]) => {
+    const n = files.filter((f) => f.uri.toLowerCase().endsWith(end)).length;
+    return n === 0 ? [] : [`${n} ${n === 1 ? one : more}`];
+  });
+  const count = [counts.slice(0, -1).join(", "), ...counts.slice(-1)].filter((s) => s !== "").join(" and ");
   return {
     text: `VOLAR: checked ${count}: ${found.length === 0 ? "no errors or warnings" : found.join(", ")}.`,
     marked: broken.length + warned.length > 0,

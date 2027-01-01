@@ -21,16 +21,16 @@
 
 ```
 alpha,CL,CL_lattice,CDvis,Cm,stalled,on_branch,message
-0,0.7426287509243086,0.8061249063438991,0.019129360312382958,0.3498714977643359,0,yes,
-5,1.05915793949541,1.2844874155869233,0.031733630809075805,0.21909374483740998,0,yes,
-10,1.219373417267611,1.7530742000026236,0.050438227752471185,0.011762407520093592,6,yes,
-15,1.1727162913127853,2.208319031221161,0.0763604633878204,-0.24547031261302307,16,no,
-20,0.9731833929711254,2.6467572211926176,0.10965669816767351,-0.5235453577792416,20,yes,
+0,0.7000734501403876,0.8061249063438991,0.01777597143043266,0.3190793671135932,0,yes,
+5,1.0213400145559006,1.2844874155869233,0.028864439703615536,0.2009897269991874,0,yes,
+10,1.2099995251175364,1.7530742000026236,0.04590025937270334,0.016570512474109032,0,yes,
+15,1.2019254470838794,2.208319031221161,0.07086753187176639,-0.23359101080782504,14,yes,
+20,1.0071723448442775,2.6467572211926176,0.10434788861402296,-0.46048740587157677,20,no,
 ```
 
 ```
-volar stall: largest CL 1.21937 at alpha 10.0000 deg
-volar stall: stall starts at alpha 9.8145 deg, on strip 6 (Wing, y 2.1737)
+volar stall: largest CL 1.21000 at alpha 10.0000 deg
+volar stall: stall starts at alpha 10.9082 deg, on strip 6 (Wing, y 2.1737)
 ```
 
 - The largest `CL` is that of the angles given. At the least or the largest of them it may be larger beyond, and a line on stderr says so, with `CLmax_at_end` in the JSON (T3485): start below stall and go past it.
@@ -69,18 +69,18 @@ In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s colu
 
 | alpha | `CL` | `CDvis` | `CDind` | by the formula |
 |------:|-----:|--------:|--------:|---------------:|
-| 0 | 0.743 | 0.0191 | 0.0147 | 0.0141 |
-| 4 | 1.007 | 0.0287 | 0.0263 | 0.0259 |
-| 8 | 1.176 | 0.0422 | 0.0371 | 0.0353 |
-| 10 | 1.219 | 0.0504 | 0.0413 | 0.0380 |
-| 12 | 1.232 | 0.0598 | 0.0442 | 0.0387 |
-| 16 | 1.153 | 0.0821 | 0.0472 | 0.0340 |
-| 20 | 0.861 | 0.1105 | 0.0725 | 0.0189 |
+| 0 | 0.700 | 0.0178 | 0.0130 | 0.0125 |
+| 4 | 0.966 | 0.0262 | 0.0242 | 0.0238 |
+| 8 | 1.154 | 0.0383 | 0.0355 | 0.0340 |
+| 10 | 1.210 | 0.0459 | 0.0402 | 0.0374 |
+| 12 | 1.238 | 0.0547 | 0.0438 | 0.0391 |
+| 16 | 1.188 | 0.0765 | 0.0466 | 0.0360 |
+| 20 | 0.969 | 0.1057 | 0.0490 | 0.0240 |
 
-Below stall the two agree to about 5 percent. Past it some strips have lost their lift and others have not, and the lift along the span has steps that leave strong vortices, so the formula is far too low.
+Well below stall the two agree to 5 percent, and just before it, at 10 deg, to 8. Past it some strips have lost their lift and others have not, and the lift along the span has steps that leave strong vortices, so the formula is far too low.
 
 - `--json` has it as `CDind` at each point, null without a solution.
-- A line on standard error, and `best_glide` in the JSON, give the largest `CL / (CDvis + CDind)` of the angles (T3734): `volar stall test.avl --alpha=-6:20:27 --control elevator=0 --induced-drag` says `best glide CL/CD 22.88 at alpha -2.0000 deg`. At the least or the largest angle the line says that it may be better past it. `--refine` looks for it in steps of 0.05 degrees too, where there are angles on both sides (T3735), and adds `in steps of 0.05 deg from alpha -3.0000 to -1.0000 deg the best glide CL/CD is 22.88 at -2.0500 deg` and `refined` in `best_glide`. The drag of bodies and the run case's `CDo` are not in it, so a whole airplane glides less far.
+- A line on standard error, and `best_glide` in the JSON, give the largest `CL / (CDvis + CDind)` of the angles (T3734): `volar stall test.avl --alpha=-6:20:27 --control elevator=0 --induced-drag` says `best glide CL/CD 23.39 at alpha -2.0000 deg`. At the least or the largest angle the line says that it may be better past it. `--refine` looks for it in steps of 0.05 degrees too, where there are angles on both sides (T3735), and adds `in steps of 0.05 deg from alpha -3.0000 to -1.0000 deg the best glide CL/CD is 23.43 at -1.6500 deg` and `refined` in `best_glide`. The drag of bodies and the run case's `CDo` are not in it, so a whole airplane glides less far.
 - Bodies are left out, and so is what the drag does to `Cm`, which `Cm` counts already.
 - A table over several deflections or places of the center of gravity has no column for it.
 
@@ -90,38 +90,38 @@ The curve above keeps every control where the run case has it, so its largest li
 
 | alpha | `CL`, elevator at 0 | its `Cm` | `CL`, held | elevator |
 |------:|--------------------:|---------:|-----------:|---------:|
-| 0 | 0.743 | 0.350 | 0.837 | 12.39 |
-| 8 | 1.176 | 0.103 | 1.203 | 3.71 |
-| 10 | 1.219 | 0.012 | 1.222 | 0.43 |
-| 12 | 1.232 | -0.088 | 1.209 | -3.27 |
-| 20 | 0.861 | -0.427 | 0.754 | -18.30 |
+| 0 | 0.700 | 0.319 | 0.786 | 11.94 |
+| 8 | 1.154 | 0.098 | 1.179 | 3.73 |
+| 10 | 1.210 | 0.017 | 1.214 | 0.64 |
+| 12 | 1.238 | -0.073 | 1.219 | -2.87 |
+| 20 | 1.007 | -0.460 | 0.892 | -20.33 |
 
 - Each deflection is found by the secant from the one before, every try decambered from the state before (`volar_aero::decamber::stall_sweep_held`). A row is the one that `--control` gives at that deflection on the same branch.
 - Where stall starts is looked for between the angles with the moment held there too.
 - With polars of the lattice's own lift the deflections are those of `volar derivs --cm-zero` within 0.1 deg at 0 deg and 0.22 deg at 6 deg, the gap of AVL's near field described under [roll damping](#roll-damping-past-stall).
-- An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch and no branch beside the jump goes through it (each is followed 0.27 deg past the jump), has a message that names the least moment found, or the jump (`Cm jumps from 0.0074 to -0.0029 at -0.83 deg`), and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
-- Without stops a line on stderr says between which angles about the largest lift the control holds the moment, and why not at the next one (`flap holds the pitching moment at zero from alpha 0.0000 to 11.0000 deg; at 12.0000 deg: strip 25: ...`).
-- `--cg X` (T3453) puts the center of gravity at another x, as the run case's `X_cg` does, with or without `--cm-zero`. On `test.avl` the largest held `CL` is 1.222 with it at 0.5 and 1.134 at 0.2 ([recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)).
+- An angle where no deflection up to 60 deg does it, or where the moment jumps over zero as strips change their branch and no branch beside the jump goes through it (each is followed 0.27 deg past the jump), has a message that names the least moment found, or the jump (`Cm jumps from 0.0047 to -0.0087 at 0.09 deg`), and the exit code is 1. Its `CL_lattice` is that of the control as the run case has it.
+- Without stops a line on stderr says between which angles about the largest lift the control holds the moment, and why not at the next one (`flap holds the pitching moment at zero from alpha 0.0000 to 11.0000 deg; at 12.0000 deg: strip 1: ...`).
+- `--cg X` (T3453) puts the center of gravity at another x, as the run case's `X_cg` does, with or without `--cm-zero`. On `test.avl` the largest held `CL` is 1.219 with it at 0.5 and 1.131 at 0.2 ([recipe](cli-recipes.md#what-does-a-forward-center-of-gravity-cost-in-lift)).
 - Several places, `--cg 0.2:0.5:4` (T3455), give a table with a row for each: the largest `CL`, its angle and where stall starts.
 - `--cm-zero elevator=-10:15` (T3480) gives the control's stops, in degrees. The rows stay the same; a line on stderr and the `stops` of `--json` name the angles at which it stays within them and the largest `CL` that it holds there.
-- On `test.avl` with the center of gravity at 0.2 the elevator reaches -10 between 8 and 10 degrees, so that the 1.134 above is out of reach and 1.116 is left.
+- On `test.avl` with the center of gravity at 0.2 the elevator reaches -10 between 8 and 10 degrees, so that the 1.131 above is out of reach and 1.093 is left.
 - A table over several deflections or places of the center of gravity has it in the columns `CLmax_stops` and `alpha_CLmax_stops`, empty in a row where the control holds the moment between its stops at no angle (T3483).
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
 
-A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. At the largest `CL` of its curve the command looks for the other one and says on stderr where it has 1 % more lift or more (`also_held` in `--json`, T3539). For the sweep up from 0 to 10 deg below that is 1.5316 deg with a `CL` of 1.21938, and a sweep that begins at 10 deg from a run case with that flap gives the other two columns. The flap of `test.avl`, with `stall.polars`:
+A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. At the largest `CL` of its curve the command looks for the other one and says on stderr where it has 1 % more lift or more (`also_held` in `--json`, T3539). For the sweep up from 0 to 10 deg below that is 2.5310 deg with a `CL` of 1.21789, and a sweep that begins at 10 deg from a run case with that flap gives the other two columns (at 6 and 5 deg it finds no flap). The flap of `test.avl`, with `stall.polars`:
 
 | alpha | flap, sweeping up from 0 deg | its `CL` | flap, sweeping down from 12 deg | its `CL` |
 |------:|-----------------------------:|---------:|--------------------------------:|---------:|
-| 1 | -29.94 | -0.514 | 40.04 | 0.618 |
-| 4 | -28.36 | -0.153 | 28.43 | 0.872 |
-| 8 | -25.36 | 0.387 | 11.57 | 1.142 |
-| 10 | -21.78 | 0.723 | 1.53 | 1.219 |
-| 11 | -17.54 | 0.953 | -6.01 | 1.204 |
+| 1 | -33.68 | -0.627 | 40.55 | 0.625 |
+| 4 | -30.74 | -0.245 | 29.23 | 0.890 |
+| 8 | -26.42 | 0.317 | 12.72 | 1.151 |
+| 10 | -21.95 | 0.673 | 2.53 | 1.218 |
+| 11 | -16.94 | 0.923 | -5.38 | 1.187 |
 
-At 10 deg `Cm` is zero at both flaps and 0.043 at -10 deg between them. That hump gets lower as alpha grows, the two deflections meet between 11 and 12 deg, and at 12 deg none is left. The sweep up says something else there: `strip 25: effective alpha -20.9737 deg is outside its polar's range -20 to 36 deg`. The tail, in the downwash of the wing, has left its polar while the search tried other flaps.
+At 10 deg `Cm` is zero at both flaps and 0.039 at -10 deg between them. That hump gets lower as alpha grows, the two deflections meet between 11 and 12 deg, and at 12 deg none is left. The sweep up says something else there: `strip 1: effective alpha 38.1544 deg is outside its polar's range -20 to 36 deg`. The wing's root has left its polar while the search tried other flaps.
 
-When a tail's strip ends a sweep so, give the tail a polar that goes past its stall at negative angles too, or run it with `--extend-polars`, and the message tells whether the moment can be held: here `Cm -0.0235 is left at -16.54 deg`.
+When a strip ends a sweep so, give it a polar that goes further past its stall, for a tail at negative angles too, or run it with `--extend-polars`, and the message tells whether the moment can be held: here `Cm -0.0120 is left at -60.00 deg`.
 
 ## Past the end of the polars
 
@@ -129,11 +129,11 @@ XFOIL's and most measured polars end a few degrees past stall, and a state whose
 
 | alpha | `CL`, the table alone | `CL`, `--extend-polars` | `CDvis` |
 |------:|----------------------:|------------------------:|--------:|
-| 8 | 1.165 | 1.165 | 0.089 |
-| 14 | - | 1.062 | 0.292 |
-| 20 | - | 1.189 | 0.448 |
-| 30 | - | 1.259 | 0.790 |
-| 34 | - | 1.255 | 0.954 |
+| 8 | 1.162 | 1.162 | 0.086 |
+| 14 | - | 1.066 | 0.278 |
+| 20 | - | 1.184 | 0.435 |
+| 30 | - | 1.257 | 0.776 |
+| 34 | - | 1.264 | 0.935 |
 
 - The rows past the table are made up. A line on stderr says from which angles, and `--json` has them as `extended_polars`, with the strips that see such an angle in each state's `made_up` (T3469); the summary on stderr counts these states, gives their angles and says whether the largest `CL` is one of them.
 - Use them for what a deep stall looks like, not for its last percent.
@@ -147,9 +147,9 @@ The first peak by the step of the angles, from 0 to 30 deg on the same model wit
 
 | `flap` | 2 degrees | 1 degree | 0.5 degrees | 0.25 degrees |
 |---|---|---|---|---|
-| 0 | 1.2211 at 6 | 1.2211 at 6 | 1.2211 at 6 | 1.2222 at 6.25 |
-| 5 | 1.1636 at 2 | 1.1877 at 3 | 1.1905 at 3.5 | 1.1905 at 3.5 |
-| 10 | none | 1.1543 at 1 | 1.1577 at 0.5 | 1.1577 at 0.5 |
+| 0 | 1.2219 at 6 | 1.2268 at 7 | 1.2275 at 6.5 | 1.2286 at 6.75 |
+| 5 | 1.1979 at 4 | 1.1979 at 4 | 1.1979 at 4 | 1.1979 at 4 |
+| 10 | none | 1.1661 at 1 | 1.1661 at 1 | 1.1663 at 1.25 |
 
 Steps of 1 deg or less move its `CL` by no more than 0.004 and its angle by no more than the step itself. With the flap at 10 deg the wing stalls from 0 deg on, and steps of 2 deg pass over the peak: the lift is then the largest at the first angle, which is no peak. Start a sweep a few degrees below the stall.
 
@@ -211,20 +211,20 @@ Steps of 1 degree come within 0.015 of the finest, and steps of 2 degrees within
 
 `--refine` (T3487) takes the step out: it solves a second sweep, in steps of 0.05 degrees, about the angle where the first one has the largest lift. On this wing steps of 5, 2, 1, 0.5 and 0.2 degrees then all give the last column's numbers, at 17.15, 17, 16.25, 15.95 and 15.8 deg (`stall_refine.rs`).
 
-The second sweep starts at the last of your angles below the peak where no strip has stalled, because such a state has one solution, whatever came before it. It ends at the first of them a degree or more past the peak, and 5 degrees past it at most. So the angles need only tell where the peak is. Where strips are stalled at all of them, the search starts from such a state, and the line says so (`from_stalled` in `--json`, T3490): the flap at 10 deg above in steps of 2 deg gets 1.2527 at 21.85 deg that way, and from -6 deg on 1.1580 at 0.7. The rows stay those of your angles.
+The second sweep starts at the last of your angles below the peak where no strip has stalled, because such a state has one solution, whatever came before it. It ends at the first of them a degree or more past the peak, and 5 degrees past it at most. So the angles need only tell where the peak is. Where strips are stalled at all of them, the search starts from such a state, and the line says so (`from_stalled` in `--json`, T3490): the flap at 10 deg above in steps of 2 deg from 2 deg on gets 1.2531 at 22.3 deg that way, and from -6 deg on 1.1663 at 1.25. The rows stay those of your angles.
 
 The number is a line on stderr, `refined` in `--json` (with its angle and the sweep's ends `from` and `to`), and the columns `refined` and `alpha_refined` in a table over deflections or places of the center of gravity. A wing that [stalls upside down](#the-rate-a-dropped-wing-settles-at) has its least lift looked for too: a line of its own, and `refined_least`. A table over deflections or places has that wing's least lift in the columns `CLmin` and `alpha_CLmin`, and with `--refine` in `refined_least` and `alpha_refined_least`, where a row has one. Where the lift climbs again far past the stall, it is the first peak's.
 
 With a control's stops as well (`--cm-zero elevator=-10:15`, T3491) a second number is the largest lift that the control holds between them, as `stops.refined` in `--json` and a line on stderr.
 
-Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl` with the center of gravity at 0.2 holds 1.1282 at 8.94 deg, whatever the step of your angles, where steps of 2 degrees alone gave 1.1158 at 8. Narrow stops that the control passes between two of your angles are looked for between these two (T3497). A table over deflections or places has it in the columns `refined_stops` and `alpha_refined_stops` (T3494).
+Where the control reaches a stop, the angle is found to 0.01 degrees: `test.avl` with the center of gravity at 0.2 holds 1.1081 at 8.72 deg, whatever the step of your angles, where steps of 2 degrees alone gave 1.0933 at 8. Narrow stops that the control passes between two of your angles are looked for between these two (T3497). A table over deflections or places has it in the columns `refined_stops` and `alpha_refined_stops` (T3494).
 
 ## The angle for a given lift
 
 `--at-cl` (T3749) looks for the angle at which the strips on their polars carry a given lift coefficient, such as that of level flight at a speed. `volar stall test.avl --polars stall.polars --alpha=-6:20:14 --cm-zero elevator --induced-drag --at-cl 0.8` adds the line
 
 ```text
-CL 0.8000 at alpha -0.5056 deg, held by elevator 12.7066 deg: CDvis 0.01821, CDind 0.01746, Cm 0.00000, no strip stalled
+CL 0.8000 at alpha 0.2093 deg, held by elevator 11.7991 deg: CDvis 0.01821, CDind 0.01744, Cm 0.00000, no strip stalled
 ```
 
 It is solved between the two of your angles that have the lift between them, to 1e-9 in `CL`, so their step doesn't matter. The search goes up from the angle nearest to 0, or down where that one lifts more already: a lift that the wing has once before the stall and once past it is found before. A lift above `CLmax` is told as such, with the largest of your angles' states, and so is one that the lift jumps past at a sharp stall. With `--json` it is `at_CL` ([cli-json.md](cli-json.md)); a table over deflections or places has a line and an `at_CL` for each.
@@ -234,8 +234,8 @@ Several lifts, `--at-cl 0.4,0.6,0.8`, or a range as `--alpha` takes it (T3753), 
 `--at-speed 30,40` (T3788) takes the speeds themselves, above zero and in the units of the mass file: `CL` is then that of level flight, 2 m g / (ρ V² S), or that over the cosine of the run case's bank angle in a level turn, from the run case's mass, gravity and density as `volar trim --velocity` takes them (a mass or gravity of zero is the mass file's). `volar stall vanilla.avl --polars vanilla.polars --alpha=-6:18:13 --cm-zero elevator --at-speed 36,20`, with a made-up polar that stalls at 14 degrees on both sections of the wing, adds a line for each:
 
 ```text
-at speed 36: CL 0.8573 at alpha 5.6148 deg, held by elevator 8.9570 deg: CDvis 0.01840, Cm 0.00000, no strip stalled
-at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1222 at alpha 14.0000 deg
+at speed 36: CL 0.8573 at alpha 6.4548 deg, held by elevator 7.4878 deg: CDvis 0.01842, Cm 0.00000, no strip stalled
+at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1201 at alpha 16.0000 deg
 ```
 
 At 20 the airplane needs more lift than it has: that speed is below its stall speed. Each state is solved with the polars at the Reynolds numbers of its own speed (T3808): where the side file's polars are given at several, the angle is that of the curve at that speed, not of the one in the table, which stays the run case's. A warning names the speeds whose Reynolds numbers lie outside the polars. The Mach number stays the run case's. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too; so it is with `volar.stall_polar(..., at_speed=[36, 20])` in Python.
@@ -246,11 +246,11 @@ At 20 the airplane needs more lift than it has: that speed is below its stall sp
 
 | alpha | `Clp` | `Cl_d(aileron)` | `Cnp` | `Cn_d(aileron)` | `Clr` | `Cnr` |
 |------:|------:|----------------:|------:|----------------:|------:|------:|
-| 0 | -0.517 | 0.00803 | -0.064 | -0.00050 | 0.219 | -0.059 |
-| 5 | -0.333 | 0.00494 | -0.098 | -0.00068 | 0.296 | -0.069 |
-| 10 | -0.085 | 0.00081 | -0.125 | -0.00068 | 0.334 | -0.079 |
-| 15 | -0.283 | 0.00658 | -0.261 | 0.00205 | 0.314 | -0.089 |
-| 20 | 0.550 | -0.00526 | -0.119 | 0.00065 | 0.252 | -0.093 |
+| 0 | -0.510 | 0.00793 | -0.062 | -0.00043 | 0.207 | -0.058 |
+| 5 | -0.362 | 0.00540 | -0.094 | -0.00064 | 0.285 | -0.067 |
+| 10 | -0.141 | 0.00171 | -0.122 | -0.00067 | 0.330 | -0.077 |
+| 15 | 0.184 | 0.00081 | -0.153 | 0.00092 | 0.329 | -0.086 |
+| 20 | 0.658 | -0.01181 | -0.117 | -0.00042 | 0.250 | -0.092 |
 
 - Where `Clp` is positive a roll drives itself (autorotation), and with a negative aileron column the ailerons work the wrong way: the strip that goes down stalls further and loses lift.
 - The command says from which angle on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0, and at how many larger angles it does not (T3708; `roll_reversals` with `--json`). A sweep down past a stall upside down has the same going down (T3712: `on down`, and `roll_reversals_down`). A control with less than a tenth of the strongest one's roll there, as a rudder has, is left out.
@@ -259,7 +259,7 @@ At 20 the airplane needs more lift than it has: that speed is below its stall sp
 - `Clp` and `Cl_d` leave out the strips' drag.
 - `Cnp` and `Cn_d` count each strip's lift, its profile drag (its polar's) and its induced drag (the Trefftz plane's), and in a roll the lift stands at a right angle to the flow that the strip meets: that of the wing going down leans forward. Without stall `Cnp` is `volar derivs`' within 0.9% and a control's within 0.00013 per degree on `test.avl`, whose swept wing has its induced drag elsewhere in AVL's near field.
 - In a yaw the outer wing meets a faster wind: a strip gives the lift of its polar times the speed that its circulation goes with, and its profile drag goes with the square. `Cnr` is the yaw damping: on `test.avl` it grows with the angle, through the stall too. Without stall and drag `Clr` and `Cnr` are `volar derivs`' within 0.2% and 1.8% at 0 deg, 1.9% and 3.9% at 12 deg.
-- Where `Cn_d` of the ailerons has the other sign than their `Cl_d`, they turn the nose away from the roll (adverse yaw). With the same sign they turn it towards the wing that drops, which starts a spin: taken 2 degrees at a time `test.avl` does so from 12 deg on, where the ailerons roll the wrong way and still turn the nose as before.
+- Where `Cn_d` of the ailerons has the other sign than their `Cl_d`, they turn the nose away from the roll (adverse yaw). With the same sign they turn it towards the wing that drops, which starts a spin: taken 2 degrees at a time `test.avl` does so at 12 and 14 deg and again from 18 deg on, where the ailerons roll the wrong way and still turn the nose as before.
 - A state without a solution, or at the very peak where the equations have no slope, has empty cells (null with `--json`).
 - A control with a `flap` table also changes its strips' polars, by the table's two rows around the deflection, and its column counts that (T3019). At a deflection of the table, where the polars bend, it is the mean of the two sides'.
 - A model with `iYsym` is refused: it has no roll.

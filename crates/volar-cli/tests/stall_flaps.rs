@@ -15,7 +15,8 @@ use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_aero::Prepared;
 use volar_aero::decamber::{
-    DecamberOptions, FlapTable, StripSection, flapped_sections, stall_margins, stall_sweep,
+    DecamberOptions, FlapTable, StripSection, flapped_sections, lattice_slope, stall_margins,
+    stall_sweep,
 };
 use volar_geom::mesh::Mesh;
 use volar_io::polar::PolarSet;
@@ -224,7 +225,8 @@ fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
     let xyz = file.header.xyz_ref;
     let prep = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
     let camber = prep.strip_camber(&mesh).unwrap();
-    let base = vec![Some(StripSection::new(polar("up.csv")).unwrap()); mesh.strips.len()];
+    let on = |j| StripSection::on_lattice(polar("up.csv"), lattice_slope(&mesh, j)).unwrap();
+    let base: Vec<_> = (0..mesh.strips.len()).map(|j| Some(on(j))).collect();
     let table = FlapTable::new(
         vec![0.0, 10.0, 20.0],
         vec![polar("up.csv"), polar("ten.csv"), polar("twenty.csv")],

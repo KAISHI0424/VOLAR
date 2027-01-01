@@ -687,7 +687,9 @@ test("T3250: the downwash table has the averages of the program's numbers at eac
     const at = name.split(" from ")[0];
     const chart = t.charts?.[i];
     const { points, dots } = { points: t.points?.[i] ?? [], dots: chart?.dots ?? [] };
-    assert.deepStrictEqual({ ...chart, dots: [] }, { label: name, axes: { x: "2y/Bref", y: "flow deg" }, dots: [] });
+    const plain = { label: name, axes: { x: "2y/Bref", y: "flow deg" }, dots: [] };
+    // T3891: the wing starts at the sides of the fuselage, the tail's halves meet.
+    assert.deepStrictEqual({ ...chart, dots: [] }, at === "Wing" ? { ...plain, gap: 26 } : plain);
     const degrees = alongSpan.get(name) ?? [];
     assert.deepStrictEqual([points.length, dots.length], [2 * degrees.length, 2 * degrees.length]);
     assert.strictEqual(new Set(dots.map((d) => `${d.table} ${d.row}`)).size, dots.length);
@@ -730,6 +732,18 @@ test("T3250: the downwash table has the averages of the program's numbers at eac
   assert.deepStrictEqual(
     apart?.points?.[2]?.map((p) => p[0]),
     [...fin].sort((a, b) => a - b),
+  );
+  // T3891: so has a tail moved out to the sides of a body two pieces, but not for less than a strip.
+  const out = (by: number) =>
+    b737.map((f) => ({ ...f, strips: f.strips.map((s) => ({ ...s, Yle: s.Yle + Math.sign(s.Yle) * by })) }));
+  const inner = Math.min(...b737[names.indexOf("Stab")].strips.map((s) => s.Yle));
+  const gaps = [3, inner / 4].map((by) => table({ ...run, surfaces: out(by), downwash: [rowOf("Stab", "Wing")] }));
+  assert.deepStrictEqual(
+    gaps.map((g) => [g?.charts?.[0].gap, g?.points?.[0]?.length]),
+    [
+      [15, 30],
+      [undefined, 30],
+    ],
   );
   // Without the strips' numbers, a span or names of their own there is no chart, and no word of one.
   const bare = b737.map((f) => ({ ...f, strips: f.strips.map(({ area, chord }) => ({ area, chord })) }));
@@ -1926,6 +1940,7 @@ test("a trimmed run's heading names its targets", () => {
     [{ zeroMoments: { cm: [] } }, h],
     [{ trimCl: 0.5 }, `${h} (trimmed to CL 0.5)`],
     [{ trimVelocity: 7, modes: true }, `${h} (trimmed to level flight at V 7)`],
+    [{ trimLoadFactor: 2 }, `${h} (trimmed to a pull-up at 2 g)`],
     [
       { trimCl: -0.25, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } },
       `${h} (trimmed to CL -0.25, elevator to Cm = 0, rudder to Cn = 0)`,

@@ -77,6 +77,13 @@ fn beam_loads(dir: &Path) {
         assert!(r[..n].iter().all(|r| r.0 == "strip"));
         assert!(r[n..].iter().all(|r| r.0 == "body" && r.1[8..] == [0.0; 3]));
     }
+    // T3893: the pull-up's lift is 2.5 times that of level flight.
+    let pull = rows("pull-up.csv");
+    let level = "volar loads b737.avl --load-factor 1 --q 11875 --per-strip -o level.csv --force";
+    assert_eq!(run(dir, level).status.code(), Some(0));
+    let lift = |rows: &[(String, Vec<f64>)]| rows.iter().map(|r| r.1[7]).sum::<f64>();
+    let ratio = lift(&pull) / lift(&rows("level.csv"));
+    assert!((ratio - 2.5).abs() < 0.02, "{ratio}");
     // The recipe's own command without `--at` and without `--couples`.
     let again = |more: &str| {
         let line = format!(
@@ -252,13 +259,13 @@ fn options_shown_once(ran: &Ran, page: &str, dir: &Path) {
         .unwrap()
         .1;
     let said = String::from_utf8_lossy(&peak.stderr);
-    assert!(page.contains("CL of 1.23202 at 11.85 degrees, not 1.23185 at 12:"));
+    assert!(page.contains("CL of 1.23973 at 12.85 degrees, not 1.23951 at 13:"));
     assert!(
-        said.contains("the largest CL is 1.23202 at 11.8500 deg"),
+        said.contains("the largest CL is 1.23973 at 12.8500 deg"),
         "{said}"
     );
     assert!(
-        said.contains("largest CL 1.23185 at alpha 12.0000 deg"),
+        said.contains("largest CL 1.23951 at alpha 13.0000 deg"),
         "{said}"
     );
 }
@@ -354,7 +361,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 208);
+    assert_eq!(list.len(), 210);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1382,6 +1389,22 @@ fn elevator_per_g(page: &str, dir: &Path, ran: &Ran) {
         flat.contains(&format!("must stay behind {front:.2} feet")),
         "{front}"
     );
+    // T3893: and `--load-factor`'s own lift and pitch rate put it there too.
+    let own = String::from_utf8(
+        ran["volar trim b737.avl --cg 63.01 --load-factor 2"]
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    let row = own.lines().find(|l| l.trim_start().starts_with("elevator"));
+    let turned: f64 = row
+        .unwrap()
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((turned + 5.0).abs() < 0.02, "{turned}");
     let ((a, before), (b, after)) = (per_g[3], per_g[4]);
     assert!(before < 0.0 && after > 0.0);
     let maneuver = a - before * (b - a) / (after - before);
@@ -1885,17 +1908,17 @@ fn ailerons_past_stall(page: &str, dir: &Path) {
     }
     says(format!("-|\n{table}\n"));
     let same: Vec<usize> = (0..21).filter(|&k| rows[k][3] * rows[k][4] > 0.0).collect();
-    assert_eq!(same, (11..=20).collect::<Vec<_>>());
-    says("Up to 10 degrees the two have opposite signs".to_string());
+    assert_eq!(same, (12..=20).collect::<Vec<_>>());
+    says("Up to 11 degrees the two have opposite signs".to_string());
     let turned: Vec<usize> = (0..21).filter(|&k| rows[k][4] > 0.0).collect();
-    assert_eq!(turned, [15]);
-    says("At 15 degrees both signs are the other way round".to_string());
+    assert_eq!(turned, [16]);
+    says("At 16 degrees both signs are the other way round".to_string());
     let most = rows.iter().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
     says(format!(
         "a degree before the largest `CL` at {} degrees,",
         most[0]
     ));
-    assert_eq!(most[0], 12.0);
+    assert_eq!(most[0], 13.0);
     says(format!(
         "\n{:.5} per degree at 0 degrees and {:.5} at 20.",
         rows[0][5], rows[20][5]
@@ -2074,7 +2097,7 @@ fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
     );
     assert_eq!((free.len(), held.len()), (31, 31));
     let mut table = String::new();
-    for k in [0, 6, 9, 12, 20, 30] {
+    for k in [0, 7, 9, 12, 20, 30] {
         let ([alpha, cl, cd, ..], [_, held_cl, _, _, trim]) = (free[k], held[k]);
         assert!((alpha - k as f64).abs() < 1e-9);
         table += &format!("| {k} | {cl:.3} | {cd:.3} | {held_cl:.3} | {trim:.1} |\n");
@@ -2086,30 +2109,30 @@ fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
         let of = rows.iter().enumerate();
         of.max_by(|a, b| a.1[1].total_cmp(&b.1[1])).unwrap().0
     };
-    let least = (6..31).min_by(|a, b| free[*a][1].total_cmp(&free[*b][1]));
-    assert_eq!((most(&free[..13]), least, most(&free)), (6, Some(12), 30));
+    let least = (7..31).min_by(|a, b| free[*a][1].total_cmp(&free[*b][1]));
+    assert_eq!((most(&free[..13]), least, most(&free)), (7, Some(12), 27));
     says(format!(
-        "at 6 degrees, at a `CL` of {:.3}. Its lift falls",
-        free[6][1]
+        "at 7 degrees, at a `CL` of {:.3}. Its lift falls",
+        free[7][1]
     ));
     says(format!(
         "the largest `CL`, {:.3}, and the\nfirst peak",
-        free[30][1]
+        free[27][1]
     ));
     says(format!(
         "with {:.0} times\nthe drag",
-        free[30][2] / free[6][2]
+        free[27][2] / free[7][2]
     ));
     let command = "volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 \
                    --extend-polars --cg 0.2 -o far.csv";
     let said = String::from_utf8_lossy(&ran[command].stderr).replace("\r\n", "\n");
     for words in [
         format!(
-            "largest CL {:.5} at alpha 30.0000 deg, after a first peak of",
-            free[30][1]
+            "largest CL {:.5} at alpha 27.0000 deg, after a first peak of",
+            free[27][1]
         ),
-        format!("{:.5} at 6.0000 deg", free[6][1]),
-        "states rest on made-up polars, between alpha 10.0000 and 30.0000 deg".into(),
+        format!("{:.5} at 7.0000 deg", free[7][1]),
+        "states rest on made-up polars, between alpha 11.0000 and 30.0000 deg".into(),
     ] {
         assert!(said.contains(&words), "{words}: {said}");
     }
@@ -2117,7 +2140,7 @@ fn far_past_the_stall(page: &str, dir: &Path, ran: &Ran) {
     let line = "volar stall test-polars.avl --polars deep.polars --alpha 0:30:31 --cg 0.2 --json";
     let v: serde_json::Value = serde_json::from_slice(&run(dir, line).stdout).unwrap();
     for (k, p) in v["points"].as_array().unwrap().iter().enumerate() {
-        assert_eq!(p["CL"].is_null(), k > 9, "{k}");
+        assert_eq!(p["CL"].is_null(), k > 10, "{k}");
     }
 
     // The elevator that holds the airplane there.
@@ -2614,15 +2637,15 @@ fn glide_recipe() {
         })
         .collect();
     let at = |alpha: f64| rows.iter().find(|r| r[0] == alpha).unwrap();
-    let (best, most, last) = (at(-2.0), at(12.0), at(20.0));
+    let (best, most, last) = (at(-2.0), at(13.0), at(20.0));
     assert!(rows.iter().all(|r| r[4] <= best[4] && r[1] <= most[1]));
     let said = format!("glide is {} to 1, at {} degrees", best[4], best[0]);
     assert!(part.contains(&said), "{said}");
-    assert!((1.85..2.0).contains(&(most[5] / best[5])));
-    assert!((4.7..5.0).contains(&(last[5] / best[5])));
+    assert!((1.95..2.05).contains(&(most[5] / best[5])));
+    assert!((3.7..4.0).contains(&(last[5] / best[5])));
     assert!(last[2] > most[2] && last[3] > most[3]);
-    // stall.md's table says 0.0189 for the formula at 20 degrees.
-    assert!((0.23..0.27).contains(&(0.0189 / last[3])));
+    // stall.md's table says 0.0240 for the formula at 20 degrees.
+    assert!((0.47..0.51).contains(&(0.0240 / last[3])));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

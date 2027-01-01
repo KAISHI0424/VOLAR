@@ -187,9 +187,11 @@ function draw(r) {
   // T3271: the modes as an eigenvalue file.
   document.getElementById("save-modes").hidden = r.modes !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
-  document.getElementById("sep").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
+  // T3156: a saved result is no run either.
+  const oneRun = r.tables.length > 0 && r.allCasesOf === undefined && r.savedIn === undefined;
+  document.getElementById("sep").hidden = !oneRun;
   // T2842: one run's plot, not the All cases table's.
-  document.getElementById("trefftz").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
+  document.getElementById("trefftz").hidden = !oneRun;
   // T2893: a comparison still being solved is one to clear too.
   document.getElementById("clear").hidden = r.compared !== true && typeof r.comparing !== "string";
   // T1684: switch the differences between plain changes and percentages.
@@ -202,10 +204,9 @@ function draw(r) {
   nameOnlyChanged();
   // T1642: compare with another run case, and which case the differences are from.
   // T2926: not on the All cases table, which is no single run.
-  const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
   // T3376: with the run cases of another file there.
   const compare = document.getElementById("compare");
-  compare.hidden = r.tables.length === 0;
+  compare.hidden = r.tables.length === 0 || r.savedIn !== undefined;
   compare.title = oneRun
     ? "Show each number's difference from another run case, of this file or of another .avl file in its folder"
     : "Show each number's difference from the same run case of another .avl file in this file's folder";

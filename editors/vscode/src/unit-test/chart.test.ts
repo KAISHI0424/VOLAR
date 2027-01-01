@@ -506,6 +506,27 @@ test("a line with its own axes", async () => {
   assert.deepStrictEqual(c.dotTarget([wash], 0, 1), { ...dots[1], column: 0 });
   assert.strictEqual(c.dotTarget([wash], 0, 2), null);
   assert.strictEqual(c.dotTarget([wash], 0, -1), null);
+  // T3891: the line starts anew at the dot after a gap, the compared run's too when it has as many dots.
+  const gone = {
+    ...wash,
+    points: [
+      [-3, 1],
+      [-2, 2],
+      [2, 2],
+      [3, 1],
+    ],
+    gap: 2,
+  };
+  const drawn = (l: object) => [...c.linesSvg([l], "t").matchAll(/<path class="(\w+)" d="([^"]+)"/g)];
+  const pieces = (l: object) => drawn(l).map((m) => [m[1], m[2].replace(/[^ML]/g, "")]);
+  assert.deepStrictEqual(pieces(gone), [["line", "MLML"]]);
+  assert.deepStrictEqual(pieces({ ...gone, was: { name: "w", points: gone.points } }), [
+    ["was", "MLML"],
+    ["line", "MLML"],
+  ]);
+  assert.deepStrictEqual(pieces({ ...gone, was: { name: "w", points: gone.points.slice(1) } })[0], ["was", "MLL"]);
+  assert.deepStrictEqual(pieces({ ...gone, gap: undefined }), [["line", "MLLL"]]);
+  assert.strictEqual(c.linesSvg([gone], "t").match(/<circle /g)?.length, 4);
   // Its strips fill the chart's width, wherever they stand; one alone is in the middle.
   const at = (...xs: number[]) => ({ ...wash, points: xs.map((x) => [x, 2]) });
   assert.deepStrictEqual(c.linesRange([at(12, 30)]), { xmin: 12, xmax: 30, ymin: 0, ymax: 2 });

@@ -15,7 +15,7 @@ import {
 } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
-  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars,csv,pol,txt}"); // T2391: .dat too; T3066: polars
+  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars,csv,pol,txt,sweep.toml}"); // T2391: .dat too; T3066: polars; T3233: sweep files
   // The client hands the watcher to the server as its file events.
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "server.ts"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes("vscode.workspace.createFileSystemWatcher(WATCHED_FILES)"));

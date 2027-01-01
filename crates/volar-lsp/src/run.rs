@@ -129,6 +129,11 @@ pub struct RunOptions {
     /// --velocity V`, the CL from the run case's mass, gravity and density);
     /// not with `trim_cl`.
     pub trim_velocity: Option<f64>,
+    /// T3895: trim for a pull-up from level flight with the lift at this many
+    /// times the weight (`volar trim --load-factor N`), at `trim_velocity` or
+    /// the run case's speed; not with `trim_cl`, nor with `modes`: a pull-up
+    /// is no steady flight, which the modes are about.
+    pub trim_load_factor: Option<f64>,
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
@@ -242,6 +247,8 @@ impl RunOptions {
         if let Some(v) = self.trim_velocity {
             args.extend(["--velocity".to_string(), format!("{v}")]);
         }
+        // A negative number needs the `=`.
+        args.extend(self.trim_load_factor.map(|n| format!("--load-factor={n}")));
         let z = &self.zero_moments;
         for (flag, names) in [
             ("--cm-zero", &z.cm),
@@ -527,9 +534,11 @@ pub fn run_case_opts(
             };
             let mut got = volar_json(cli, mesh_command, avl, case, &decamber_args);
             // T3658: then with the polars carried on, unless all of them end
-            // before stall.
+            // before stall. Near a polar's end the steps can also go to and
+            // fro over it without settling (T3828).
+            let ends = [" is outside its polar's range ", " did not converge in "];
             if let Ok((false, _, e)) = &got
-                && why_of(e).contains(" is outside its polar's range ")
+                && ends.iter().any(|end| why_of(e).contains(end))
             {
                 decamber_args.push("--extend-polars".to_string());
                 if let Ok((true, on, e)) = volar_json(cli, mesh_command, avl, case, &decamber_args)

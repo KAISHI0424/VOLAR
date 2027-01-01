@@ -1,6 +1,6 @@
 //! T3199: the commands that print something of a run case take `volar
 //! trim`'s targets, `--cl`, `--velocity`, `--cm-zero`, `--roll-zero` and
-//! `--yaw-zero`.
+//! `--yaw-zero` (`--load-factor`: load_factor.rs).
 //!
 //! - With the lift and the zero moments, each prints what it prints for a
 //!   `.run` file whose constraint lines say the same, byte for byte.
@@ -327,19 +327,27 @@ fn an_unknown_control_and_a_lift_out_of_reach_are_refused() {
 fn options_that_set_the_same_thing_are_refused() {
     let d = model("plane", "conflicts", &[]);
     for (command, _, json) in COMMANDS {
-        let mut pairs = vec![["--cl=0.3", "--velocity=60"]];
+        let mut pairs = vec![
+            ["--cl=0.3", "--velocity=60"],
+            ["--cl=0.3", "--load-factor=2"],
+        ];
         if command != "grid" {
-            pairs.extend([["--cl=0.3", "--alpha=1"], ["--velocity=60", "--alpha=1"]]);
+            for target in ["--cl=0.3", "--velocity=60", "--load-factor=2"] {
+                pairs.push([target, "--alpha=1"]);
+            }
         }
         if command == "derivs" {
             pairs.extend([
                 ["--velocity=60", "--roll-rate=0.1"],
                 ["--velocity=60", "--pitch-rate=0.1"],
                 ["--velocity=60", "--yaw-rate=0.1"],
+                ["--load-factor=2", "--roll-rate=0.1"],
+                ["--load-factor=2", "--pitch-rate=0.1"],
+                ["--load-factor=2", "--yaw-rate=0.1"],
             ]);
         }
         if ["derivs", "survey"].contains(&command) {
-            for target in TARGETS.iter().chain(&["--velocity=60"]) {
+            for target in TARGETS.iter().chain(&["--velocity=60", "--load-factor=2"]) {
                 pairs.push(["--state-from=t.json", target]);
             }
         }

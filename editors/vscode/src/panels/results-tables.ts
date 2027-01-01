@@ -32,6 +32,8 @@ export interface ChartLine {
   readonly stations?: { readonly table: string; readonly column: number };
   /** T3254: the row that each dot is of, where they stand in several tables (a downwash's strips, both halves'). */
   readonly dots?: readonly { readonly table: string; readonly row: number }[];
+  /** T3891: the dot (from 0) that the line starts anew at, where the two halves of a surface don't meet. */
+  readonly gap?: number;
 }
 
 /** One table: a title, column headings and rows of text cells. */
@@ -148,6 +150,8 @@ export interface Results {
   readonly comparedAll?: string;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
+  /** T3156: the saved file (its URI) these numbers are read from: no run to pin, compare or plot. */
+  readonly savedIn?: string;
   /** T1818: the run's JSON answer can be saved (Save JSON). */
   readonly json?: boolean;
   /** T3298: the run case has no modes only because of another one: a button finds them by itself. */
@@ -1088,7 +1092,8 @@ function downwashCurve(
     (Array.isArray(surfaces[k].strips) ? (surfaces[k].strips as Json[]) : []).map((s, row) => {
       const flow = lists(obj(s.normalwash)).map((l) => (Array.isArray(l) ? l.map(Number) : []));
       const degrees = flow.reduce((sum, l) => sum + (l.reduce((a, b) => a + b, 0) / l.length) * (180 / Math.PI), 0);
-      return { y: Number(s.Yle), z: Number(s.Zle), degrees, dot: { table: stripTableTitle(names[k]), row } };
+      const wide = Number(s.area) / Number(s.chord);
+      return { y: Number(s.Yle), z: Number(s.Zle), wide, degrees, dot: { table: stripTableTitle(names[k]), row } };
     }),
   );
   const width = (key: "y" | "z") => Math.max(...strips.map((s) => s[key])) - Math.min(...strips.map((s) => s[key]));
@@ -1101,12 +1106,22 @@ function downwashCurve(
   if (points.length === 0 || !points.every((p) => p.every(Number.isFinite))) {
     return null;
   }
+  // T3891: a strip's place is somewhere within its width, so two that touch are no further apart than both widths.
+  const gap = strips.findIndex((s, k) => {
+    const before = strips[k - 1] as (typeof strips)[number] | undefined;
+    return (
+      before !== undefined &&
+      before.dot.table !== s.dot.table &&
+      Math.hypot(s.y - before.y, s.z - before.z) > s.wide + before.wide
+    );
+  });
   return {
     points,
     chart: {
       label: `${names[at]} from ${String(source.from)}`,
       axes: { x: upright ? "z" : "2y/Bref", y: "flow deg" },
       dots: strips.map((s) => s.dot),
+      ...(gap > 0 ? { gap } : {}),
     },
   };
 }

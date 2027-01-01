@@ -130,14 +130,34 @@ fn same(a: &Circulation, b: &Circulation) -> bool {
             .all(|(x, y)| bits(x) == bits(y))
 }
 
-/// `|a - b| <= tol * peak` everywhere, peak the largest |a|, |b|.
-fn near(what: &str, a: &[f64], b: &[f64], tol: f64) -> Result<(), TestCaseError> {
-    let peak = a.iter().chain(b).fold(0.0f64, |m, x| m.max(x.abs()));
-    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+/// `s`, the sums over `units` at the flow `f1 + f2`, equal `a + b`, those at
+/// each flow, to the round-off of the sums (T3912). That goes with the size of
+/// their terms, not with the result's: two flows that nearly cancel leave a
+/// small circulation of large terms. Each sum of 6 products errs by 6 units of
+/// round-off at most, the flows' own sum by 1 and the last sum by 1: 14 in all,
+/// and a unit is half of `f64::EPSILON`.
+fn linear(
+    what: &str,
+    units: &Units,
+    (f1, f2): (&Flow, &Flow),
+    s: &[f64],
+    (a, b): (&[f64], &[f64]),
+) -> Result<(), TestCaseError> {
+    let (wa, wb) = (weights(f1), weights(f2));
+    prop_assert_eq!(
+        (s.len(), a.len(), b.len()),
+        (units[0].len(), s.len(), s.len())
+    );
+    for (i, ((s, a), b)) in s.iter().zip(a).zip(b).enumerate() {
+        let terms: f64 = (0..UNITS)
+            .map(|k| units[k][i].abs() * (wa[k].abs() + wb[k].abs()))
+            .sum();
+        let (off, most) = ((s - (a + b)).abs(), 7.0 * f64::EPSILON * terms);
         prop_assert!(
-            (x - y).abs() <= tol * peak,
-            "{what} {}: {x:e} vs {y:e} (peak {peak:e})",
-            i + 1
+            off <= most,
+            "{what} {}: {s:e} vs {:e}, {off:e} > {most:e}",
+            i + 1,
+            a + b
         );
     }
     Ok(())
@@ -197,6 +217,27 @@ fn a_reversed_unit_order_is_seen() {
     }
 }
 
+/// T3912: the flows that the property drew on GitHub's Mac (Jan 1 2027): their
+/// sum is 1/600 of each, and so is its circulation.
+#[test]
+fn two_flows_that_nearly_cancel_are_linear_too() {
+    let flow = |x: f64, q: f64| Flow {
+        vinf: Vec3::new(x, 0.0, 0.0),
+        wrot: Vec3::new(0.0, q, 0.0),
+    };
+    let f1 = flow(-1.7397031189051062, 1.7833683233780049);
+    let f2 = flow(1.736866712103515, -1.784134468153415);
+    let u = &cases()[0];
+    let none = vec![0.0; u.gd.len()];
+    let g = |f: &Flow| gamsum(&u.g0, &u.gd, &u.gg, &none, &[], f);
+    let (a, b, s) = (g(&f1), g(&f2), g(&add(&f1, &f2)));
+    linear("GAM", &s.gam_u, (&f1, &f2), &s.gam, (&a.gam, &b.gam)).unwrap();
+    // One vortex off in the 11th digit is seen.
+    let mut off = s.gam.clone();
+    off[192] *= 1.0 + 1e-11;
+    assert!(linear("GAM", &s.gam_u, (&f1, &f2), &off, (&a.gam, &b.gam)).is_err());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
@@ -249,13 +290,15 @@ proptest! {
         let (dc, dd) = (&dc[..u.gd.len()], &dd[..u.gg.len()]);
         let g = |f: &Flow| gamsum(&u.g0, &u.gd, &u.gg, dc, dd, f);
         let (a, b, s) = (g(&f1), g(&f2), g(&add(&f1, &f2)));
-        let sum = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(p, q)| p + q).collect::<Vec<_>>();
-        near("GAM", &s.gam, &sum(&a.gam, &b.gam), 1e-13)?;
+        let linear = |what: &str, units: &Units, s: &[f64], x: &[f64], y: &[f64]| {
+            linear(what, units, (&f1, &f2), s, (x, y))
+        };
+        linear("GAM", &s.gam_u, &s.gam, &a.gam, &b.gam)?;
         for (n, ((x, y), z)) in a.gam_d.iter().zip(&b.gam_d).zip(&s.gam_d).enumerate() {
-            near(&format!("GAM_D {n}"), z, &sum(x, y), 1e-13)?;
+            linear(&format!("GAM_D {n}"), &u.gd[n], z, x, y)?;
         }
         for (n, ((x, y), z)) in a.gam_g.iter().zip(&b.gam_g).zip(&s.gam_g).enumerate() {
-            near(&format!("GAM_G {n}"), z, &sum(x, y), 1e-13)?;
+            linear(&format!("GAM_G {n}"), &u.gg[n], z, x, y)?;
         }
     }
 

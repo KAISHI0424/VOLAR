@@ -1413,6 +1413,7 @@ fn trim_targets(t: volar_cli::cli::TrimArgs) -> solve::Overrides {
     solve::Overrides {
         cl: t.cl,
         velocity: t.velocity,
+        load_factor: t.load_factor,
         zero_moments: zero_moments(&t.cm_zero, &t.roll_zero, &t.yaw_zero),
         x_cg: t.x_cg,
         ..Default::default()

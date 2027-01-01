@@ -3,12 +3,13 @@
 // files they name, so their diagnostics and hints follow those files;
 // T2391: and airfoil and body files (.dat), which .avl files read; T2994:
 // and the side files of section polars; T3066: and the polar files that
-// those name (tables and XFOIL's).
+// those name (tables and XFOIL's); T3233: and the sweep files themselves,
+// whose marks follow the disk after Check All Models.
 
 import * as path from "path";
 
 /** The glob of the watched files. */
-export const WATCHED_FILES = "**/*.{avl,mass,run,dat,polars,csv,pol,txt}";
+export const WATCHED_FILES = "**/*.{avl,mass,run,dat,polars,csv,pol,txt,sweep.toml}";
 
 /** T2385: the files a folder watcher outside the workspace looks at. */
 export const FOLDER_FILES = "*.{avl,mass,run,dat,polars}";

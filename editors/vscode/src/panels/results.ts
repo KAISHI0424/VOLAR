@@ -246,6 +246,13 @@ export type ResultsReport =
 /** T3271: whether `answer` has the modes of its run case. */
 const hasModes = (answer: RunEvent["answer"]): boolean => answer?.modes !== undefined && answer.modes !== null;
 
+/** T3156: a saved answer: its run case `n` and the file it is read from. */
+export interface SavedAnswer {
+  readonly answer: RunAnswer;
+  readonly n: number;
+  readonly uri: vscode.Uri;
+}
+
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -428,6 +435,7 @@ export class ResultsPanel implements vscode.Disposable {
       fresh = { ...fresh, alone: true };
     }
     this.answers.set(fresh, e.answer);
+    this.saved = undefined;
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
@@ -467,6 +475,7 @@ export class ResultsPanel implements vscode.Disposable {
   ): void {
     this.last = undefined;
     this.waiting = undefined;
+    this.saved = undefined;
     this.shown = build(this.format());
     // T1832: an All cases table whose runs gave JSON can be saved as one document.
     if (runs !== undefined && this.shown.allCasesOf !== undefined && allCasesSolveJson(runs) !== undefined) {
@@ -488,6 +497,41 @@ export class ResultsPanel implements vscode.Disposable {
       this.shownMode = this.differences();
       this.shown = this.redo(this.shownMode);
     }
+    if (this.panel === undefined) {
+      this.open();
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+    this.post();
+  }
+
+  /** T3156: the saved result shown, without the differences from the other one, and its case. */
+  private saved: { readonly plain: Results; readonly case: number } | undefined;
+
+  /**
+   * T3156: show the saved answer `one` with its differences from `two`, each
+   * with its run case and its file. It is no run: nothing runs it again, and
+   * the buttons that need one are hidden.
+   */
+  showSaved(one: SavedAnswer, two: SavedAnswer): void {
+    const tables = ({ answer, n, uri }: SavedAnswer): Results => {
+      const r = resultTables(answer, n, this.format());
+      return {
+        ...r,
+        heading: `${r.heading} (${fileNameOf(uri.toString())})`,
+        // Their buttons run the case again or write beside its model.
+        tables: r.tables.map((t) => ({ ...t, optionsButton: undefined, massButton: undefined })),
+        savedIn: uri.toString(),
+      };
+    };
+    const [plain, other] = [tables(one), tables(two)];
+    this.last = undefined;
+    this.waiting = undefined;
+    this.allCases = undefined;
+    this.saved = { plain, case: one.n };
+    this.redo = (m) => comparedCases(plain, other, two.n, undefined, m, two.uri.toString());
+    this.shownMode = this.differences();
+    this.shown = this.redo(this.shownMode);
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -1197,7 +1241,7 @@ export class ResultsPanel implements vscode.Disposable {
       }
       return had;
     }
-    const plain = this.history.cleared();
+    const plain = this.saved?.plain ?? this.history.cleared();
     if ((this.shown?.compared !== true && this.shown?.comparing === undefined) || plain === undefined) {
       return false;
     }
@@ -1439,7 +1483,7 @@ export class ResultsPanel implements vscode.Disposable {
     kind: ChartKind,
     target: vscode.Uri | undefined,
   ): Promise<vscode.Uri | undefined> {
-    const last = this.last;
+    const last = this.last ?? this.savedCase();
     if (last === undefined) {
       return undefined;
     }
@@ -1451,6 +1495,14 @@ export class ResultsPanel implements vscode.Disposable {
       offered,
       `Save the ${{ "delta-cp": "Delta Cp", cp: "Cp" }[kind as string] ?? kind} chart`,
     );
+  }
+
+  /** T3156: the saved result shown as its case of the file it was saved from, for the names that are offered: "bd-case-1.volar-solve.json" is bd's. */
+  private savedCase(): { uri: string; case: number } | undefined {
+    const file = this.saved?.plain.savedIn;
+    return this.saved === undefined || file === undefined
+      ? undefined
+      : { uri: file.replace(/(-case-\d+|-all-cases)?(\.volar-solve)?\.json$/i, ".avl"), case: this.saved.case };
   }
 
   /** T1729: the results shown, each sorted table in the order the panel shows it. */
@@ -1465,7 +1517,7 @@ export class ResultsPanel implements vscode.Disposable {
     title: string,
   ): Promise<vscode.Uri | undefined> {
     const shown = this.ordered();
-    const last = this.last;
+    const last = this.last ?? this.savedCase();
     // T1729: the All cases table is saved too (no one case: "bd-all-cases.csv").
     const file = last?.uri ?? shown?.allCasesOf;
     if (shown === undefined || file === undefined || shown.tables.length === 0) {
@@ -1589,7 +1641,7 @@ export class ResultsPanel implements vscode.Disposable {
         // T2836: with the file, so that another file's results start at the top.
         results: {
           ...this.shown,
-          file: this.last?.uri ?? this.shown.allCasesOf,
+          file: this.last?.uri ?? this.shown.allCasesOf ?? this.shown.savedIn,
           // T2919: kept by the page, to make the run again after a restart.
           run:
             this.last === undefined

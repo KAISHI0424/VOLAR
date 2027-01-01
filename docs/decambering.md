@@ -3,7 +3,7 @@
 AVL's lattice is linear: its lift keeps growing with the angle of attack. `volar solve FILE.avl --polars SIDE --decamber` (VOLAR's own, not in AVL) bends each strip's lift onto a section polar that stalls, and prints which strips stall and how far the others are from it. AVL's listings stay as they are; the block comes after them, below a line of dashes.
 
 ```
-volar solve b737.avl --alpha 8 --mach 0.78 --control elevator=0 --strips --polars b737.polars --decamber
+volar solve b737.avl --alpha 10 --mach 0.78 --control elevator=0 --strips --polars b737.polars --decamber
 ```
 
 The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surface, section, polar.csv` line per section. Its CSVs need rows past the largest lift, 20 deg or more for a wing that stalls at 14.
@@ -17,13 +17,13 @@ The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surf
 With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) and `cd = 0.008 + 0.1 a^2` on every strip of AVL's b737 sample, that command prints (strips 13 to 15 of 137):
 
 ```
- VOLAR decambering: stall margins at alpha 8.0000 deg
+ VOLAR decambering: stall margins at alpha 10.0000 deg
      j      Yle        cl    alpha_eff  alpha_stall    margin
-    13   29.8506   1.15504      14.0645      14.0000   -0.0645  stalled
-    14   32.6231   1.15471      14.3503      14.0000   -0.3503  stalled
-    15   35.7433   1.15508      14.0279      14.0000   -0.0279  stalled
- VOLAR: 6 of 137 strips stalled
- VOLAR: CL 1.21204, CDvis 0.03532, CDind 0.05460, Cm 0.20595 from the strips
+    13   29.8506   1.13681      16.0527      14.0000   -2.0527  stalled
+    14   32.6231   1.14404      15.6392      14.0000   -1.6392  stalled
+    15   35.7433   1.15410      14.8739      14.0000   -0.8739  stalled
+ VOLAR: 12 of 137 strips stalled
+ VOLAR: CL 1.29276, CDvis 0.03597, CDind 0.06598, Cm 0.13569 from the strips
 ```
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
@@ -38,10 +38,10 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 Mukherjee and Gopalarathnam's decambering, one variable per strip:
 
 1. Each strip gets a small change of camber `delta`, which turns the normals of its control points. The lattice's lift is linear in it, so one matrix gives every strip's change (`Prepared::strip_camber`, `StripCamber::matrix`).
-2. A strip whose section meets the flow at the angle `e` from its zero lift `alpha0` has, turned normals and all, the lift `a0 (sin e + delta cos e)`, with the slope `a0` of its polar. So its section sees `alpha0 + e`, with `sin e + delta cos e = cl / a0`. The method itself works with the angle `cl / a0 + alpha0 - delta`, which is `alpha0 + tan e + cl / a0 (1 - 1 / cos e)`: the same for small angles, 0.7 deg more at 20 deg and 2 at 30 for a stalled section. Each polar's rows are turned to it once (`StripSection`, T3464), up to 86 deg from zero lift, and `alpha_eff` is turned back. A polar that goes far past stall has zero lift again near 90 and 180 degrees: the angle nearest to 0 where the lift rises through zero counts.
+2. A strip whose section meets the flow at the angle `e` from its zero lift `alpha0` has, turned normals and all, the lift `a0 (sin e + delta cos e)`, with the lattice's lift slope `a0`, which is `2 pi` times the strip's `CLAF` over `beta = sqrt(1 - M^2)` (`lattice_slope`; T3828). So its section sees `alpha0 + e`, with `sin e + delta cos e = cl / a0`. The method itself works with the angle `cl / a0 + alpha0 - delta`, which is `alpha0 + tan e + cl / a0 (1 - 1 / cos e)`: the same for small angles, 0.7 deg more at 20 deg and 2 at 30 for a stalled section. Each polar's rows are turned to it once (`StripSection`, T3464), up to 86 deg from zero lift, and `alpha_eff` is turned back. A polar that goes far past stall has zero lift again near 90 and 180 degrees: the angle nearest to 0 where the lift rises through zero counts.
 3. Newton's method finds the `delta` of every strip that puts its lattice lift on its polar at that angle (`decamber`).
 
-A strip's polar is read at its own Reynolds and Mach numbers and blended from the two sections beside it (`strip_sections`). A strip with a polar on one side only takes that one whole. With the side file's `swept` line, simple sweep theory turns the polar into the streamwise strip's: angles times the cosine of the sweep, coefficients times its square. With `--karman-tsien`, whose tables are measured at Mach 0, each table's lift and moment are taken to the strip's Mach number at the same angle (`karman_tsien_polar`), a flap table's too.
+A strip's polar is read at its own Reynolds and Mach numbers and blended from the two sections beside it (`strip_sections`). A strip with a polar on one side only takes that one whole. With the side file's `swept` line, simple sweep theory turns the polar into the streamwise strip's: angles times the cosine of the sweep, coefficients times its square, and `a0` times it. With `--karman-tsien`, whose tables are measured at Mach 0, each table's lift and moment are taken to the strip's Mach number at the same angle (`karman_tsien_polar`), a flap table's too.
 
 Past stall more than one solution can fit. `--decamber` follows the one that comes from 0 deg, a degree at a time, and a warning on stderr says so when a strip is past its largest lift. At a sharp peak or inside a stall jump the steps can stop short of a solution. Then the strips' equations are followed through the polars' rows, from the last state and from states near it, to those that fit, and where none is near, the state is also solved with a few percent more or less lift and brought back from there. Of the solutions found, `volar` takes the one whose strips' decambering changes least in sum from the last state's, and prefers one that keeps a symmetric wing's stall symmetric: most strips stay where they were, so the lift stays in line with the angles beside it. The warning calls it the nearest found, and the next degree goes on from the state before it.
 
@@ -50,7 +50,8 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 ## Limits
 
 - A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
-- A polar's own lift slope, where it is less than the lattice's `2 pi / beta`, does not lower the lift below stall: `a0` stands for both, so that a strip on the straight part of its polar needs no decambering, keeps the lattice's lift and meets its largest lift too early (T3827). [How far that is off](#a-polar-less-steep-than-the-lattice) is below.
+- Below stall a strip has its polar's lift, less than the lattice's where the polar is less steep (T3828). `M` in `a0` is the polar's own Mach number, not the strip's: with a polar from a slower tunnel the strip keeps what the air's compressibility adds to the lattice's lift, and so meets its largest lift at a smaller angle. The largest lift stays the polar's; `--karman-tsien` takes a polar measured at Mach 0 to the strip's.
+- Without the `swept` line a polar on a swept wing counts as the streamwise section's of an unswept one: the lift that the sweep costs the lattice stays off.
 - Without a flap table in the side file a flapped strip stalls as the section as drawn does, too early: [how far that is off](stall.md#without-a-flap-table).
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
@@ -66,12 +67,12 @@ So past stall a state depends on the steps that led to it. `volar solve --decamb
 
 A very long wing's sections meet the flow at the wing's own angle, so their lift must be the polar's there. With `tests/data/polars/stall.csv`, whose slope is 0.911 of the lattice's and whose lift is 0.888 at 10 degrees and largest at 19, a rectangular wing without twist has:
 
-| Aspect ratio | CL at 10 deg | with the lattice's slope | stall starts at (deg) | with the lattice's slope |
+| Aspect ratio | CL at 10 deg | with the polar's own slope as `a0` | stall starts at (deg) | with the polar's own slope as `a0` |
 |----|----|----|----|----|
-| 1000 | 0.940 | 0.885 | 17.9 | 19.0 |
-| 8 | 0.741 | 0.700 | 19.5 | 20.6 |
+| 1000 | 0.885 | 0.940 | 19.0 | 17.9 |
+| 8 | 0.700 | 0.741 | 20.6 | 19.5 |
 
-The method with the lattice's slope in place of `a0` (`StripSection::with_curve` in the library) gives the long wing its polar's lift to 0.4 percent and its stall angle. `volar` has the polar's slope: about 6 percent more lift here at 10 degrees, and a stall one degree early.
+Until T3828 `volar` took the polar's own slope for `a0`: a strip on the straight part of its polar then kept the lattice's lift, 6 percent more here at 10 degrees, and stalled a degree early. Numbers of `volar stall` and `--decamber` from before 2026-12-31 differ for that reason.
 
 ## In the library
 

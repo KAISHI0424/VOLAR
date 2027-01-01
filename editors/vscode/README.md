@@ -169,9 +169,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 **All models at once:**
 
 - **VOLAR: Check All Models** (the command palette, or `...` above the VOLAR
-  Model tree) marks every `.avl` file of the workspace, open or not, and
-  lists what is wrong in the Problems panel. The marks follow the files on
-  disk from then on.
+  Model tree) marks every `.avl` file of the workspace, open or not, with the
+  mass, run and section polars files beside it, and every sweep file. The
+  Problems panel lists what is wrong, and a message counts the files. The
+  marks follow the files on disk from then on.
 
 **Run files:**
 
@@ -671,8 +672,8 @@ level flight, from the run case's or the mass file's mass, gravity and density.
 
 ![The stall curve of the test sample with the lift that its elevator can hold, and the elevator's deflections under it](https://raw.githubusercontent.com/KAISHI0424/VOLAR/main/docs/pictures/stall-curve.png)
 
-Here the wing's polars allow a CL of 1.291, and with the elevator holding the
-moment 1.222 is left. In the shaded angles a roll drives itself.
+Here the wing's polars allow a CL of 1.294, and with the elevator holding the
+moment 1.221 is left. In the shaded angles a roll drives itself.
 
 **dropped wing's roll** under it draws the roll rate p'b/2V that a wing dropped
 into a stall settles at, as `volar stall --autorotation` works it out: with the
@@ -1149,17 +1150,19 @@ The line under each field while it has no note (T1981):
   the editor's Rerun failed does, whether to complete the CSV or write a
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
-  velocity for level flight, or the run case's own constraints, which it can
-  fly with the center of gravity at another place: an x, or a static margin such as
+  velocity for level flight, a load factor for a pull-up such as 2 g at the
+  run case's speed, or the run case's own constraints, which it can fly with
+  the center of gravity at another place: an x, or a static margin such as
   `10 %`, counted from the neutral point of the case's last run), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
-  modes, and shows the trimmed answer, its derivatives and (when asked) its
-  modes table in the results panel, whose heading names the targets ("...
-  (trimmed to CL 0.5)").
+  modes (a pull-up has none: it is no steady flight). It shows the trimmed
+  answer, its derivatives and (when asked) its modes table in the results
+  panel, whose heading names the targets ("... (trimmed to CL 0.5)").
 - When the case has run, a CL whose alpha (from that run's CL and CLa) would
   be past 20 degrees gets a warning under the box; the trim still runs.
 - A velocity gets the same warning for its level-flight CL (the case's own
-  CL scaled by the square of its velocity over the one typed).
+  CL scaled by the square of its velocity over the one typed), and a load
+  factor for so many times the case's own CL.
 - A run case's right-click menu also has **VOLAR: Trim to This CL...**, which
   asks for the CL starting from the case's own target.
 - **VOLAR: Compare with Case...** (also the results panel's Compare...
@@ -1173,6 +1176,12 @@ The line under each field while it has no note (T1981):
   table, and one whose name changed says which it was. The charts under the
   tables and the Trefftz plane plot draw the other case's curve thin behind
   the run's own, and the 3D view's **Change** button colours by the difference.
+- **VOLAR: Compare Saved Results** (also in the Explorer's menu of a
+  `NAME.volar-solve.json` file) does the same for two answers that **Save
+  JSON** or `volar solve --json` wrote: select both and right-click the one to
+  show. With one selected it asks for the other. Nothing is solved, so it also
+  works for a model that has changed since. Of files with several run cases it
+  compares the two of one number.
 - Two files' surfaces compare by name, and their strips one by one when both
   have as many (a line under the table says so when they don't). A line under
   the Strips table names the surfaces that only the other file has. Saving
@@ -1253,7 +1262,8 @@ hovers and completion from it.
 Where each command is: the command palette, the editor's title bar, the
 VOLAR Model tree's title bar, and the right-click menu of a tree item.
 **Duplicate Model...** is in the Explorer's menu of an `.avl` file too (see
-[Files of a model](#files-of-a-model)).
+[Files of a model](#files-of-a-model)), and **Compare Saved Results** in that
+of a `.volar-solve.json` file.
 
 | Command | Palette | Editor title | Tree title | Tree item menu |
 | --- | --- | --- | --- | --- |
@@ -1262,6 +1272,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: Duplicate Model...** | yes | yes |  | yes |
+| **VOLAR: Compare Saved Results** | yes |  |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Mass File** | yes | yes |  |  |

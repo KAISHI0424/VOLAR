@@ -11,7 +11,8 @@
 //! rewrites it); off glibc the layout, flags and counts.
 
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StripSection, decamber, stall_listing, stall_margins,
+    DecamberOptions, Decambered, StripSection, decamber, lattice_slope, stall_listing,
+    stall_margins,
 };
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_io::polar::PolarSet;
@@ -42,12 +43,14 @@ fn b737_stall_flags_and_listing() {
     let h = &case.avl.header;
     let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
     let camber = prep.strip_camber(&mesh).unwrap();
-    let sections = vec![Some(StripSection::new(rounded()).unwrap()); mesh.strips.len()];
+    // As the commands have them, on the lattice's lift slope (T3828).
+    let on = |j| StripSection::on_lattice(rounded(), lattice_slope(&mesh, j)).unwrap();
+    let sections: Vec<_> = (0..mesh.strips.len()).map(|j| Some(on(j))).collect();
     let deldes = vec![0.0; mesh.n_designs];
     let mut start = vec![0.0; mesh.strips.len()];
     let mut text = String::new();
     let mut counts = Vec::new();
-    for deg in 0..=9 {
+    for deg in 0..=11 {
         let alpha = f64::from(deg).to_radians();
         let p = OperatingPoint {
             alpha,
@@ -63,7 +66,7 @@ fn b737_stall_flags_and_listing() {
         let d: Decambered = decamber(&cl0, &s, &sections, &start, DecamberOptions::default())
             .unwrap_or_else(|e| panic!("{deg} deg: {e}"));
         start.clone_from(&d.delta);
-        if ![4, 8, 9].contains(&deg) {
+        if ![4, 10, 11].contains(&deg) {
             continue;
         }
         let listing = stall_listing(&mesh, &sections, &d, alpha);
@@ -102,7 +105,7 @@ fn b737_stall_flags_and_listing() {
         counts.push(flagged);
         text.push_str(&listing);
     }
-    assert_eq!(counts, [0, 6, 12]);
+    assert_eq!(counts, [0, 12, 14]);
     let path = volar_testdata::workspace_root().join("tests/data/decamber-stall/b737.txt");
     if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

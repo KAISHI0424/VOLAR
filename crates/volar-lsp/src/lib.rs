@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimLoadFactor is a finite number, not with trimCl or modes; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -131,7 +131,7 @@ pub const SWEEP_LANGUAGE: &str = "volar-sweep";
 /// place of the file on disk for `volar/runCases`).
 pub const RUN_LANGUAGE: &str = "avl-run";
 
-/// T3218: the request that marks models which are not open.
+/// T3218: the request that marks files which are not open.
 pub const CHECK_METHOD: &str = "volar/checkFiles";
 
 /// The server's state: the open documents and the messages waiting to go
@@ -154,9 +154,24 @@ pub struct Server {
     next_request: i32,
     /// T2507: the client's `volar.startValueHints` setting (off until it says so).
     start_value_hints: bool,
-    /// T3218: the models of the last `volar/checkFiles`, whose marks stay
+    /// T3218: the files of the last `volar/checkFiles`, whose marks stay
     /// and follow the disk while no editor has them open.
     checked: Vec<Uri>,
+}
+
+/// T3233: the language of a file that no editor has open, by its name, as
+/// the extension's package.json has it; any other name is a model's.
+fn language_of(path: &std::path::Path) -> &'static str {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    [
+        (".mass", MASS_LANGUAGE),
+        (".run", RUN_LANGUAGE),
+        (".polars", SIDE_LANGUAGE),
+        (".sweep.toml", SWEEP_LANGUAGE),
+    ]
+    .into_iter()
+    .find_map(|(end, language)| name.ends_with(end).then_some(language))
+    .unwrap_or(AVL_LANGUAGE)
 }
 
 impl Server {
@@ -262,43 +277,54 @@ impl Server {
     /// open, or a language that has no checks).
     fn open_diagnostics(&self, uri: &Uri) -> Option<(Vec<lsp_types::Diagnostic>, i32)> {
         let (doc, language) = self.documents.get(uri)?;
-        let path = diagnostics::uri_to_path(uri);
-        let found = match language.as_str() {
-            AVL_LANGUAGE => {
-                let path = diagnostics::saved_path(uri);
-                diagnostics::avl_diagnostics(doc.text(), path.as_deref())
-            }
-            MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
-            SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
-            // T2424: AVL's reading warnings, with the model's controls.
-            RUN_LANGUAGE => run::run_diagnostics(doc.text(), path.as_deref()),
-            SIDE_LANGUAGE => self.side_diagnostics(doc.text(), &path?),
-            _ => return None,
-        };
+        let found = self.diagnostics_of(language, doc.text(), uri)?;
         Some((found, doc.version()))
     }
 
-    /// T3218: the marks of the model `uri` as it is on disk (`None`: it
-    /// can't be read).
-    fn saved_diagnostics(uri: &Uri) -> Option<Vec<lsp_types::Diagnostic>> {
+    /// The diagnostics of the file `uri` of `language` with this text
+    /// (`None`: a language that has no checks).
+    fn diagnostics_of(
+        &self,
+        language: &str,
+        text: &str,
+        uri: &Uri,
+    ) -> Option<Vec<lsp_types::Diagnostic>> {
+        let path = diagnostics::uri_to_path(uri);
+        Some(match language {
+            AVL_LANGUAGE => {
+                let path = diagnostics::saved_path(uri);
+                diagnostics::avl_diagnostics(text, path.as_deref())
+            }
+            MASS_LANGUAGE => diagnostics::mass_diagnostics(text, path.as_deref()),
+            SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(text, path.as_deref()),
+            // T2424: AVL's reading warnings, with the model's controls.
+            RUN_LANGUAGE => run::run_diagnostics(text, path.as_deref()),
+            SIDE_LANGUAGE => self.side_diagnostics(text, &path?),
+            _ => return None,
+        })
+    }
+
+    /// T3218: the marks of the file `uri` as it is on disk (`None`: it
+    /// can't be read), T3233: of the kind its name says.
+    fn saved_diagnostics(&self, uri: &Uri) -> Option<Vec<lsp_types::Diagnostic>> {
         let path = diagnostics::uri_to_path(uri)?;
         let text = diagnostics::file_text(&std::fs::read(&path).ok()?);
         // As an editor shows it: without a byte order mark.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        Some(diagnostics::avl_diagnostics(text, Some(&path)))
+        self.diagnostics_of(language_of(&path), text, uri)
     }
 
-    /// T3218: queue the marks of a checked model that no editor has open:
+    /// T3218: queue the marks of a checked file that no editor has open:
     /// those of the file on disk, none when it is gone.
     fn publish_checked(&mut self, uri: &Uri) {
         if !self.documents.contains_key(uri) {
-            let found = Self::saved_diagnostics(uri).unwrap_or_default();
+            let found = self.saved_diagnostics(uri).unwrap_or_default();
             self.send_diagnostics(uri.clone(), found, None);
         }
     }
 
-    /// T3218: mark the models `uris`, open or not, and follow the closed
-    /// ones on disk from now on in place of those checked before. Per model:
+    /// T3218: mark the files `uris`, open or not, and follow the closed
+    /// ones on disk from now on in place of those checked before. Per file:
     /// how many errors and warnings it has, null when it can't be read.
     fn check_files(&mut self, uris: Vec<Uri>) -> serde_json::Value {
         for old in std::mem::take(&mut self.checked) {
@@ -309,7 +335,7 @@ impl Server {
         let mut files = Vec::new();
         for uri in &uris {
             let open = self.open_diagnostics(uri).map(|(found, _)| found);
-            let found = open.or_else(|| Self::saved_diagnostics(uri));
+            let found = open.or_else(|| self.saved_diagnostics(uri));
             let count = |severity| {
                 let marks = found.as_ref()?.iter();
                 Some(marks.filter(|d| d.severity == Some(severity)).count())
@@ -496,8 +522,14 @@ impl Server {
             DidCloseTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
                     && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
-                    && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE, SIDE_LANGUAGE]
-                        .contains(&language.as_str())
+                    && [
+                        AVL_LANGUAGE,
+                        MASS_LANGUAGE,
+                        RUN_LANGUAGE,
+                        SWEEP_LANGUAGE,
+                        SIDE_LANGUAGE,
+                    ]
+                    .contains(&language.as_str())
                 {
                     if self.checked.contains(&p.text_document.uri) {
                         self.publish_checked(&p.text_document.uri);
@@ -524,9 +556,16 @@ impl Server {
                 if changed(&[".avl", ".dat", ".csv", ".pol", ".txt"]) {
                     self.publish_all(&[SIDE_LANGUAGE]);
                 }
-                if changed(&[".avl", ".dat"]) {
+                // T3233: a polar table marks the side files alone (a sweep
+                // that runs writes its CSV again and again).
+                let read = [".avl", ".dat", ".mass", ".run", ".polars", ".sweep.toml"];
+                let all = changed(&read);
+                if all || changed(&[".csv", ".pol", ".txt"]) {
                     for uri in self.checked.clone() {
-                        self.publish_checked(&uri);
+                        let path = diagnostics::uri_to_path(&uri);
+                        if all || path.is_some_and(|p| language_of(&p) == SIDE_LANGUAGE) {
+                            self.publish_checked(&uri);
+                        }
                     }
                 }
                 if changed(&[".avl", ".mass", ".run", ".dat", ".polars"]) {
@@ -1423,6 +1462,12 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
             };
+            // T3895: `trimLoadFactor`, a finite number, trims for a pull-up
+            // with the lift at that many times the weight.
+            let trim_load_factor = match r.params.get("trimLoadFactor") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
+            };
             // T3316: `trimCg`, a finite number, puts the center of gravity
             // at that x.
             let trim_cg = match r.params.get("trimCg") {
@@ -1509,6 +1554,7 @@ impl Server {
                 Some(pressures),
                 Some(trim_cl),
                 Some(trim_velocity),
+                Some(trim_load_factor),
                 Some(trim_cg),
                 Some(zero_moments),
                 Some(levels),
@@ -1535,6 +1581,7 @@ impl Server {
                 pressures,
                 trim_cl,
                 trim_velocity,
+                trim_load_factor,
                 trim_cg,
                 zero_moments,
                 levels,
@@ -1564,6 +1611,7 @@ impl Server {
                 forces,
                 trim_cl,
                 trim_velocity,
+                trim_load_factor,
                 trim_cg,
                 zero_moments,
                 levels,
@@ -1584,7 +1632,8 @@ impl Server {
                 run_file: None,
                 mass_file: None,
             };
-            if trim_cl.is_some() && trim_velocity.is_some()
+            if trim_cl.is_some() && (trim_velocity.is_some() || trim_load_factor.is_some())
+                || trim_load_factor.is_some() && modes
                 || (forces || downwash || pressures) && !elements
                 || (opts.eig.is_some() || fresh) && !modes
                 || technology_factor.is_some() && !critical_mach

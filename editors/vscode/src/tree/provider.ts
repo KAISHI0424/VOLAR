@@ -46,6 +46,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   private runs = new Map<number, RunSummary>();
   /** T3569: the document shown before this one, with its runs: it may turn out to be this one's old name. */
   private before: { uri: string; runs: Map<number, RunSummary> } | undefined;
+  /** T3911: the last AVL file whose editor came on show, until the tree has turned to it. */
+  private next: vscode.TextDocument | undefined;
   view: vscode.TreeView<Node> | undefined;
 
   constructor(
@@ -196,15 +198,28 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }, REFRESH_DELAY_MS);
   }
 
+  /**
+   * T3911: another editor is active, or none: rebuild soon, for the last AVL
+   * file that was, though a panel opened right after it leaves no editor active.
+   */
+  turned(editor: vscode.TextEditor | undefined): void {
+    if (editor?.document.languageId === "avl") {
+      this.next = editor.document;
+    }
+    this.schedule();
+  }
+
   /** Rebuild now for the active AVL editor (or keep the last AVL file). */
   async refresh(): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    if (editor !== undefined && editor.document.languageId === "avl") {
-      if (editor.document.uri.toString() !== this.uri?.toString()) {
+    const active = vscode.window.activeTextEditor?.document;
+    const shown = active?.languageId === "avl" ? active : this.next;
+    this.next = undefined;
+    if (shown !== undefined && !shown.isClosed) {
+      if (shown.uri.toString() !== this.uri?.toString()) {
         this.before = this.uri && { uri: this.uri.toString(), runs: this.runs };
         this.runs = new Map();
       }
-      this.uri = editor.document.uri;
+      this.uri = shown.uri;
     }
     let model: Model | undefined;
     let runCases: RunCases | undefined;

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_io::polar::{PolarSet, read_polar_csv, write_polar_csv};
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
 
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("volar-extend-{tag}-{}", volar_testdata::test_id()));
@@ -92,10 +92,10 @@ fn a_wing_past_its_tables_end_solves() {
         assert_eq!(new, 0, "solved states come first");
         if a[0] == "10" {
             let cl = [a, b].map(|r| r[1].parse::<f64>().unwrap());
-            for (cl, want) in cl.iter().zip([1.061855, 1.131851]) {
+            for (cl, want) in cl.iter().zip([1.077120, 1.107957]) {
                 assert!((cl - want).abs() < 1e-6, "{cl} {want}");
             }
-            assert_eq!([a[6], b[6]], ["no", "no"]);
+            assert_eq!([a[6], b[6]], ["no", "yes"]);
             continue;
         }
         for k in 0..5 {
@@ -105,12 +105,12 @@ fn a_wing_past_its_tables_end_solves() {
         assert_eq!(a[5], b[5]);
         same += 1;
     }
-    assert_eq!((same, new, outside), (5, 12, 11));
+    assert_eq!((same, new, outside), (5, 12, 12));
     // With every strip's section on the made-up part, the airplane's drag
     // grows and its lift stays below a flat plate's largest, 1 plus the
     // tail's.
     let of = |k: usize, c: usize| on[k][c].parse::<f64>().unwrap();
-    assert!(of(17, 3) > 0.95 && of(17, 3) > of(10, 3) && of(17, 1) < 1.4);
+    assert!((of(17, 3) - 0.934978).abs() < 1e-6 && of(17, 3) > of(10, 3) && of(17, 1) < 1.4);
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -695,7 +695,7 @@ fn a_single_state_is_the_sweeps() {
     let state = ["--control=elevator=0", "--control=flap=3"];
     let sweep = json(&[&["stall"][..], &on, &state, &["--alpha=0:18:19"]].concat());
     let mut counts = Vec::new();
-    for alpha in [4, 8, 10, 14, 18] {
+    for alpha in [4, 7, 8, 14, 18] {
         let at = format!("--alpha={alpha}");
         let solve = [&["solve"][..], &on, &state, &[&at, "--decamber"]].concat();
         let v = json(&solve);
@@ -777,6 +777,14 @@ fn a_single_state_is_the_sweeps() {
     assert_eq!(code, Some(1));
     assert!(err.ends_with(&format!("{end}\n")), "{err}");
     let (_, _, err) = volar(&[&["trim", "--cl=1.9", "--decamber"][..], &own].concat());
+    // T3828: so does it where the steps go to and fro over the polar's end and
+    // don't settle, which the last bits of the numbers decide.
+    let (code, _, steep) = volar(&[&["solve", "--alpha=20", "--decamber"][..], &own].concat());
+    assert_eq!(code, Some(1));
+    let last: Vec<&str> = steep.lines().rev().take(2).collect();
+    assert_eq!(last[0], does);
+    let settles = !last[1].contains(": decambering did not converge in ");
+    assert!(!settles || !GLIBC_MATH && last[1].ends_with(end), "{steep}");
     let does = does.replace("volar solve", "volar trim");
     assert_eq!(err.lines().last(), Some(does.as_str()));
     let (code, out, err) = volar(&[&["solve"][..], &on].concat());

@@ -26,6 +26,9 @@ pub struct TrimTargets {
     pub moment_zero: Vec<(usize, Constraint)>,
     /// Level flight at this velocity (C1, then V with the CL cleared).
     pub velocity: Option<f64>,
+    /// A pull-up with the lift at this many times the weight (T3893), at
+    /// [`Self::velocity`] or the run case's speed.
+    pub load_factor: Option<f64>,
     /// The Mach number.
     pub mach: Option<f64>,
     /// The x of the center of gravity (`X_cg`), in the `.avl` file's lengths (T3313).
@@ -43,6 +46,7 @@ impl TrimTargets {
             && self.controls.is_empty()
             && self.moment_zero.is_empty()
             && self.velocity.is_none()
+            && self.load_factor.is_none()
             && self.mach.is_none()
             && self.x_cg.is_none()
     }
@@ -51,7 +55,7 @@ impl TrimTargets {
 /// Edits run case `case` (from 1; nothing past the last) of `tables` for
 /// `t`. `refs` are the configuration's Sref, Cref and Bref, and `mass` the
 /// mass file's values ([`MassValues::from_file`]), which `--velocity`'s
-/// level-flight setup reads.
+/// level-flight setup reads, and `--load-factor`'s.
 pub fn edit_case(
     tables: &mut RunTables,
     case: usize,
@@ -86,16 +90,21 @@ pub fn edit_case(
         tables.conval[ir][c.index() - 1] = 0.0;
     }
     // T1631: --velocity V is OPER's C1 then its V command: the
-    // level-flight setup, then V with the CL cleared, recomputed.
-    if let Some(v) = t.velocity {
+    // level-flight setup, then V with the CL cleared, recomputed. T3893:
+    // --load-factor starts there too, with the wings level.
+    if t.velocity.is_some() || t.load_factor.is_some() {
         use volar_io::run::flight::{level_flight, level_flight_recompute};
         let (icon, conval, parval) = (
             &mut tables.icon[ir],
             &mut tables.conval[ir],
             &mut tables.parval[ir],
         );
+        if t.load_factor.is_some() {
+            parval[Parameter::Bank as usize] = 0.0;
+        }
+        let own = parval[Parameter::Velocity as usize];
         level_flight(icon, conval, parval, case, refs, mass);
-        parval[Parameter::Velocity as usize] = v;
+        parval[Parameter::Velocity as usize] = t.velocity.unwrap_or(own);
         parval[Parameter::Cl as usize] = 0.0;
         let mut messages = Vec::new();
         level_flight_recompute(
@@ -107,6 +116,17 @@ pub fn edit_case(
             mass.length_unit,
             &mut messages,
         );
+        if let Some(n) = t.load_factor {
+            let speed = parval[Parameter::Velocity as usize];
+            let gravity = parval[Parameter::Gravity as usize];
+            let chord = refs.cref * mass.length_unit;
+            let cl = n * parval[Parameter::Cl as usize];
+            parval[Parameter::Cl as usize] = cl;
+            parval[Parameter::LoadFactor as usize] = n;
+            conval[Constraint::Cl.index() - 1] = cl;
+            conval[Constraint::PitchRate.index() - 1] =
+                (n - 1.0) * gravity * chord / (2.0 * speed * speed);
+        }
     }
     if let Some(m) = t.mach {
         tables.parval[ir][Parameter::Mach as usize] = m;
@@ -114,6 +134,29 @@ pub fn edit_case(
     if let Some(x) = t.x_cg {
         tables.parval[ir][Parameter::XCg as usize] = x;
     }
+}
+
+/// What run case `case` of `tables` lacks for `--load-factor` (T3893): its
+/// own value of a speed (which `velocity` stands in for), a mass, a gravity
+/// or a density, else the mass file's as OPER's C1 menu takes them, must be
+/// above zero.
+#[must_use]
+pub fn load_factor_lacks(
+    tables: &RunTables,
+    case: usize,
+    velocity: Option<f64>,
+    mass: &MassValues,
+) -> Option<&'static str> {
+    let of = |p: Parameter| tables.parval[case - 1][p as usize];
+    let or = |p: Parameter, file: f64| if of(p) > 0.0 { of(p) } else { file };
+    [
+        ("velocity", velocity.unwrap_or(of(Parameter::Velocity))),
+        ("mass", or(Parameter::Mass, mass.mass)),
+        ("gravity", or(Parameter::Gravity, mass.gravity)),
+        ("density", or(Parameter::Density, mass.density)),
+    ]
+    .into_iter()
+    .find_map(|(what, value)| (value <= 0.0 || value.is_nan()).then_some(what))
 }
 
 /// Edits the `wanted` run cases (from 1) of the configuration `loaded` from

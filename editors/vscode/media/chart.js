@@ -165,12 +165,12 @@ export function linesRange(lines) {
 }
 
 /** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
-export function pathOn(points, r, size = CHART, flip = false) {
+export function pathOn(points, r, size = CHART, flip = false, gap = undefined) {
   return points
     .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
     .map((p, i) => {
       const [x, y] = pixel(p, r, size, flip);
-      return `${i === 0 ? "M" : "L"} ${x} ${y}`;
+      return `${i === 0 || i === gap ? "M" : "L"} ${x} ${y}`;
     })
     .join(" ");
 }
@@ -281,8 +281,11 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
           ? dotsOf(points, l.label)
           : dotsOf(points, `${l.label}, upper side`) + dotsOf(l.lower, `${l.label}, lower side`);
       const lower = l.lower === undefined ? "" : `<path class="line lower" d="${pathOn(l.lower, r, size, flip)}"/>`;
-      const was = l.was === undefined ? "" : `<path class="was" d="${pathOn(l.was.points, r, size, flip)}"/>`;
-      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/>${lower}<g class="dots">${dots}</g></g>`;
+      const was =
+        l.was === undefined
+          ? ""
+          : `<path class="was" d="${pathOn(l.was.points, r, size, flip, l.was.points.length === points.length ? l.gap : undefined)}"/>`;
+      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip, l.gap)}"/>${lower}<g class="dots">${dots}</g></g>`;
     })
     .join("");
   // T3449: a title longer than the chart is cut; the whole one shows on hover.

@@ -533,7 +533,7 @@ fn the_stall_example_finds_where_the_stall_starts() {
     let past: Vec<bool> = margin.iter().map(|m| *m < 0.0).collect();
     // alpha 0, 6, 9, 10 and 12, each with the flap at 0 and at 3 deg.
     let (no, yes) = (false, true);
-    assert_eq!(past, [no, no, no, no, no, yes, yes, yes, yes, yes]);
+    assert_eq!(past, [no, no, no, no, no, no, no, yes, yes, yes]);
     for (m, n) in margin.iter().zip(&stalled) {
         assert_eq!(*m < 0.0, *n > 0.0, "{m} {n}");
     }

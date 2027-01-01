@@ -114,27 +114,27 @@ fn the_state_is_that_of_a_row_at_its_angle() {
 fn past_the_first_stalled_strip_and_out_of_reach() {
     let dir = folder("reach");
     let still = "--control=elevator=0";
-    // Between the first strip's stall at 9.8 deg and CLmax.
-    let (got, err) = stall(&dir, &["--alpha=0:14:15", "--at-cl=1.225", still]);
+    // Between the first strip's stall at 10.9 deg and CLmax.
+    let (got, err) = stall(&dir, &["--alpha=0:14:15", "--at-cl=1.232", still]);
     let at = &got["at_CL"];
     let n = at["stalled"].as_u64().unwrap();
     assert!((1..20).contains(&n), "{at}");
-    assert!(line(&err, "1.2250").ends_with(&format!("{n} strips stalled")));
+    assert!(line(&err, "1.2320").ends_with(&format!("{n} strips stalled")));
     for (alphas, cl, want) in [
         (
             "--alpha=0:20:21",
             "1.5",
-            "the largest CL is 1.2318 at alpha 12.0000 deg",
+            "the largest CL is 1.2395 at alpha 13.0000 deg",
         ),
         (
             "--alpha=0,2,4",
             "1.2",
-            "the largest CL is 1.0070 at alpha 4.0000 deg; a larger angle may carry it",
+            "the largest CL is 0.9661 at alpha 4.0000 deg; a larger angle may carry it",
         ),
         (
             "--alpha=2,4",
             "0.1",
-            "the least CL is 0.8852 at alpha 2.0000 deg; a smaller angle may carry it",
+            "the least CL is 0.8414 at alpha 2.0000 deg; a smaller angle may carry it",
         ),
     ] {
         let (got, err) = stall(&dir, &[alphas, "--at-cl", cl, still]);
