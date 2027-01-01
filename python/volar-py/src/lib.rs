@@ -657,7 +657,9 @@ impl Prepared {
     /// `designs`, a dict by name, sets design variables for this state, the
     /// others being the setup's.
     /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e (the
-    /// moments in geometry axes, as `volar grid` writes them).
+    /// moments in geometry axes, as `volar grid` writes them). `CL` is the
+    /// lift of the forces on the vortices, which goes with the moments, and
+    /// `CLff` that of the wake far behind, which goes with `CDff` and `e`.
     /// With `fast`, the velocities come from the stored unit velocities
     /// (`Prepared::solve_fast`, equal to round-off, as `volar grid --fast`).
     /// `polars` names a side file of section polars: the state is then
@@ -6599,6 +6601,9 @@ impl ElementsArg {
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// Its `totals` hold two lifts: `CL`, of the forces on the vortices, which
+/// goes with the moments, and `CLff`, of the wake far behind, which goes with
+/// `CDff` and `e`.
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar solve`'s options of those names.

@@ -2200,6 +2200,28 @@ def test_sweep_points_derived_follow_the_dry_run(tmp_path):
     assert table["Sref"].tolist() == [0.3 + a * a for a in table["alpha"]]
 
 
+def test_which_lift_goes_with_which_drag():
+    """The README's two lifts of b737.avl are the solver's, and it and the
+    docstrings say which goes with the induced drag and which with the
+    moments."""
+    path = ROOT / "python" / "volar-py" / "README.md"
+    text = " ".join(path.read_text(encoding="utf-8").split())
+    stated = re.search(r"`b737.avl` at 8 degrees has (\S+) and (\S+)\. ", text)
+    assert stated
+    totals = volar.solve(RUNS / "b737.avl", alpha=8)["totals"]
+    assert stated.groups() == (f"{totals['CL']:.4f}", f"{totals['CLff']:.4f}")
+    assert "Take `CLff` with the induced drag `CDff` and `e`, and `CL` with the moments" in text
+    # CLff and not CL is the lift in e = (CL^2 + CY^2) / (pi AR CDff).
+    span = math.pi * 113**2 / 1260
+    of_e = lambda lift: (lift**2 + totals["CYff"] ** 2) / (span * totals["CDff"])
+    assert of_e(totals["CLff"]) == pytest.approx(totals["e"], rel=1e-12)
+    assert abs(of_e(totals["CL"]) / totals["e"] - 1) > 0.02
+    for function in (volar.solve, volar.Prepared.evaluate):
+        doc = " ".join(function.__doc__.split())
+        assert "on the vortices, which goes with the moments, and `CLff`" in doc
+        assert "the wake far behind, which goes with `CDff` and `e`" in doc
+
+
 def test_readme_names_the_sweep_points_levels():
     """The README's `sweep_points` sentence names the `levels` key."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")

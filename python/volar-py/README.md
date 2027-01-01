@@ -29,6 +29,12 @@ out["CL"], out["Cm"]                  # volar.OUTPUTS: CL CD CY Cl Cm Cn CLff CD
 setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 ```
 
+Each answer holds two lifts, here as in `volar.solve`'s `totals`: `CL`, from the
+forces on the vortices (AVL's `CLtot`), and `CLff`, from the wake far behind. They
+differ a little, more at a high angle of attack: `b737.avl` at 8 degrees has 1.2617
+and 1.2761. Take `CLff` with the induced drag `CDff` and `e`, and `CL` with the
+moments and the derivatives.
+
 `model.prepare(designs={"twist": 1.5})` sets design variables (the model's
 `DESIGN` lines, whose names are `model.designs`) for everything the setup
 solves, as the programs' `--design`; the others are zero. For one state,
