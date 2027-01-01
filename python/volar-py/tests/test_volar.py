@@ -2961,6 +2961,42 @@ def test_sweeps_say_which_polars_are_made_up(tmp_path):
     volar.sweep(path)  # a warning would be an error here
 
 
+def test_sweeps_warn_of_polars_that_cant_be(tmp_path):
+    """T3934: `polar_warnings` of `sweep_points` and `check_sweep` are the
+    CLI's, and `sweep` warns in the same words; nothing for the sample's."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        shutil.copy(f, tmp_path / f.name)
+    header, *rows = (tmp_path / "up.csv").read_text().splitlines()
+    cells = [row.split(",") for row in rows]
+    percent = [",".join([*c[:4], str(100 * float(c[4])), *c[5:]]) for c in cells]
+    (tmp_path / "percent.csv").write_text("\n".join([header, *percent]) + "\n")
+    # A sweep reads no flap table without a stall column.
+    side = (tmp_path / "wing.polars").read_text().split("flap ")[0]
+    (tmp_path / "wing.polars").write_text(side)
+    (tmp_path / "percent.polars").write_text(side.replace("up.csv", "percent.csv"))
+    path = tmp_path / "s.toml"
+    text = (
+        '[sweep]\nmodel = "wing.avl"\npolars = "percent.polars"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n[output]\ncolumns = ["CL"]\n'
+    )
+    path.write_text(text)
+    got, points = volar.check_sweep(path), volar.sweep_points(path)
+    out = subprocess.run([VOLAR, "check", "--json", str(path)], check=True, capture_output=True, text=True)
+    assert got == json.loads(out.stdout)
+    [told] = got["polar_warnings"]
+    assert points["polar_warnings"] == [told]
+    assert told.startswith(f"{tmp_path / 'percent.polars'}:1: percent.csv: cd is ") and "in percent?" in told
+    said = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
+    assert said == f"volar check: warning: {told}\n"
+    for run in [volar.sweep, volar.sweep_csv]:
+        with pytest.warns(UserWarning) as caught:
+            run(path)
+        assert [str(w.message) for w in caught] == [told]
+    path.write_text(text.replace("percent.polars", "wing.polars"))
+    assert "polar_warnings" not in volar.check_sweep(path) and "polar_warnings" not in volar.sweep_points(path)
+    volar.sweep(path)  # a warning would be an error here
+
+
 def test_sweeps_say_which_flap_has_no_table(tmp_path):
     """T3770: `no_flap_table` of `sweep_points` and `check_sweep` is the CLI's
     for a stall column and a flap without a flap table, and `sweep` warns in
@@ -3085,7 +3121,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3113,7 +3149,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -5127,12 +5163,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [

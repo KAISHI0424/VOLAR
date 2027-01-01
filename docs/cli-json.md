@@ -233,6 +233,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 | `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
 | `no_flap_table` | object | Only when a sweep that passes has a column `stall_margin`, `stalled_strips` or `made_up_strips` and turns strips with a polar by a degree or more with controls that the side file has no flap table for (T3770): `controls`, their names, and `note`, what the text output says of them, as `volar stall --json` has it |
+| `polar_warnings` | array of strings | Only when a sweep that passes has section polars that roll and yaw a symmetric airplane, or whose lift or drag can't be a section's (T3934): the text's warnings |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -1350,8 +1351,9 @@ always there, empty when none is. `no_wake_lag` (T2766) is there only when
 (T3324), for a base run case without what the `.avl` file gives,
 `idle_fast` (T3406), the text's note where `fast = true` changes nothing,
 `extended_polars` (T3679), the angles past which `extend_polars = true` makes
-the section polars up, and `no_flap_table` (T3770), the flaps that the stall
-columns know no polars of. A
+the section polars up, `no_flap_table` (T3770), the flaps that the stall
+columns know no polars of, and `polar_warnings` (T3934), the text's warnings
+about polars that can't be right. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -1395,8 +1397,8 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766), `left_out` (T3324), `idle_fast`, `extended_polars`
-and `no_flap_table` (T3794) when there is one. `moved_by_cores` (T3794) is there
+run's `no_wake_lag` (T2766), `left_out` (T3324), `idle_fast`, `extended_polars`,
+`no_flap_table` (T3794) and `polar_warnings` (T3934) when there is one. `moved_by_cores` (T3794) is there
 where `volar sweep` notes on stderr that the vortex cores of a wake move the
 neutral point under a column of the short period: the `point`, always 1, and the
 `case`, `pairs`, `neutral_point`, `without_cores` and `shift` of the same key of

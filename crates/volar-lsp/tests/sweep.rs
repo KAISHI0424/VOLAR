@@ -175,6 +175,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T3682: no section polars.
         "extended_polars": null,
         "no_flap_table": null,
+        "polar_warnings": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -426,6 +427,52 @@ fn extend_fixes(text: &str, path: &std::path::Path) -> Vec<(u32, String)> {
         }
     }
     out
+}
+
+/// T3934: `polar_warnings` of the form's answer are what `volar sweep` warns of,
+/// with the side file as the sweep names it, by the text on the screen.
+#[test]
+fn the_form_tells_which_polar_cant_be() {
+    let data = volar_testdata::workspace_root().join("tests/data/flap-tables");
+    let dir = std::env::temp_dir().join(format!("volar-lsp-doubt-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in ["wing.avl", "wing.polars", "up.csv", "ten.csv", "twenty.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let row = |alpha: f64| format!("1e6,0,{alpha},{},80,0\n", 0.1 * alpha);
+    let counts = ["re,mach,alpha,cl,cd,cm\n".to_string(), row(-2.0), row(2.0)].concat();
+    std::fs::write(dir.join("counts.csv"), counts).unwrap();
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    std::fs::write(
+        dir.join("counts.polars"),
+        side.replacen("up.csv", "counts.csv", 1),
+    )
+    .unwrap();
+    let text = |up: &str, polars: &str| {
+        format!(
+            "[sweep]\nmodel = \"{up}wing.avl\"\npolars = \"{up}{polars}.polars\"\n\
+             [[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n"
+        )
+    };
+    for (up, path) in [
+        ("", dir.join("new.toml")),
+        ("../", dir.join("sub/new.toml")),
+    ] {
+        let form = volar_lsp::sweep::sweep_form_at(&text(up, "counts"), Some(&path));
+        let want = format!(
+            "{up}counts.polars:1: counts.csv: cd is 80 at its least at Re 1000000, Mach 0, a \
+             laminar flat plate's 0.00266: is cd in drag counts? It has to be a coefficient, \
+             0.0001 per count"
+        );
+        assert_eq!(form["polar_warnings"], json!([want]));
+        for polars in ["wing", "missing"] {
+            let form = volar_lsp::sweep::sweep_form_at(&text(up, polars), Some(&path));
+            assert_eq!(form["polar_warnings"], json!([]), "{polars}");
+        }
+    }
+    let form = volar_lsp::sweep::sweep_form_at(&text("", "counts"), None);
+    assert_eq!(form["polar_warnings"], json!([]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3795: `no_flap_table` of the form's answer is what `volar sweep` finds in

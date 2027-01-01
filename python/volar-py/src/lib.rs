@@ -4322,8 +4322,17 @@ fn idle_fast_item(
     Ok(())
 }
 
+/// The warnings about the section polars of the sweep file at `path` (T3934).
+fn sweep_polar_warnings(path: &std::path::Path) -> Vec<String> {
+    volar_aero::sweep::checked_sweep_file(path).map_or_else(
+        |_| Vec::new(),
+        |(sweep, model, ..)| volar_cli::strip_polars::sweep_file_warnings(path, &sweep, &model),
+    )
+}
+
 /// The sweep's `extended_polars` item (T3679), when it carries its polars on,
-/// and its `no_flap_table` item (T3770), when its stall columns lack one.
+/// its `no_flap_table` item (T3770), when its stall columns lack one, and its
+/// `polar_warnings` (T3934), when there are any.
 fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         let e = PyDict::new(d.py());
@@ -4338,6 +4347,10 @@ fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult
         e.set_item("controls", found.controls)?;
         e.set_item("note", note)?;
         d.set_item("no_flap_table", e)?;
+    }
+    let warnings = sweep_polar_warnings(path);
+    if !warnings.is_empty() {
+        d.set_item("polar_warnings", warnings)?;
     }
     Ok(())
 }
@@ -4633,6 +4646,7 @@ fn sweep_csv(
     if let Some(found) = volar_aero::sweep::bare_flaps(&path) {
         warn(py, found.note())?;
     }
+    warn_all(py, sweep_polar_warnings(&path))?;
     with_progress(py, progress, |report| match &points {
         Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
         None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),

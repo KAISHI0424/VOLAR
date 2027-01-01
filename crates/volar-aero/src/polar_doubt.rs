@@ -233,3 +233,43 @@ pub fn side_polar_doubts(
     }
     out
 }
+
+/// The warnings about the section polars `span` with the `doubts` of their
+/// side file, named `side` in them, for `file`: those that would roll and yaw a
+/// symmetric airplane ([`crate::polar::symmetry_plane_warnings`]), one per
+/// table and surface, then the doubts at the side file's lines.
+#[must_use]
+pub fn polar_warnings(
+    side: &str,
+    span: &crate::polar::SpanPolars,
+    doubts: &[SidePolarDoubt],
+    file: &volar_io::avl::AvlFile,
+) -> Vec<String> {
+    let planes = crate::polar::symmetry_plane_warnings(span, file);
+    let planes = planes.iter().map(|w| format!("{side}: {w}"));
+    let doubts = doubts.iter().map(|d| format!("{side}:{}: {d}", d.line));
+    planes.chain(doubts).collect()
+}
+
+/// [`polar_warnings`] of the side file at `side` for the model at `model`,
+/// named `name` in them (T3934); none for files that can't be read.
+#[must_use]
+pub fn side_file_warnings(
+    model: &std::path::Path,
+    side: &std::path::Path,
+    name: &str,
+) -> Vec<String> {
+    let folder = |p: &std::path::Path| p.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let read = || {
+        let avl = std::fs::read(model).ok()?;
+        let avl = volar_geom::input::load_avl_bytes(&avl, &folder(model)).ok()?;
+        let text = volar_io::text::read_polar_text(side).ok()?;
+        let dir = folder(side);
+        let span = crate::side_flaps::read_side_file_with_flaps(&text, &avl, &dir)
+            .ok()?
+            .0;
+        let doubts = side_polar_doubts(&text, &avl, &dir);
+        Some(polar_warnings(name, &span, &doubts, &avl))
+    };
+    read().unwrap_or_default()
+}

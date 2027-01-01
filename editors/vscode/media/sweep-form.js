@@ -766,6 +766,12 @@ function wakeLagFill(answer) {
   };
 }
 
+/** What a field tells under it: the texts of `said`, one line each; nothing without any. */
+function infoOf(said) {
+  const texts = said.filter((text) => typeof text === "string");
+  return texts.length === 0 ? {} : { info: texts.join("\n") };
+}
+
 /**
  * The form's fields of a `volar/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
@@ -806,8 +812,8 @@ export function fieldsOf(answer) {
   const polars = polarsOf(answer);
   add("sweep.polars", "Section polars", "text", polars.file ?? "", 0, {
     ...note("polars", polars.file ?? ""),
-    // T3795: the controls it turns that the file has no flap table for.
-    ...(typeof answer.no_flap_table?.message === "string" ? { info: answer.no_flap_table.message } : {}),
+    // T3795: the controls it turns that the file has no flap table for; T3934: what is wrong with its polars.
+    ...infoOf([answer.no_flap_table?.message, ...(answer.polar_warnings ?? [])]),
   });
   if (polars.file !== null) {
     add("sweep.karman_tsien", "Mach 0 polars", "bool", polars.karman_tsien ? "true" : "", 0, {

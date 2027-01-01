@@ -171,6 +171,8 @@ New options:
 - They have `no_flap_table` when the sweep file asks for a stall column and turns
   a flap that the side file has no flap table for, whose strips then stall as
   the section as drawn does; the two sweeps warn of it too.
+- They have `polar_warnings` when the sweep file's section polars can't be right,
+  and the two sweeps warn of those too.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the

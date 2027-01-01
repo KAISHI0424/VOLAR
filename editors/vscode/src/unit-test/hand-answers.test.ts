@@ -41,6 +41,7 @@ const OWN: Record<string, string> = {
   moved: "a plot's window",
   no_flap_table: "volar/sweep's note",
   parameters: "volar/sweep's parameters",
+  polar_warnings: "volar/sweep's warnings",
   polars: "volar/sweep's polars",
   rows: "a table's rows",
   run: "a row of the companion files",

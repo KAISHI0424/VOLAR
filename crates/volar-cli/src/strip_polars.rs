@@ -66,14 +66,8 @@ impl Polars {
     /// the side file's lines.
     #[must_use]
     pub fn warnings(&self, side: &Path, file: &AvlFile) -> Vec<String> {
-        let side = side.display();
-        let planes = volar_aero::polar::symmetry_plane_warnings(&self.span, file);
-        let doubts = self
-            .doubts
-            .iter()
-            .map(|d| format!("{side}:{}: {d}", d.line));
-        let planes = planes.iter().map(|w| format!("{side}: {w}"));
-        planes.chain(doubts).collect()
+        let side = side.display().to_string();
+        volar_aero::polar_doubt::polar_warnings(&side, &self.span, &self.doubts, file)
     }
 
     /// These polars, read for `file`, on another `mesh` of the same surfaces
@@ -144,11 +138,19 @@ pub fn read_polars_with_flaps(
 /// that can't be read.
 #[must_use]
 pub fn side_file_warnings(avl_path: &Path, side: &Path) -> Vec<String> {
-    let Ok(case) = volar_io::case::load(avl_path) else {
-        return Vec::new();
-    };
-    read_polars_with_flaps(side, &case.avl, avl_path)
-        .map(|p| p.warnings(side, &case.avl))
+    volar_aero::polar_doubt::side_file_warnings(avl_path, side, &side.display().to_string())
+}
+
+/// [`side_file_warnings`] of the section polars of the sweep file at `path`
+/// with the model `model` (T3934); none without polars.
+#[must_use]
+pub fn sweep_file_warnings(
+    path: &Path,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &Path,
+) -> Vec<String> {
+    let side = sweep.polars.as_ref().map(|p| path.with_file_name(&p.file));
+    side.map(|side| side_file_warnings(model, &side))
         .unwrap_or_default()
 }
 

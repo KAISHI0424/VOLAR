@@ -174,7 +174,9 @@ many stay as they are, and the words of `volar sweep`, which the form shows unde
 `{"controls", "message"}` when the sweep has a stall column and turns a control on
 strips with a polar, but the side file has no flap table for it: its names and the
 words of `volar sweep`, which the form shows under "Section polars"; `null` otherwise,
-and for more than 100,000 points),
+and for more than 100,000 points), `"polar_warnings"` (T3934: an array of `volar
+sweep`'s warnings about the section polars, with the side file as the sweep names
+it, which the form shows there too; empty without any),
 and `S` is:
 
 | Key | Type | Meaning |

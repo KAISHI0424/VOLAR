@@ -2523,8 +2523,14 @@ test("T2994: the section polars' file with its options, written together", async
       .map((x) => [x.id, x.info, x.note]);
   const bare = { no_flap_table: { controls: ["flap"], message: "no flap table for flap" } };
   assert.deepStrictEqual(told(bare), [["sweep.polars", "no flap table for flap", undefined]]);
+  // T3934: and the warnings about its polars, a line each.
+  const info = (more: object): unknown =>
+    f.fieldsOf({ ...at(both, ["stall_margin"]), ...more }).fields.find((x) => x.id === "sweep.polars")?.info;
+  const polar_warnings = ["w.polars:2: a.csv: cd is 0.6", "w.polars:3: b.csv: cl is flat"];
+  assert.strictEqual(info({ polar_warnings }), polar_warnings.join("\n"));
+  assert.strictEqual(info({ ...bare, polar_warnings }), ["no flap table for flap", ...polar_warnings].join("\n"));
   assert.deepStrictEqual(told({ files: { polars: "can't read it" } }), [["sweep.polars", undefined, "can't read it"]]);
-  for (const nothing of [{}, { no_flap_table: null }, { no_flap_table: {} }]) {
+  for (const nothing of [{}, { no_flap_table: null }, { no_flap_table: {} }, { polar_warnings: [] }]) {
     assert.deepStrictEqual(told(nothing), []);
   }
   assert.deepStrictEqual(f.changeOf(at(both), "sweep.extend_polars", "true"), set("w.polars", true, 0.95, true));

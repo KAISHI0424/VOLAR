@@ -594,6 +594,8 @@ case turns strips with a polar by a degree or more with a control that has no fl
 table, those strips stall as the section as drawn does ([stall.md](stall.md#without-a-flap-table)),
 and `volar sweep` and the checks say so (T3770; `no_flap_table` of their JSON). A
 control that the base case trims is not named, as only the solve knows its value.
+Both also warn of a polar whose lift or drag can't be a section's, and of polars
+that roll and yaw a symmetric airplane (T3934; `polar_warnings`).
 Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number

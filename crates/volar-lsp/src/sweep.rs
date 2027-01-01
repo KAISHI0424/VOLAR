@@ -2826,6 +2826,16 @@ fn extended_polars(
     })
 }
 
+/// T3934: the warnings of `volar sweep` about the section polars of the sweep
+/// file at `path`, with the side file as the sweep names it; empty without any.
+fn polar_warnings(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    let (Some(p), Some(path)) = (&s.polars, path) else {
+        return Vec::new();
+    };
+    let (model, side) = (beside(path, &s.model), beside(path, &p.file));
+    volar_aero::polar_doubt::side_file_warnings(&model, &side, &p.file)
+}
+
 /// T3795: the controls that the sweep file at `path` turns though its side
 /// file has no flap table for them, as `volar sweep --dry-run --json` has them;
 /// `None` too for more points than anyone waits for while typing.
@@ -4900,6 +4910,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 }),
                 "no_flap_table": no_flap_table(&s, path)
                     .map(|f| json!({"controls": f.controls, "message": f.note()})),
+                "polar_warnings": polar_warnings(&s, path),
             })
         }
         Err(e) => json!({

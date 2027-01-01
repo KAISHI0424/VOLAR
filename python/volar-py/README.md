@@ -619,7 +619,9 @@ have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are
 made up, and how many polars stay as they are, and `no_flap_table` (`controls`
 and `note`) when it asks for a stall column and turns a flap by a degree or more
-that the side file has no flap table for.
+that the side file has no flap table for, and `polar_warnings`, a list of
+sentences, when a section polar's lift or drag can't be an airfoil's or the polars
+roll and yaw a symmetric airplane.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

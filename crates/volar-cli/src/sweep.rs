@@ -161,6 +161,9 @@ pub fn run(
         if let Some(found) = volar_aero::sweep::bare_flaps(path) {
             volar_cli::tell_line!("volar sweep: note: {}", found.note());
         }
+        for w in polar_warnings(path, &s, &model) {
+            volar_cli::tell_line!("volar sweep: warning: {w}");
+        }
         // T3766: what the short period's columns rest on.
         if let Some(moved) = volar_cli::wake_cores::in_sweep(path, &s) {
             volar_cli::tell_line!("volar sweep: note: point 1: {}", moved.note());
@@ -445,6 +448,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         volar_cli::tell_line!("volar check: note: {}", found.note());
     }
+    for w in polar_warnings(path, &sweep, &model) {
+        volar_cli::tell_line!("volar check: warning: {w}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -509,8 +515,9 @@ pub fn check_json(path: &Path) -> (String, bool) {
 }
 
 /// The notes on a sweep that the files alone tell, a key each: a `fast` key
-/// that it has no use for (T3406), what `extend_polars` makes up (T3679) and the
-/// flaps without a flap table (T3770).
+/// that it has no use for (T3406), what `extend_polars` makes up (T3679), the
+/// flaps without a flap table (T3770) and the warnings about its section polars
+/// (T3934).
 fn add_notes(
     v: &mut serde_json::Value,
     path: &Path,
@@ -527,6 +534,16 @@ fn add_notes(
     if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         v["no_flap_table"] = serde_json::json!({"controls": found.controls, "note": found.note()});
     }
+    let polars = polar_warnings(path, sweep, model);
+    if !polars.is_empty() {
+        v["polar_warnings"] = polars.into();
+    }
+}
+
+/// T3934: [`volar_cli::strip_polars::side_file_warnings`] of the sweep's side
+/// file, as it is found from the sweep file `path`.
+fn polar_warnings(path: &Path, sweep: &volar_io::sweep::SweepFile, model: &Path) -> Vec<String> {
+    volar_cli::strip_polars::sweep_file_warnings(path, sweep, model)
 }
 
 /// The path of a file that reads, else nothing.
@@ -741,6 +758,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T3770: the flaps whose strips stall as if they weren't turned.
     if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         volar_cli::tell_line!("volar sweep: note: {}", found.note());
+    }
+    for w in polar_warnings(path, &sweep, &model) {
+        volar_cli::tell_line!("volar sweep: warning: {w}");
     }
     if let Some(g) = groups {
         let plural =

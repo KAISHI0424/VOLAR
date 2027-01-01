@@ -127,6 +127,7 @@
     "Z_cg"
   ],
   "points": 5,
+  "polar_warnings": [],
   "schema": 1,
   "sweep": {
     "case": 2,

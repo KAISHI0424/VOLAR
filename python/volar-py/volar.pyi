@@ -771,6 +771,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     extended_polars: _ExtendedPolars
     # Only when a stall column's flap has no flap table.
     no_flap_table: _NoFlapTable
+    # Only when the section polars can't be right.
+    polar_warnings: list[str]
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -1029,6 +1031,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     extended_polars: _ExtendedPolars
     # Only when a passing sweep's stall column has a flap without a flap table.
     no_flap_table: _NoFlapTable
+    # Only when a passing sweep's section polars can't be right.
+    polar_warnings: list[str]
 
 class _DoubledSensitivity(TypedDict):
     step: float

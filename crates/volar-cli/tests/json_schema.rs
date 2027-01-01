@@ -370,6 +370,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "idle_fast",
             "extended_polars",
             "no_flap_table",
+            "polar_warnings",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -4806,6 +4807,103 @@ fn sweep_no_flap_table_output() {
         assert!(v.get("no_flap_table").is_none(), "{name}");
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// T3934: and so do their `polar_warnings` and those of `--rerun-failed`, for a
+/// section polar with its drag in percent, as the text outputs warn of it; none
+/// for the sample's own.
+#[test]
+fn sweep_polar_warnings_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-polar-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(workspace_root().join("tests/data/flap-tables")).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+    }
+    let up = std::fs::read_to_string(dir.join("up.csv")).unwrap();
+    let percent = up
+        .lines()
+        .map(|l| match &l.split(',').collect::<Vec<_>>()[..] {
+            [re, mach, alpha, cl, cd, cm] if *cd != "cd" => {
+                let cd = 100.0 * cd.parse::<f64>().unwrap();
+                format!("{re},{mach},{alpha},{cl},{cd},{cm}\n")
+            }
+            _ => format!("{l}\n"),
+        });
+    std::fs::write(dir.join("percent.csv"), percent.collect::<String>()).unwrap();
+    // A sweep reads no flap table without a stall column.
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let side = side.split("flap ").next().unwrap();
+    std::fs::write(dir.join("wing.polars"), side).unwrap();
+    std::fs::write(
+        dir.join("percent.polars"),
+        side.replace("up.csv", "percent.csv"),
+    )
+    .unwrap();
+    let text = "[sweep]\nmodel = \"wing.avl\"\npolars = \"percent.polars\"\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n[output]\ncolumns = [\"CL\"]\n";
+    let said = |args: &[&str]| {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        let lines = said.lines().filter(|l| l.contains(": warning: "));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+    let rerun = [
+        "sweep",
+        "s.toml",
+        "--rerun-failed",
+        "f.csv",
+        "-o",
+        "g.csv",
+        "--force",
+    ];
+    for (name, args, command) in [
+        ("check-sweep", &["check", "s.toml"][..], "check"),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run"], "sweep"),
+        ("sweep-rerun", &rerun, "sweep"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let json = [args, &["--json"]].concat();
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        said(&["sweep", "s.toml", "-o", "f.csv", "--force", "-q"]);
+        let v = volar(&dir, &json);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        let told = v["polar_warnings"].as_array().unwrap();
+        assert_eq!(told.len(), 1, "{name} {told:?}");
+        let told = told[0].as_str().unwrap();
+        assert!(
+            told.starts_with("percent.polars:1: percent.csv: cd is "),
+            "{told}"
+        );
+        assert!(
+            told.ends_with("is cd in percent? It has to be a coefficient"),
+            "{told}"
+        );
+        assert_eq!(
+            said(args),
+            [format!("volar {command}: warning: {told}")],
+            "{name}"
+        );
+        for wrong in [json!([]), json!([""]), json!([1]), json!(told), json!(null)] {
+            let mut m = v.clone();
+            m["polar_warnings"] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{name} {wrong}");
+        }
+        std::fs::write(dir.join("s.toml"), text.replace("percent.", "wing.")).unwrap();
+        let v = volar(&dir, &json);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert!(v.get("polar_warnings").is_none(), "{name}");
+        assert_eq!(said(args), [""; 0], "{name}");
+    }
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    assert_eq!(said(&["sweep", "s.toml"]).len(), 1);
+    assert_eq!(said(&["sweep", "s.toml", "-q"]), [""; 0]);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// T3324: so does their `left_out`, for a base run case without its `X_cg`
