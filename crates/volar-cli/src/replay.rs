@@ -677,6 +677,7 @@ pub fn run(
                     let why = match &e {
                         ModeStop::InputEnded => ENDED.to_string(),
                         ModeStop::WriteFailed(why) => not_whole(why),
+                        ModeStop::Solver(why) => why.clone(),
                         e => format!("{e:?}"),
                     };
                     stop = Some(stop_message(&keys_name, "MODE", unsupported, why));

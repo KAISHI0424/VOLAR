@@ -2036,6 +2036,34 @@ fn every_recorded_session_matches_or_is_known() {
     }
 }
 
+/// T3906: a NaN state that OPER left ends MODE's `N`, where AVL's eigenvalue
+/// solver never ends; after OPER's `I` it goes on.
+#[test]
+fn mode_stops_at_a_nan_state() {
+    let dir = scratch("mode-nan");
+    let run = |clear: &str, command: &str| {
+        let keys = format!("oper\na a nan\nx\na a 2\n{clear}\nmode\n{command}\n\nquit\n");
+        std::fs::write(dir.join("t.keys"), keys).unwrap();
+        let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("t.keys"));
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    let (code, out, err) = run("", "n");
+    assert_eq!(code, Some(1));
+    assert!(out.ends_with(" Trim convergence failed\n"), "{out}");
+    assert_eq!(
+        err.lines().last(),
+        Some(
+            "volar replay: t.keys: MODE stopped: the state of run case 1 is NaN, which an \
+             earlier trim left: AVL's eigenvalue solver never ends on it (OPER's I command \
+             clears the state)"
+        )
+    );
+    let (code, out, err) = run("i\n", "n");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("  mode 1:"), "{out}");
+}
+
 /// T2791: the files `OB` reads and writes (points, and `OUTOB`'s listings),
 /// byte for byte AVL's.
 #[test]

@@ -33,6 +33,7 @@ NaN, also when only some have none; with every constraint set and `I` for the
 NaN state it solves, and `XX` goes over the cases. Two things of AVL are left
 out: with a state that is not NaN and one variable without a constraint, that
 one's first step is an infinity or NaN by what the memory held, and `MODE`'s `N`
-at the case of zeros never ends.
+with the NaN state never ends (T3906; the case of zeros itself is skipped as
+ill-posed).
 
 `crates/volar-cli/tests/replay.rs` replays them byte for byte.
