@@ -58,7 +58,9 @@ pub const NAMES_COMMAND: &str = "__names";
 /// sweep's CSV, or its `parameter`s (T3700), or what a condition on its rows
 /// can name (`where=`, T3716); or the `output`s of a sweep file's
 /// sensitivities, and for `outputs` those that follow the comma-separated ones
-/// `typed` so far (T3716). `None` for other words, or a file
+/// `typed` so far (T3716); or for `paths` the model paths of its
+/// sensitivities in the same way, a step up to the next dot (T3923). `None`
+/// for other words, or a file
 /// that can't be read: a shell then offers nothing.
 #[must_use]
 pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
@@ -81,6 +83,9 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     }
     if let ("output" | "outputs", "") = (kind, end) {
         return sweep_outputs(path, (kind == "outputs").then_some(typed));
+    }
+    if let ("paths", "") = (kind, end) {
+        return sweep_paths(path, typed);
     }
     let states = &volar_dyn::response::CSV_HEADER[1..];
     if (kind, end) == ("state", "=") {
@@ -133,6 +138,44 @@ pub fn names(words: &[std::ffi::OsString]) -> Option<String> {
     Some(names.iter().map(|n| format!("{n}{end}\n")).collect())
 }
 
+/// A list with commas that is being `typed`: all up to its last comma, the
+/// names there, and the one after it.
+fn list_so_far(typed: &str) -> (&str, Vec<&str>, &str) {
+    match typed.rsplit_once(',') {
+        Some((had, last)) => (&typed[..=had.len()], had.split(',').collect(), last),
+        None => ("", vec![], typed),
+    }
+}
+
+/// What can follow in the list of model paths `typed` after `volar sweep FILE
+/// --sensitivities` (T3923), a line each after what the list already has: of
+/// each path up to the next dot after those typed (`WING.`, then
+/// `WING.section2.`, then `WING.section2.chord`), and as the whole list `all`
+/// and `shape`. A path that the list has, or that holds a comma, is left out.
+fn sweep_paths(file: &std::path::Path, typed: &str) -> Option<String> {
+    use volar_aero::sweep::{ALL_PATHS, SHAPE_PATHS, base_sensitivity_paths};
+    let (head, had, last) = list_so_far(typed);
+    let level = &last[..last.rfind('.').map_or(0, |at| at + 1)];
+    let paths = base_sensitivity_paths(file).ok()?;
+    let mut steps: Vec<&str> = Vec::new();
+    if typed.len() == last.len() && level.is_empty() {
+        steps.extend([ALL_PATHS, SHAPE_PATHS]);
+    }
+    for path in &paths {
+        if path.contains(',') || had.contains(&path.as_str()) {
+            continue;
+        }
+        let Some(rest) = path.strip_prefix(level) else {
+            continue;
+        };
+        let end = rest.find('.').map_or(path.len(), |at| level.len() + at + 1);
+        if !steps.contains(&&path[..end]) {
+            steps.push(&path[..end]);
+        }
+    }
+    Some(steps.iter().map(|s| format!("{head}{s}\n")).collect())
+}
+
 /// The columns of the derivatives that `volar sweep FILE --sensitivities`
 /// prints, a line each. With `typed`, a list with commas, each after the names
 /// that the list already has, which are not offered again; a name that holds a
@@ -143,10 +186,7 @@ fn sweep_outputs(file: &std::path::Path, typed: Option<&str>) -> Option<String> 
     let Some(typed) = typed else {
         return Some(columns.iter().map(|n| format!("{n}\n")).collect());
     };
-    let (head, had) = match typed.rsplit_once(',') {
-        Some((had, _)) => (&typed[..=had.len()], had.split(',').collect()),
-        None => ("", vec![]),
-    };
+    let (head, had, _) = list_so_far(typed);
     let more = columns
         .iter()
         .filter(|n| !n.contains(',') && !had.contains(&n.as_str()));
@@ -191,7 +231,7 @@ fn case_numbers(file: &std::path::Path, all: bool) -> Option<String> {
 /// variable, a variable of a grid (T3671), a state of a loop (T3685), a
 /// damper (T3695), a surface, a run case (T3639; but `compare`'s, whose files
 /// are no models), a column of a sweep's CSV (T3700, T3716) or an output of a
-/// sweep file (T3716): the subcommand, the option without its dashes, and what
+/// sweep file (T3716), or its model's paths (T3923): the subcommand, the option without its dashes, and what
 /// `volar __names` is to list for it.
 fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
     let mut all = Vec::new();
@@ -214,6 +254,7 @@ fn model_names(cmd: &Command) -> Vec<(String, String, &'static str)> {
                 ("where", _) if sub.get_name() == "sweep" => "where=",
                 ("sort", _) if sub.get_name() == "sweep" => "output",
                 ("columns", _) if sub.get_name() == "sweep" => "outputs",
+                ("sensitivities", _) if sub.get_name() == "sweep" => "paths",
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", _) if value.contains("all") => "cases",
                 ("case", _) => "case",
@@ -280,7 +321,7 @@ _volar_names() {{
     [[ "$kind" == case* && -n "$run" ]] && file="$run"
     case "$kind" in
         column* | parameter | where=) file="$csv" ;;
-        output*) file="$toml" ;;
+        output* | paths) file="$toml" ;;
         damper=) ;;
         *) [[ -n "$head" ]] && kind="" ;;
     esac
@@ -300,7 +341,7 @@ _volar_names() {{
         [[ "${{COMP_WORDS[COMP_CWORD]}}" == [\"\']* ]] || name="$(printf '%q' "$name")"
         COMPREPLY+=("$name")
     done < <("$1" {NAMES_COMMAND} "$kind" "$file" "$head$cur" 2>/dev/null)
-    [[ "$kind" == *= ]] && compopt -o nospace 2>/dev/null
+    [[ "$kind" == *= || "$kind${{COMPREPLY[0]}}" == paths*. ]] && compopt -o nospace 2>/dev/null
     return 0
 }}
 if [[ "${{BASH_VERSINFO[0]}}" -eq 4 && "${{BASH_VERSINFO[1]}}" -ge 4 || "${{BASH_VERSINFO[0]}}" -gt 4 ]]; then
@@ -324,7 +365,7 @@ function __fish_volar_names
     set -l file (string match -- '*.avl' $words)
     string match -q -- 'case*' $argv; and set -p file (string match -- '*.run' $words)
     string match -qr -- '^(column|parameter|where)' $argv; and set file (string match -- '*.csv' $words)
-    string match -q -- 'output*' $argv; and set file (string match -- '*.toml' $words)
+    string match -qr -- '^(output|paths)' $argv; and set file (string match -- '*.toml' $words)
     set -l typed (string replace -r -- '^--[a-z-]+=' '' (commandline -ct))
     set -q file[1]; and command volar {NAMES_COMMAND} $argv $file[1] \"$typed\" 2>/dev/null
 end
@@ -406,7 +447,7 @@ _volar_names() {{
     done
     [[ "$kind" == case* && -n "$run" ]] && file="$run"
     [[ "$kind" == (column*|parameter|where=) ]] && file="$csv"
-    [[ "$kind" == output* ]] && file="$toml"
+    [[ "$kind" == (output*|paths) ]] && file="$toml"
     if [[ -z "$file" ]]; then
         _default "${{@[1,-2]}}"
         return
@@ -414,6 +455,11 @@ _volar_names() {{
     names=(${{(f)"$(command volar {NAMES_COMMAND} "$kind" "$file" "${{(Q)PREFIX}}" 2>/dev/null)"}})
     if [[ "$kind" == *= ]]; then
         compadd "${{@[1,-2]}}" -S "" -a names
+    elif [[ "$kind" == paths ]]; then
+        local -a steps=(${{(M)names:#*.}})
+        names=(${{names:#*.}})
+        compadd "${{@[1,-2]}}" -S "" -a steps
+        compadd "${{@[1,-2]}}" -a names
     else
         compadd "${{@[1,-2]}}" -a names
     fi
@@ -501,7 +547,7 @@ set edit:completion:arg-completer[volar] = {|@words|
         if (and (has-key $volar-kinds $option) (has-value [column= column parameter where=] $volar-kinds[$option])) {
             set file = $csv
         }
-        if (and (has-key $volar-kinds $option) (str:has-prefix $volar-kinds[$option] output)) {
+        if (and (has-key $volar-kinds $option) (has-value [output outputs paths] $volar-kinds[$option])) {
             set file = $toml
         }
     }
@@ -573,7 +619,7 @@ fn power_shell_names(cmd: &Command) -> String {
     if ($kind -match '^(column|parameter|where)') {{
         $file = $texts -replace '^--summary=', '' | Where-Object {{ $_ -like '*.csv' }} | Select-Object -Last 1
     }}
-    if ($kind -like 'output*') {{
+    if ($kind -match '^(output|paths)') {{
         $file = $texts | Where-Object {{ $_ -like '*.toml' }} | Select-Object -Last 1
     }}
     if ($kind -and $file) {{
@@ -582,7 +628,7 @@ fn power_shell_names(cmd: &Command) -> String {
         return & volar {NAMES_COMMAND} $kind $file $typed 2>$null |
             Where-Object {{ $_.StartsWith($typed, [StringComparison]::OrdinalIgnoreCase) }} | ForEach-Object {{
                 $text = if ($_ -match '^[\\w=:.-]+$') {{ $_ }}
-                elseif ($_ -match '[=:]$') {{ $_ -replace '([^\\w=:./-])', '`$1' }}
+                elseif ($_ -match '[=:.]$') {{ $_ -replace '([^\\w=:./-])', '`$1' }}
                 else {{ \"'\" + ($_ -replace \"'\", \"''\") + \"'\" }}
                 [CompletionResult]::new($text, $_, [CompletionResultType]::ParameterValue, $_)
             }}

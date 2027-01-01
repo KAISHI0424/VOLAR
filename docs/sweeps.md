@@ -172,7 +172,8 @@ run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
 one, the path `ALL_PATHS` means every one but the header values a run case
-holds its own of, `sensitivity_header.rs`, and `SHAPE_PATHS` those that
+holds its own of, `sensitivity_header.rs`, which `base_sensitivity_paths` lists without
+solving anything, T3923, and `SHAPE_PATHS` those that
 change the airplane's shape, and
 `pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
 puts the strongest paths first, `sensitivity_sort.rs`).
