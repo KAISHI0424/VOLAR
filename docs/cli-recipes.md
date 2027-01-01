@@ -446,7 +446,7 @@ The same cores weaken a wing that is written as several `SURFACE`s, one per
 panel: each panel without a `COMPONENT` line is a component of its own, and what
 it feels from the next one is smoothed away. `volar check` names such panels, and
 a winglet or the parts of a T-tail likewise; the same `COMPONENT` number in each
-joins them. A wing of aspect ratio 10 in three panels has 26 % less lift without it.
+joins them, and the commands that solve say so on stderr. A wing of aspect ratio 10 in three panels has 26 % less lift without it.
 
 ## Is a large deflection still a straight line?
 

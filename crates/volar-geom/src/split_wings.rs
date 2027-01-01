@@ -10,7 +10,8 @@
 
 use crate::Vec3;
 use crate::mesh::Mesh;
-use volar_io::avl::VortexCore;
+use std::path::Path;
+use volar_io::avl::{AvlFile, VortexCore};
 
 /// How near two ends must lie, over the narrower strip there.
 const APART: f64 = 1e-3;
@@ -32,6 +33,18 @@ impl SplitWing {
     #[must_use]
     pub fn advised(&self) -> i32 {
         self.components[0]
+    }
+
+    /// Those of `file`, read from the folder `dir` ([`Mesh::split_wings`]);
+    /// none for a model that can't be meshed.
+    #[must_use]
+    pub fn of(file: &AvlFile, dir: &Path, latin1: bool) -> Vec<Self> {
+        let all = crate::strips::avl_surfaces(file);
+        if all.iter().all(|s| s.component == all[0].component) {
+            return Vec::new();
+        }
+        let mesh = Mesh::from_avl(file, dir, latin1);
+        mesh.map_or(Vec::new(), |m| m.split_wings(file.header.core_used()))
     }
 
     /// Their names as `a, b and c`.
