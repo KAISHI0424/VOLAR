@@ -2506,7 +2506,7 @@ fn check_flap_tables_output() {
 }
 
 /// T3899: a polar file whose lift can't be a section's is in `slope_warnings`,
-/// as the text's warning has it.
+/// as the text's warning has it; T3931: one whose drag can't in `drag_warnings`.
 #[test]
 fn check_slope_warnings_output() {
     let s = schema("check.schema.json");
@@ -2526,12 +2526,14 @@ fn check_slope_warnings_output() {
     std::fs::write(dir.join("good.csv"), rows(5e5, 0.1)).unwrap();
     std::fs::write(dir.join("steep.csv"), rows(6e5, 6.25)).unwrap();
     std::fs::write(dir.join("flat.csv"), rows(5e5, 0.0)).unwrap();
+    let counts = rows(5e5, 0.1).replace(",0.01,0\n", ",80,0\n");
+    std::fs::write(dir.join("counts.csv"), counts).unwrap();
     let model = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
     let name = volar_io::avl::parse_avl(&model).unwrap().surfaces[0]
         .name
         .clone();
     let side = format!(
-        "# A wing\n{name}, 1, good.csv; steep.csv\n{name}, 2, steep.csv\n\
+        "# A wing\n{name}, 1, good.csv; steep.csv\n{name}, 2, steep.csv\n{name}, 3, counts.csv\n\
          flap flap, 0 = good.csv; 10 = flat.csv\n"
     );
     std::fs::write(dir.join("wing.polars"), side).unwrap();
@@ -2546,7 +2548,7 @@ fn check_slope_warnings_output() {
             6.25,
             "is alpha in radians? It has to be in degrees",
         ),
-        (4, "flat.csv", 0.0, "does its cl column hold the lift?"),
+        (5, "flat.csv", 0.0, "does its cl column hold the lift?"),
     ];
     assert_eq!(got.len(), want.len(), "{got:?}");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
@@ -2569,11 +2571,32 @@ fn check_slope_warnings_output() {
         let told = format!("wing.polars:{line}: warning: {message}\n");
         assert_eq!(text.matches(&told).count(), 1, "{text}");
     }
-    assert_eq!(text.matches(": warning: ").count(), 2, "{text}");
+    let message = "counts.csv: cd is 80 at its least at Re 500000, Mach 0, a laminar flat plate's \
+                   0.00376: is cd in drag counts? It has to be a coefficient, 0.0001 per count";
+    let drag = v["polars"]["drag_warnings"].as_array().unwrap();
+    let [drag] = &drag[..] else {
+        panic!("{drag:?}");
+    };
+    assert_eq!(
+        (&drag["line"], &drag["file"], &drag["message"]),
+        (&json!(4), &json!("counts.csv"), &json!(message))
+    );
+    assert_eq!(
+        (&drag["least_cd"], &drag["reynolds"]),
+        (&json!(80.0), &json!(5e5))
+    );
+    let plate = 2.656 / 5e5_f64.sqrt();
+    assert!((drag["flat_plate_cd"].as_f64().unwrap() / plate - 1.0).abs() < 1e-12);
+    let told = format!("wing.polars:4: warning: {message}\n");
+    assert_eq!(text.matches(&told).count(), 1, "{text}");
+    assert_eq!(text.matches(": warning: ").count(), 3, "{text}");
     for wrong in [json!([]), json!(null), json!([{"line": 2}])] {
         let mut m = v.clone();
-        m["polars"]["slope_warnings"] = wrong.clone();
-        assert!(check_against(&m, &s).is_some(), "slope_warnings {wrong}");
+        for key in ["slope_warnings", "drag_warnings"] {
+            m["polars"] = v["polars"].clone();
+            m["polars"][key] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

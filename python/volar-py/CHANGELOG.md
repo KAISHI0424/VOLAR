@@ -218,7 +218,8 @@ Messages:
 - `volar.check` names a control that a run file can't set, such as `flap`
   after `yawflap` or `roll`, as `misread_controls`.
 - `volar.check`: `polars` has `slope_warnings` when the lift of a polar file
-  can't be an airfoil's, as with its angles in radians.
+  can't be an airfoil's, as with its angles in radians, and `drag_warnings`
+  when its drag can't, as in drag counts.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

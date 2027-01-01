@@ -157,8 +157,10 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   covers, and every line it refuses with its reason (T3068). The commands
   that solve stop at the first. It also warns of a polar whose lift around
   zero lift rises over three times as fast as a thin airfoil's, or less than a
-  third as fast (`slope_doubt.rs`): its angles may be in radians, or its drag in
-  the lift's column. The editor marks the file's name with the same words.
+  third as fast (`polar_doubt.rs`): its angles may be in radians, or its drag in
+  the lift's column. Likewise of one whose least drag is over 0.1 or under a
+  laminar flat plate's: it may be in drag counts or percent. The editor marks
+  the file's name with the same words.
 
 A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
 number) is named on stderr, and with `--json` in a `clamped` list per case

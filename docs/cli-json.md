@@ -175,7 +175,9 @@ of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
 one, `slope_warnings`: one object per polar file whose lift slope around zero
 lift can't be a section's (`line` and `file` in the side file, `reynolds`,
 `mach`, its `slope` and the `thin_airfoil_slope`, both per degree, and the
-text's warning as `message`); or, when the side file stops, `error`
+text's warning as `message`), and likewise (T3931) `drag_warnings`, for the
+polar files whose least drag can't be one (with its `least_cd` and the
+`flat_plate_cd` of laminar flow); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read) and (T3068) `errors`, every refused line in the same form, `error`'s
 first (not for a file that can't be read), and exit code 1. Without `--polars`, a side file `<name>.polars`

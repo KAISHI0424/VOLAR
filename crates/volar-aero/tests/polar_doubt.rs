@@ -1,8 +1,8 @@
 //! T3899: `slope_doubt`: a section polar whose lift slope can't be a
 //! section's, such as one with its angles in radians or its drag in the lift's
-//! column; and no doubt about any table that VOLAR's own files hold.
+//! column; T3931: `drag_doubt`: one whose drag can't, as in counts; and no doubt about any table that VOLAR's own files hold.
 
-use volar_aero::slope_doubt::{DOUBT, side_slope_doubts, slope_doubt};
+use volar_aero::polar_doubt::{DOUBT, MOST_DRAG, drag_doubt, side_polar_doubts, slope_doubt};
 use volar_io::polar::{PolarSet, read_polar_csv};
 use volar_testdata::workspace_root;
 
@@ -96,6 +96,78 @@ fn radians_and_the_drags_column_are_named() {
     );
 }
 
+/// A table of lift `cl`, and of drag `least` between higher ones.
+fn bucket(reynolds: f64, least: f64, cl: [f64; 3]) -> PolarSet {
+    PolarSet {
+        reynolds,
+        mach: 0.0,
+        alpha: vec![-4.0, 0.0, 4.0],
+        cl: cl.to_vec(),
+        cd: vec![1.5 * least.abs(), least, 2.0 * least.abs()],
+        cm: vec![0.0; 3],
+    }
+}
+
+#[test]
+fn drag_over_a_tenth_or_below_a_laminar_plates_is_doubted() {
+    let cl = [-0.4, 0.0, 0.4];
+    for (reynolds, plate) in [(1e4, 0.02656), (1e6, 0.002656), (4e8, 1.328e-4)] {
+        assert_eq!(drag_doubt(&bucket(reynolds, 1.001 * plate, cl)), None);
+        for least in [0.999 * plate, 1e-9, -0.01] {
+            let doubt = drag_doubt(&bucket(reynolds, least, cl)).unwrap();
+            assert_eq!((doubt.reynolds, doubt.mach), (reynolds, 0.0));
+            assert_eq!(doubt.least, least);
+            assert!((doubt.plate / plate - 1.0).abs() < 1e-14, "{doubt:?}");
+        }
+        assert_eq!(drag_doubt(&bucket(reynolds, 0.999 * MOST_DRAG, cl)), None);
+        assert!(drag_doubt(&bucket(reynolds, 1.001 * MOST_DRAG, cl)).is_some());
+        // Past stall on one side only, all of the drag may be over it.
+        assert_eq!(drag_doubt(&bucket(reynolds, 0.3, [0.9, 0.8, 0.8])), None);
+        // A drag left out, but not one that is 0 somewhere.
+        assert_eq!(drag_doubt(&bucket(reynolds, 0.0, cl)), None);
+        let mut hole = bucket(reynolds, 0.01, cl);
+        hole.cd[1] = 0.0;
+        assert!(drag_doubt(&hole).is_some());
+    }
+    // At low Reynolds numbers three times the plate's (0.2656 at 100), and a
+    // Reynolds number of 1 that stands for none takes no least drag.
+    assert_eq!(drag_doubt(&bucket(100.0, 0.796, cl)), None);
+    assert!(drag_doubt(&bucket(100.0, 0.797, cl)).is_some());
+    assert_eq!(drag_doubt(&bucket(1.0, 0.006, cl)), None);
+    assert!(drag_doubt(&bucket(1.0, -0.006, cl)).is_some());
+}
+
+#[test]
+fn counts_and_percent_are_named() {
+    let path = workspace_root().join("tests/data/polars-xfoil/naca2412.csv");
+    for set in read_polar_csv(&std::fs::read_to_string(path).unwrap()).unwrap() {
+        for (factor, end) in [
+            (1.0, None),
+            (
+                1e4,
+                Some("is cd in drag counts? It has to be a coefficient, 0.0001 per count"),
+            ),
+            (100.0, Some("is cd in percent? It has to be a coefficient")),
+            (1e7, Some("does its cd column hold the drag?")),
+            (0.01, Some("does its cd column hold the drag?")),
+        ] {
+            let mut scaled = set.clone();
+            scaled.cd.iter_mut().for_each(|cd| *cd *= factor);
+            let doubt = drag_doubt(&scaled).map(|d| d.to_string());
+            assert_eq!(doubt.is_some(), end.is_some(), "{factor}: {doubt:?}");
+            if let (Some(doubt), Some(end)) = (doubt, end) {
+                assert!(doubt.ends_with(end), "{factor}: {doubt}");
+            }
+        }
+    }
+    let doubt = drag_doubt(&bucket(1e6, 85.0, [-0.4, 0.0, 0.4])).unwrap();
+    assert_eq!(
+        doubt.to_string(),
+        "cd is 85 at its least at Re 1000000, Mach 0, a laminar flat plate's 0.00266: \
+         is cd in drag counts? It has to be a coefficient, 0.0001 per count"
+    );
+}
+
 /// Every side file of the repository beside the model it is for, and every
 /// table of its polar files.
 #[test]
@@ -120,7 +192,7 @@ fn the_repositorys_own_polars_have_no_doubt() {
         let side = data.join(side);
         let text = std::fs::read_to_string(&side).unwrap();
         let dir = side.parent().unwrap();
-        assert_eq!(side_slope_doubts(&text, &model, dir), [], "{side:?}");
+        assert_eq!(side_polar_doubts(&text, &model, dir), [], "{side:?}");
         let lines = text.lines();
         named += lines
             .map(|l| volar_io::polar_side::polar_file_spans(l, Some(&model)).len())
@@ -129,6 +201,6 @@ fn the_repositorys_own_polars_have_no_doubt() {
     assert!(named > 15, "{named}");
     let xfoil = std::fs::read_to_string(data.join("polars-xfoil/naca2412.csv")).unwrap();
     for set in read_polar_csv(&xfoil).unwrap() {
-        assert_eq!(slope_doubt(&set), None);
+        assert_eq!((slope_doubt(&set), drag_doubt(&set)), (None, None));
     }
 }
