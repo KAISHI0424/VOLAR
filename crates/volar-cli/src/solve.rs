@@ -316,6 +316,18 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // .mass file).
     let mass_file = volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok();
     let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
+    // T3946: two speeds.
+    if let (Some(v), true) = (listings.per_g_speed, level) {
+        let flag = if overrides.velocity.is_some() {
+            "--velocity"
+        } else {
+            "--load-factor"
+        };
+        return fail(format!(
+            "--per-g={v} gives a speed for the state of --state-from; with {flag} --per-g takes the \
+             speed of the trim"
+        ));
+    }
     // T3893, T3943: a pull-up needs the weight and the speed.
     let pull_up = match overrides.load_factor {
         Some(n) => Some(format!("--load-factor {n}")),
@@ -324,7 +336,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if let (Some(flag), RunFile::Read { tables, .. }) = (pull_up, &run) {
         let cases = case_numbers(&case, &run);
         for k in cases.into_iter().filter(|k| (1..=tables.nrun).contains(k)) {
-            let speed = overrides.velocity;
+            let speed = overrides.velocity.or(listings.per_g_speed);
             if let Some(what) = volar_cli::trim_edit::load_factor_lacks(tables, k, speed, &mass) {
                 let give = if what == "velocity" {
                     "; give one with --velocity"
@@ -862,6 +874,8 @@ pub struct Listings {
     /// `volar derivs --per-g` (T3943): what one g more in a pull-up asks of
     /// each control, and the maneuver point.
     pub per_g: bool,
+    /// `--per-g=V` (T3946): the speed of that pull-up, in place of the run case's.
+    pub per_g_speed: Option<f64>,
     /// `volar derivs --wake-cores` (T3016): the neutral point without vortex
     /// cores where those of a wake reach another surface.
     pub wake_cores: bool,
@@ -2196,7 +2210,9 @@ impl Model<'_> {
         };
         (self.listings.per_g).then(|| {
             let header = &self.file.header;
-            let pull = Pull::new(&PullUp::of(tables, case, &self.mass), header);
+            let mut of = PullUp::of(tables, case, &self.mass);
+            of.velocity = self.listings.per_g_speed.unwrap_or(of.velocity);
+            let pull = Pull::new(&of, header);
             volar_aero::pull_up::per_g(header, point, solution, pull)
         })
     }
@@ -3847,7 +3863,7 @@ impl Model<'_> {
                     out += &by_surface::text(case, file, kind, &parts, &d);
                 }
                 if let Some(found) = self.per_g(case, &point, &solution) {
-                    out += &per_g::text(case, file, &found);
+                    out += &per_g::text(case, file, &found, self.listings.per_g_speed);
                 }
                 if l.wake_cores {
                     let xref = point.xyz_ref[0];

@@ -2617,7 +2617,7 @@ test("T3945: the control of one g more in a pull-up", () => {
   // No maneuver point where the lift doesn't change with the angle of attack.
   const flat = (d: { per_g?: Pull }) => Object.assign(d.per_g ?? {}, { maneuver_point: null, maneuver_margin: null });
   assert.deepStrictEqual(rows(flat), [[point, "none"], [margin, "none"], elevator]);
-  // A run case without a speed, or a trim for another one: no rows.
+  // A run case without a speed: no rows.
   assert.deepStrictEqual(
     rows((d) => delete d.per_g),
     [],

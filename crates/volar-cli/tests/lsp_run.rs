@@ -923,8 +923,9 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         assert_eq!(got["result"], volar(&trim), "{params}");
         let mut derivs = common("derivs");
         derivs.push("--by-surface".to_string());
-        // T3945: the state file of a trim for a speed doesn't hold it.
-        derivs.extend((params["trimVelocity"].is_null()).then(|| "--per-g".to_string()));
+        // T3946: the state file of a trim for a speed doesn't hold it.
+        let speed = params["trimVelocity"].as_f64();
+        derivs.push(speed.map_or("--per-g".to_string(), |v| format!("--per-g={v}")));
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
         // T3316: about the place asked for, with the static margin there.
         if let Some(x) = params["trimCg"].as_f64() {
@@ -982,6 +983,7 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
     let mut derivs: Vec<String> = [
         "derivs",
         "--by-surface",
+        "--per-g=7",
         &bd_file,
         "--case",
         "2",
@@ -1403,6 +1405,7 @@ fn an_unsaved_mass_editor_runs() {
             .args((command == "modes").then_some("--cg-margin"))
             .args((command == "modes").then_some("--closed-forms"))
             .args((command == "derivs").then_some("--by-surface"))
+            .args((command == "derivs").then_some("--per-g=10"))
             .args(extra);
         if let Some(m) = mass {
             c.arg("--mass").arg(m);

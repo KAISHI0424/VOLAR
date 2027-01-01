@@ -281,8 +281,9 @@ fn slopes_are_off(avl: &Path) -> bool {
 
 /// T3945: whether run case `case` of the run file that `args` name with `--run`
 /// (else the companion of the saved file `avl`) has the speed and the weight, its
-/// own or the mass file's, that `volar derivs --per-g` takes.
-fn has_pull_up(avl: &Path, args: &[String], case: usize) -> bool {
+/// own or the mass file's, that `volar derivs --per-g` takes; a `speed` stands in
+/// for the case's own (T3946).
+fn has_pull_up(avl: &Path, args: &[String], case: usize, speed: Option<f64>) -> bool {
     let of = |ext: &str| {
         let flag = args.iter().position(|a| *a == format!("--{ext}"));
         let named = flag.and_then(|k| args.get(k + 1)).map(PathBuf::from);
@@ -295,10 +296,11 @@ fn has_pull_up(avl: &Path, args: &[String], case: usize) -> bool {
         return false;
     };
     let mass = volar_io::run::mass::MassValues::from_file(files.mass.as_ref());
-    (1..=tables.nrun).contains(&case)
-        && volar_io::run::pull_up::PullUp::of(tables, case, &mass)
-            .lacks()
-            .is_none()
+    (1..=tables.nrun).contains(&case) && {
+        let mut own = volar_io::run::pull_up::PullUp::of(tables, case, &mass);
+        own.velocity = speed.unwrap_or(own.velocity);
+        own.lacks().is_none()
+    }
 }
 
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
@@ -456,10 +458,11 @@ pub fn run_case_opts(
     if opts.derivatives && slopes_are_off(avl) {
         derivs_args.push("--trefftz-slopes".to_string());
     }
-    // T3945: one g more in a pull-up. A trim for another speed than the run case's
-    // is left out: the state file holds none.
-    if opts.derivatives && opts.trim_velocity.is_none() && has_pull_up(avl, &run_args, case) {
-        derivs_args.push("--per-g".to_string());
+    // T3945: one g more in a pull-up, at the speed of a trim for one (T3946), which
+    // the state file does not hold.
+    let speed = opts.trim_velocity;
+    if opts.derivatives && has_pull_up(avl, &run_args, case, speed) {
+        derivs_args.push(speed.map_or("--per-g".to_string(), |v| format!("--per-g={v}")));
     }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &derivs_args[..]),

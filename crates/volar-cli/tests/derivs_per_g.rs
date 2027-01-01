@@ -134,6 +134,49 @@ fn a_control_with_next_to_no_pitching_moment_has_none() {
     assert!((-25.0..-15.0).contains(&elevator), "{elevator}");
 }
 
+/// T3946: a trim for another speed, read by `--state-from`, with that speed after
+/// `--per-g=`: the numbers of `--velocity`, and nothing else of the run changes.
+#[test]
+fn a_state_for_another_speed_takes_that_speed() {
+    let dir = std::env::temp_dir().join(format!("volar-per-g-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = dir.join("state.json");
+    for (model, speed) in [("b737.avl", 200.0), ("plane.avl", 50.0), ("bd.avl", 22.5)] {
+        let velocity = format!("--velocity={speed}");
+        let out = run(&runs_dir(), &["trim", model, &velocity, "--json"]);
+        assert!(out.status.success(), "{model}: {out:?}");
+        std::fs::write(&state, &out.stdout).unwrap();
+        let from = format!("--state-from={}", state.display());
+        let at = format!("--per-g={speed}");
+        let mut got = case("derivs", model, &[&from, &at]);
+        let want = case("derivs", model, &[&velocity, "--per-g"]);
+        for key in ["CL", "pitch_rate", "maneuver_point", "maneuver_margin"] {
+            let [g, w] = [&got, &want].map(|c| c["per_g"][key].as_f64().unwrap());
+            assert!((g - w).abs() <= 1e-11 * w.abs(), "{model} {key}: {g} {w}");
+        }
+        for w in want["per_g"]["controls"].as_array().unwrap() {
+            let g = named(&got["per_g"]["controls"], w["name"].as_str().unwrap());
+            for key in ["deflection", "alpha"] {
+                let [g, w] = [g, w].map(|c| c[key].as_f64());
+                assert_eq!(g.is_some(), w.is_some(), "{model}");
+                let (g, w) = (g.unwrap_or(0.0), w.unwrap_or(0.0));
+                assert!((g - w).abs() <= 1e-11 * w.abs(), "{model} {key}: {g} {w}");
+            }
+        }
+        // The run case's own speed asks for another lift; the rest is the same.
+        let mut own = case("derivs", model, &[&from, "--per-g"]);
+        let lift = |c: &Value| c["per_g"]["CL"].as_f64().unwrap();
+        assert!((lift(&own) / lift(&got) - 1.0).abs() > 0.1, "{model}");
+        for c in [&mut own, &mut got] {
+            c.as_object_mut().unwrap().remove("per_g");
+        }
+        assert_eq!(own, got, "{model}");
+        let text = run(&runs_dir(), &["derivs", model, &from, &at, "-q"]).stdout;
+        let line = format!(" from run case 1 at a speed of {speed}: CL ");
+        assert!(String::from_utf8(text).unwrap().contains(&line), "{model}");
+    }
+}
+
 /// The text has the JSON's numbers, but for a control that turns no moment.
 #[test]
 fn the_text_has_the_same_numbers() {
@@ -196,6 +239,25 @@ fn what_it_needs() {
     );
     let fast = case("derivs", "test.avl", &["--per-g", "--velocity=40"]);
     assert!(fast["per_g"]["maneuver_point"].is_f64());
+    // T3946: a speed of its own.
+    let fast = case("derivs", "test.avl", &["--per-g=40"]);
+    assert!(fast["per_g"]["maneuver_point"].is_f64());
+    for flag in ["--velocity", "--load-factor"] {
+        let both = [flag, "=2"].concat();
+        let two = stops(&runs, &["derivs", "b737.avl", "--per-g=40", &both, "-q"]);
+        assert!(
+            two.ends_with(&format!(
+                "--per-g=40 gives a speed for the state of --state-from; with {flag} --per-g takes \
+                 the speed of the trim\n"
+            )),
+            "{two}"
+        );
+    }
+    let zero = stops(&runs, &["derivs", "b737.avl", "--per-g=0"]);
+    assert!(
+        zero.contains("invalid value '0' for '--per-g[=<V>]'"),
+        "{zero}"
+    );
     let none = stops(&runs, &["derivs", "allegro.avl", "--per-g", "-q"]);
     assert!(
         none.ends_with(

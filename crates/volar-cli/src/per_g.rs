@@ -30,11 +30,13 @@ pub fn json(file: &AvlFile, found: &PerG) -> Value {
     })
 }
 
-/// `found` as text, under the listing of run case `case`.
+/// `found` as text, under the listing of run case `case`, for the `speed` of
+/// `--per-g=V`, if given.
 #[must_use]
-pub fn text(case: usize, file: &AvlFile, found: &PerG) -> String {
+pub fn text(case: usize, file: &AvlFile, found: &PerG, speed: Option<f64>) -> String {
+    let at = speed.map_or(String::new(), |v| format!(" at a speed of {v}"));
     let mut out = format!(
-        " {}\n One g more in a pull-up from run case {case}: CL {:.6} and qc/2V {:.7} more, by the\n \
+        " {}\n One g more in a pull-up from run case {case}{at}: CL {:.6} and qc/2V {:.7} more, by the\n \
          derivatives of this state (VOLAR's own)\n\n",
         "-".repeat(63),
         found.pull.cl,

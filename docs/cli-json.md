@@ -625,7 +625,8 @@ names:
   no lift slope is left;
 - with `--per-g` (T3943), `"ST"` and `"SM"` cases also hold `per_g`: what one g
   more in a pull-up asks for, by this state's derivatives and the run case's mass,
-  speed, gravity and density (the mass file's where the case has none): `CL` and
+  speed (that of `--per-g=V`, T3946, if given), gravity and density (the mass file's
+  where the case has none): `CL` and
   `pitch_rate` (qc/2V), the lift and the turning it takes; `controls`, per control
   its `name` and how far it (`deflection`) and `alpha` turn in degrees, `null` for a
   control that turns next to no pitching moment; `maneuver_point`, the x of the center of
