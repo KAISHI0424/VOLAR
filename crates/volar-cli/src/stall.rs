@@ -192,7 +192,7 @@ fn table(
     let more_columns = [
         (state.damping, "--damping"),
         (state.autorotation, "--autorotation"),
-        (state.induced, "--induced-drag"),
+        (state.speed_polar, "--speed-polar"),
     ];
     let more_columns = more_columns.into_iter().find(|(on, _)| *on);
     let more_columns = more_columns.map(|(_, option)| option);

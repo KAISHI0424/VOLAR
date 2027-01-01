@@ -2,7 +2,8 @@
 //! strips' lift, `CDind`: on a flat wing the wake's downwash summed here over
 //! the strips' horseshoes, below stall and past it; with polars of the
 //! lattice's own lift the solve's `CDff`; the other columns unchanged; both
-//! halves of a wing with `iYsym`; and the tables that have no column for it.
+//! halves of a wing with `iYsym`; and the table with a row per
+//! deflection.
 
 use std::path::{Path, PathBuf};
 
@@ -497,20 +498,174 @@ fn the_least_sink_between_the_angles() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3992: over several deflections, or places of the center of gravity, each
+/// row's best glide and least sink rate are those of a run with that one alone,
+/// in the JSON, in the CSV's columns and on stderr; columns that no row fills
+/// are left out, and the speed of each angle has none.
 #[test]
-fn a_table_of_deflections_has_no_column_for_it() {
+fn the_glides_of_each_deflection_and_place() {
+    let dir = line_model("glides");
+    let data = workspace_root().join("tests/data/polars");
+    std::fs::copy(data.join("stall.csv"), dir.join("stall.csv")).unwrap();
+    let weightless = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let weight = std::fs::read_to_string(data.join("test.run")).unwrap();
+    assert!(weight.contains("X_cg"));
+    let names = |refined: bool, sinks: bool| {
+        let all = [
+            ("best_glide", true),
+            ("refined_glide", refined),
+            ("least_sink", sinks),
+            ("refined_sink", refined && sinks),
+        ];
+        let all = all.into_iter().filter(|(_, shown)| *shown);
+        all.flat_map(|(name, _)| [name.to_string(), format!("alpha_{name}")])
+            .collect::<Vec<_>>()
+    };
+    let base = ["stall", "test.avl", "--alpha=-6:8:8", "--induced-drag"];
+    let mut full = 0;
+    for (run, sinks) in [(&weightless, false), (&weight, true)] {
+        std::fs::write(dir.join("test.run"), run).unwrap();
+        for (values, unit, rows, more) in [
+            (
+                "--control=flap=0,5",
+                "deg",
+                "deflections",
+                &["--refine"][..],
+            ),
+            ("--control=flap=0,5", "deg", "deflections", &[]),
+            (
+                "--cg=0.3,0.5",
+                "",
+                "places",
+                &["--cm-zero=elevator", "--other-drag=0.02", "--refine"],
+            ),
+        ] {
+            let (option, list) = values.rsplit_once('=').unwrap();
+            let args = [&base[..], &[values], more].concat();
+            let v = json_of(&dir, &args);
+            let (code, csv, err) = volar(&dir, &args);
+            assert_eq!(code, Some(0), "{err}");
+            let mut lines = csv.lines().map(|l| l.split(',').collect::<Vec<_>>());
+            let header = lines.next().unwrap();
+            let refined = more.contains(&"--refine");
+            let glides: Vec<&str> = (header.iter().copied())
+                .filter(|name| name.contains("glide") || name.contains("sink"))
+                .collect();
+            assert_eq!(glides, names(refined, sinks));
+            assert_eq!(header[header.len() - 4], "alpha_stall");
+            for ((value, cells), row) in
+                (list.split(',').zip(lines)).zip(v[rows].as_array().unwrap())
+            {
+                let one = format!("{option}={value}");
+                let args = [&base[..], &[&one], more].concat();
+                let alone = json_of(&dir, &args);
+                for key in ["best_glide", "least_sink"] {
+                    assert_eq!(row.get(key), alone.get(key), "{args:?}");
+                }
+                let name = option.rsplit('=').next().unwrap();
+                let name = if unit.is_empty() { "X_cg" } else { name };
+                let at = format!("volar stall: {name} {value} {unit}")
+                    .trim_end()
+                    .to_string();
+                let (_, _, lone) = volar(&dir, &args);
+                let mut told = lone
+                    .lines()
+                    .filter(|l| l.contains("glide") || l.contains("stays"));
+                let count = told.clone().count();
+                assert!(told.all(|line| {
+                    let line = line.strip_prefix("volar stall: ").unwrap();
+                    err.lines().any(|l| l == format!("{at}: {line}"))
+                }));
+                let of_row = err.lines().filter(|l| l.starts_with(&format!("{at}: ")));
+                let of_row = of_row.filter(|l| l.contains("glide") || l.contains("stays"));
+                assert_eq!((of_row.count(), count > 0), (count, true));
+                for name in &glides {
+                    let (angle, name) = match name.strip_prefix("alpha_") {
+                        Some(name) => (true, name),
+                        None => (false, *name),
+                    };
+                    let of = if name.ends_with("glide") {
+                        "best_glide"
+                    } else {
+                        "least_sink"
+                    };
+                    let of = &alone[of];
+                    let of = if name.starts_with("refined") {
+                        &of["refined"]
+                    } else {
+                        of
+                    };
+                    let value = if name.ends_with("glide") {
+                        "CL/CD"
+                    } else {
+                        "sink"
+                    };
+                    let k = header.iter().position(|h| {
+                        h.strip_prefix("alpha_").map_or((false, *h), |h| (true, h)) == (angle, name)
+                    });
+                    // An end of the angles has nothing between them.
+                    let cell = cells[k.unwrap()].parse::<f64>().ok();
+                    let want = of[if angle { "alpha" } else { value }].as_f64();
+                    full += usize::from(cell.is_some());
+                    assert_eq!(cell, want, "{name}");
+                }
+            }
+        }
+    }
+    assert!(full > 40, "{full}");
+    // The recipe's flap and its three numbers.
+    let wing = workspace_root().join("tests/data/flap-tables");
     let args = [
         "stall",
         "wing.avl",
-        "--alpha",
-        "0",
-        "--control",
-        "aileron=0,1",
+        "--alpha=-4:14:19",
+        "--control=flap=0:10:3",
+        "--induced-drag",
     ];
-    let (code, out, err) = volar(&wing(), &[&args[..], &["--induced-drag"]].concat());
-    let want = "volar stall: --induced-drag needs one deflection of aileron: the table over 2 has \
-                no column for it\n";
+    let v = json_of(&wing, &args);
+    let best = v["deflections"].as_array().unwrap().iter();
+    let best: Vec<String> = best
+        .map(|row| format!("{:.1}", row["best_glide"]["CL/CD"].as_f64().unwrap()))
+        .collect();
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let [up, half, down] = &best[..] else {
+        panic!("{best:?}");
+    };
+    let words = format!("from {up} with the flap up to {half} at 5 degrees and {down} at 10,");
+    assert!(page.contains(&words), "{words}");
+    // The note on the run case's CDo comes once, and a row without any lift
+    // has empty cells.
+    std::fs::write(
+        dir.join("test.run"),
+        weight.replace(" CDo       =   0.00000", " CDo       =   0.01000"),
+    )
+    .unwrap();
+    let args = [&base[..], &["--control=flap=0,-60"]].concat();
+    let args: Vec<&str> = args
+        .iter()
+        .map(|a| if *a == base[2] { "--alpha=-5:-3:3" } else { a })
+        .collect();
+    let (_, csv, err) = volar(&dir, &args);
+    assert_eq!(
+        err.matches("the run case's CDo of 0.01 is not counted")
+            .count(),
+        1,
+        "{err}"
+    );
+    let last = csv.lines().last().unwrap();
+    assert!(
+        csv.lines().next().unwrap().contains("best_glide") && last.contains(",,,,"),
+        "{csv}"
+    );
+    let (code, out, err) = volar(
+        &dir,
+        &[&base[..], &["--control=flap=0,5", "--speed-polar"]].concat(),
+    );
+    let want = "volar stall: --speed-polar needs one deflection of flap: the table over 2 has no \
+                column for it\n";
     assert_eq!((code, &*out, &*err), (Some(1), "", want));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// docs/stall.md's table, with `volar solve`'s `e` for its last column.

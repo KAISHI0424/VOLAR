@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use volar_geom::mesh::Mesh;
 
 use crate::modes_json::number;
-use crate::stall_table::{StallTable, csv_cell};
+use crate::stall_table::{RefinedGlide, StallTable, csv_cell};
 
 /// The columns after the control's, those between them only where a row has a
 /// first peak (T3474), with `--refine` (T3487), with a stall upside down (T3561)
@@ -26,6 +26,29 @@ const HEADER: [&str; 8] = [
     "refined_stops,alpha_refined_stops,",
     "alpha_stall,strip,failed,message",
 ];
+
+/// The columns of the glides with `--induced-drag` (T3992), each after
+/// [`HEADER`]'s but the last ones where a row has it: the best `CL/CD`, the same
+/// in steps of 0.05 degrees with `--refine`, and with a weight the least sink
+/// rate and that one in fine steps, each with its angle (degrees).
+const GLIDES: [&str; 4] = [
+    "best_glide,alpha_best_glide,",
+    "refined_glide,alpha_refined_glide,",
+    "least_sink,alpha_least_sink,",
+    "refined_sink,alpha_refined_sink,",
+];
+
+/// The `GLIDES` of the table `t` at the angles `alphas` (degrees).
+fn glides_of(t: &StallTable, alphas: &[f64]) -> [Option<(f64, f64)>; 4] {
+    let sinks = |r: &RefinedGlide| Some(t.glide_speed(r.cl, r.best.0)?.1);
+    [
+        t.best_glide().map(|(k, glide, _)| (glide, alphas[k])),
+        t.refined_glide.map(|r| (r.best.0, r.best.1.to_degrees())),
+        t.least_sink()
+            .map(|least| (least.sink, alphas[least.state])),
+        (t.refined_sink).and_then(|r| Some((sinks(&r)?, r.best.1.to_degrees()))),
+    ]
+}
 
 /// The first column of a table over places of the center of gravity.
 pub const PLACE: &str = "X_cg";
@@ -69,6 +92,8 @@ pub struct DeflectionRow {
     /// That lift in fine steps (T3491), with its angle (degrees); `None`
     /// without `--refine` as well.
     pub refined_stops: Option<(f64, f64)>,
+    /// The glides of `GLIDES` (T3992).
+    pub glides: [Option<(f64, f64)>; 4],
     /// The angle (degrees) where stall starts and its strip, from 1.
     pub start: Option<(f64, usize)>,
     /// How many states did not solve; `None` for a deflection outside a flap
@@ -137,6 +162,7 @@ impl StallDeflections {
                     .map(|w| (w.clmax.0, w.clmax.1.to_degrees())),
                 refined_stops: (t.trimmed.as_ref().and_then(|t| t.refined))
                     .map(|r| (r.cl.0, r.cl.1.to_degrees())),
+                glides: glides_of(t, alphas),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
                 message: unsolved(t, alphas),
@@ -149,6 +175,7 @@ impl StallDeflections {
                 refined_least: None,
                 within_stops: None,
                 refined_stops: None,
+                glides: [None; 4],
                 start: None,
                 failed: None,
                 message: Some(e.clone()),
@@ -174,7 +201,9 @@ impl StallDeflections {
     /// these where some row has one (T3487). Where some wing stalls upside down
     /// its least lift is next, and its refined one (T3561). With the stops of the control that
     /// holds the moment, the largest lift that it holds between them is next
-    /// (T3483), and then the refined one where some row has one (T3494).
+    /// (T3483), and then the refined one where some row has one (T3494). With
+    /// the induced drag the best glide and the least sink rate are last before
+    /// the start of stall (T3992).
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
         use volar_io::text::csv_number;
@@ -202,9 +231,13 @@ impl StallDeflections {
         let refined_least = if finer_down { refined_least } else { "" };
         let stops = if stopped { stops } else { "" };
         let refined_stops = if finer { refined_stops } else { "" };
+        let glides: [bool; 4] = std::array::from_fn(|k| rows.iter().any(|r| r.glides[k].is_some()));
+        let glide_names: String = (GLIDES.iter().zip(glides))
+            .filter_map(|(names, shown)| shown.then_some(*names))
+            .collect();
         let name = csv_cell(&self.control);
         let start = format!("{name},{largest}{first}{refined}{least}{refined_least}");
-        let mut out = format!("{start}{stops}{refined_stops}{rest}\n");
+        let mut out = format!("{start}{stops}{refined_stops}{glide_names}{rest}\n");
         for (deflection, row) in self.deflections.iter().zip(rows) {
             let deflection = csv_number(*deflection);
             let cells = |(cl, at): (f64, f64)| (csv_number(cl), csv_number(at));
@@ -219,7 +252,10 @@ impl StallDeflections {
                 + &two(down, row.clmin)
                 + &two(finer_down, row.refined_least)
                 + &two(stopped, row.within_stops)
-                + &two(finer, row.refined_stops);
+                + &two(finer, row.refined_stops)
+                + &(row.glides.iter().zip(glides))
+                    .map(|(found, shown)| two(shown, *found))
+                    .collect::<String>();
             let cells = |(at, strip): (f64, usize)| (csv_number(at), strip.to_string());
             let (start, strip) = row.start.map(cells).unwrap_or_default();
             let failed = row.failed.map(|n| n.to_string()).unwrap_or_default();
@@ -243,11 +279,19 @@ impl StallDeflections {
                 Ok(t) => {
                     out.push(format!("{at}: {}", t.summary(mesh).join("; ")));
                     out.extend(t.at_cl_lines().map(|line| format!("{at}: {line}")));
+                    let same = t.left_out_line();
+                    let glides = t.glide_lines().into_iter();
+                    let glides = glides.filter(|line| Some(line) != same.as_ref());
+                    out.extend(glides.map(|line| format!("{at}: {line}")));
                     out.extend(unsolved(t, alphas).map(|e| format!("{at}: {e}")));
                 }
                 Err(e) => out.push(format!("{at}: {e}")),
             }
         }
+        // The one run case's (T3978), once for all rows.
+        let mut glides = self.tables.iter().flatten();
+        let glides = glides.find(|t| t.best_glide().is_some());
+        out.extend(glides.and_then(StallTable::left_out_line));
         out
     }
 

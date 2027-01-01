@@ -2355,7 +2355,9 @@ pub enum Command {
         /// the span is another one and this drag may be several times the
         /// lattice's at the same CL. With CDvis it is the drag of the lifting
         /// surfaces, and a line on standard error gives their best glide,
-        /// the largest CL/CD of the angles
+        /// the largest CL/CD of the angles. In a table over deflections or
+        /// --cg each row has its own, and with a mass and a gravity its least
+        /// sink rate
         #[arg(long)]
         induced_drag: bool,
         /// Count the drag of what has no strips, such as a fuselage or a

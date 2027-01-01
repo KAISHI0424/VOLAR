@@ -2181,13 +2181,19 @@ impl StallTable {
                 held_by(r.trim).unwrap_or_default()
             ))
         }));
-        lines.extend(self.left_out_cdo.map(|cd| {
+        lines.extend(self.left_out_line());
+        lines
+    }
+
+    /// The line of [`Self::left_out_cdo`], the last of [`Self::glide_lines`]
+    /// where there is a glide.
+    pub(crate) fn left_out_line(&self) -> Option<String> {
+        self.left_out_cdo.map(|cd| {
             format!(
                 "the run case's CDo of {} is not counted in the best glide: --other-drag counts it",
                 volar_io::text::six_digits(cd)
             )
-        }));
-        lines
+        })
     }
 
     /// Which end of the angles given `at` is, the `"least"`, the `"largest"`

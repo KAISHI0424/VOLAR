@@ -48,7 +48,7 @@ Set a control\*(Aqs deflection (degrees) instead of the run case\*(Aqs; may be g
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-induced\-drag\fR
-Add the induced drag of the strips\*(Aq lift at every angle, CDind, from their wake in the Trefftz plane: past stall the lift along the span is another one and this drag may be several times the lattice\*(Aqs at the same CL. With CDvis it is the drag of the lifting surfaces, and a line on standard error gives their best glide, the largest CL/CD of the angles
+Add the induced drag of the strips\*(Aq lift at every angle, CDind, from their wake in the Trefftz plane: past stall the lift along the span is another one and this drag may be several times the lattice\*(Aqs at the same CL. With CDvis it is the drag of the lifting surfaces, and a line on standard error gives their best glide, the largest CL/CD of the angles. In a table over deflections or \-\-cg each row has its own, and with a mass and a gravity its least sink rate
 .TP
 \fB\-\-other\-drag\fR[=\fI<CD>\fR]
 Count the drag of what has no strips, such as a fuselage or a landing gear, in the best glide too: the run case\*(Aqs CDo, or CD, on Sref, the same at every angle. Leave out of it what the sections\*(Aq polars have; CDvis and CDind stay as they are

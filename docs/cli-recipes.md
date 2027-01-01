@@ -2920,6 +2920,18 @@ $ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control e
 
 The elevator that holds each angle changes the glide too (`--cm-zero elevator`).
 
+Which flap setting glides best? Several deflections in one run give a row for each,
+here of a wing with a flap on its outer half and [a polar for each flap
+setting](stall.md#flaps):
+
+```console
+$ volar stall flap-wing/wing.avl --alpha=-4:14:19 --control flap=0:10:3 --induced-drag -o flap-glide.csv
+```
+
+`best_glide` in the table falls from 24.7 with the flap up to 22.8 at 5 degrees and 20.0
+at 10, so this flap is for flying slowly, not far. With a mass and a gravity each row has its
+`least_sink` too. `--cg 0.2,0.25,0.3` asks the same of places of the center of gravity.
+
 ## How much stall margin do the flaps leave?
 
 A flap adds lift and brings the stall to a smaller angle. A sweep file shows both
