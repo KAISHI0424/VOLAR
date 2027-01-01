@@ -4442,10 +4442,13 @@ fn left_out_item(
 /// and Izz, `other_mass`, only when no run case has the .mass file's mass
 /// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
-/// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
+/// COMPONENT), `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the
 /// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
-/// `core`, the CORE numbers that keep them apart).
+/// `core`, the CORE numbers that keep them apart) and `split_wings` (a list
+/// of the surfaces that meet at their ends but stand in different components,
+/// so that AVL weakens what they do to each other: `surfaces`, `components`
+/// and `component`, the number that joins them).
 /// The functions that solve don't repeat these warnings and notes.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]

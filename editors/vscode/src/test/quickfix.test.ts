@@ -243,6 +243,43 @@ suite("sweep quick fixes", () => {
     await removeFolder(dir);
   });
 
+  // T3964: a wing in two panels without COMPONENT lines: the note on the outer
+  // one's name offers one number for both, and goes once they have it.
+  test("two panels of a wing get one COMPONENT", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-fix-split-"));
+    const panel = (name: string, from: number, own = "") =>
+      `SURFACE\n${name}\n4 1.0 5 1.0\n${own}SECTION\n0 ${from} 0 1 0\nSECTION\n0 ${from + 2} 0 1 0\n`;
+    const model = (own: string) => `wing\n0.0\n0 0 0.0\n8. 1. 8.\n0 0 0\n${panel("In", 0, own)}${panel("Out", 2, own)}`;
+    const uri = vscode.Uri.file(path.join(dir, "panels.avl"));
+    fs.writeFileSync(uri.fsPath, model(""));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const row = model("").split("\n").indexOf("Out");
+    const notes = () => vscode.languages.getDiagnostics(uri).filter((d) => d.message.includes("meet at their ends"));
+    const until = async (what: string, ok: () => boolean) => {
+      const end = Date.now() + 20000;
+      while (!ok()) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    await until("the note", () => notes().length === 1);
+    const [note] = notes();
+    assert.deepStrictEqual([note?.range.start.line, note?.severity], [row, vscode.DiagnosticSeverity.Information]);
+    const actions = await quickFixes(uri, new vscode.Range(row, 0, row, 0));
+    const fix = actions.find((a) => a.title === "Put In and Out in COMPONENT 1");
+    assert.ok(fix?.edit, actions.map((a) => a.title).join("; "));
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.getText().replace(/\r\n/g, "\n"), model("COMPONENT\n1\n"));
+    await until("no note", () => notes().length === 0);
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await removeFolder(dir);
+  });
+
   // T2577: NACA 23012, which AVL misreads (T2572), becomes an AFILE of the
   // real section, written beside the model; the warnings go away.
   test("NACA 23012 becomes the real section's file", async () => {

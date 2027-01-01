@@ -155,6 +155,8 @@ pub struct WakeNotes {
     lag: Option<NoWakeLag>,
     /// The wakes whose vortex cores reach another surface (T2675).
     cores: Vec<volar_geom::wake_cores::WakeCore>,
+    /// The surfaces that meet but have different components (T3964).
+    splits: Vec<volar_geom::split_wings::SplitWing>,
 }
 
 /// `file`'s [`WakeNotes`]; none for a model that can't be meshed.
@@ -165,6 +167,7 @@ pub fn wake_notes(file: &AvlFile, dir: &Path, latin1: bool) -> WakeNotes {
     WakeNotes {
         lag: mesh.no_wake_lag(),
         cores: mesh.wake_cores(file.header.core_used()),
+        splits: mesh.split_wings(file.header.core_used()),
     }
 }
 
@@ -520,6 +523,16 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 });
                 v["wake_cores"] = cores.collect();
             }
+            if !wakes.splits.is_empty() {
+                let splits = wakes.splits.iter().map(|s| {
+                    json!({
+                        "surfaces": s.names,
+                        "components": s.components,
+                        "component": s.advised(),
+                    })
+                });
+                v["split_wings"] = splits.collect();
+            }
             if let Some(p) = polars {
                 v["polars"] = p.clone();
             }
@@ -789,7 +802,9 @@ pub fn run(
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);
-            for note in empty.chain(planes).chain(lag).chain(cores) {
+            // T3964: surfaces that meet but have different components.
+            let splits = wakes.splits.iter().map(ToString::to_string);
+            for note in empty.chain(planes).chain(lag).chain(cores).chain(splits) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = crate::output::out();

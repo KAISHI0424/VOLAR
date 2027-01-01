@@ -360,6 +360,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "controls",
             "limits",
             "wake_cores",
+            "split_wings",
             "trefftz_slopes",
             "uses",
             "apparent",
@@ -443,6 +444,28 @@ fn check_outputs() {
     bad["summary"]["iysym"] = json!(2);
     assert!(check_against(&bad, &s).is_some());
     assert!(loaded > 500 && errors > 100, "{loaded} {errors}");
+    // T3964: surfaces that meet, in different components.
+    let dir =
+        std::env::temp_dir().join(format!("volar-schema-split-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let panel = |a: u8, b: u8| {
+        format!("SURFACE\nP{a}\n2 1 2 1\nSECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n")
+    };
+    let text = format!("M\n0\n0 0 0\n8 1 8\n0 0 0\n{}{}", panel(0, 1), panel(1, 2));
+    std::fs::write(dir.join("split.avl"), text).unwrap();
+    let v = volar(&dir, &["check", "--json", "split.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_mutations_fail(&v, &s, "split.avl");
+    for (at, wrong) in [
+        ("/split_wings", json!([])),
+        ("/split_wings/0/surfaces", json!(["P0"])),
+        ("/split_wings/0/components/1", json!(1.5)),
+        ("/split_wings/0/component", json!("1")),
+    ] {
+        let mut m = v.clone();
+        *m.pointer_mut(at).unwrap() = wrong;
+        assert!(check_against(&m, &s).is_some(), "{at}");
+    }
 }
 
 #[test]

@@ -1,0 +1,146 @@
+//! T3964: the note on surfaces that meet at their ends but stand in different
+//! components, in the editor, and the quick fix that gives them one.
+//!
+//! - The note stands on the name of each surface that it moves, and is
+//!   `volar check`'s; the fix, offered on each of these lines alone, ends it.
+//! - It changes a number and keeps the comment behind it, adds the lines where
+//!   there are none (also for the surface whose number the others take), on LF
+//!   and CRLF text, and changes nothing else.
+//! - Two groups have a fix each. None on AVL's samples.
+
+use std::path::{Path, PathBuf};
+
+use lsp_types::{CodeAction, Diagnostic, DiagnosticSeverity, TextEdit};
+use volar_lsp::diagnostics::{avl_diagnostics, path_to_uri};
+use volar_lsp::split_wings::split_fixes;
+use volar_testdata::runs_dir;
+
+fn here() -> PathBuf {
+    runs_dir().join("no-such-model.avl")
+}
+
+fn notes(text: &str, path: &Path) -> Vec<Diagnostic> {
+    let mut all = avl_diagnostics(text, Some(path));
+    all.retain(|d| d.message.contains(" meet at their ends "));
+    all
+}
+
+fn fixes(text: &str, lines: (u32, u32)) -> Vec<CodeAction> {
+    let path = here();
+    let published = avl_diagnostics(text, Some(&path));
+    split_fixes(text, &path_to_uri(&path).unwrap(), &path, lines, &published)
+}
+
+/// `text` (ASCII) with the action's edits made.
+#[allow(clippy::mutable_key_type)] // `Uri` as a key is lsp-types' choice.
+fn applied(text: &str, a: &CodeAction) -> String {
+    let changes = a.edit.as_ref().unwrap().changes.as_ref().unwrap();
+    assert_eq!(changes.len(), 1);
+    let mut edits: Vec<TextEdit> = changes[&path_to_uri(&here()).unwrap()].clone();
+    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start));
+    let at = |p: lsp_types::Position| {
+        let before = text.split_inclusive('\n').take(p.line as usize);
+        before.map(str::len).sum::<usize>() + p.character as usize
+    };
+    let mut out = text.to_string();
+    for e in edits {
+        out.replace_range(at(e.range.start)..at(e.range.end), &e.new_text);
+    }
+    out
+}
+
+/// Panels of a wing side by side at `x`, a name and the lines after its
+/// spacings each.
+fn panels(x: f64, of: &[(&str, &str)]) -> String {
+    let panel = |(k, (name, own)): (usize, &(&str, &str))| {
+        let (a, b) = (k, k + 1);
+        format!(
+            "SURFACE\n{name}\n4 1.0 5 1.0\n{own}SECTION\n{x} {a} 0 1 0\nSECTION\n{x} {b} 0 1 0\n"
+        )
+    };
+    of.iter().enumerate().map(panel).collect()
+}
+
+const HEADER: &str = "M\n0.0\n0 0 0.0\n8. 1. 8.\n0. 0. 0.\n";
+
+/// The lines that the notes of `text` stand on.
+fn on(text: &str) -> Vec<&str> {
+    let line = |d: &Diagnostic| text.lines().nth(d.range.start.line as usize).unwrap();
+    notes(text, &here()).iter().map(line).collect()
+}
+
+#[test]
+fn the_note_and_its_fix() {
+    let own = ["", "COMPONENT ! group\n 4 ! mine\n", "INDEX\n1\n", ""];
+    let named: Vec<(&str, &str)> = ["A", "B", "C", "D"].into_iter().zip(own).collect();
+    let fixed = [
+        "COMPONENT\n1\n",
+        "COMPONENT ! group\n 1 ! mine\n",
+        "INDEX\n1\n",
+        "COMPONENT\n1\n",
+    ];
+    let good: Vec<(&str, &str)> = ["A", "B", "C", "D"].into_iter().zip(fixed).collect();
+    for end in ["\n", "\r\n"] {
+        let text = (HEADER.to_string() + &panels(0., &named)).replace('\n', end);
+        let want = (HEADER.to_string() + &panels(0., &good)).replace('\n', end);
+        // Not on A, whose number the others take, nor on C, which has it.
+        assert_eq!(on(&text), ["B", "D"]);
+        let found = notes(&text, &here());
+        for d in &found {
+            assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+            assert_eq!(
+                d.message,
+                "A, B, C and D meet at their ends but stand in components 1, 4, 1 and 4, so AVL's \
+                 vortex cores weaken what they do to each other there; `COMPONENT` 1 in each \
+                 joins them"
+            );
+        }
+        let lines: Vec<u32> = found.iter().map(|d| d.range.start.line).collect();
+        for n in 0..text.lines().count() as u32 {
+            let got = fixes(&text, (n, n));
+            assert_eq!(got.len(), usize::from(lines.contains(&n)), "line {n}");
+            let Some(a) = got.first() else { continue };
+            assert_eq!(a.title, "Put A, B, C and D in COMPONENT 1");
+            assert_eq!(a.is_preferred, Some(true));
+            assert_eq!(a.diagnostics.as_ref(), Some(&found));
+            assert_eq!(applied(&text, a), want);
+        }
+        assert_eq!(notes(&want, &here()), []);
+        assert!(fixes(&want, (0, u32::MAX)).is_empty());
+    }
+}
+
+#[test]
+fn two_groups_have_a_fix_each() {
+    let wing = [("A", ""), ("B", "")];
+    let tail = [("C", "COMPONENT\n9\n"), ("D", "")];
+    let text = format!("{HEADER}{}{}", panels(0., &wing), panels(7., &tail));
+    assert_eq!(on(&text), ["B", "D"]);
+    let all = fixes(&text, (0, u32::MAX));
+    let titles: Vec<&str> = all.iter().map(|a| &a.title[..]).collect();
+    assert_eq!(
+        titles,
+        ["Put A and B in COMPONENT 1", "Put C and D in COMPONENT 9"]
+    );
+    let once = applied(&text, &all[1]);
+    assert_eq!(on(&once), ["B"]);
+    let both = applied(&once, &fixes(&once, (0, u32::MAX))[0]);
+    assert!(on(&both).is_empty());
+    assert_eq!(both.matches("COMPONENT\n1\n").count(), 2);
+    assert_eq!(both.matches("COMPONENT\n9\n").count(), 2);
+}
+
+#[test]
+fn none_on_avls_samples() {
+    let mut files = 0;
+    for entry in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|x| x == "avl") {
+            let bytes = std::fs::read(&path).unwrap();
+            let text = volar_io::text::decode(&bytes).text;
+            assert_eq!(notes(&text, &path), [], "{}", path.display());
+            files += 1;
+        }
+    }
+    assert_eq!(files, 55);
+}

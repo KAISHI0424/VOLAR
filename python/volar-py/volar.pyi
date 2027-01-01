@@ -926,6 +926,12 @@ class _CheckRun(_CheckRunBase, total=False):
     # Only when no run case has the .mass file's mass and inertias.
     other_mass: _OtherMass
 
+# Surfaces that meet, such as a wing's panels, in different components.
+class _SplitWing(TypedDict):
+    surfaces: list[str]
+    components: list[int]
+    component: int
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -950,6 +956,7 @@ class _Check(_CheckBase, total=False):
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
+    split_wings: list[_SplitWing]
 
 class _MassQuantity(TypedDict):
     name: str

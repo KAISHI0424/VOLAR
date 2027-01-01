@@ -39,6 +39,7 @@ pub mod run;
 pub mod same_place;
 pub mod sensitivities;
 pub mod side_file;
+pub mod split_wings;
 pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
@@ -1024,6 +1025,14 @@ impl Server {
                             ))
                             // T3014: the CORE line that a wake's note names.
                             .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3964: one component for surfaces that meet.
+                            .chain(split_wings::split_fixes(
                                 doc.text(),
                                 uri,
                                 &path,

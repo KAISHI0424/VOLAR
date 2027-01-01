@@ -442,6 +442,12 @@ cores it is 0.752 and 0.751 on those meshes. So the airplane has a static margin
 of 11 or 12 % of the chord, not 3 %. A line `CORE` with `0 0 1` under it in the
 `.avl` file's header leaves the cores out of every command.
 
+The same cores weaken a wing that is written as several `SURFACE`s, one per
+panel: each panel without a `COMPONENT` line is a component of its own, and what
+it feels from the next one is smoothed away. `volar check` names such panels, and
+a winglet or the parts of a T-tail likewise; the same `COMPONENT` number in each
+joins them. A wing of aspect ratio 10 in three panels has 26 % less lift without it.
+
 ## Is a large deflection still a straight line?
 
 AVL takes each deflection as a straight-line change and leaves out part of it

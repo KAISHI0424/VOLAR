@@ -1,0 +1,167 @@
+//! Surfaces that meet at their ends but have different components (T3964, a
+//! VOLAR addition).
+//!
+//! AVL smooths a vortex seen from another `COMPONENT` over a core of twice its
+//! strip's width by default (`CORE`), so that a wing's wake does no harm where
+//! it passes near a tail's control points. Between the panels of one wing, a
+//! wing and its winglet or the two parts of a T-tail that takes away much of
+//! the flow they give each other: AVL's manual has them share a component. A
+//! `SURFACE` without a `COMPONENT` line gets one of its own.
+
+use crate::Vec3;
+use crate::mesh::Mesh;
+use volar_io::avl::VortexCore;
+
+/// How near two ends must lie, over the narrower strip there.
+const APART: f64 = 1e-3;
+
+/// Surfaces that meet at their ends but stand in different components
+/// ([`Mesh::split_wings`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitWing {
+    /// The surfaces, by their index in [`Mesh::surfaces`].
+    pub surfaces: Vec<usize>,
+    /// Their names.
+    pub names: Vec<String>,
+    /// Their components.
+    pub components: Vec<i32>,
+}
+
+impl SplitWing {
+    /// The component that joins them: the first one's.
+    #[must_use]
+    pub fn advised(&self) -> i32 {
+        self.components[0]
+    }
+
+    /// Their names as `a, b and c`.
+    #[must_use]
+    pub fn listed(&self) -> String {
+        list(self.names.iter().cloned())
+    }
+}
+
+/// `a, b and c`.
+fn list(of: impl Iterator<Item = String>) -> String {
+    let all: Vec<String> = of.collect();
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
+}
+
+impl std::fmt::Display for SplitWing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} meet at their ends but stand in components {}, so AVL's vortex cores weaken what \
+             they do to each other there; `COMPONENT` {} in each joins them",
+            self.listed(),
+            list(self.components.iter().map(ToString::to_string)),
+            self.advised()
+        )
+    }
+}
+
+/// An end of a surface.
+struct End {
+    /// Its leading edge.
+    edge: Vec3,
+    chord: f64,
+    /// Width of the strip there.
+    width: f64,
+    /// Unit vector in the y-z plane from the end into the surface.
+    inward: [f64; 2],
+}
+
+impl End {
+    /// Whether the two ends touch: one place in y and z, chords that overlap.
+    fn touches(&self, b: &End) -> bool {
+        let near = APART * self.width.min(b.width);
+        (self.edge.y - b.edge.y).abs() <= near
+            && (self.edge.z - b.edge.z).abs() <= near
+            && self.edge.x < b.edge.x + b.chord
+            && b.edge.x < self.edge.x + self.chord
+    }
+
+    /// Cosine of the angle between the surfaces: -1 for one that goes
+    /// straight on, 1 for two that lie on each other.
+    fn cosine(&self, b: &End) -> f64 {
+        self.inward[0] * b.inward[0] + self.inward[1] * b.inward[1]
+    }
+}
+
+impl Mesh {
+    /// The groups of the file's own surfaces that meet at their ends and have
+    /// different components, where the core factors `core` are not zero: a tip
+    /// at another's end (a wing in panels, a winglet, a T-tail), or two roots
+    /// whose surfaces go on from each other (a wing's halves). Two surfaces
+    /// that leave the joint the same way, within 60 degrees, lie beside each
+    /// other instead.
+    #[must_use]
+    pub fn split_wings(&self, core: VortexCore) -> Vec<SplitWing> {
+        if core.chord_factor <= 0.0 && core.width_factor <= 0.0 {
+            return Vec::new();
+        }
+        let ends = |k: usize| {
+            let strips = &self.strips[self.surface_strips(k)];
+            let (a, b) = (&strips[0], &strips[strips.len() - 1]);
+            let end = |edge: Vec3, chord: f64, width: f64, other: Vec3| {
+                let inward = [(other.y - edge.y) / width, (other.z - edge.z) / width];
+                End {
+                    edge,
+                    chord,
+                    width,
+                    inward,
+                }
+            };
+            [
+                end(a.le_left, a.chord_left, a.width, a.le_right),
+                end(b.le_right, b.chord_right, b.width, b.le_left),
+            ]
+        };
+        let own: Vec<(usize, [End; 2])> = (0..self.surfaces.len())
+            .filter(|&k| !self.surfaces[k].reflected && !self.surface_strips(k).is_empty())
+            .map(|k| (k, ends(k)))
+            .collect();
+        // Which group each belongs to, by the first surface of it.
+        let mut group: Vec<usize> = (0..own.len()).collect();
+        for (i, (_, a)) in own.iter().enumerate() {
+            for (j, (_, b)) in own.iter().enumerate().skip(i + 1) {
+                let joined = [(0, 0), (0, 1), (1, 0), (1, 1)].iter().any(|&(p, q)| {
+                    let most = if (p, q) == (0, 0) { -0.5 } else { 0.5 };
+                    a[p].touches(&b[q]) && a[p].cosine(&b[q]) < most
+                });
+                let (to, from) = (group[i].min(group[j]), group[i].max(group[j]));
+                if joined {
+                    group
+                        .iter_mut()
+                        .filter(|g| **g == from)
+                        .for_each(|g| *g = to);
+                }
+            }
+        }
+        let of = |first: usize| {
+            let surfaces: Vec<usize> = (own.iter().zip(&group))
+                .filter(|(_, g)| **g == first)
+                .map(|((k, _), _)| *k)
+                .collect();
+            let at = || surfaces.iter().map(|&k| &self.surfaces[k]);
+            let components: Vec<i32> = at().map(|s| s.component).collect();
+            components
+                .iter()
+                .any(|c| *c != components[0])
+                .then(|| SplitWing {
+                    names: at()
+                        .map(|s| s.name.trim_end_matches(' ').to_string())
+                        .collect(),
+                    components,
+                    surfaces: surfaces.clone(),
+                })
+        };
+        (0..own.len())
+            .filter(|&i| group[i] == i)
+            .filter_map(of)
+            .collect()
+    }
+}

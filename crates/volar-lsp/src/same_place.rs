@@ -84,19 +84,24 @@ fn head<'a, 'b>(rows: &'b [LineRole<'a>], s: &Surface) -> &'b [LineRole<'a>] {
 }
 
 /// Surface `s` with a `COMPONENT` that no other surface of `file` has or
-/// takes by its place in it: its number changed, or the lines put below its
-/// `Nchordwise` line.
+/// takes by its place in it.
 fn own_component(text: &str, rows: &[LineRole<'_>], file: &AvlFile, s: &Surface) -> Made {
     let all = volar_geom::strips::avl_surfaces(file);
     let most = all.iter().map(|a| a.component).max().unwrap_or(0);
     let free = i64::from(most).max(all.len() as i64) + 1;
     let title = format!("Give '{}' the COMPONENT {free} of its own", s.name);
+    (title, vec![component_edit(text, rows, s, free)])
+}
+
+/// Surface `s` with `COMPONENT` `to`: its number changed, or the lines put
+/// below its `Nchordwise` line.
+pub(crate) fn component_edit(text: &str, rows: &[LineRole<'_>], s: &Surface, to: i64) -> TextEdit {
     let number = head(rows, s)
         .iter()
         .rev()
         .find(|r| r.role == Role::Data(Data::Component))
         .and_then(|r| fields(&r.line).into_iter().next().map(|f| (r, f)));
-    let edit = match number {
+    match number {
         Some((r, f)) => {
             let row = r.line.number as u32 - 1;
             let line = lsp_lines(text)[r.line.number - 1];
@@ -104,16 +109,15 @@ fn own_component(text: &str, rows: &[LineRole<'_>], file: &AvlFile, s: &Surface)
                 let units: usize = line.chars().take(chars).map(char::len_utf16).sum();
                 Position::new(row, units as u32)
             };
-            TextEdit::new(Range::new(at(f.start), at(f.end)), free.to_string())
+            TextEdit::new(Range::new(at(f.start), at(f.end)), to.to_string())
         }
         None => {
             let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
             // A surface's sections follow, so a line does.
             let at = Position::new(s.line as u32, 0);
-            TextEdit::new(Range::new(at, at), format!("COMPONENT{end}{free}{end}"))
+            TextEdit::new(Range::new(at, at), format!("COMPONENT{end}{to}{end}"))
         }
-    };
-    (title, vec![edit])
+    }
 }
 
 /// Line `line` (from 1), with its end.

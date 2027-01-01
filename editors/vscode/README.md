@@ -109,6 +109,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   cores gets a hint on its name, since the downwash there depends on the
   mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
   changes the one the file has; finer strips on the wing are the other way.
+- Surfaces that meet at their ends, such as a wing's panels, a wing and its
+  winglet or the parts of a T-tail, get a note when they have different
+  `COMPONENT` numbers, or none: AVL then weakens what they do to each other,
+  and a wing in panels loses lift. The quick fix gives them one number.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
