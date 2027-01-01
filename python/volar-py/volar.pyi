@@ -1388,6 +1388,8 @@ class _FineGlide(_FineGlideAt, total=False):
 class _BestGlide(_BestGlideAt, total=False):
     refined: _FineGlide
     other_drag: float
+    # Without other_drag: the run case's CDo, where it is not zero.
+    left_out_CDo: float
 
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]

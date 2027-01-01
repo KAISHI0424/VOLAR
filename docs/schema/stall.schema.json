@@ -115,6 +115,10 @@
               "type": "number",
               "minimum": 0
             },
+            "left_out_CDo": {
+              "description": "Only without --other-drag, for a run case whose CDo is not zero (T3978): that CDo, which no CL/CD here counts",
+              "$ref": "#/$defs/number"
+            },
             "refined": {
               "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
               "type": "object",

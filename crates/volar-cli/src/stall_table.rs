@@ -406,6 +406,9 @@ pub struct StallTable {
     /// What the best glide counts besides, as it was given
     /// ([`StallWanted::other_drag`]).
     pub other_drag: Option<f64>,
+    /// The run case's `CDo` that the best glide leaves out (T3978): `None`
+    /// without the drag, with [`Self::other_drag`], and where it is zero.
+    pub left_out_cdo: Option<f64>,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -856,6 +859,8 @@ pub fn stall_table(
         refined_least: None,
         refined_glide: None,
         other_drag: wanted.other_drag,
+        left_out_cdo: (wanted.induced && wanted.other_drag.is_none() && point.cdref != 0.0)
+            .then_some(point.cdref),
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1959,7 +1964,8 @@ impl StallTable {
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
-    /// stderr, and that of [`Self::refined_glide`] (T3735).
+    /// stderr, that of [`Self::refined_glide`] (T3735), and one for
+    /// [`Self::left_out_cdo`].
     #[must_use]
     pub fn glide_lines(&self) -> Vec<String> {
         let Some((k, glide, end)) = self.best_glide() else {
@@ -2000,6 +2006,12 @@ impl StallTable {
                 r.best.0,
                 r.best.1.to_degrees(),
                 held_by(r.trim).unwrap_or_default()
+            )
+        }));
+        lines.extend(self.left_out_cdo.map(|cd| {
+            format!(
+                "the run case's CDo of {} is not counted in the best glide: --other-drag counts it",
+                volar_io::text::six_digits(cd)
             )
         }));
         lines
@@ -2305,8 +2317,16 @@ impl StallTable {
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = r.json();
             }
-            if let (Some(best), Some(cd)) = (v["best_glide"].as_object_mut(), self.other_drag) {
-                best.insert("other_drag".into(), number(cd));
+            if let Some(best) = v["best_glide"].as_object_mut() {
+                let drags = [
+                    ("other_drag", self.other_drag),
+                    ("left_out_CDo", self.left_out_cdo),
+                ];
+                for (key, cd) in drags {
+                    if let Some(cd) = cd {
+                        best.insert(key.into(), number(cd));
+                    }
+                }
             }
         }
         // One lift is an object, several are a list (T3753).

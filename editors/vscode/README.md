@@ -654,7 +654,8 @@ it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
 with a ring and a label, is how many meters the airplane glides per meter of
 height (hover a state for how steep its path is), and past stall it falls fast. **look between the angles** finds it to
 0.05 degrees. **other drag** counts what has no strips, such as a fuselage or a
-landing gear: type its drag coefficient, `0.02`, or `CDo` for the run case's.
+landing gear: type its drag coefficient, `0.02`, or `CDo` for the run case's. While
+it is empty, a state under `CL/CD` says which `CDo` of the run case is left out.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall

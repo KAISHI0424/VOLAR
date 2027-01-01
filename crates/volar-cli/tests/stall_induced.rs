@@ -502,7 +502,19 @@ fn the_best_glide_with_the_drag_of_what_has_no_strips() {
         ("--cm-zero=elevator", true),
     ] {
         let given = &["--alpha=-6:20:27", how, "--refine"];
-        let (plain, plain_lines) = run(given);
+        let (mut plain, mut plain_lines) = run(given);
+        // T3978: without the option the run case's `CDo` is left out, and
+        // that is said once.
+        let left = plain["best_glide"]
+            .as_object_mut()
+            .unwrap()
+            .remove("left_out_CDo");
+        assert_eq!(left, Some(json!(0.0175)));
+        assert_eq!(plain_lines.len(), 3, "{plain_lines:?}");
+        assert_eq!(
+            plain_lines.pop().unwrap(),
+            "volar stall: the run case's CDo of 0.0175 is not counted in the best glide: --other-drag counts it"
+        );
         // Every state of the fine steps about any of the glides here.
         let (fine, _) = run(&["--alpha=-4:6:201", how]);
         let most = |points: &Value, other: f64| {
@@ -551,8 +563,18 @@ fn the_best_glide_with_the_drag_of_what_has_no_strips() {
         // The more of it, the slower the best glide.
         assert!(angles.is_sorted() && angles[0] < angles[2], "{angles:?}");
     }
+    // Without the drag there is no glide, and nowhere lifting neither.
+    let silent = |more: &[&str]| {
+        let (_, _, err) = volar(&dir, &[&["stall", "test.avl"][..], more].concat());
+        assert!(!err.contains("CDo"), "{err}");
+    };
+    silent(&["--alpha=-6:20:27"]);
+    silent(&["--alpha=-20:-14:3", "--induced-drag"]);
     // A run case without one.
     cdo("0");
+    let (v, lines) = run(&["--alpha=-6:20:27"]);
+    assert_eq!(v["best_glide"].get("left_out_CDo"), None);
+    assert!(lines.len() == 1 && !lines[0].contains("CDo"), "{lines:?}");
     let (v, _) = run(&["--alpha=-6:20:27", "--other-drag"]);
     assert_eq!(v["best_glide"]["other_drag"], json!(0.0));
     // Nowhere lifting there is no glide.

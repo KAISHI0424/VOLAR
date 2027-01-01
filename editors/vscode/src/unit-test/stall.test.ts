@@ -1153,6 +1153,30 @@ test("T3980: the lower plot's drag and glide count the drag of what has no strip
   }
 });
 
+test("T3978: the glide says which CDo of the run case it leaves out", async () => {
+  const s = await media("stall.js");
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const best = { "CL/CD": 14, alpha: 5, at_end: null };
+  const [plain, told] = [best, { ...best, left_out_CDo: 0.0175 }].map((b) =>
+    s.stallCurve({ ...read("stall-drag.json"), best_glide: b }),
+  );
+  const words = (curve: typeof told, roll: string | null) => s.stallLines(curve.points[2], roll) as string[];
+  const line = "without the run case's CDo of 0.0175";
+  assert.deepStrictEqual(
+    words(told, glide).filter((l) => l !== line),
+    words(plain, glide),
+  );
+  // Right after the path that it makes too shallow, and with the glide only.
+  const [at, path] = [line, "glides down at "].map((w) => words(told, glide).findIndex((l) => l.startsWith(w)));
+  assert.ok(path >= 0 && at === path + 1);
+  for (const roll of [null, "Cm", drag]) {
+    assert.deepStrictEqual(words(told, roll), words(plain, roll));
+  }
+  // The numbers are the same.
+  const rolls = (curve: typeof told) => curve.points.map((p: { roll: unknown }) => p.roll) as unknown[];
+  assert.deepStrictEqual(rolls(told), rolls(plain));
+});
+
 test("T3733: the best glide has a ring and a label in the lower plot, but none at the first or last angle", async () => {
   const s = await media("stall.js");
   type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };

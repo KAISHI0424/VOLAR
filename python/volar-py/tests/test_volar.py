@@ -9299,6 +9299,11 @@ def test_the_best_glide_with_other_drag(monkeypatch):
         setup = volar.load("wing.avl").prepare(1)
         radians = [math.radians(a) for a in degrees]
         plain = setup.stall(radians, **given)
+        # T3978: the CDo that the glide leaves out, where it is not zero.
+        assert "left_out_CDo" not in plain["best_glide"]
+        dirty = volar.load("wing.avl").prepare(1, cdref=0.0125).stall(radians, **given)["best_glide"]
+        assert dirty.pop("left_out_CDo") == 0.0125
+        assert dirty == plain["best_glide"]
         for cd in [0.0, 0.03, 0.3]:
             printed = json.loads(subprocess.check_output([VOLAR, *args, f"--other-drag={cd}"], text=True))["best_glide"]
             whole = setup.stall(radians, other_drag=cd, **given)

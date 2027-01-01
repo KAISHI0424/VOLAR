@@ -974,7 +974,8 @@ impl Prepared {
     /// of 0.05 degrees, its `alpha`, `from`, `to`, `trim` and `from_stalled` as
     /// in the dict of the same name. `other_drag=CD` counts the drag coefficient
     /// of what has no strips, such as a fuselage, in these `CL/CD` too, and
-    /// stands in the dict (`volar stall --other-drag`).
+    /// stands in the dict (`volar stall --other-drag`); without it,
+    /// `left_out_CDo` is the run case's `CDo` where that is not zero.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -2367,6 +2368,9 @@ fn stall_dict<'py>(
             d.set_item("at_end", end)?;
             if let Some(cd) = table.other_drag {
                 d.set_item("other_drag", cd)?;
+            }
+            if let Some(cd) = table.left_out_cdo {
+                d.set_item("left_out_CDo", cd)?;
             }
             if let Some(r) = &table.refined_glide {
                 let fine = PyDict::new(py);

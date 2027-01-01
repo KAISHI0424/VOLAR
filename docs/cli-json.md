@@ -1194,6 +1194,8 @@ degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
 are stalled at `from` already. With `--other-drag` (T3972) each of these `CL/CD`
 counts the drag of what has no strips too, and `other_drag` is its coefficient.
+Without it, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
+which none of these `CL/CD` counts.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a
 table over these: `CL`, the lift asked for, `alpha`, the angle between those given
 at which the strips on their polars carry it, `CDvis`, `Cm` and with
