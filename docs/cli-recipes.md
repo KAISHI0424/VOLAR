@@ -1734,6 +1734,26 @@ behind the place where the airplane stops being stable, 68.09 feet
 damps the pull-up. Between the two the pilot still pulls to turn the nose up,
 but the airplane doesn't hold its speed by itself.
 
+For one place of the weight the derivatives of its trim say both, without a
+sweep:
+
+```console
+$ volar derivs b737.avl --cg 66 --per-g
+```
+
+```text
+  one control degrees per g   alpha per g
+  slat             -90.6152        3.3879
+  flap               3.8715        3.1328
+  elevator          -1.8454        4.4467
+
+  Maneuver point 68.525309, 22.96 % of Cref behind the center of gravity: there a pull-up
+  needs no deflection
+```
+
+That is the slope at 1 g. The elevator's step to 2 g, -2.00 degrees in the table,
+is a little more, because `Cma` grows with the angle of attack.
+
 ## How much damping can the airplane lose?
 
 A smaller tail, or one in the wake of the wing, damps the airplane's turning

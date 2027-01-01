@@ -2898,6 +2898,42 @@ fn derivs_by_surface_output() {
     }
 }
 
+/// T3943: `volar derivs --json --per-g` holds what one g more asks for.
+#[test]
+fn derivs_per_g_output() {
+    let s = schema("derivs.schema.json");
+    for flag in [&[][..], &["--mixed"]] {
+        let base = ["derivs", "--json", "--per-g", "b737.avl"];
+        let v = volar(&runs_dir(), &[&base[..], flag].concat());
+        assert_eq!(check_against(&v, &s), None);
+        // The aileron turns no pitching moment.
+        let controls = v["cases"][0]["per_g"]["controls"].as_array().unwrap();
+        assert_eq!(controls.len(), 5);
+        assert!(controls[2]["deflection"].is_null(), "{}", controls[2]);
+        for at in ["", "/controls/0"] {
+            let here = format!("/cases/0/per_g{at}");
+            let keys: Vec<String> = (v.pointer(&here).unwrap().as_object().unwrap().keys())
+                .cloned()
+                .collect();
+            assert_eq!(keys.len(), if at.is_empty() { 5 } else { 3 });
+            for k in keys {
+                let mut m = v.clone();
+                let object = m.pointer_mut(&here).unwrap().as_object_mut().unwrap();
+                let own = object.remove(&k);
+                assert!(check_against(&m, &s).is_some(), "without {k}");
+                let object = m.pointer_mut(&here).unwrap().as_object_mut().unwrap();
+                object.insert(k.clone(), own.unwrap());
+                object.insert("other".into(), json!(1));
+                assert!(check_against(&m, &s).is_some(), "other beside {k}");
+                let object = m.pointer_mut(&here).unwrap().as_object_mut().unwrap();
+                object.remove("other");
+                object.insert(k.clone(), json!(true));
+                assert!(check_against(&m, &s).is_some(), "{k} is true");
+            }
+        }
+    }
+}
+
 /// T1161: `volar check --json --polars` against check.schema.json.
 #[test]
 fn check_polars_output() {

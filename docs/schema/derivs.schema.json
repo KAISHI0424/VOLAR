@@ -122,6 +122,16 @@
         }
       ]
     },
+    "float_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/float"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "stability_case": {
       "type": "object",
       "properties": {
@@ -194,6 +204,63 @@
           "items": {
             "$ref": "#/$defs/st_part"
           }
+        },
+        "per_g": {
+          "description": "Only with --per-g (T3943): what one g more in a pull-up asks for, by the derivatives of this state",
+          "type": "object",
+          "properties": {
+            "CL": {
+              "description": "The lift coefficient that carries the weight once more",
+              "$ref": "#/$defs/float"
+            },
+            "pitch_rate": {
+              "description": "The pitch rate qc/2V of one g more",
+              "$ref": "#/$defs/float"
+            },
+            "controls": {
+              "description": "Each control's turn, in the .avl file's order",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "The control's name",
+                    "type": "string"
+                  },
+                  "deflection": {
+                    "description": "How far it turns when it alone keeps the pitching moment, in degrees; null for one that turns no pitching moment",
+                    "$ref": "#/$defs/float_or_null"
+                  },
+                  "alpha": {
+                    "description": "How far the angle of attack changes with it, in degrees; null as deflection is",
+                    "$ref": "#/$defs/float_or_null"
+                  }
+                },
+                "required": [
+                  "name",
+                  "deflection",
+                  "alpha"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "maneuver_point": {
+              "description": "The x of the center of gravity where a pull-up needs no deflection, in the .avl file's lengths; null without a lift slope",
+              "$ref": "#/$defs/float_or_null"
+            },
+            "maneuver_margin": {
+              "description": "How far the case's center of gravity is ahead of the maneuver point, over Cref; null without a lift slope",
+              "$ref": "#/$defs/float_or_null"
+            }
+          },
+          "required": [
+            "CL",
+            "pitch_rate",
+            "controls",
+            "maneuver_point",
+            "maneuver_margin"
+          ],
+          "additionalProperties": false
         },
         "wake_cores": {
           "description": "Only with --wake-cores (T3016): the neutral point without the vortex cores, where those of a surface's wake reach another surface",

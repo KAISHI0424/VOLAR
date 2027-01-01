@@ -623,6 +623,15 @@ names:
   surface with `NOLOAD` has none. `neutral_point_without` (T3275) is the
   neutral point that is left without the part's `CLa` and `Cma`, `null` when
   no lift slope is left;
+- with `--per-g` (T3943), `"ST"` and `"SM"` cases also hold `per_g`: what one g
+  more in a pull-up asks for, by this state's derivatives and the run case's mass,
+  speed, gravity and density (the mass file's where the case has none): `CL` and
+  `pitch_rate` (qc/2V), the lift and the turning it takes; `controls`, per control
+  its `name` and how far it (`deflection`) and `alpha` turn in degrees, `null` for a
+  control that turns no pitching moment; `maneuver_point`, the x of the center of
+  gravity where no deflection is needed, in the `.avl` file's lengths, and
+  `maneuver_margin`, how far the case's own is ahead of it, over `Cref`; both are
+  `null` without a lift slope;
 - with `--wake-cores` (T3016), `"ST"` and `"SM"` cases also hold
   `wake_cores`: `pairs`, a list of the surfaces that the vortex cores of another
   one's wake reach (`upstream`, `downstream`, `height` and `radius`, as `volar

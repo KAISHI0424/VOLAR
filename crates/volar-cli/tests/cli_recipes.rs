@@ -400,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 216);
+    assert_eq!(list.len(), 217);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1397,6 +1397,17 @@ fn elevator_per_g(page: &str, dir: &Path, ran: &Ran) {
         "{elevator} {:?}",
         rows[5]
     );
+
+    // T3943: one place's slope by `--per-g`, as the page shows it.
+    let out = run(dir, "volar derivs b737.avl --cg 66 --per-g -q");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let at = text.find("  one control degrees per g").unwrap();
+    assert!(
+        page.contains(&format!("```text\n{}```", &text[at..])),
+        "{}",
+        &text[at..]
+    );
+    assert!(flat.contains("The elevator's step to 2 g, -2.00 degrees in the table"));
 
     // The two equations of the lift and the moment, with the derivatives of
     // the first state and of the second: the mean of their answers is the step
