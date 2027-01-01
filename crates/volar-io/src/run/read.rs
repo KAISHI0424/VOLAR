@@ -42,6 +42,17 @@ pub struct RunTables {
     pub parval: Vec<[f64; IPTOT]>,
 }
 
+/// A run case's title as AVL prints it: 40 NUL bytes for one that nothing has
+/// set (T3220), as its table starts with zeros.
+#[must_use]
+pub fn title_or_nul(title: Option<&str>) -> &str {
+    const NUL: &str = match std::str::from_utf8(&[0; 40]) {
+        Ok(text) => text,
+        Err(_) => "",
+    };
+    title.unwrap_or(NUL)
+}
+
 impl RunTables {
     /// Copies run case `from` into run case `to` (both from 1), as `RCOPY`
     /// does for the tables VOLAR keeps (constraints, their values, the

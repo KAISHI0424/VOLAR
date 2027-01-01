@@ -24,7 +24,7 @@ use volar_io::run::mass::MassValues;
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{
     RunGetError, RunGetReport, RunTables, RunWarning, RunWarningKind, read_error_message,
-    read_run_in,
+    read_run_in, title_or_nul,
 };
 use volar_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use volar_io::run::write::{read_otherwise, write_run};
@@ -72,7 +72,7 @@ pub const OPER_COMMANDS: &str = "
 /// another number of controls than the file declares.
 // Ported from AVL 3.52 aoper.f: OPER (label 800: formats 1050, 1052; CFRAC; CONLST)
 pub fn oper_menu(file: &AvlFile, tables: &RunTables, irun: usize) -> Result<Vec<u8>, NoConstraint> {
-    let title = byte_field(tables.titles[irun - 1].as_deref().unwrap_or(""), 40);
+    let title = byte_field(title_or_nul(tables.titles[irun - 1].as_deref()), 40);
     let mut out = volar_io::text::text_bytes(&format!(
         "\n Operation of run case {irun}/{}:  {title}\n ==========================================================\n\n",
         tables.nrun
@@ -362,7 +362,7 @@ fn run<'i>(
             "N   " => {
                 let ir = *cx.irun;
                 let new = if arg.is_empty() {
-                    let old = byte_field(t.titles[ir - 1].as_deref().unwrap_or(""), 40);
+                    let old = byte_field(title_or_nul(t.titles[ir - 1].as_deref()), 40);
                     out.extend(volar_io::text::text_bytes(&format!(
                         "\n Enter run case name:  {old}\n"
                     )));
@@ -1045,7 +1045,7 @@ fn run_file(
                 b" Run cases read in ...\n".as_slice()
             });
             for ir in 1..=tables.nrun {
-                let title = tables.titles[ir - 1].as_deref().unwrap_or("");
+                let title = title_or_nul(tables.titles[ir - 1].as_deref());
                 let title =
                     volar_io::text::with_latin1_widths(report.latin1, || byte_field(title, 40));
                 out.extend_from_slice(format!(" {ir:>4}: ").as_bytes());

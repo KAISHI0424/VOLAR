@@ -15,7 +15,7 @@ use volar_io::run::flight::{
 };
 use volar_io::run::lines::NRMAX;
 use volar_io::run::mass::MassValues;
-use volar_io::run::read::RunTables;
+use volar_io::run::read::{RunTables, title_or_nul};
 use volar_io::run::tables::{Parameter, UnitNames};
 use volar_io::text::byte_field;
 use volar_io::userio::{self, InputEnded, askc_split, getflt_fields, getint_fields};
@@ -64,7 +64,7 @@ pub fn trim_listing(
     p: &[f64],
     units: &UnitNames,
 ) -> String {
-    let title = byte_field(title.unwrap_or(""), 40);
+    let title = byte_field(title_or_nul(title), 40);
     let mut out = format!("\n     Setup of trimmed run case {ir}/{nrun}:  {title}\n");
     let v = |k: Parameter| p[k as usize];
     let (head, rows): (&str, Vec<(&str, Parameter, &str)>) = match kind {
@@ -445,7 +445,7 @@ pub fn trim_menu<'i>(
             }
         } else if com == "N   " {
             if carg.trim_matches(' ').is_empty() {
-                let title = byte_field(t.titles[ir - 1].as_deref().unwrap_or(""), 40);
+                let title = byte_field(title_or_nul(t.titles[ir - 1].as_deref()), 40);
                 io.out
                     .push_str(&format!("\n Enter run case name:  {title}\n"));
                 let l: String = io.line()?.chars().take(80).collect();

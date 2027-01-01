@@ -6,6 +6,7 @@
 
 use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile};
+use volar_io::run::read::title_or_nul;
 use volar_io::run::tables::{Parameter, UNNAMED};
 
 use crate::aic::image_planes;
@@ -197,16 +198,16 @@ impl SolvedState<'_> {
         references(&self.case.avl.header)
     }
 
-    /// The run case's title (`-unnamed-` without one or without a run file).
+    /// The run case's title (`-unnamed-` without a run file, NUL bytes for one
+    /// that nothing has set).
     #[must_use]
     pub fn run_title(&self) -> String {
         match &self.case.run {
             RunFile::Read { tables, .. } => tables
                 .titles
                 .get(self.run_case)
-                .cloned()
-                .flatten()
-                .unwrap_or_else(|| UNNAMED.to_string()),
+                .map_or(UNNAMED, |t| title_or_nul(t.as_deref()))
+                .to_string(),
             _ => UNNAMED.to_string(),
         }
     }

@@ -76,7 +76,9 @@ fn header_and_prompt_forms() {
     let RunFile::Read { mut tables, .. } = case.run else {
         panic!()
     };
-    // A title of more than 40 characters is cut; none prints as blanks.
+    // A title of more than 40 characters is cut; an empty one prints as
+    // blanks, one that nothing set as AVL's NUL bytes (T3220,
+    // tests/data/casecmd/plane-unset.log).
     tables.titles[1] = Some("x".repeat(50));
     tables.titles[2] = None;
     let two = String::from_utf8(oper_menu(&case.avl, &tables, 2).unwrap()).unwrap();
@@ -84,6 +86,12 @@ fn header_and_prompt_forms() {
         "\n Operation of run case 2/5:  {}\n",
         "x".repeat(40)
     )));
+    let three = String::from_utf8(oper_menu(&case.avl, &tables, 3).unwrap()).unwrap();
+    assert!(three.starts_with(&format!(
+        "\n Operation of run case 3/5:  {}\n",
+        "\0".repeat(40)
+    )));
+    tables.titles[2] = Some(String::new());
     let three = String::from_utf8(oper_menu(&case.avl, &tables, 3).unwrap()).unwrap();
     assert!(three.starts_with(&format!(
         "\n Operation of run case 3/5:  {}\n",
