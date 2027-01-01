@@ -8,7 +8,8 @@ New functions:
   with `apparent=True` the mass of the air that moves with the wings. `not_set`
   names a gravity or an air density that the file leaves out, which AVL takes as 1,
   and `odd_inertias` the rows with moments of inertia that no solid body has;
-  `volar.modes`, `locus`, `response` and the frequency functions warn of such a run case.
+  `volar.modes`, `locus`, `response` and the frequency functions warn of such a run case, and
+  of one whose center of gravity lies far outside the airplane.
 - `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a

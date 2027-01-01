@@ -1390,7 +1390,12 @@ impl RunFile {
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
             far_centers: volar_geom::far_center::FarCase::all(
-                file, &bytes, &names, &report, &tables,
+                file,
+                &bytes,
+                &names,
+                &report,
+                &tables,
+                &[],
             ),
             odd_inertias: volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables),
             not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),

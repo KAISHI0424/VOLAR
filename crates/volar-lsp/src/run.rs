@@ -3522,7 +3522,7 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
         crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
     }));
     // T3938: that a case's center of gravity lies far outside the airplane.
-    let far = volar_geom::far_center::FarCase::all(&file, &bytes, &names, &report, &tables);
+    let far = volar_geom::far_center::FarCase::all(&file, &bytes, &names, &report, &tables, &[]);
     out.extend(
         far.iter()
             .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message)),

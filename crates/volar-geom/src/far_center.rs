@@ -94,7 +94,8 @@ impl FarCase {
     /// Those of the `.run` file `bytes` beside `file`, in the order of their
     /// headers; `report` and `tables` are `read_run_bytes`' for the same bytes
     /// and `names`. A coordinate without a line, where AVL takes 0, is
-    /// [`volar_io::run::read::LeftOut`]'s matter.
+    /// [`volar_io::run::read::LeftOut`]'s matter, and one of `replaced`, which
+    /// a command's option gives, the option's.
     #[must_use]
     pub fn all(
         file: &AvlFile,
@@ -102,6 +103,7 @@ impl FarCase {
         names: &RunNames,
         report: &RunGetReport,
         tables: &RunTables,
+        replaced: &[Parameter],
     ) -> Vec<Self> {
         if report.error.is_some() {
             return Vec::new();
@@ -120,7 +122,7 @@ impl FarCase {
                 (Parameter::ZCg, "Z_cg"),
             ]
             .map(|(p, name)| {
-                let has = given[case - 1][p.index() - 1];
+                let has = given[case - 1][p.index() - 1] && !replaced.contains(&p);
                 has.then(|| (name, tables.parval[case - 1][p as usize], ""))
             });
             if let Some(far) = far_center(file, place) {

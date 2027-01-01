@@ -5022,6 +5022,29 @@ def test_a_run_case_with_the_inertias_of_no_body(tmp_path):
     assert "odd_inertia" not in volar.modes(RUNS / "plane.avl")
 
 
+def test_a_run_case_with_a_center_far_outside(tmp_path):
+    """T3939: a run case whose center of gravity lies far outside the airplane
+    gives modes with a UserWarning in the words of `volar check`, unless `cg=`
+    puts it elsewhere."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    text = re.sub(r"(?m)^ X_cg .*$", " X_cg = 24.63", (RUNS / "plane.run").read_text(), count=1)
+    (tmp_path / "plane.run").write_text(text)
+    [far] = volar.check(path)["run"]["far_centers"]
+    note = far["message"].removeprefix("run case 1: ")
+    assert note.startswith("X_cg 24.63 is far outside the airplane")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with pytest.warns(UserWarning) as said:
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    assert volar.modes(path, cg=0.1)  # a warning would be an error here
+
+
 def test_modes_of_one_name():
     """T3784: `same_name` is that of `volar modes --json` where two oscillations
     go by one name, as in vanilla's sideslips; no other case has it."""

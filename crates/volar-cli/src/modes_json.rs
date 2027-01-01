@@ -1265,7 +1265,7 @@ pub fn file_cases_json_with(
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
                 let polars = files.add_polars_json(path, &cs, setup, &mut v)?;
-                Ok((v, cs.notes().into_iter().chain(polars).collect()))
+                Ok((v, case_notes(&cs, &loaded.file).chain(polars).collect()))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })
@@ -1385,6 +1385,20 @@ pub fn file_cg_locus(
     })
 }
 
+/// What Python's functions say of a run case's own numbers:
+/// [`crate::dynamics::CaseSystem::notes`] and (T3939) that its center of
+/// gravity lies far outside the airplane, which the commands say of the `.run`
+/// file.
+fn case_notes(
+    cs: &crate::dynamics::CaseSystem,
+    file: &volar_io::avl::AvlFile,
+) -> impl Iterator<Item = String> {
+    let names = ["X_cg", "Y_cg", "Z_cg"];
+    let place = std::array::from_fn(|k| Some((names[k], cs.parval[ip::XCG + k], "")));
+    let far = volar_geom::far_center::far_center(file, place);
+    cs.notes().into_iter().chain(far)
+}
+
 /// [`file_case_system`]'s case with the configuration it is of.
 fn file_case(
     path: &std::path::Path,
@@ -1399,7 +1413,7 @@ fn file_case(
                 notes: {
                     let polars =
                         files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?;
-                    cs.notes().into_iter().chain(polars).collect()
+                    case_notes(&cs, &files.loaded.file).chain(polars).collect()
                 },
                 case: cs,
                 controls: names.iter().map(ToString::to_string).collect(),
