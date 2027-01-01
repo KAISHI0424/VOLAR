@@ -69,8 +69,9 @@ suite("Stall curve panel", () => {
       return JSON.parse(
         execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
       ) as {
-        points: { alpha: number; CL: number }[];
+        points: { alpha: number; CL: number; sink?: number }[];
         best_glide: { "CL/CD": number; alpha: number; speed: number; sink: number };
+        least_sink: { alpha: number; speed: number; sink: number };
       };
     };
     /** The program's own points at `alphas`: alpha and CL. */
@@ -165,7 +166,7 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
 
     // T3727: the glide under it, solved with `--induced-drag`, and the drag
@@ -205,6 +206,21 @@ suite("Stall curve panel", () => {
       flownAs === full || (place.width < 640 && full.includes(flownAs)),
       `${flownAs}, ${place.width} pixels wide`,
     );
+    // T3987: and the sink rate at each angle, which only `--speed-polar` solves.
+    const sinking = drawn("the sink rate", (d) => d.roll === "sink" && d.rolls.length > 0);
+    panel.type("lower", "sink");
+    const polar = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", "--speed-polar");
+    const { rolls: sinkRates, glide: longest, place: room } = await sinking;
+    assert.deepStrictEqual(
+      sinkRates,
+      polar.points.map((p) => [p.alpha, p.sink]),
+    );
+    const { alpha, sink, speed } = polar.least_sink;
+    const least = `least sink rate ${four(sink)} at ${alpha} deg: speed ${four(speed)}`;
+    assert.ok(longest === least || (room.width < 640 && longest !== "" && least.includes(longest)), longest);
+    const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
+    panel.type("lower", "CL/CD");
+    await gliding2;
     const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
     panel.type("otherDrag", "much");
     assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);

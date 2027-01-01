@@ -149,6 +149,8 @@ export class StallPanel extends PlotPanel {
   private autorotation = false;
   /** T3727: whether it has the drag of the wake (`--induced-drag`). */
   private inducedDrag = false;
+  /** T3987: whether the lower plot draws the sink rate, which `--speed-polar` adds. */
+  private speedPolar = false;
   /** T3451: the control that holds the pitching moment at zero in a second curve (`--cm-zero`), "" for none. */
   private cmZero = "";
   /** T3481: that control's least and largest deflection as typed; both or neither count. */
@@ -226,6 +228,7 @@ export class StallPanel extends PlotPanel {
       ...(this.damping ? { damping: true } : {}),
       ...(this.autorotation ? { autorotation: true } : {}),
       ...(this.inducedDrag ? { inducedDrag: true } : {}),
+      ...(this.inducedDrag && this.speedPolar ? { speedPolar: true } : {}),
       ...(this.inducedDrag && otherDrag !== "" ? { otherDrag } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
@@ -354,6 +357,7 @@ export class StallPanel extends PlotPanel {
         this.damping = m.damping === true;
         this.autorotation = m.autorotation === true;
         this.inducedDrag = m.inducedDrag === true;
+        this.speedPolar = m.speedPolar === true;
         this.cmZero = String(m.cmZero ?? "");
         this.stops = stopsTyped(m.stops);
         this.turned = String(m.turned ?? "");
@@ -418,6 +422,7 @@ export class StallPanel extends PlotPanel {
       this.damping = m.damping === true;
       this.autorotation = m.autorotation === true;
       this.inducedDrag = m.inducedDrag === true;
+      this.speedPolar = m.speedPolar === true;
       this.cmZero = String(m.cmZero ?? "");
       this.stops = stopsTyped(m.stops);
       this.turned = String(m.turned ?? "");

@@ -646,7 +646,8 @@ largest lift between the angles (T3489), and `"control": "NAME=LIST"` for
 (T3751), or a list of them, with spaces allowed around its commas (T3757), and
 `"atSpeed": TEXT` for `--at-speed`, the same for one or more speeds (T3813). `"otherDrag": TEXT` beside
 `"inducedDrag"` is `--other-drag`'s number, the drag of what has no strips, or `CDo`
-for the run case's (T3980). Without a
+for the run case's (T3980), and `"speedPolar": true` beside it is `--speed-polar`, the
+speed and the sink rate of each angle's glide (T3987). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json

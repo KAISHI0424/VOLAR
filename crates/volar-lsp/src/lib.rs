@@ -1889,8 +1889,10 @@ impl Server {
             // T3466: with the polars carried on, T3489: the largest lift refined.
             // T3727: the lower plot's numbers: roll damping, a dropped wing's
             // roll and the drag of the wake.
-            let lower = match ["damping", "autorotation", "inducedDrag"].map(flag) {
-                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+            // T3987: and with that the speed and the sink rate of each glide.
+            let lower = ["damping", "autorotation", "inducedDrag", "speedPolar"].map(flag);
+            let lower = match lower {
+                [Some(a), Some(b), Some(c), Some(d)] => Some([a, b, c, d]),
                 _ => None,
             };
             let largest = flag("extendPolars").zip(flag("refine"));

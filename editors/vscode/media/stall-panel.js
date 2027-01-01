@@ -92,6 +92,7 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
+    speedPolar: roll === DRAGS.sink,
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -188,6 +189,7 @@ lower.addEventListener("change", () => {
     [
       ["Clp", damped()],
       [SPINS.right, spun()],
+      [DRAGS.sink, roll === DRAGS.sink],
       [DRAGS.drag, dragged()],
     ].find(([, asked]) => asked) ?? [];
   if (curve === null || (first !== undefined && !names.includes(first))) {
@@ -221,6 +223,7 @@ function chooseLower() {
     [SPINS.left]: "dropped left wing's roll p'b/2V",
     [DRAGS.drag]: "drag CD",
     [DRAGS.glide]: "glide CL/CD",
+    [DRAGS.sink]: "sink rate of the glide",
     ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
@@ -343,6 +346,7 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
+    speedPolar: roll === DRAGS.sink,
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,

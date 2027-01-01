@@ -1185,6 +1185,70 @@ test("T3982: the best glide's label says how fast to fly it and how fast the air
   assert.deepStrictEqual(labels(flown, { width: 210, height: 500 }), [s.SHORT.glide(s.bestGlide(curve))]);
 });
 
+test("T3987: the sink rate of the glide is a plot of its own, with a ring at the least", async () => {
+  const s = await media("stall.js");
+  const { drag, glide, sink } = s.DRAGS as Record<"drag" | "glide" | "sink", string>;
+  const r = read("stall-drag.json");
+  // A sink rate and a speed at every angle but the first, which does not lift.
+  const sinks = [null, 0.9, 0.7, 0.8, 1.2];
+  const points = r.points.map((p, k) => ({ ...p, sink: sinks[k], speed: sinks[k] === null ? null : 20 - k }));
+  const least = { sink: 0.7, speed: 18, alpha: 10, "CL/CD": 19, at_end: null };
+  const answer = { ...r, points, least_sink: least };
+  const curve = s.stallCurve(answer);
+  assert.ok(s.rolls(curve).includes(sink) && !s.rolls(s.stallCurve(r)).includes(sink));
+  assert.deepStrictEqual(
+    curve.points.map((p: { roll: Record<string, number> }) => p.roll[sink]),
+    sinks,
+  );
+  const draw = (one: unknown, roll: string, width = 900) =>
+    s.stallSvg(one, { width, height: 500 }, s.stallAxes(one), roll) as {
+      svg: string;
+      points: { x: number; y: number; state: number; roll?: boolean }[];
+    };
+  const labels = (svg: string) => [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const { svg, points: drawn } = draw(curve, sink);
+  const low = drawn.filter((p) => p.roll === true);
+  assert.deepStrictEqual(
+    low.map((p) => p.state),
+    [1, 2, 3, 4],
+  );
+  assert.deepStrictEqual(labels(svg), ["least sink rate 0.7 at 10 deg: speed 18"]);
+  const at = low[1];
+  assert.ok(svg.includes(`<circle class="peak" cx="${at.x.toFixed(2)}" cy="${at.y.toFixed(2)}" r="6"/>`));
+  assert.ok(low.every((p) => p.y <= at.y));
+  assert.deepStrictEqual(labels(draw(curve, sink, 210).svg), ["0.7 at 10 deg"]);
+  // Nearer to no lift the airplane falls fast: the scale ends at four times the least, unless limits are typed.
+  const steep = s.stallCurve({ ...answer, points: points.map((p, j) => (j === 1 ? { ...p, sink: 50 } : p)) });
+  assert.deepStrictEqual([s.rollAxis(curve, sink).max, s.rollAxis(steep, sink).max], [1.25, 1.25]);
+  const shown = draw(steep, sink).points.filter((p) => p.roll === true);
+  assert.deepStrictEqual(
+    shown.map((p) => p.state),
+    [2, 3, 4],
+  );
+  // The label stands in its plot, though the ring is near the lower edge.
+  const flat = s.stallCurve({
+    ...answer,
+    points: points.map((p) => ({ ...p, sink: p.alpha === 10 ? 0.01 : 0.03 })),
+    least_sink: { ...least, sink: 0.01 },
+  });
+  const under = s.stallSvg(flat, { width: 900, height: 420 }, s.stallAxes(flat), sink);
+  const [, words_y] = /<text class="glide-text" x="[^"]+" y="([^"]+)"/.exec(under.svg) ?? [];
+  assert.ok(Number(words_y) < under.areas[1].box.bottom, `${words_y}`);
+  // None under another plot, at an end of the angles or from half an answer.
+  for (const roll of [drag, "Cm"]) {
+    assert.deepStrictEqual(labels(draw(curve, roll).svg), []);
+  }
+  for (const other of [{ ...least, at_end: "largest" }, { ...least, speed: null }, null, undefined]) {
+    assert.deepStrictEqual(labels(draw(s.stallCurve({ ...answer, least_sink: other }), sink).svg), []);
+  }
+  // A state's words: the sink rate, the speed, the path and the longest stay.
+  const words = (k: number) => (s.stallLines(curve.points[k], sink) as string[]).join("\n");
+  assert.match(words(2), /\nsink 0\.7\nspeed 18\nglides down at \S+ deg\nstays up longest: speed 18, sinks at 0\.7\n/);
+  assert.match(words(3), /\nsink 0\.8\nspeed 17\nglides down at \S+ deg\n/);
+  assert.doesNotMatch(words(0), /sink|speed/);
+  assert.doesNotMatch((s.stallLines(curve.points[3], glide) as string[]).join("\n"), /sink|speed/);
+});
+
 test("T3986: under the glide the state that stays up longest says so", async () => {
   const s = await media("stall.js");
   const { drag, glide } = s.DRAGS as { drag: string; glide: string };
