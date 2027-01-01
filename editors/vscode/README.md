@@ -969,8 +969,9 @@ parameters that change and the outputs to write.
   `csv` line the rows of a written file.
 - Hints and error marks follow changes to the model, mass and run files on disk,
   also for a sweep file or its model outside the workspace; so do the sweep
-  editor form and the VOLAR Model tree's Sweeps node. Error marks in `.avl` files follow their
-  airfoil and body files (`.dat`) on disk the same way.
+  editor form and the VOLAR Model tree's Sweeps node. Error marks in `.avl`
+  files follow their airfoil and body files (`.dat`) on disk the same way, and
+  those in `.polars` files their polar tables.
 
 ## Sweep editor
 

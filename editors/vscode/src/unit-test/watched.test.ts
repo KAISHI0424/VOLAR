@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   FOLDER_FILES,
   FolderWatches,
+  MARK_FILES,
   TREE_WATCH_GLOB,
   WATCHED_FILES,
   namedFolders,
@@ -37,6 +38,14 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
   assert.strictEqual(w.close("/b"), true);
   assert.deepStrictEqual(w.folders(), []);
   assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run,dat,polars}"); // T2391: .dat too
+});
+
+test("T3904: the watchers outside the workspace look at what the client's own does", () => {
+  const ends = (glob: string) => glob.replace(/^.*\{|\}$/g, "").split(",");
+  // Sweep files are marked when they are open alone.
+  assert.deepStrictEqual([...ends(MARK_FILES), "sweep.toml"], ends(WATCHED_FILES));
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "sweep-watch.ts"), "utf8");
+  assert.ok(src.includes("vscode.Uri.file(folder), MARK_FILES)"));
 });
 
 test("T3232: a sweep file's folders change with the files it names", () => {

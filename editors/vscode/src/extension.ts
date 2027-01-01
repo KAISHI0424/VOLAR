@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { serverPathSetting } from "./trust";
-import { watchSweepFolders } from "./sweep-watch";
+import { watchOutsideFolders } from "./sweep-watch";
 import {
   GeometryPanel,
   SHOW_GEOMETRY_COMMAND,
@@ -162,8 +162,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
   if (client !== undefined) {
-    // T2385: sweep files outside the workspace follow their files too.
-    context.subscriptions.push(watchSweepFolders(client));
+    // T2385, T3904: files outside the workspace follow the files they read too.
+    context.subscriptions.push(watchOutsideFolders(client));
     const r = new CaseRunner(client, () => settings());
     runner = r;
     const rp = new ResultsPanel(

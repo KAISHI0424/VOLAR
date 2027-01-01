@@ -2,18 +2,23 @@
 // folder, whose model, mass and run changes go to the server as
 // `workspace/didChangeWatchedFiles` (the client's own watcher, T2384,
 // sees only workspace folders). T3232: and one on each folder outside the
-// workspace that holds the model, mass, run or polar file they name.
+// workspace that holds the model, mass, run or polar file they name. T3904: and
+// open .avl, run case and section polar files outside the workspace get one on
+// their folder, for the airfoils, models and polar tables that their marks read.
 
 import * as path from "path";
 import * as vscode from "vscode";
 import { DidChangeWatchedFilesNotification, FileChangeType, LanguageClient } from "vscode-languageclient/node";
-import { FOLDER_FILES, FolderWatches, namedFolders } from "./watched";
+import { FolderWatches, MARK_FILES, namedFolders } from "./watched";
 
-/** Watch the folders outside the workspace that open sweep documents read. */
-export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
+/** The languages whose marks read other files, apart from sweep files. */
+const READERS = ["avl", "avl-run", "avl-polars"];
+
+/** Watch the folders outside the workspace that open documents read. */
+export function watchOutsideFolders(client: LanguageClient): vscode.Disposable {
   const counts = new FolderWatches();
   const watchers = new Map<string, vscode.FileSystemWatcher>();
-  /** The folders of each open sweep document, and the number of its last question. */
+  /** The folders of each open document, and the number of its last question. */
   const followed = new Map<string, { folders: string[]; asked: number }>();
   const outside = (folder: string): boolean =>
     vscode.workspace.getWorkspaceFolder(vscode.Uri.file(folder)) === undefined;
@@ -29,7 +34,7 @@ export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
     }
     for (const folder of start) {
       const w = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(vscode.Uri.file(folder), FOLDER_FILES),
+        new vscode.RelativePattern(vscode.Uri.file(folder), MARK_FILES),
       );
       w.onDidChange((u) => send(u, FileChangeType.Changed));
       w.onDidCreate((u) => send(u, FileChangeType.Created));
@@ -41,7 +46,7 @@ export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
   const ask = async (d: vscode.TextDocument): Promise<void> => {
     const uri = d.uri.toString();
     const of = followed.get(uri);
-    if (of === undefined) {
+    if (of === undefined || d.languageId !== "volar-sweep") {
       return;
     }
     const turn = ++of.asked;
@@ -58,7 +63,8 @@ export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
     of.folders = now;
   };
   const opened = (d: vscode.TextDocument): void => {
-    if (d.languageId !== "volar-sweep" || d.uri.scheme !== "file" || followed.has(d.uri.toString())) {
+    const reads = d.languageId === "volar-sweep" || READERS.includes(d.languageId);
+    if (!reads || d.uri.scheme !== "file" || followed.has(d.uri.toString())) {
       return;
     }
     const folders = [path.dirname(d.uri.fsPath)].filter(outside);
