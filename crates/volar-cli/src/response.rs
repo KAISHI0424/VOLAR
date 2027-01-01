@@ -257,7 +257,7 @@ pub fn run(
             } else {
                 None
             };
-            if let (Some(note), false) = (cs.zero_note(), quiet) {
+            for note in cs.notes().into_iter().filter(|_| !quiet) {
                 volar_cli::tell_line!("{command}: run case {case} of {}: {note}", loaded.run_name);
             }
             let vee = cs.parval[ip::VEE];

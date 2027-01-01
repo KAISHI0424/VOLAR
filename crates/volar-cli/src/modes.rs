@@ -350,9 +350,11 @@ pub fn run(
     }
     for (k, outcome) in &outcomes {
         if let Outcome::System(cs) = outcome
-            && let (Some(note), false) = (cs.zero_note(), quiet)
+            && !quiet
         {
-            volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
+            for note in cs.notes() {
+                volar_cli::tell_line!("volar modes: run case {k} of {run_name}: {note}");
+            }
         }
     }
     // T3755: how far a wake's vortex cores move the neutral point.

@@ -4996,6 +4996,28 @@ def test_a_run_case_without_gravity(tmp_path):
     assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
+def test_a_run_case_with_the_inertias_of_no_body(tmp_path):
+    """T3936: modes of inertias that no solid body has come with a UserWarning
+    in the words of `volar modes`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    text = re.sub(r"(?m)^ Izz .*$", " Izz = 9 slug-ft^2", (RUNS / "plane.run").read_text(), count=1)
+    (tmp_path / "plane.run").write_text(text)
+    cli = subprocess.run([VOLAR, "modes", str(path)], capture_output=True, text=True)
+    note = cli.stderr.strip().split(f"{tmp_path / 'plane.run'}: ")[1]
+    assert note.startswith("Izz 9 is over Ixx + Iyy = 2.1009, which no body's is")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.frequency_response(path, [1.0, 2.0], control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with pytest.warns(UserWarning) as said:
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+
+
 def test_modes_of_one_name():
     """T3784: `same_name` is that of `volar modes --json` where two oscillations
     go by one name, as in vanilla's sideslips; no other case has it."""

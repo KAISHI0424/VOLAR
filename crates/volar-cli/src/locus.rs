@@ -229,7 +229,7 @@ pub fn run(
     if no_apparent_mass && !quiet {
         volar_cli::tell_line!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
-    if let (Some(note), false) = (cs.zero_note(), quiet) {
+    for note in cs.notes().into_iter().filter(|_| !quiet) {
         volar_cli::tell_line!(
             "volar locus: run case {case} of {}: {note}",
             loaded.run_name

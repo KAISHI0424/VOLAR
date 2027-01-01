@@ -122,6 +122,22 @@ impl CaseSystem {
             "its {what} zero, so this is not how the airplane flies; see {page}"
         ))
     }
+
+    /// T3936: why no solid body has the run case's `Ixx`, `Iyy` and `Izz`
+    /// ([`volar_io::mass::no_solid_body`]), so that its modes are no
+    /// airplane's; `volar check` says it of the run file.
+    #[must_use]
+    pub fn inertia_note(&self) -> Option<String> {
+        volar_io::mass::no_solid_body(std::array::from_fn(|k| self.parval[ip::IXX + k]))
+    }
+
+    /// What the commands say on stderr of the run case's own numbers, after
+    /// its name: [`CaseSystem::zero_note`] and [`CaseSystem::inertia_note`].
+    #[must_use]
+    pub fn notes(&self) -> Vec<String> {
+        let notes = [self.zero_note(), self.inertia_note()];
+        notes.into_iter().flatten().collect()
+    }
 }
 
 /// The last line of a run case without modes: what the lines before it name
