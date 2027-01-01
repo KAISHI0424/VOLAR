@@ -6,7 +6,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
-import { newNames } from "./rename-order";
+import { newNames, renamedPath } from "./rename-order";
 import { loadPage } from "./page-load";
 import { pageModules, pageScripts, scriptSources } from "./page-modules";
 import {
@@ -116,6 +116,16 @@ type Message = { type?: string } & Record<string, unknown>;
 export const beside = (uri: string, end: string) =>
   vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${fileName(uri).replace(/\.[^.]*$/, "")}${end}`);
 
+/** Whether there is a file `uri`. */
+const exists = async (uri: vscode.Uri): Promise<boolean> => {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** What a panel is working out: the model it is of, and how to begin again (T3503: with the model's new name). */
 interface Pending {
   readonly uri: vscode.Uri;
@@ -151,9 +161,18 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
   /** T3503: a model that is renamed keeps its plot. */
-  private readonly renames = vscode.workspace.onDidRenameFiles(({ files }) =>
-    this.rename(files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() }))),
+  private readonly renames = vscode.workspace.onDidRenameFiles(({ files }) => {
+    this.rename(files.map(({ oldUri, newUri }) => ({ from: oldUri.toString(), to: newUri.toString() })));
+    this.move([]);
+  });
+  /** T3971: what is being renamed, from before its files move until VS Code tells that they have. */
+  private moving: readonly string[] = [];
+  private readonly moves = vscode.workspace.onWillRenameFiles(({ files }) =>
+    // The one before it, had it gone wrong, tells nothing more.
+    this.move(files.map(({ oldUri }) => oldUri.toString())),
   );
+  /** T3971: the plots that wait for the end of a rename. */
+  private waiting: (() => void)[] = [];
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -204,7 +223,9 @@ export abstract class PlotPanel implements vscode.Disposable {
 
   dispose(): void {
     this.renames.dispose();
+    this.moves.dispose();
     this.latest.end();
+    this.move([]);
     this.panel?.dispose();
     this.noted.dispose();
     this.copied.dispose();
@@ -221,11 +242,33 @@ export abstract class PlotPanel implements vscode.Disposable {
   ): Promise<T | undefined> {
     this.pending = at;
     try {
-      return await this.latest.ask("plot", async (token) => vscode.window.withProgress(progress, () => work(token)));
+      return await this.latest.ask("plot", async (token) => {
+        const answer = await vscode.window.withProgress(progress, () => work(token));
+        await this.renameOf(at.uri);
+        return answer;
+      });
     } finally {
       if (this.pending === at) {
         this.pending = undefined;
       }
+    }
+  }
+
+  /** T3971: what is renamed from now on; who waited for the rename before goes on. */
+  private move(moving: readonly string[]): void {
+    this.moving = moving;
+    this.waiting.splice(0).forEach((go) => go());
+  }
+
+  /**
+   * T3971: the end of a rename that has taken the file away already, which VS
+   * Code tells of a moment later: an answer about the old name (that it can't
+   * be read) is then none, as {@link rename} begins again with the new one.
+   */
+  private async renameOf(uri: vscode.Uri): Promise<void> {
+    const moving = () => this.moving.some((from) => renamedPath(uri.toString(), from, "") !== undefined);
+    if (moving() && !(await exists(uri)) && moving()) {
+      await new Promise<void>((go) => this.waiting.push(go));
     }
   }
 
