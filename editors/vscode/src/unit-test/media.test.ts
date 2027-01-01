@@ -90,6 +90,7 @@ test("T3687: each timer of the extension itself says what a second late does, an
       "commands/run.ts",
       "panels/kept-tab.ts",
       "panels/page-load.ts",
+      "panels/sweep.ts",
       "tree/provider.ts",
     ],
   );

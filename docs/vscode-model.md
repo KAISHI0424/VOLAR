@@ -283,7 +283,9 @@ file has no csv key: name a CSV file under Output`, `NAME is not written yet: ru
 missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
-summary without a click.
+summary without a click. It also looks at the file once a second (T3995):
+a watcher hears nothing of what was written before it had started, and on
+a network drive maybe nothing at all.
 
 `volar/sweepFirst` (T2702) is behind the line under that summary, "Where does
 OUTPUT reach VALUE": the same parameters with `column`, `value` (as typed, a

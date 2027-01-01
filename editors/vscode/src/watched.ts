@@ -6,6 +6,7 @@
 // those name (tables and XFOIL's); T3233: and the sweep files themselves,
 // whose marks follow the disk after Check All Models.
 
+import * as fs from "fs";
 import * as path from "path";
 
 /** The glob of the watched files. */
@@ -45,6 +46,48 @@ export function readFiles(answer: unknown, dir: string, paths: typeof path = pat
   return [sweep?.model, uses?.mass ?? sweep?.mass, uses?.run ?? sweep?.run, polars]
     .filter((n) => typeof n === "string" && n !== "")
     .map((n) => paths.resolve(dir, n as string));
+}
+
+/** T3995: when `file` was last written and how large it is; null without such a file. */
+export async function fileStamp(file: string): Promise<string | null> {
+  try {
+    const { mtimeMs, size } = await fs.promises.stat(file);
+    return `${mtimeMs} ${size}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * T3995: tells of changes to a file that no watcher told of. A watcher takes a
+ * moment to start, hears nothing of what was written before, and on a network
+ * drive may hear nothing at all. `read` is the file's stamp just before it was
+ * last read (undefined: not known, so the first look takes its place).
+ */
+export class UnreadFile {
+  private last: string | null | undefined;
+
+  constructor(private read: string | null | undefined) {}
+
+  /** The file is read again; `stamp` is from just before. */
+  reading(stamp: string | null | undefined): void {
+    this.read = stamp;
+  }
+
+  /**
+   * One look at the file, whose stamp is `now`: true when it is not as it was
+   * read and has not changed since the look before. So a watcher that works
+   * comes first, and a file still being written waits.
+   */
+  missed(now: string | null): boolean {
+    this.read = this.read === undefined ? now : this.read;
+    const missed = now !== this.read && now === this.last;
+    this.last = now;
+    if (missed) {
+      this.read = now;
+    }
+    return missed;
+  }
 }
 
 /**

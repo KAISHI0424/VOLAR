@@ -2,6 +2,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { test } from "node:test";
 import {
@@ -13,6 +14,8 @@ import {
   namedFolders,
   readFiles,
   treeWatches,
+  fileStamp,
+  UnreadFile,
 } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
@@ -158,4 +161,45 @@ test("T3881: the files that decide a sweep's numbers", () => {
   assert.deepStrictEqual(readFiles({ sweep: own, uses: null }, "/w", p), ["/m/a.avl", "/w/b.mass"]);
   assert.deepStrictEqual(readFiles({ sweep: null, error: "line 1" }, "/w", p), []);
   assert.deepStrictEqual(readFiles(null, "/w", p), []);
+});
+
+test("T3995: a change that no watcher told of is found in two looks", () => {
+  const looks = (read: string | null | undefined, ...now: (string | null)[]): boolean[] => {
+    const unread = new UnreadFile(read);
+    return now.map((n) => unread.missed(n));
+  };
+  assert.deepStrictEqual(looks("a", "a", "a", "a"), [false, false, false], "nothing changed");
+  assert.deepStrictEqual(
+    looks(null, null, null, "a", "a", "a"),
+    [false, false, false, true, false],
+    "written, told once",
+  );
+  assert.deepStrictEqual(looks(null, "a", "a"), [false, true], "written before the first look");
+  assert.deepStrictEqual(looks(null, "a", "b", "c", "c"), [false, false, false, true], "still being written");
+  assert.deepStrictEqual(looks("a", null, null, "a", "a"), [false, true, false, true], "deleted, and back");
+  assert.deepStrictEqual(looks("a", "b", "a", "a"), [false, false, false], "and as it was");
+  assert.deepStrictEqual(looks(undefined, "a", "a", "b", "b"), [false, false, false, true], "no stamp of the reading");
+  // A watcher told of it: read between two looks.
+  const heard = new UnreadFile(null);
+  assert.strictEqual(heard.missed("a"), false);
+  heard.reading("a");
+  assert.deepStrictEqual([heard.missed("a"), heard.missed("b"), heard.missed("b")], [false, false, true]);
+});
+
+test("T3995: a file's stamp is of its time and its size", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-stamp-"));
+  const file = path.join(dir, "out.csv");
+  assert.strictEqual(await fileStamp(file), null);
+  const write = async (text: string, time: number): Promise<string | null> => {
+    fs.writeFileSync(file, text);
+    fs.utimesSync(file, time, time);
+    return fileStamp(file);
+  };
+  const first = await write("a", 1_000_000);
+  assert.ok(first !== null);
+  assert.strictEqual(await fileStamp(file), first);
+  assert.strictEqual(await write("b", 1_000_000), first);
+  assert.notStrictEqual(await write("b", 1_000_001), first);
+  assert.notStrictEqual(await write("ab", 1_000_000), first);
+  fs.rmSync(dir, { recursive: true });
 });
