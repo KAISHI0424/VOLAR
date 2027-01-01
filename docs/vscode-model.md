@@ -162,7 +162,10 @@ otherwise), `"left_out"` (T3329: `{"line", "message"}` when the base run case
 has no line for a value, such as `X_cg`, that the model gives and the sweep
 doesn't set: the case's line in the run file and the words of `volar sweep`,
 which the form shows under "Run case" and the Sweeps view in its tooltip;
-`null` otherwise), `"exact_points"` (T3397: that `fast` is for the
+`null` otherwise), `"case_notes"` (T3940: an array of such objects, when that
+case's center of gravity lies far outside the airplane or, with mode columns,
+no solid body has its inertias, shown at the same two places; empty without
+any), `"exact_points"` (T3397: that `fast` is for the
 sensitivities alone, because the base run case trims, the sweep has section
 polars or (T3421) an output column has every point go through AVL's trim loop,
 such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"extended_polars"`

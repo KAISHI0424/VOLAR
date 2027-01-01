@@ -831,8 +831,9 @@ export function fieldsOf(answer) {
   }
   add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
     hint: FIELD_HINTS.case,
-    // T3329: what that case leaves out though the model gives it.
-    ...(typeof answer.left_out?.message === "string" ? { info: answer.left_out.message } : {}),
+    // T3329: what that case leaves out though the model gives it; T3940: and
+    // what is odd about it.
+    ...infoOf([answer.left_out?.message, ...(answer.case_notes ?? []).map((n) => n?.message)]),
     ...caseNote(answer, s.case ?? 1),
   });
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {

@@ -5815,6 +5815,53 @@ fn run_edited(
     Ok((sweep, text))
 }
 
+/// T3940: what is odd about the base run case of a sweep (its `case`, default
+/// 1, of the run file `run` read with the model `model`), as the header's line
+/// and the note `volar check` has for it: a center of gravity far outside the
+/// airplane ([`volar_geom::far_center::FarCase`]), by the coordinates that no
+/// parameter of the sweep sets, and, with mode columns, moments of inertia that
+/// no solid body has ([`volar_io::run::mass::OddInertia`]).
+#[must_use]
+pub fn base_case_notes(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+    run: &std::path::Path,
+) -> Vec<(usize, String)> {
+    use volar_io::run::read::{RunTables, read_run_bytes};
+    use volar_io::run::tables::Parameter;
+    let (Ok(avl), Ok(bytes)) = (std::fs::read(model), std::fs::read(run)) else {
+        return Vec::new();
+    };
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let Ok(file) = volar_geom::input::load_avl_bytes(&avl, dir) else {
+        return Vec::new();
+    };
+    let controls = file.control_name_bytes();
+    let names = volar_io::run::names::RunNames::new(&controls);
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &names, &mut tables);
+    let replaced: Vec<Parameter> = [Parameter::XCg, Parameter::YCg, Parameter::ZCg]
+        .into_iter()
+        .filter(|p| {
+            let name = p.name();
+            (sweep.parameters.iter()).any(|s| s.path.as_bytes() == name.trim_ascii_end())
+        })
+        .collect();
+    let base = sweep.case.unwrap_or(1);
+    let far =
+        volar_geom::far_center::FarCase::all(&file, &bytes, &names, &report, &tables, &replaced);
+    let mut out: Vec<(usize, String)> = (far.into_iter())
+        .filter(|c| c.case == base)
+        .map(|c| (c.line, c.message))
+        .collect();
+    let modes = |c: &String| MODE_COLUMNS.contains(&c.as_str());
+    if sweep.columns.iter().any(modes) {
+        let odd = volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables);
+        out.extend((odd.into_iter().filter(|c| c.case == base)).map(|c| (c.line, c.message)));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{strands, with_sides};

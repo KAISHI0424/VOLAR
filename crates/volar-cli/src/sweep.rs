@@ -327,6 +327,10 @@ fn print_left_out(sweep: &volar_io::sweep::SweepFile, model: &Path, run: &Path) 
     if let Some((line, note)) = volar_geom::input::sweep_left_out(sweep, model, run) {
         volar_cli::tell_line!("{}:{line}: note: {note}", run.display());
     }
+    // T3940: and what is odd about its center of gravity and its inertias.
+    for (line, note) in volar_aero::sweep::base_case_notes(sweep, model, run) {
+        volar_cli::tell_line!("{}:{line}: note: {note}", run.display());
+    }
 }
 
 /// `volar sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
@@ -516,8 +520,8 @@ pub fn check_json(path: &Path) -> (String, bool) {
 
 /// The notes on a sweep that the files alone tell, a key each: a `fast` key
 /// that it has no use for (T3406), what `extend_polars` makes up (T3679), the
-/// flaps without a flap table (T3770) and the warnings about its section polars
-/// (T3934).
+/// flaps without a flap table (T3770), the warnings about its section polars
+/// (T3934), and what is odd about its base run case (T3940).
 fn add_notes(
     v: &mut serde_json::Value,
     path: &Path,
@@ -533,6 +537,11 @@ fn add_notes(
     }
     if let Some(found) = volar_aero::sweep::bare_flaps(path) {
         v["no_flap_table"] = serde_json::json!({"controls": found.controls, "note": found.note()});
+    }
+    let odd = volar_aero::sweep::base_case_notes(sweep, model, run);
+    if !odd.is_empty() {
+        let item = |(line, message)| serde_json::json!({"line": line, "message": message});
+        v["case_notes"] = odd.into_iter().map(item).collect();
     }
     let polars = polar_warnings(path, sweep, model);
     if !polars.is_empty() {

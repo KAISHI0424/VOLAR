@@ -2450,6 +2450,23 @@ test("T3329: the run case says what it leaves out though the model gives it", as
   assert.deepStrictEqual(infos(undefined), none);
 });
 
+test("T3940: the run case says what is odd about it, after what it leaves out", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const info = (said: object) => f.fieldsOf({ ...full, ...said }).fields.find((x) => x.id === "sweep.case")?.info;
+  const [message, far, odd] = ["no Y_cg line", "X_cg 24.63 is far outside", "Izz is -3"];
+  const case_notes = [
+    { line: 7, message: far },
+    { line: 7, message: odd },
+  ];
+  assert.strictEqual(info({ left_out: null, case_notes }), `${far}\n${odd}`);
+  assert.strictEqual(info({ left_out: { line: 7, message }, case_notes }), `${message}\n${far}\n${odd}`);
+  // Nothing to say, and an older server.
+  for (const nothing of [[], undefined]) {
+    assert.strictEqual(info({ left_out: null, case_notes: nothing }), undefined);
+  }
+});
+
 test("T2994: the section polars' file with its options, written together", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };

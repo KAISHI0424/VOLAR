@@ -4355,7 +4355,8 @@ fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult
     Ok(())
 }
 
-/// The sweep's `left_out` item (T3324), when its base run case leaves out what
+/// The sweep's `case_notes` item (T3940), when its base run case is odd, and its
+/// `left_out` item (T3324), when that case leaves out what
 /// the model gives, as the program's JSON has it.
 fn left_out_item(
     d: &Bound<'_, PyDict>,
@@ -4368,6 +4369,16 @@ fn left_out_item(
         n.set_item("line", line)?;
         n.set_item("message", message)?;
         d.set_item("left_out", n)?;
+    }
+    let odd = pyo3::types::PyList::empty(d.py());
+    for (line, message) in volar_aero::sweep::base_case_notes(sweep, model, run) {
+        let n = PyDict::new(d.py());
+        n.set_item("line", line)?;
+        n.set_item("message", message)?;
+        odd.append(n)?;
+    }
+    if !odd.is_empty() {
+        d.set_item("case_notes", odd)?;
     }
     Ok(())
 }

@@ -483,6 +483,12 @@ line and the message:
 bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4
 ```
 
+They also say when that case's center of gravity lies far outside the airplane,
+as one in other units than the geometry does, by the coordinates that the sweep
+does not set, and, for a sweep with mode columns, when no solid body has the
+case's moments of inertia (T3940; `case_notes` of the JSON and of Python, a list).
+Tests: `crates/volar-cli/tests/left_out_notes.rs` and `json_schema.rs`.
+
 `fast = true` (or `--fast`) changes nothing where every point goes through
 AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
 over geometries (T3609, "Mesh errors" below). The trim loop is used when the

@@ -224,7 +224,8 @@ is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks
 solve path; `None` takes the file's `fast` key (default `false`). `exact_column` (T3406)
 names the first output column that sends every point through AVL's trim loop, where the
 fast path is for the sensitivities alone. `trimmed_names` (T3416) names the variables that a
-run case trims, as its file does. `run_sweep_file_to` also writes the text to
+run case trims, as its file does, and `base_case_notes` (T3940) says what `volar check` notes of the
+base run case's center of gravity and inertias, less what the sweep sets. `run_sweep_file_to` also writes the text to
 the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.

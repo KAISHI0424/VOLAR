@@ -295,7 +295,16 @@ test("T3332: the tooltip says what the base case leaves out", () => {
   // After the dropped trims.
   const dropped_trims = [{ path: "alpha", message: "trims alpha" }];
   assert.strictEqual(sweepDescription({ ...ok, dropped_trims, left_out })?.trims, `trims alpha\n${message}`);
-  for (const none of [{}, { left_out: null }, { left_out: {} }]) {
+  // T3940: then what is odd about that case.
+  const case_notes = [
+    { line: 3, message: "far outside" },
+    { line: 3, message: "no body's" },
+  ];
+  assert.strictEqual(
+    sweepDescription({ ...ok, dropped_trims, left_out, case_notes })?.trims,
+    `trims alpha\n${message}\nfar outside\nno body's`,
+  );
+  for (const none of [{}, { left_out: null }, { left_out: {} }, { case_notes: [] }, { case_notes: null }]) {
     assert.deepStrictEqual(sweepDescription({ ...ok, ...none }), plain);
   }
   const f = "/w/m.sweep.toml";

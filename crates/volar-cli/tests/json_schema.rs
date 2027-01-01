@@ -371,6 +371,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "extended_polars",
             "no_flap_table",
             "polar_warnings",
+            "case_notes",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -4982,6 +4983,90 @@ fn sweep_polar_warnings_output() {
     std::fs::write(dir.join("s.toml"), text).unwrap();
     assert_eq!(said(&["sweep", "s.toml"]).len(), 1);
     assert_eq!(said(&["sweep", "s.toml", "-q"]), [""; 0]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3940: so does their `case_notes`, for a base run case with its center of
+/// gravity far outside the airplane; none for the sample's own.
+#[test]
+fn sweep_case_notes_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-notes-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"beta\"\nvalues = [0.1]\n",
+    )
+    .unwrap();
+    let whole = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
+    let far: String = whole
+        .lines()
+        .map(|l| {
+            if l.starts_with(" X_cg") {
+                " X_cg = 650"
+            } else {
+                l
+            }
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let rerun = ["sweep", "s.toml", "--rerun-failed", "old.csv", "--force"];
+    let commands = [
+        ("check-sweep", vec!["check", "s.toml", "--json"]),
+        (
+            "sweep-dry-run",
+            vec!["sweep", "s.toml", "--dry-run", "--json"],
+        ),
+        (
+            "sweep-rerun",
+            [&rerun[..], &["-o", "new.csv", "--json", "-q"]].concat(),
+        ),
+    ];
+    for (run, count) in [(&whole, 0), (&far, 1)] {
+        std::fs::write(dir.join("vanilla.run"), run).unwrap();
+        let csv = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "s.toml", "-q"])
+            .output()
+            .unwrap();
+        std::fs::write(dir.join("old.csv"), csv.stdout).unwrap();
+        for (name, args) in &commands {
+            let s = schema(&format!("{name}.schema.json"));
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            let notes = v
+                .get("case_notes")
+                .map_or(0, |n| n.as_array().unwrap().len());
+            assert_eq!(notes, count, "{name}");
+            if count == 0 {
+                assert!(v.get("case_notes").is_none(), "{name}");
+                continue;
+            }
+            let wrong = |change: &dyn Fn(&mut Value)| {
+                let mut m = v.clone();
+                change(&mut m["case_notes"]);
+                assert!(
+                    check_against(&m, &s).is_some(),
+                    "{name}: {}",
+                    m["case_notes"]
+                );
+            };
+            wrong(&|n| *n = json!([]));
+            wrong(&|n| *n = n[0].clone());
+            wrong(&|n| n[0]["line"] = json!(0));
+            wrong(&|n| n[0]["message"] = json!(""));
+            wrong(&|n| n[0]["other"] = json!(1));
+            for key in ["line", "message"] {
+                wrong(&|n| drop(n[0].as_object_mut().unwrap().remove(key)));
+            }
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
