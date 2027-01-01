@@ -170,8 +170,9 @@ fn run(cli: Cli) -> ExitCode {
             avl,
             json,
             needs_trim,
+            mset,
             case,
-        } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
+        } => runcases::run(&file, avl.as_deref(), json, (needs_trim, mset), &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
         Command::Compare {
             first,

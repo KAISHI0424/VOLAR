@@ -333,7 +333,8 @@ Each case is `{"number", "title", "variables", "parameters", "trim"}`:
 - `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
   "value", "given"}` (the unit as the text output prints it, `""` for none;
   T3839: `given` is false for one that no line of the file gives, whose value
-  is then 0, as AVL has it).
+  is then 0, as AVL has it; with `--mset`, T3955, the twelve that the `.mass`
+  file gives have its values, and count as given).
 - `trim` (T909): the variables a constraint other than their own value
   drives, in the order of `variables`; the case then needs trim (EXEC),
   as `volar solve` does it. Empty for a case `volar solve` solves directly.

@@ -6,6 +6,8 @@
 //!   `tests/data/runsav`), byte for byte; stderr is the `.run` file's
 //!   warnings, as the library reports them.
 //! - `--avl` pairs a `.run` file of any name with a configuration.
+//! - T3955: with `--mset` stdout is the file AVL saved after `MSET 0`
+//!   (`tests/data/mset`), byte for byte.
 //! - A read error (r07: AVL uses its default cases), a blank value (AVL
 //!   stops), a missing `.run` or `.avl` file and a refused `.avl` file give
 //!   exact errors and exit 1; an empty `.run` file lists nothing, with a
@@ -215,5 +217,135 @@ fn errors() {
     // Usage.
     let out = volar(&dir, &["runcases"]);
     assert_eq!(out.status.code(), Some(2));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3955: `--mset` prints the cases as AVL saves them after `MSET 0`, for its
+/// samples with a mass file and the scenarios of `tests/data/mset`; without a
+/// mass file, where AVL puts zeros, it is refused.
+#[test]
+fn mset_prints_what_avl_saves_after_it() {
+    let data = workspace_root().join("tests/data/mset");
+    let mut names: Vec<String> = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter_map(|n| n.strip_suffix("__0.run").map(str::to_string))
+        .collect();
+    names.sort();
+    let (mut equal, mut zero, mut changed) = (0, 0, 0);
+    for full in &names {
+        let (folder, name) = full.split_once("__").unwrap();
+        let dir = match folder {
+            "runs" => runs_dir(),
+            _ => data.join("cases"),
+        };
+        let file = format!("{name}.run");
+        let plain = volar(&dir, &["runcases", &file]);
+        let out = volar(&dir, &["runcases", &file, "--mset"]);
+        if !dir.join(format!("{name}.mass")).exists() {
+            assert_eq!(name, "m04_no_mass");
+            assert_eq!((out.status.code(), out.stdout.len()), (Some(1), 0));
+            let said = text(&out.stderr);
+            let start = format!(
+                "volar runcases: --mset writes the .mass file's values, and {name}.mass can't be read: "
+            );
+            assert!(said.ends_with('\n') && said.contains(&start), "{said}");
+            continue;
+        }
+        assert_eq!(out.status.code(), Some(0), "{full}");
+        let want = std::fs::read(data.join(format!("{full}__0.run"))).unwrap();
+        let want: Vec<u8> = want.into_iter().filter(|&b| b != b'\r').collect();
+        assert!(out.stdout == want, "{full}:\n{}", text(&out.stdout));
+        equal += 1;
+        changed += usize::from(out.stdout != plain.stdout);
+        // The file's own warnings, and a note where the masses are zero.
+        let more = text(&out.stderr).replacen(&text(&plain.stderr), "", 1);
+        if more.is_empty() {
+            continue;
+        }
+        assert_eq!(
+            more,
+            format!(
+                "{name}.mass: note: no masses, so --mset gives every case a mass of 0, as AVL's \
+                 MSET does\n"
+            )
+        );
+        zero += 1;
+    }
+    assert_eq!((names.len(), equal, zero, changed), (14, 13, 2, 13));
+}
+
+/// T3955: with `--json` the twelve values are the mass file's, unrounded, and
+/// count as given; with `--case` the cases asked for; and the text, saved,
+/// is a file that `volar check` has nothing to say of.
+#[test]
+fn mset_as_json_by_case_and_saved() {
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = volar(&runs_dir(), args);
+        assert_eq!(out.status.code(), Some(0));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (own, set) = (
+        json(&["runcases", "supra.run", "--json"]),
+        json(&["runcases", "supra.run", "--json", "--mset"]),
+    );
+    let mass = volar_io::mass::read_mass_file(&runs_dir().join("supra.mass")).unwrap();
+    let m = volar_io::run::mass::MassValues::from_file(Some(&mass));
+    let names = [
+        ("mass", m.mass),
+        ("Ixx", m.inertia[0][0]),
+        ("Iyy", m.inertia[1][1]),
+        ("Izz", m.inertia[2][2]),
+        ("Ixy", m.inertia[0][1]),
+        ("Iyz", m.inertia[1][2]),
+        ("Izx", m.inertia[2][0]),
+        ("grav.acc.", m.gravity),
+        ("density", m.density),
+        ("X_cg", m.cg[0] / m.length_unit),
+        ("Y_cg", m.cg[1] / m.length_unit),
+        ("Z_cg", m.cg[2] / m.length_unit),
+    ];
+    let mut seen = 0;
+    for (a, b) in own["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(set["cases"].as_array().unwrap())
+    {
+        assert_eq!(a["variables"], b["variables"]);
+        let list = |v: &serde_json::Value| v["parameters"].as_array().unwrap().clone();
+        for (p, q) in list(a).iter().zip(list(b)) {
+            let Some((_, v)) = names.iter().find(|(n, _)| q["name"] == *n) else {
+                assert_eq!(*p, q);
+                continue;
+            };
+            assert_eq!(
+                (&q["value"], &q["given"]),
+                (&serde_json::json!(v), &true.into())
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 5 * names.len());
+
+    let dir = scratch("mset");
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().path();
+        let name = f.file_name().unwrap().to_str().unwrap();
+        if f.extension().is_some_and(|e| e == "dat") || name.starts_with("supra.") {
+            std::fs::copy(&f, dir.join(name)).unwrap();
+        }
+    }
+    let note = ", not supra.mass's ";
+    assert!(text(&volar(&dir, &["check", "supra.avl"]).stdout).contains(note));
+    let all = volar(&dir, &["runcases", "supra.run", "--mset"]).stdout;
+    let two = volar(&dir, &["runcases", "supra.run", "--mset", "--case", "2,4"]).stdout;
+    std::fs::write(dir.join("supra.run"), &all).unwrap();
+    assert!(!text(&volar(&dir, &["check", "supra.avl"]).stdout).contains(note));
+    assert_eq!(volar(&dir, &["runcases", "supra.run"]).stdout, all);
+    assert_eq!(
+        volar(&dir, &["runcases", "supra.run", "--case", "2,4"]).stdout,
+        two
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

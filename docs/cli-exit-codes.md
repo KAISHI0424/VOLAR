@@ -75,6 +75,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar fmt --check --write vanilla.avl` | Options that don't go together | 2 |
 | `volar runcases b737.run` | Lists b737's run cases | 0 |
 | `volar runcases vanilla.run --avl b737.avl` | `vanilla.run` names controls `b737.avl` doesn't have: warnings, still listed | 0 |
+| `volar runcases b737.run --mset` | With `b737.mass`'s numbers in every case | 0 |
+| `volar runcases vanilla.run --mset` | There is no `vanilla.mass` | 1 |
 | `volar runcases missing.run` | The `.run` file can't be read | 1 |
 | `volar runcases refused.run` | AVL refuses `refused.avl`, the configuration it is read with | 1 |
 | `volar runcases` | No file given | 2 |

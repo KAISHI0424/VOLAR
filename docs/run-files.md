@@ -130,6 +130,8 @@ A mass file that was edited after the run file was saved changes nothing by itse
 supra.run:3: note: run case 1 has mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz 0.566328, not supra.mass's 1.35785, 0.485764, 0.10082 and 0.582879; AVL 3.52 uses the run case's until `MSET 0`
 ```
 
+`volar runcases supra.run --mset > new.run` does what `MSET 0` does: `new.run` has the run cases with the mass, inertias, center of gravity, density and gravity of `supra.mass` in every one. Look at it, and put it in the place of `supra.run`.
+
 AVL looks each name up as a part of its own names, and takes the first that has it. So a control `flap` that comes after one named `yawflap` can't be set in a run file, and one named `roll` is taken for `Cl roll mom`. A name with `:`, `=` or `->` in it splits its own line. `volar check` names such controls and the lines that AVL reads as another's; give the control another name in the `.avl` file:
 
 ```text

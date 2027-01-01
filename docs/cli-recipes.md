@@ -64,6 +64,14 @@ $ volar runcases vanilla.run --needs-trim
 $ volar runcases vanilla.run --json --case 2
 ```
 
+The run cases with the mass, inertias, center of gravity, density and gravity
+of the `.mass` file in every one of them, after a change of that file (AVL's
+`MSET 0`). It prints them; put `> new.run` behind it to keep them:
+
+```console
+$ volar runcases supra.run --mset
+```
+
 ## Use a NACA 5-digit airfoil
 
 A `NACA` line takes 4-digit sections only. AVL reads any other number as if
