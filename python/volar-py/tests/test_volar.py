@@ -4532,6 +4532,45 @@ def test_derivatives_per_g(tmp_path):
             assert lacks in str(e.value) and words.strip().endswith(str(e.value))
 
 
+def test_derivatives_per_g_at_a_speed():
+    """T3950: `per_g=V` is `volar derivs --per-g=V --json`, bit for bit, for a
+    state given by hand too, and refused as there."""
+    # The case's own speed given as a number changes nothing; twice the speed
+    # needs a quarter of the lift more, of the same derivatives.
+    path = RUNS / "b737.avl"
+    own, same, fast = (volar.derivatives(path, per_g=v) for v in (True, 250, 500.0))
+    assert own == same
+    assert fast["derivatives"] == own["derivatives"]
+    assert abs(own["per_g"]["CL"] / fast["per_g"]["CL"] - 4.0) < 1e-12
+    # test.run's case has no speed of its own.
+    for name, v, args, given in [
+        ("b737.avl", 500.0, [], {}),
+        ("bd.avl", 12.5, ["--case=all", "--mixed"], {"case": None, "axes": "mixed"}),
+        ("plane.avl", 50, ["--alpha=3", "--control=elevator=-2"], {"alpha": 3.0, "controls": {"elevator": -2.0}}),
+        ("test.avl", 20.0, ["--alpha=1"], {"alpha": 1.0}),
+    ]:
+        want = derivs_json(RUNS / name, f"--per-g={v}", *args)["cases"]
+        got = volar.derivatives(RUNS / name, per_g=v, **given)
+        assert (got if isinstance(got, list) else [got]) == want, name
+
+    said = derivs_json(path, "--per-g=30", "--velocity=40", code=1)
+    assert "--per-g=30 gives a speed" in said and "with --velocity --per-g takes the speed of the trim" in said
+    for per_g, given, error, words in [
+        (30.0, {"velocity": 40.0}, ValueError, "^per_g=30 gives a speed for a state given by hand; with velocity per_g=True takes the speed of the trim$"),
+        (30, {"axes": "body"}, ValueError, "^per_g can't go with axes=\"body\"$"),
+        (0, {}, ValueError, "^per_g must be True, False or a speed: a finite number above zero$"),
+        (-3.0, {}, ValueError, "^per_g must be"),
+        (math.nan, {}, ValueError, "^per_g must be"),
+        (math.inf, {}, ValueError, "^per_g must be"),
+        ("fast", {}, TypeError, "expected True, False or a speed, not 'fast'"),
+    ]:
+        with pytest.raises(error, match=words):
+            volar.derivatives(path, per_g=per_g, **given)
+    # The weight is still asked of the run case's file.
+    with pytest.raises(ValueError, match="^per_g takes the speed and the weight of a run case"):
+        volar.derivatives(RUNS / "allegro.avl", per_g=30)
+
+
 def test_dynamics_docs_point_to_the_wake_cores():
     """T3763: every function that builds a case's system says where the wake
     cores' shift can be read, and no other function does."""

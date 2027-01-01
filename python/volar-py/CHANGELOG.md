@@ -91,7 +91,7 @@ New options:
   `volar.pressures` strip by strip.
 - `volar.derivatives`: `by_surface=True` splits every derivative into what each
   surface and body adds, `per_g=True` gives how far each control turns for one g more in
-  a pull-up and the maneuver point, `wake_cores=True` gives the neutral point without the
+  a pull-up and the maneuver point (`per_g=30` at the speed 30), `wake_cores=True` gives the neutral point without the
   vortex cores of a wake that reach a tail, `trefftz_slopes=True` the right slopes of
   `CDff` and `e` with both symmetry planes on, and every answer has the
   `static_margin`.
