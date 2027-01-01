@@ -662,7 +662,9 @@ units of the run case, with a ring at the least, where it stays up longest (**lo
 that to 0.05 degrees too); hover a
 state for the speed to fly there. Its scale ends at four times the least, for with
 hardly any lift the airplane falls fast; type **lower limits** for more. It is `volar stall --speed-polar`'s and needs a mass
-and a gravity in the run case or the mass file.
+and a gravity in the run case or the mass file. **speed polar of the glide** draws the same
+sink rate over the speed, as glider pilots read it: the dashed line from the origin touches
+the curve at the best glide, and the sink rate goes up, not down.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall

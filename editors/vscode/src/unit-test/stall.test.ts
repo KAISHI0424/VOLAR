@@ -1305,6 +1305,95 @@ test("T3991: the ring of the least sink rate stands between the angles where the
   assert.strictEqual(draw({ ...given, at_end: "least", refined: fine }).label, undefined);
 });
 
+test("T3990: the speed polar stands over the speed, with a line from the origin that touches it at the best glide", async () => {
+  const s = await media("stall.js");
+  const { sink, polar } = s.DRAGS as Record<"sink" | "polar", string>;
+  const r = read("stall-drag.json");
+  // A drag `0.02 + CL^2 / 20` has its best glide, 1 / (2 sqrt(0.001)), at CL sqrt(0.4).
+  const lifts = [0.1, 0.4, Math.sqrt(0.4), 0.9, 1.1];
+  const flown = (CL: number) => {
+    const CD = 0.02 + CL ** 2 / 20;
+    const force = Math.hypot(CL, CD);
+    const speed = 30 / Math.sqrt(force);
+    return { CL, CDvis: 0.02, CDind: CL ** 2 / 20, speed, sink: (speed * CD) / force };
+  };
+  const points = r.points.map((p, k) => ({ ...p, ...flown(lifts[k]) }));
+  const at = (k: number) => ({ alpha: points[k].alpha, speed: points[k].speed, sink: points[k].sink, at_end: null });
+  const ratio = lifts[2] / (0.02 + lifts[2] ** 2 / 20);
+  const answer = { ...r, points, best_glide: { ...at(2), "CL/CD": ratio }, least_sink: { ...at(3), "CL/CD": 15 } };
+  const draw = (one: unknown, roll = polar, width = 900) => {
+    const curve = s.stallCurve(one);
+    return s.stallSvg(
+      curve,
+      { width, height: 600 },
+      { ...s.stallAxes(curve), roll: s.rollAxis(curve, roll) },
+      roll,
+    ) as {
+      svg: string;
+      points: { x: number; y: number; state: number; roll?: boolean }[];
+      areas: {
+        part: string;
+        box: Record<string, number>;
+        x: { min: number; max: number };
+        y: { min: number; max: number };
+      }[];
+    };
+  };
+  const { svg, points: drawn, areas } = draw(answer);
+  const [, { part, box, x, y }] = areas;
+  assert.deepStrictEqual([part, x.min, y.min], [polar, 0, 0]);
+  const to = (speed: number, rate: number) => [
+    box.left + (speed / x.max) * (box.right - box.left),
+    box.bottom - (rate / y.max) * (box.bottom - box.top),
+  ];
+  // Every state at its own speed and sink rate; the first sinks too fast for the scale.
+  const low = drawn.filter((p) => p.roll === true);
+  assert.deepStrictEqual(
+    low.map((p) => p.state),
+    [1, 2, 3, 4],
+  );
+  for (const p of low) {
+    const [px, py] = to(points[p.state].speed, points[p.state].sink);
+    assert.ok(Math.abs(p.x - px) < 1e-9 && Math.abs(p.y - py) < 1e-9, `${p.state}`);
+  }
+  // The line from the origin goes through the best glide and under every other state.
+  const line = /<path class="glide-line" d="M (\S+) (\S+) L (\S+) (\S+)"\/>/.exec(svg)?.slice(1).map(Number) ?? [];
+  const [x0, y0, x1, y1] = line;
+  const [zeroX, zeroY] = to(0, 0);
+  assert.ok(Math.abs(x0 - zeroX) < 0.006 && Math.abs(y0 - zeroY) < 0.006, `${line}`);
+  const over = (p: { x: number; y: number }) => y0 + ((p.x - x0) / (x1 - x0)) * (y1 - y0) - p.y;
+  assert.ok(Math.abs(over(low[1])) < 0.02, `${over(low[1])}`);
+  assert.ok([low[0], low[2], low[3]].every((p) => over(p) > 1));
+  // Both glides have a ring and a label.
+  const labels = (text: string) =>
+    [...text.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const words = labels(svg);
+  assert.match(words[0], /^least sink rate \S+ at \S+ deg: speed \S+$/);
+  assert.match(words[1], /^best glide 15\.81 at \S+ deg: speed \S+, sinks at \S+$/);
+  for (const p of [low[2], low[1]]) {
+    assert.ok(svg.includes(`<circle class="peak" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="6"/>`));
+  }
+  // Both plots name their own axis, which under the sink rate over the angle is one.
+  const names = (text: string) => [...text.matchAll(/<text class="name"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const named = (roll: string) =>
+    names(draw(answer, roll).svg).filter((w) => ["alpha (deg)", "speed", "sink"].includes(w));
+  assert.deepStrictEqual(named(polar), ["alpha (deg)", "speed", "sink"]);
+  assert.deepStrictEqual(named(sink), ["alpha (deg)", "sink"]);
+  assert.ok(!draw(answer, sink).svg.includes("glide-line"));
+  const angles = areas[0].x;
+  assert.deepStrictEqual(draw(answer, sink).areas[1].x, angles);
+  assert.notDeepStrictEqual(x, angles);
+  // Without a weight for the best glide there is no line, and without speeds no such plot.
+  const weightless = draw({ ...answer, best_glide: { ...answer.best_glide, speed: undefined }, least_sink: undefined });
+  assert.ok(!weightless.svg.includes("glide-line") && labels(weightless.svg).length === 0);
+  assert.ok(!s.rolls(s.stallCurve(r)).includes(polar) && s.rolls(s.stallCurve(answer)).includes(polar));
+  // The hover text is that of the sink rate.
+  const hover = (roll: string) => s.stallLines(s.stallCurve(answer).points[2], roll) as string[];
+  assert.deepStrictEqual(hover(polar), hover(sink));
+  // In a narrow plot too every label stands in its box.
+  assert.ok(labels(draw(answer, polar, 260).svg).every((w) => w.length * 6.2 < 200));
+});
+
 test("T3986: under the glide the state that stays up longest says so", async () => {
   const s = await media("stall.js");
   const { drag, glide } = s.DRAGS as { drag: string; glide: string };

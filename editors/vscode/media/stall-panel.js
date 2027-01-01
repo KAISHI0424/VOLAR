@@ -23,6 +23,7 @@ import {
   hasRoll,
   rollAxis,
   rolls,
+  sinking,
   SPINS,
   stallAxes,
   stallCurve,
@@ -92,7 +93,7 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
-    speedPolar: roll === DRAGS.sink,
+    speedPolar: sinking(roll),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -189,7 +190,7 @@ lower.addEventListener("change", () => {
     [
       ["Clp", damped()],
       [SPINS.right, spun()],
-      [DRAGS.sink, roll === DRAGS.sink],
+      [DRAGS.sink, sinking(roll)],
       [DRAGS.drag, dragged()],
     ].find(([, asked]) => asked) ?? [];
   if (curve === null || (first !== undefined && !names.includes(first))) {
@@ -224,6 +225,7 @@ function chooseLower() {
     [DRAGS.drag]: "drag CD",
     [DRAGS.glide]: "glide CL/CD",
     [DRAGS.sink]: "sink rate of the glide",
+    [DRAGS.polar]: "speed polar of the glide",
     ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
@@ -346,7 +348,7 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
-    speedPolar: roll === DRAGS.sink,
+    speedPolar: sinking(roll),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -428,6 +430,10 @@ const zoom = new Zoom(
   },
   (area, from, to) => {
     const l = boxLimits(area, from, to);
+    // T3990: but the speed polar's are its own.
+    if (l !== null && area.part === DRAGS.polar) {
+      return { roll: l.y };
+    }
     return l && { x: l.x, [area.part === "CL" ? "y" : "roll"]: l.y };
   },
 );

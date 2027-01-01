@@ -12,6 +12,8 @@ const MARGIN = { left: 60, right: 18, top: 34, bottom: 44 };
 /** T3020: the lift plot's part of the height above the lower plot, and the room between them. */
 const LIFT = 0.58;
 const BETWEEN = 34;
+/** T3990: that with the angles and their name under the upper plot. */
+const NAMED = 58;
 /** A plot narrower than this has fewer words in its key. */
 const KEY_WIDTH = 470;
 /** T3443: from one line of a key to the next. */
@@ -24,8 +26,10 @@ const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`; T3987: and of how fast it loses height in that glide, with `--speed-polar`. */
-export const DRAGS = { drag: "CD", glide: "CL/CD", sink: "sink" };
+/** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`; T3987: and of how fast it loses height in that glide, with `--speed-polar`, T3990: also over the speed in place of the angle. */
+export const DRAGS = { drag: "CD", glide: "CL/CD", sink: "sink", polar: "sink(speed)" };
+/** T3990: whether the lower plot `roll` draws what only `--speed-polar` solves. */
+export const sinking = (roll) => roll === DRAGS.sink || roll === DRAGS.polar;
 
 /** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. T3980: `other` is the drag of what has no strips. */
 const dragOf = (p, other) => {
@@ -38,6 +42,9 @@ const dragOf = (p, other) => {
     [DRAGS.drag]: drag,
     [DRAGS.glide]: CL === null || drag === null || drag <= 0 ? null : CL / drag,
     ...(p.sink === undefined ? {} : { [DRAGS.sink]: number(p.sink) }),
+    ...(p.sink === undefined || p.speed === undefined
+      ? {}
+      : { [DRAGS.polar]: number(p.speed) === null ? null : number(p.sink) }),
   };
 };
 
@@ -183,7 +190,7 @@ export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
   const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
   const drawn = curve.points.flatMap((p) => drawnAt(p, name));
-  const most = name === DRAGS.sink ? 4 * Math.min(...drawn) : Infinity;
+  const most = sinking(name) ? 4 * Math.min(...drawn) : Infinity;
   const values = [
     ...drawn.filter((v) => v <= most),
     ...(stops === null ? [] : [stops.min, stops.max]),
@@ -445,24 +452,34 @@ export const SHORT = {
   rollsDown: (alpha) => `rolls from ${hoverNumber(alpha, 4)} deg down`,
 };
 
-/** What the lower plot `roll` of `curve` marks with a ring: `alpha`, the `value` there, the `texts` of its label, the longest first, and whether it is between the angles solved (`fine`); or null. */
-const markOf = (curve, roll) => {
-  if (roll === DRAGS.sink && (curve.leastSink ?? null) !== null) {
+/** What the lower plot `roll` of `curve` marks with rings, each: `at`, its angle or (T3990) its speed, the `value` there, the `texts` of its label, the longest first, and whether it is between the angles solved (`fine`). */
+const marksOf = (curve, roll) => {
+  const marks = [];
+  const polar = roll === DRAGS.polar;
+  if (sinking(roll) && (curve.leastSink ?? null) !== null) {
     const { alpha, speed, sink, fine = false } = curve.leastSink;
     const at = `${hoverNumber(sink, 4)} at ${hoverNumber(alpha, 4)} deg`;
     const texts = [`least sink rate ${at}: speed ${hoverNumber(speed, 4)}`, `least sink rate ${at}`, at];
-    return { alpha, value: sink, texts, fine };
+    marks.push({ at: polar ? speed : alpha, value: sink, texts, fine });
   }
-  const glide = roll === DRAGS.glide ? bestGlide(curve) : null;
-  return glide === null
-    ? null
-    : {
-        alpha: glide.alpha,
-        value: glide.glide,
-        texts: [...flownTexts(glide), glideText(glide), SHORT.glide(glide)],
-        fine: (curve.fineGlide ?? null) !== null,
-      };
+  const glide = roll === DRAGS.glide || polar ? bestGlide(curve) : null;
+  if (glide !== null && (!polar || glide.speed !== undefined)) {
+    marks.push({
+      at: polar ? glide.speed : glide.alpha,
+      value: polar ? glide.sink : glide.glide,
+      texts: [...flownTexts(glide), glideText(glide), SHORT.glide(glide)],
+      fine: (curve.fineGlide ?? null) !== null,
+    });
+  }
+  return marks;
 };
+
+/** T3990: the axis of the speeds under the speed polar: from 0, where the line of the best glide starts, over the states whose sink rate is on the axis `z`. */
+const speedAxis = ({ points }, z) =>
+  axisAdjust(
+    0,
+    Math.max(...points.filter((p) => (p.roll[DRAGS.polar] ?? Infinity) <= z.max).map((p) => p.speed), 1e-9),
+  );
 
 /**
  * T3443: the lines of a key of `items` (`words` after a mark, `room` pixels
@@ -578,7 +595,9 @@ export function labelSpot(want, width, box, lines, others) {
  * (`curve.carried`, `curve.flown`, and those of the curve in trim) has a full dot, with thin
  * lines to it from the lift and to its angle. T3058: the curves of a control's deflections (`curve.flaps`) are
  * lines with their deflection at the end, their states in `points` with `flap`,
- * the curve's index.
+ * the curve's index. T3990: the speed polar stands over an axis of its own, the
+ * speed, with a line from no speed and no sink rate, which touches the curve at
+ * the best glide.
  */
 export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const { x, y } = axes;
@@ -612,7 +631,8 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     bottom: Math.max(above + 40, size.height - MARGIN.bottom),
   };
   /** T3020: the angles on the axis where a roll drives itself. */
-  const shades = (roll === null ? [] : drivenRanges(curve))
+  const polar = roll === DRAGS.polar;
+  const shades = (roll === null || polar ? [] : drivenRanges(curve))
     .map((r) => [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))])
     .filter(([from, to]) => to > from);
   // T3404: the two lines of a dropped wing's roll, named after the shades' words; T3443: below them without room.
@@ -637,42 +657,48 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const lower = roll === null ? null : { ...box };
   if (lower !== null) {
     box.bottom = box.top + LIFT * (lower.bottom - box.top);
-    lower.top = box.bottom + BETWEEN + KEY_ROW * Math.max(0, keys.length - 1);
+    lower.top = box.bottom + (polar ? NAMED : BETWEEN) + KEY_ROW * Math.max(0, keys.length - 1);
     lower.bottom = Math.max(lower.bottom, lower.top + 30);
   }
   const across = (a) => box.left + ((a - x.min) / (x.max - x.min)) * (box.right - box.left);
+  /** The axis along the lower plot, and where state `p` is on it. */
+  const under1 = polar ? speedAxis(curve, z) : x;
+  const along = (v) => box.left + ((v - under1.min) / (under1.max - under1.min)) * (box.right - box.left);
+  const valueOf = (p) => (polar ? p.speed : p.alpha);
+  const place = (p) => across(p.alpha);
+  const placeLow = (p) => along(valueOf(p));
   const height = (b, axis) => (v) => b.bottom - ((v - axis.min) / (axis.max - axis.min)) * (b.bottom - b.top);
   const up = height(box, y);
   const lift = (of) => (p) => p[of];
   const px = (v) => v.toFixed(2);
   /** The line through `of` every state at `to`, lifted off the paper where one has none and between two states that `joined` takes apart. */
-  const line = (of, to, states = curve.points, joined = () => true) => {
+  const line = (of, to, states = curve.points, joined = () => true, at = place) => {
     let last = -1;
     const steps = states.flatMap((p, k) => {
       const v = of(p);
       if (v === null) {
         return [];
       }
-      const step = `${k > 0 && last === k - 1 && joined(last, k) ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
+      const step = `${k > 0 && last === k - 1 && joined(last, k) ? "L" : "M"} ${px(at(p))} ${px(to(v))}`;
       last = k;
       return [step];
     });
     return steps.join(" ");
   };
   /** T3466: {@link line} as a path of class `cls`, dashed to and from a state for which `made` holds. */
-  const drawn = (cls, of, to, states, made) => {
+  const drawn = (cls, of, to, states, made, at = place) => {
     const dashed = (a, b) => made(states[a]) || made(states[b]);
-    const whole = `<path class="${cls}" d="${line(of, to, states, (a, b) => !dashed(a, b))}"/>`;
+    const whole = `<path class="${cls}" d="${line(of, to, states, (a, b) => !dashed(a, b), at)}"/>`;
     return states.some((p) => of(p) !== null && made(p))
-      ? `${whole}<path class="${cls} made-up" d="${line(of, to, states, dashed)}"/>`
+      ? `${whole}<path class="${cls} made-up" d="${line(of, to, states, dashed, at)}"/>`
       : whole;
   };
-  const inside = (a, v, axis = y) => a >= x.min && a <= x.max && v >= axis.min && v <= axis.max;
+  const inside = (a, v, axis = y, on = x) => a >= on.min && a <= on.max && v >= axis.min && v <= axis.max;
   /** Every other number of an axis whose lines are too close for them. */
   const every = (b, axis) => (((b.bottom - b.top) * axis.step) / (axis.max - axis.min) < 12 ? 2 : 1);
-  const ruled = (b, axis, to, names) => [
+  const ruled = (b, axis, to, names, on = x, where = across) => [
     ...axesSvg(b, {
-      xs: ticksOf(x).map((v) => ({ at: across(v), label: names.xName === "" ? "" : tickLabel(v, x.step) })),
+      xs: ticksOf(on).map((v) => ({ at: where(v), label: names.xName === "" ? "" : tickLabel(v, on.step) })),
       ys: ticksOf(axis).map((v) => ({
         at: to(v),
         label: Math.round(v / axis.step) % every(b, axis) === 0 ? tickLabel(v, axis.step) : "",
@@ -694,6 +720,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ([from, to]) =>
         `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
     );
+  /** T3990: from the origin of the speed polar along the best glide, as long as the plot is. */
+  const gliding = polar ? bestGlide(curve) : null;
+  const steep = gliding?.speed === undefined ? null : gliding.sink / gliding.speed;
+  const tangent = (to) =>
+    steep === null
+      ? ""
+      : `<path class="glide-line" d="M ${px(along(0))} ${px(to(0))} L ${px(along(under1.max))} ${px(to(steep * under1.max))}"/>`;
   /** T3020: the lower plot and its states. */
   const under = () => {
     // T3451: the deflections that hold the moment have their curve's colour.
@@ -704,8 +737,8 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const made = trims ? (p) => madeUp(held.points[curve.points.indexOf(p)]) : madeUp;
     const states = (value, kind) =>
       curve.points.flatMap((p, state) =>
-        value(p) !== null && inside(p.alpha, value(p), z)
-          ? [{ x: across(p.alpha), y: to(value(p)), state, ...kind }]
+        value(p) !== null && inside(valueOf(p), value(p), z, under1)
+          ? [{ x: placeLow(p), y: to(value(p)), state, ...kind }]
           : [],
       );
     const [at, starts] = [states(of, { roll: true, trims }), states(from, { from: true })];
@@ -726,10 +759,17 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ]);
     });
     const markup = [
-      ...ruled(lower, z, to, {
-        xName: "alpha (deg)",
-        yName: trims ? `${held.control} (deg)` : roll,
-      }),
+      ...ruled(
+        lower,
+        z,
+        to,
+        {
+          xName: polar ? "speed" : "alpha (deg)",
+          yName: trims ? `${held.control} (deg)` : polar ? DRAGS.sink : roll,
+        },
+        under1,
+        along,
+      ),
       ...driven(lower),
       ...named,
       ...goesOn(lower),
@@ -737,7 +777,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ...(stops === null ? [] : [stops.min, stops.max])
         .filter((deg) => deg >= z.min && deg <= z.max)
         .map((deg) => `<path class="stop" d="M ${lower.left} ${px(to(deg))} H ${lower.right}"/>`),
-      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made)}</g>`,
+      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made, placeLow)}${tangent(to)}</g>`,
       ...circles(starts),
       ...circles(faster),
       ...circles(at),
@@ -916,20 +956,27 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     return label(cls, texts, left ? "end" : "start", wanted(left));
   };
   // T3733: the best glide, where the lower plot draws it, and T3987: the least sink rate.
-  const marked = markOf(curve, roll);
-  if (marked !== null && inside(marked.alpha, marked.value, z)) {
-    const to = height(lower, z);
-    const [cx, cy] = [across(marked.alpha), to(marked.value)];
-    const over = {
-      box: lower,
-      curves: curve.points
-        .slice(1)
-        .map((p, k) => [curve.points[k], p])
-        .filter((ends) => ends.every((p) => p.roll[roll] !== null))
-        .map((ends) => ends.map((p) => [across(p.alpha), to(p.roll[roll])])),
-      uprights: [],
-      taken: [{ left: cx - 7, right: cx + 7, top: cy - 7, bottom: cy + 7 }],
-    };
+  const marks = marksOf(curve, roll)
+    .filter((marked) => inside(marked.at, marked.value, z, under1))
+    .map((marked) => ({ ...marked, cx: along(marked.at), cy: height(lower, z)(marked.value) }));
+  const over = {
+    box: lower,
+    curves:
+      marks.length === 0
+        ? []
+        : [
+            ...curve.points
+              .slice(1)
+              .map((p, k) => [curve.points[k], p])
+              .filter((ends) => ends.every((p) => p.roll[roll] !== null))
+              .map((ends) => ends.map((p) => [placeLow(p), height(lower, z)(p.roll[roll])])),
+            ...(steep === null ? [] : [[0, under1.max].map((v) => [along(v), height(lower, z)(steep * v)])]),
+          ],
+    uprights: [],
+    taken: marks.map(({ cx, cy }) => ({ left: cx - 7, right: cx + 7, top: cy - 7, bottom: cy + 7 })),
+  };
+  for (const marked of marks) {
+    const { cx, cy } = marked;
     below.markup.push(
       `<circle class="peak" cx="${px(cx)}" cy="${px(cy)}" r="6"/>`,
       ...(marked.fine ? [`<circle class="fine" cx="${px(cx)}" cy="${px(cy)}" r="2"/>`] : []),
@@ -992,7 +1039,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   }
   const markup = [
     ...key,
-    ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
+    ...ruled(box, y, up, { xName: lower === null || polar ? "alpha (deg)" : "", yName: "CL" }),
     ...driven(box),
     ...[start, sinks]
       .filter((at) => at !== null)
@@ -1014,11 +1061,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="Stall curve plot">${markup.join("")}</svg>`,
     points: [...points, ...trims, ...bent.flat(), ...below.points],
-    areas: [{ part: "CL", box, y }, ...(lower === null ? [] : [{ part: roll, box: lower, y: z }])].map((a) => ({
-      ...a,
-      x: { min: x.min, max: x.max },
-      y: { min: a.y.min, max: a.y.max },
-    })),
+    areas: [{ part: "CL", box, y }, ...(lower === null ? [] : [{ part: roll, box: lower, y: z, x: under1 }])].map(
+      (a) => ({
+        ...a,
+        x: { min: (a.x ?? x).min, max: (a.x ?? x).max },
+        y: { min: a.y.min, max: a.y.max },
+      }),
+    ),
   };
 }
 
@@ -1088,9 +1137,11 @@ export function stallLines(p, roll = null) {
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
-      : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
-    ...(roll === DRAGS.sink ? of("speed", p.speed ?? null) : []),
-    ...(roll === DRAGS.glide || roll === DRAGS.sink
+      : [...new Set(["Clp", ...rollOfYaw(roll), sinking(roll) ? DRAGS.sink : roll])].flatMap((name) =>
+          of(name, p.roll[name] ?? null),
+        )),
+    ...(sinking(roll) ? of("speed", p.speed ?? null) : []),
+    ...(roll === DRAGS.glide || sinking(roll)
       ? [...pathLines(p.roll[DRAGS.glide] ?? 0), ...longestLines(p.longest), ...leftOutLines(p.leftOut)]
       : []),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${hoverNumber(p.trim.deg)} deg holds Cm at 0`]),
@@ -1123,6 +1174,7 @@ export const stallStyles = (colour) => [
   `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
   `path.from { fill: none; stroke: ${colour("green")}; stroke-width: 1.5; stroke-dasharray: 5 3; }`,
   `circle.from { fill: ${colour("green")}; stroke: ${colour("green")}; stroke-width: 1; }`,
+  `path.glide-line { fill: none; stroke: ${colour("text")}; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }`,
   `circle.roll { fill: ${colour("green")}; stroke: ${colour("green")}; }`,
   `circle.faster { fill: ${colour("green")}; fill-opacity: 0.35; stroke: ${colour("green")}; stroke-width: 1; }`,
   `circle.held { fill: ${colour("orange")}; stroke: ${colour("orange")}; }`,

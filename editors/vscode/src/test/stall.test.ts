@@ -171,7 +171,7 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "sink(speed)", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
 
     // T3727: the glide under it, solved with `--induced-drag`, and the drag
@@ -234,6 +234,19 @@ suite("Stall curve panel", () => {
     const without = drawn("the angles given alone", (d) => !d.refine && d.rolls.length > 0);
     panel.type("refine", "");
     await without;
+    // T3990: and over the speed, from the same answer; a box dragged over it leaves the angles alone.
+    const overSpeed = drawn("the speed polar", (d) => d.roll === "sink(speed)" && d.rolls.length > 0);
+    panel.type("lower", "sink(speed)");
+    const ofSpeeds = await overSpeed;
+    assert.deepStrictEqual(ofSpeeds.rolls, sinkRates);
+    assert.match(ofSpeeds.glide, /^(least sink rate )?\S+ at 8 deg/);
+    const lowPart = drawn("the box over the speed polar", (d) => d.limits.roll !== "auto");
+    panel.zoom([0.1, 0.9], [0.6, 0.1], false, "sink(speed)");
+    const { limits: ofBox, states: everyAngle } = await lowPart;
+    assert.deepStrictEqual([ofBox.x, ofBox.y, everyAngle], ["auto", "auto", ofSpeeds.states]);
+    const wholePolar = drawn("the whole speed polar", (d) => d.limits.roll === "auto");
+    panel.zoom(undefined, undefined, false, "sink(speed)");
+    await wholePolar;
     const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
     panel.type("lower", "CL/CD");
     await gliding2;
