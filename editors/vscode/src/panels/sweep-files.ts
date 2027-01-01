@@ -196,6 +196,8 @@ export interface SweepForm {
   readonly mass: string | null;
   readonly run: string | null;
   readonly case: number | null;
+  /** T3960: at how many g every point is flown (absent from an older server). */
+  readonly load_factor?: number | null;
   readonly max_points: number | null;
   readonly fast: boolean | null;
   readonly parameters: readonly { readonly path: string }[];
@@ -263,6 +265,11 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   if (sweep.case !== null) {
     out.push(`case = ${sweep.case}`);
+  }
+  // T3960: the points' trim hangs on it.
+  const load = sweep.load_factor ?? null;
+  if (load !== null) {
+    out.push(`load_factor = ${load}`);
   }
   out.push('sampling = "zip"');
   if (sweep.max_points !== null) {

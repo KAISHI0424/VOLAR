@@ -195,6 +195,7 @@ pub mod geomsens;
 pub mod getvm;
 pub mod hinge;
 pub mod influence;
+pub mod joints;
 pub mod lag;
 pub mod lattice;
 pub mod linsolve;
@@ -277,6 +278,7 @@ pub use getvm::{
 };
 pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
+pub use joints::{Joint, joints};
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{
     BorderError, BorderedLu, BorderedSolve, CONDITION_WARNING, ConditionWarning, Lu, LuError,

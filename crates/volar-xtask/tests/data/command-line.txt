@@ -1,7 +1,7 @@
 check --json --controls --designs --airfoils --limits --names --solve --polars --avl-text
 mass --avl --json --apparent --by-surface
 fmt --check --write -q --quiet
-runcases --avl --json --needs-trim --case
+runcases --avl --json --needs-trim --mset --case
 stl -o --output --format --ascii --chord-points --sharp-te --flat-thickness --skip --body-points --scale --info --json -q --quiet
 diff-mrf --tol
 compare --case --strips --changed --json -o --output --force

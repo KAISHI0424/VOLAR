@@ -138,6 +138,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "sensitivity_steps": [2.5e-7],
             "sensitivity_tol": 1e-5,
             "csv": "out.csv",
+            "load_factor": null,
             "max_points": 100,
             "fast": true,
             "hq": {"category": "A", "class": "IIL"},
@@ -166,6 +167,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "mach_warnings": [],
         // T2363: always there.
         "dropped_trims": [],
+        "load_factor_error": null,
         "exact_points": null,
             "held": [],
         "companion_notes": {"mass": null, "run": null},
@@ -1979,6 +1981,152 @@ fn only_the_mode_columns_need_a_mass_file() {
     ] {
         assert_eq!(volar_io::sweep::takes_modes(column), takes, "{column}");
     }
+}
+
+/// T3959: what can't go with a `load_factor` is marked on its line in the words
+/// of `volar sweep`; the run case's own trim of alpha is no dropped trim beside
+/// it, and `fast` has nothing to do.
+#[test]
+fn what_a_load_factor_sets_is_marked() {
+    let beside = volar_testdata::runs_dir().join("pull.sweep.toml");
+    let text = |model: &str, path: &str, more: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}.avl\"\nload_factor = 2.5\nfast = true\n\n\
+             [[parameter]]\npath = \"{path}\"\nvalues = [0.5]\n\n[output]\n{more}"
+        )
+    };
+    let marks = |text: &str| -> Vec<(u32, String)> {
+        (sweep_diagnostics_at(text, Some(&beside)).into_iter())
+            .filter(|d| !d.message.contains("fast changes nothing"))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(marks(&text("b737", "beta", "")), []);
+    for (path, sets) in [
+        ("alpha", "trims the angle of attack to"),
+        ("CL", "gives the lift coefficient of"),
+        ("qc2V", "gives the pitch rate of"),
+    ] {
+        let why = format!("`{path}`: load_factor = 2.5 {sets} every point; leave one out");
+        assert_eq!(marks(&text("b737", path, "")), [(5, why)]);
+    }
+    let slope = text("b737", "beta", "sensitivities = [\"Sref\"]\n");
+    let why = "no sensitivity to `Sref`: the lift coefficient at load_factor = 2.5 comes from it, \
+               and a sensitivity holds that; leave it out";
+    assert_eq!(marks(&slope), [(10, why.to_string())]);
+    let modes = text("b737", "beta", "columns = [\"CL\", \"roll.re\"]\n");
+    let why = "mode column `roll.re`: the modes are those of a steady flight, not of a pull-up at \
+               load_factor = 2.5";
+    assert_eq!(marks(&modes), [(10, why.to_string())]);
+    // allegro has no run file, and test.avl's run case no speed.
+    let [(2, why)] = &marks(&text("allegro", "beta", ""))[..] else {
+        panic!("one mark on the line of `load_factor`");
+    };
+    let told = "`load_factor`: it takes the speed and the weight of a run case of a .run file, and \
+                allegro.avl has none (";
+    assert!(why.starts_with(told), "{why}");
+    let [(2, why)] = &marks(&text("test", "beta", ""))[..] else {
+        panic!("one mark on the line of `load_factor`");
+    };
+    assert!(
+        why.ends_with("test.run has no velocity above zero"),
+        "{why}"
+    );
+
+    let idle = "fast changes nothing here: at load_factor = 2.5 every point is trimmed exactly, \
+                and the sweep asks for no sensitivities";
+    let all = sweep_diagnostics_at(&text("b737", "beta", ""), Some(&beside));
+    let told: Vec<&str> = all.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(told, [idle]);
+    // The key as you type it, with its meaning.
+    let typed = "[sweep]\nmodel = \"b737.avl\"\nload\n";
+    let items = volar_lsp::sweep::sweep_key_completion(typed, Position::new(2, 4));
+    let item = items.iter().find(|i| i.label == "load_factor").unwrap();
+    let detail = item.detail.as_deref().unwrap();
+    assert!(detail.contains("volar trim --load-factor"), "{detail}");
+}
+
+/// T3960: the form has the load factor and what the run case lacks for it, and
+/// neither it nor completion offers the names that it sets or takes; the field's
+/// change writes the key.
+#[test]
+fn the_form_has_the_load_factor() {
+    let beside = volar_testdata::runs_dir().join("pull.sweep.toml");
+    let text = |model: &str, load: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}.avl\"\n{load}\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n"
+        )
+    };
+    let form = |model: &str, load: &str| sweep_form_at(&text(model, load), Some(&beside));
+    let held = |f: &Value| -> Vec<(String, bool, bool)> {
+        (f["held"].as_array().unwrap().iter())
+            .map(|h| {
+                let path = h["path"].as_str().unwrap().to_string();
+                (path, h["swept"].is_string(), h["sensitivity"].is_string())
+            })
+            .collect()
+    };
+    let (none, on) = (form("b737", ""), form("b737", "load_factor = 2.5\n"));
+    assert_eq!(none["sweep"]["load_factor"], Value::Null);
+    assert_eq!(on["sweep"]["load_factor"], 2.5);
+    for f in [&none, &on] {
+        assert_eq!(f["load_factor_error"], Value::Null);
+    }
+    let own = held(&none);
+    assert_eq!(own.len(), 5, "{own:?}");
+    let more = held(&on);
+    assert_eq!(more[..5], own);
+    let more: Vec<(&str, bool, bool)> = (more[5..].iter())
+        .map(|(p, swept, slope)| (p.as_str(), *swept, *slope))
+        .collect();
+    assert_eq!(
+        more,
+        [
+            ("alpha", true, false),
+            ("qc2V", true, false),
+            ("CL", true, false),
+            ("Sref", false, true),
+            ("Cref", false, true),
+        ]
+    );
+    assert!(
+        on["used_lines"]
+            .to_string()
+            .contains("run case 1, load factor 2.5")
+    );
+    // Without a run file the load factor's own are left.
+    let bare = form("allegro", "load_factor = 2\n");
+    assert_eq!(held(&bare).len(), 5);
+    let why = bare["load_factor_error"].as_str().unwrap();
+    assert!(why.contains("allegro.avl has none ("), "{why}");
+    let why = form("test", "load_factor = 2\n")["load_factor_error"].to_string();
+    assert!(why.contains("has no velocity above zero"), "{why}");
+
+    let offered = |load: &str, rest: &str| -> Vec<String> {
+        let typed = format!("[sweep]\nmodel = \"b737.avl\"\n{load}\n{rest}");
+        let last = typed.lines().last().unwrap().len() as u32;
+        let at = Position::new(typed.lines().count() as u32 - 1, last);
+        let items = volar_lsp::sweep::sweep_path_completion(&typed, Some(&beside), at);
+        items.into_iter().map(|i| i.label).collect()
+    };
+    for (rest, gone) in [
+        ("[[parameter]]\npath = \"", &["alpha", "qc2V", "CL"][..]),
+        ("[output]\nsensitivities = [\"", &["Sref", "Cref"]),
+        ("[[derived]]\npath = \"", &[]),
+    ] {
+        let mut all = offered("", rest);
+        assert!(all.len() > 20 && gone.iter().all(|g| all.iter().any(|n| n == g)));
+        all.retain(|n| !gone.contains(&n.as_str()));
+        assert_eq!(offered("load_factor = 2.5", rest), all, "{rest}");
+    }
+
+    let change = |value: Value| {
+        let change = json!({"op": "set", "table": "sweep", "key": "load_factor", "value": value});
+        let change = serde_json::from_value(change).unwrap();
+        volar_lsp::sweep_edit::apply(&text("b737", "load_factor = 2.5\n"), &change).unwrap()
+    };
+    assert_eq!(change(json!(3)), text("b737", "load_factor = 3\n"));
+    assert_eq!(change(Value::Null), text("b737", ""));
 }
 
 /// T1758: the mass and run files volar sweep reads (named, or the model's
@@ -5275,6 +5423,10 @@ fn part_columns_follow_the_models_surfaces() {
     ];
     let mut every = volar_lsp::sweep::column_names();
     every.extend(of_bd.map(String::from));
+    // T3961: and what each surface carries.
+    for name in ["WING", "Horizontal tail", "Vertical tail"] {
+        every.extend(["shear", "bending"].map(|what| format!("{what}({name})")));
+    }
     for name in ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"] {
         every.extend(volar_io::sweep::PART_DERIVATIVES.map(|d| format!("{d}({name})")));
     }
@@ -5358,6 +5510,15 @@ fn part_columns_follow_the_models_surfaces() {
     let tail = items.iter().find(|i| i.label == of_bd[1]).unwrap();
     assert_eq!(tail.detail.as_deref(), Some(meaning));
     for (column, meaning) in [
+        (
+            "shear(WING)",
+            "the largest shear along the span of `WING`, over q and Sref (Vz/(q*Sref) of volar shear)",
+        ),
+        (
+            "bending(WING)",
+            "the largest bending moment along the span of `WING`, most often at its root, over q, Sref and Bref \
+             (Mx/(q*Bref*Sref) of volar shear)",
+        ),
         (
             "Cma(Fuse pod)",
             "what `Fuse pod` adds to dCm/dalpha, per radian",

@@ -45,6 +45,7 @@ The file loads (exit code 0):
 | `slopes_off` | array | Only when `iYsym` and `iZsym` are both on and the file has controls or design variables (T3129): the listed slopes that are off then, as in AVL (`CDffd`, `ed` for controls, `CDffg`, `eg` for design variables; [ground-effect.md](ground-effect.md)) (the text output's `note: iYsym and iZsym are both on` line) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
+| `split_wings` | array | Only when surfaces that meet at their ends, such as a wing's panels, a wing and its winglet or the parts of a T-tail, stand in different components (T3964), so that AVL's vortex cores weaken what they do to each other: per group `surfaces`, `components` (each one's `COMPONENT`, or its place in the file without one) and `component`, the number that joins them when each has it (the text output's `note: ... meet at their ends` line) |
 
 `summary` holds the numbers AVL prints, under AVL's names:
 
@@ -226,7 +227,7 @@ A sweep file (`.toml`) gets the checks `volar sweep` makes before solving
 takes. For the `tests/data/sweepfile` sweep:
 
 ```json
-{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
+{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok","uses":{"case":1,"load_factor":null,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 | Key | Type | Meaning |
@@ -238,7 +239,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), sensitivity and lag pair (T3251) and unknown output column (T3256), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
-| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien`, `wave_drag` and `extend_polars` (T3674)) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the `load_factor` (T3959, or null), the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien`, `wave_drag` and `extend_polars` (T3674)) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
@@ -333,7 +334,8 @@ Each case is `{"number", "title", "variables", "parameters", "trim"}`:
 - `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
   "value", "given"}` (the unit as the text output prints it, `""` for none;
   T3839: `given` is false for one that no line of the file gives, whose value
-  is then 0, as AVL has it).
+  is then 0, as AVL has it; with `--mset`, T3955, the twelve that the `.mass`
+  file gives have its values, and count as given).
 - `trim` (T909): the variables a constraint other than their own value
   drives, in the order of `variables`; the case then needs trim (EXEC),
   as `volar solve` does it. Empty for a case `volar solve` solves directly.
@@ -382,6 +384,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
 | `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, hinge, shear, loads, survey, pressures, grid, response, bode and locus holds it the same way, that of modes in each case |
+| `split_wings` | array | Only when surfaces that meet at their ends stand in different components (T3967), which costs a wing in panels some of its lift: as `volar check --json` has it. The JSON of trim, run, derivs, shear and modes holds it the same way |
 
 Each case holds:
 
@@ -707,7 +710,12 @@ its `name`, `image_of` (T3113; as in `volar solve --json`), `y_min` and
 the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)), with `--torsion`
 (T2668) its `torsion` too, T/(q*Bref*Sref) (see
-[listings.md](listings.md#torsion-along-a-surface)). Other errors print
+[listings.md](listings.md#torsion-along-a-surface)). Where a surface goes on from
+the tip of another, as the outer panel of a wing in two surfaces does (T3963),
+the case has `joints`: for each the names `inner` and `outer`, its place `y`
+(2Y/Bref), the `shear` and `moment` handed over there, and the `root_shear` and
+`root_moment` of the inner surface with them (see
+[listings.md](listings.md#a-wing-in-more-than-one-surface)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
 ## `volar modes --json <file.avl>` (T912, T857, T742)
@@ -1336,7 +1344,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
+{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run","uses":{"case":1,"load_factor":null,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the

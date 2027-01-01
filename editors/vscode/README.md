@@ -109,6 +109,11 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   cores gets a hint on its name, since the downwash there depends on the
   mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
   changes the one the file has; finer strips on the wing are the other way.
+- Surfaces that meet at their ends, such as a wing's panels, a wing and its
+  winglet or the parts of a T-tail, get a note when they have different
+  `COMPONENT` numbers, or none: AVL then weakens what they do to each other,
+  and a wing in panels loses lift. The quick fix gives them one number. The
+  results panel says so too, under the forces.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
@@ -224,7 +229,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   quick fix writes those that the `.mass` file gives, as AVL's `MSET` does; where
   several cases lack some, a second one fills them all at once.
 - A run file of which no case has the `.mass` file's mass and inertias, as
-  after an edit of that file, gets one too: AVL goes on with the old ones.
+  after an edit of that file, gets one too: AVL goes on with the old ones. Its
+  quick fix puts that file's numbers in every case, as AVL's `MSET 0` does.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
@@ -306,6 +312,8 @@ keeps all of these together:
   where it is, a click on a row charts the curve (up to four of the same kind
   together, to compare surfaces), and a click on a dot of the chart opens that
   station's numbers; the mouse on it outlines the strip there in the 3D view.
+  For a wing in panels a line under the table gives the loads at the root with
+  what the outer panel hands over, which the inner one's curve leaves out.
   From the Command Palette with a trimmed run shown, they are that run's.
 - **VOLAR: Check Mesh Convergence** solves the case again with twice the
   vortices along the chord and the span and adds a Mesh convergence table: how
@@ -641,7 +649,7 @@ where it rises with alpha past stall, the airplane pitches up. Two more are the
 drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
 it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
 with a ring and a label, is how many meters the airplane glides per meter of
-height, and past stall it falls fast. **look between the angles** finds it to
+height (hover a state for how steep its path is), and past stall it falls fast. **look between the angles** finds it to
 0.05 degrees.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
@@ -991,7 +999,7 @@ The form for a `*.sweep.toml` file: model files, sampling, one group per paramet
 (a list, a count, a step or bounds), derived values and outputs. The path field suggests
 the run-case names and the model's controls and paths, and notes a name the model does
 not have; the columns and sensitivities fields suggest names as you type, those about
-one surface once `Cma` or `downwash(` is typed, and the run case field the run file's
+one surface once `Cma`, `downwash(` or `bending(` (a wing root's moment) is typed, and the run case field the run file's
 cases.
 
 - Each change is written to the file as the edit you would make by hand, so
@@ -1091,6 +1099,11 @@ A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`
 line, such as "run case 9: does not exist (7 read)".
 
+**Load factor** (T3960) flies every point of the sweep in the same pull-up,
+such as 2.5 for 2.5 g. Its note says what the run case lacks for it, and the
+parameters no longer offer the angle of attack, the pitch rate and the lift
+coefficient, which it sets.
+
 ### Field hints
 
 The line under each field while it has no note (T1981):
@@ -1105,6 +1118,7 @@ The line under each field while it has no note (T1981):
 | Wave drag factor | add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, 0.95 for a supercritical one; empty: none |
 | Carry polars on past stall | yes to carry the polars that end past stall on to 90 degrees for the columns stall_margin, stalled_strips and made_up_strips, as volar trim --extend-polars; their rows out there are made up (default no: NaN where a polar ends too early) |
 | Run case | the base run case of the run file, from 1 (default 1) |
+| Load factor | fly every point in a pull-up with the lift at this many times the weight, such as 2.5, wings level at the run case's speed, as volar trim --load-factor; empty: the run case's own trim |
 | Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
 | Samples | points of the Latin hypercube, at least 1 |
 | Seed | the random seed: the same seed gives the same points on every system |

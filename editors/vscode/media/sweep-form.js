@@ -295,7 +295,7 @@ export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "
  * (volar_io::sweep::part_column): the flow it gets from the others, its part of
  * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|margin|per_g|C[LYDlmn][abdpqr])\(.+\)$/;
+const OF_PART = /^(downwash|shear|bending|margin|per_g|C[LYDlmn][abdpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905, T3155). */
 export function isModeColumn(name) {
@@ -673,6 +673,10 @@ export const FIELD_HINTS = {
   seed: "the random seed: the same seed gives the same points on every system",
   // T1977: the base run case.
   case: "the base run case of the run file, from 1 (default 1)",
+  // T3960
+  load_factor:
+    "fly every point in a pull-up with the lift at this many times the weight, such as 2.5, wings level at the run case's speed, " +
+    "as volar trim --load-factor; empty: the run case's own trim",
   // T1974: the derived value's path and expression.
   path: "a model path set at each point from the expression (its CSV column comes after the parameters')",
   expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
@@ -835,6 +839,11 @@ export function fieldsOf(answer) {
     // what is odd about it.
     ...infoOf([answer.left_out?.message, ...(answer.case_notes ?? []).map((n) => n?.message)]),
     ...caseNote(answer, s.case ?? 1),
+  });
+  // T3960: with what the run case lacks for it.
+  add("sweep.load_factor", "Load factor", "text", numberText(s.load_factor ?? null), 0, {
+    hint: FIELD_HINTS.load_factor,
+    ...(typeof answer.load_factor_error === "string" ? { note: answer.load_factor_error } : {}),
   });
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
     choices: ["factorial", "zip", "lhs"],
@@ -1148,6 +1157,13 @@ export function changeOf(answer, id, text) {
           extend_polars: p.file !== null && p.extend_polars ? true : null,
         },
       };
+    }
+    case "sweep.load_factor": {
+      if (t === "") {
+        return set("sweep", key, null);
+      }
+      const n = parseNumber(t, "Load factor");
+      return n.error !== undefined ? n : set("sweep", key, n.value);
     }
     case "sweep.case":
     case "sweep.max_points":

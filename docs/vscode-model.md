@@ -132,7 +132,8 @@ names, the trim targets `CL`, `CY`, `Cl`, `Cm`, `Cn` the base run case
 trims a variable to that the sweep does not set (T1560) and its model
 paths, each once), `"columns"` (T1753: the `[output]`
 column names `volar sweep` knows: its outputs, derivatives and mode
-columns, then when the model reads `downwash(NAME)` of each surface and `Cma(NAME)`
+columns, then when the model reads `downwash(NAME)`, `shear(NAME)` and
+`bending(NAME)` (T3961) of each surface and `Cma(NAME)`
 and the other derivatives of each surface and body, T3259, T3277), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
@@ -152,8 +153,12 @@ case the sweep drops, as `volar sweep --dry-run --json` lists them, which
 the Sweeps view's tooltip shows; empty otherwise), `"held"` (T3249:
 `{"path", "swept", "sensitivity"}` for each header value, such as `Xref`,
 that the base run case has its own of: why `volar sweep` refuses a sweep over
-it, `null` for `Mach`, and why a sensitivity to it; the form doesn't offer
-these; empty without a run file), `"no_wake_lag"` (T2771:
+it, `null` for `Mach`, and why a sensitivity to it; and T3960, for a sweep with a
+`load_factor`, `alpha`, `qc2V` and `CL`, which that sets (`sensitivity` `null`), and
+`Sref` and `Cref`, which it takes (`swept` `null`); the form doesn't offer
+these), `"load_factor_error"` (T3960: what the base run case lacks for the
+`load_factor`, as `volar sweep` refuses it, which the form shows under "Load
+factor"; `null` otherwise), `"no_wake_lag"` (T2771:
 `{"message", "lag_pairs"}` when the sweep's rate terms find no wake lag in
 the model, as the text editor notes on `rate_terms`: the
 `UPSTREAM:DOWNSTREAM` names to give, or `null` when a name can't stand in
@@ -185,7 +190,7 @@ and `S` is:
 | Key | Type | Meaning |
 |---|---|---|
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
-| `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
+| `case`, `load_factor` (T3960), `max_points` | number or `null` | `[sweep]` `case`, `load_factor` and `max_points` |
 | `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the level columns' MIL-F-8785C category and class) |
 | `sensitivity_steps` | array of numbers | T1559: `[output]` `sensitivity_steps`; empty when the file doesn't have it |
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |

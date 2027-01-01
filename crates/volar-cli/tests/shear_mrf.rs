@@ -58,7 +58,10 @@ fn shear_mrf(dir: &Path, tag: &str, args: &[&str]) -> (String, String) {
     all.push(&mrf);
     let out = volar(dir, &all);
     assert_eq!(out.status.code(), Some(0), "{all:?}: {}", text(&out.stderr));
-    assert_eq!(text(&out.stderr), "", "{all:?}");
+    // T3963: where a wing goes on from another surface, and nothing else.
+    let err = text(&out.stderr);
+    let joints = (err.lines()).filter(|l| l.contains(" goes on from the tip of "));
+    assert_eq!(joints.count(), err.lines().count(), "{all:?}: {err}");
     let file = std::fs::read_to_string(&out_file).unwrap();
     std::fs::remove_file(&out_file).unwrap();
     (text(&out.stdout), file)

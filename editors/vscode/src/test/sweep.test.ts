@@ -821,6 +821,67 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await removeFolder(dir);
   });
+  test("T3960: 2.5 typed as the load factor flies every point in that pull-up", async function () {
+    if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    this.timeout(90_000);
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-pull-")));
+    for (const f of ["vanilla.avl", "vanilla.run", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const text = TEXT.replace("alpha", "X_cg").replace("[0, 2, 4]", "[0.6, 0.65]");
+    fs.writeFileSync(file.fsPath, `${text}\n[output]\ncolumns = ["CL", "Cm"]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const redrawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the form");
+    const drawn = redrawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    // What is no number changes nothing; then the number, as a person types it.
+    const before = doc.getText();
+    editor.typeField(doc, "sweep.load_factor", "much");
+    const again = redrawn();
+    editor.typeField(doc, "sweep.load_factor", "2.5");
+    await again;
+    assert.strictEqual(
+      doc.getText(),
+      before.replace('model = "vanilla.avl"', 'model = "vanilla.avl"\nload_factor = 2.5'),
+    );
+    await doc.save();
+    assert.strictEqual(await editor.showResults(doc), true);
+    const done = next(
+      editor.onDidReport,
+      (r) => r.type === "results-shown" && r.uri === uri && r.caption === "out.csv: 2 rows, 0 failed",
+      60_000,
+      "the results of the run",
+    );
+    const open = vscode.window.terminals.length;
+    assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
+    await done;
+    // 100 kg at 10 m/s^2 and 30.8633 m/s in 0.2 kg/m^3 on 9 m^2, and no moment.
+    const want = (2.5 * 100 * 10) / (0.5 * 0.2 * 30.8633 ** 2 * 9);
+    const rows = fs.readFileSync(path.join(dir, "out.csv"), "utf8").trimEnd().split(/\r?\n/).slice(1);
+    assert.strictEqual(rows.length, 2);
+    for (const row of rows) {
+      const [, lift, moment] = row.split(",").map(Number);
+      assert.ok(Math.abs(lift / want - 1) < 1e-4, `${lift} for ${want}`);
+      assert.ok(Math.abs(moment) < 1e-9, row);
+    }
+    // Windows deletes no folder that a terminal still stands in.
+    const ran = vscode.window.terminals.slice(open);
+    assert.strictEqual(ran.length, 1);
+    ran[0].dispose();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
+
   test("T1617: the results appear after a run", async function () {
     if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
       this.skip();

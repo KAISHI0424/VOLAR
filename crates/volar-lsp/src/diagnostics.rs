@@ -77,6 +77,11 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                     let cores = m.wake_cores(file.header.core_used());
                     crate::cores::core_hints(text, &file, &cores)
                 }))
+                // T3964: surfaces that meet but have different components.
+                .chain(mesh.map_or(Vec::new(), |m| {
+                    let splits = m.split_wings(file.header.core_used());
+                    crate::split_wings::split_hints(text, &file, &splits)
+                }))
                 .collect()
         }
         Err(e) => vec![diagnostic(

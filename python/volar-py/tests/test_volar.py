@@ -2200,6 +2200,28 @@ def test_sweep_points_derived_follow_the_dry_run(tmp_path):
     assert table["Sref"].tolist() == [0.3 + a * a for a in table["alpha"]]
 
 
+def test_which_lift_goes_with_which_drag():
+    """The README's two lifts of b737.avl are the solver's, and it and the
+    docstrings say which goes with the induced drag and which with the
+    moments."""
+    path = ROOT / "python" / "volar-py" / "README.md"
+    text = " ".join(path.read_text(encoding="utf-8").split())
+    stated = re.search(r"`b737.avl` at 8 degrees has (\S+) and (\S+)\. ", text)
+    assert stated
+    totals = volar.solve(RUNS / "b737.avl", alpha=8)["totals"]
+    assert stated.groups() == (f"{totals['CL']:.4f}", f"{totals['CLff']:.4f}")
+    assert "Take `CLff` with the induced drag `CDff` and `e`, and `CL` with the moments" in text
+    # CLff and not CL is the lift in e = (CL^2 + CY^2) / (pi AR CDff).
+    span = math.pi * 113**2 / 1260
+    of_e = lambda lift: (lift**2 + totals["CYff"] ** 2) / (span * totals["CDff"])
+    assert of_e(totals["CLff"]) == pytest.approx(totals["e"], rel=1e-12)
+    assert abs(of_e(totals["CL"]) / totals["e"] - 1) > 0.02
+    for function in (volar.solve, volar.Prepared.evaluate):
+        doc = " ".join(function.__doc__.split())
+        assert "on the vortices, which goes with the moments, and `CLff`" in doc
+        assert "the wake far behind, which goes with `CDff` and `e`" in doc
+
+
 def test_readme_names_the_sweep_points_levels():
     """The README's `sweep_points` sentence names the `levels` key."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
@@ -2514,6 +2536,13 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
     i = text.index("SURFACE")
     pathlib.Path("core.avl").write_text(f"{text[:i]}CORE\n0 {w['core'][1] * (1 - 1e-12)!r} 1\n{text[i:]}")
     assert "wake_cores" not in volar.check("core.avl")
+    # T3964: a wing's two halves, each a COMPONENT of its own.
+    half = "SURFACE\n{}\n4 1 6 0\nSECTION\n0 {} 0 1 0\nSECTION\n0 {} 0 1 0\n"
+    halves = half.format("Left", -3, 0) + half.format("Right", 0, 3)
+    pathlib.Path("halves.avl").write_text("M\n0\n0 0 0\n6 1 6\n0 0 0\n" + halves)
+    got = volar.check("halves.avl")
+    assert got == json.loads(subprocess.run([VOLAR, "check", "--json", "halves.avl"], capture_output=True).stdout)
+    assert got["split_wings"] == [{"surfaces": ["Left", "Right"], "components": [1, 2], "component": 1}]
     side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
     pathlib.Path("other.polars").write_text(side)
     pathlib.Path("wrong.polars").write_text("nonsense")
@@ -2682,6 +2711,54 @@ def test_check_and_mass_doubt_inertias(tmp_path, monkeypatch):
     assert case["case"] == 1 and case["message"] == "run case 1: Izz 9 is over Ixx + Iyy = 2.1009" + why
 
 
+def test_a_wing_in_split_panels_warns(tmp_path):
+    """T3967: `volar.load` and the functions that take a path warn once, in
+    `volar check`'s words, where a wing's panels have different COMPONENT
+    numbers; joined ones don't, and have a third more lift."""
+    def wing(own):
+        text = "M\n0\n0 0 0\n10 1 10\n0.1 0 0\n"
+        for name, a, b in [("Root", 0, 2), ("Mid", 2, 4), ("Tip", 4, 5)]:
+            text += f"SURFACE\n{name}\n4 1 {10 * (b - a)} 0\n{own}YDUPLICATE\n0\nSECTION\n0 {a} 0 1 2\nSECTION\n0 {b} 0 1 2\n"
+        return text
+
+    path = tmp_path / "w.avl"
+    path.write_text(wing(""))
+    path.with_suffix(".run").write_text(
+        "\n Run case  1:   glide\n\n alpha        ->  alpha       =   2.00000\n beta         ->  beta        =   0.00000\n"
+        " pb/2V        ->  pb/2V       =   0.00000\n qc/2V        ->  qc/2V       =   0.00000\n rb/2V        ->  rb/2V       =   0.00000\n\n"
+        " X_cg      =   0.10000     Lunit\n velocity  =   10.0000     Lunit/Tunit\n density   =   1.22500     Munit/Lunit^3\n"
+        " grav.acc. =   9.81000     Lunit/Tunit^2\n mass      =   5.00000     Munit\n"
+        " Ixx       =   4.00000     Munit-Lunit^2\n Iyy       =   1.00000     Munit-Lunit^2\n Izz       =   4.50000     Munit-Lunit^2\n"
+    )
+    [split] = volar.check(path)["split_wings"]
+    assert split == {"surfaces": ["Root", "Mid", "Tip"], "components": [1, 3, 5], "component": 1}
+    side = tmp_path / "w.polars"
+    side.write_text("".join(f"{s}, {k}, stall.csv\n" for s in ("Root", "Mid", "Tip") for k in (1, 2)))
+    shutil.copy(ROOT / "tests" / "data" / "polars" / "stall.csv", tmp_path)
+    calls = {
+        "load": lambda: volar.load(path),
+        "solve": lambda: volar.solve(path, alpha=4.0),
+        "derivatives": lambda: volar.derivatives(path),
+        "shear": lambda: volar.shear(path),
+        "grid": lambda: volar.grid(path, {"alpha": [1.0, 2.0]}),
+        "modes": lambda: volar.modes(path),
+        "stall_polar": lambda: volar.stall_polar(path, [2.0], polars=side),
+    }
+    for name, call in calls.items():
+        with warnings.catch_warnings(record=True) as all_said:
+            warnings.simplefilter("always")
+            call()
+        said = [str(w.message) for w in all_said if " meet at their ends " in str(w.message)]
+        assert len(said) == 1, (name, said)
+        assert "Root, Mid and Tip meet at their ends but stand in components 1, 3 and 5, so AVL's" in said[0], name
+        assert str(path) in said[0], name
+    with pytest.warns(UserWarning, match="`COMPONENT` 1 in each joins them$"):
+        apart = volar.solve(path, alpha=4.0)["totals"]["CL"]
+    path.write_text(wing("COMPONENT\n1\n"))
+    joined = volar.solve(path, alpha=4.0)["totals"]["CL"]
+    assert apart / joined == pytest.approx(1 - 0.2619, abs=1e-4)
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
@@ -2698,6 +2775,7 @@ def test_check_stub_follows_the_schema():
     for item, stub in [
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
+        (loaded["properties"]["split_wings"]["items"], "_SplitWing"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
@@ -2879,7 +2957,8 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     uses = volar.check_sweep("ok.toml")["uses"]
     system = {"approximate": False, "rate_terms": False, "lag": None, "lag_pairs": []}
     assert uses == {
-        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "polars": None, "mode_system": system,
+        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "load_factor": None, "polars": None,
+        "mode_system": system,
     }
     assert "uses" not in volar.check_sweep("gone.toml")
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
@@ -7773,6 +7852,10 @@ def test_shear_equals_volar_shear_json(sample, cases):
             keys = zip(*columns.values())
             g["stations"] = [dict(zip(columns, map(float, row))) for row in keys]
         assert got == record
+        # T3963: a wing in two surfaces, its halves apart.
+        joints = [(j["inner"], j["outer"]) for j in got.get("joints", [])]
+        halves = [("Inner Wing" + half, "Outer Wing" + half) for half in ["", " (YDUP)"]]
+        assert sample != "supra" or joints == halves
     assert stations > 20 * cases
     first = volar.shear(str(avl))
     assert first["case"] == 1 and first["CL"] == want[0]["CL"]
@@ -9181,6 +9264,21 @@ def test_induced_drag_past_stall(monkeypatch):
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+
+
+def test_the_path_of_the_best_glide():
+    """T3925: the README's expression gives its angle, which docs/stall.md
+    and the recipe name for the same ratio too."""
+    page = lambda *at: " ".join(ROOT.joinpath(*at).read_text(encoding="utf-8").split())
+    readme = page("python", "volar-py", "README.md")
+    stated = re.search(r'the path down is `([^`]*best\["CL/CD"\][^`]*)` steep, (\S+) degrees at (\S+)\), ', readme)
+    assert stated
+    words, degrees, ratio = stated.groups()
+    steep = eval(words, {"math": math, "best": {"CL/CD": float(ratio)}})
+    assert f"{steep:.2f}" == degrees
+    for at in ("stall.md", "cli-recipes.md"):
+        assert f"the best glide CL/CD is {ratio} at -1.6500 deg`" in page("docs", at)
+        assert f"{degrees} degrees down" in page("docs", at)
 
 
 def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):

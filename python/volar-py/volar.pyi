@@ -926,6 +926,12 @@ class _CheckRun(_CheckRunBase, total=False):
     # Only when no run case has the .mass file's mass and inertias.
     other_mass: _OtherMass
 
+# Surfaces that meet, such as a wing's panels, in different components.
+class _SplitWing(TypedDict):
+    surfaces: list[str]
+    components: list[int]
+    component: int
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -950,6 +956,7 @@ class _Check(_CheckBase, total=False):
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
+    split_wings: list[_SplitWing]
 
 class _MassQuantity(TypedDict):
     name: str
@@ -1052,6 +1059,8 @@ class _SweepUses(TypedDict):
     mass: Optional[str]
     run: Optional[str]
     case: int
+    # Every point is a pull-up at this many times the weight.
+    load_factor: Optional[float]
     polars: Optional[_SweepPolars]
     mode_system: _SweepModeSystem
 
@@ -1185,7 +1194,20 @@ class _ShearSurface(TypedDict):
     y_max: float
     stations: _Stations
 
-class _Shear(_PolarKeys):
+# Where a surface goes on from the tip of another (T3963).
+class _ShearJoint(TypedDict):
+    inner: str
+    outer: str
+    y: float
+    shear: float
+    moment: float
+    root_shear: float
+    root_moment: float
+
+class _ShearKeys(_PolarKeys, total=False):
+    joints: list[_ShearJoint]
+
+class _Shear(_ShearKeys):
     case: int
     title: str
     Mach: float
@@ -1207,7 +1229,7 @@ class _TorsionSurface(TypedDict):
     y_max: float
     stations: _TorsionStations
 
-class _ShearTorsion(_PolarKeys):
+class _ShearTorsion(_ShearKeys):
     case: int
     title: str
     Mach: float

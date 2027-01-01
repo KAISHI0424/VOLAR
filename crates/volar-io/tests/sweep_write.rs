@@ -55,6 +55,7 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         ("model = ", &mut g.model_line),
         ("mass = ", &mut g.mass_line),
         ("run = ", &mut g.run_line),
+        ("load_factor = ", &mut g.load_factor_line),
         (
             "polars = ",
             g.polars.as_mut().map_or(&mut 0, |p| &mut p.line),
@@ -91,6 +92,7 @@ fn bits(f: &SweepFile) -> Vec<u64> {
             Values::Bounds { start, stop } => v.extend([start.to_bits(), stop.to_bits()]),
         }
     }
+    v.extend(f.load_factor.map(f64::to_bits));
     v
 }
 
@@ -146,6 +148,8 @@ fn small_files_exact() {
         mass: None,
         run: None,
         case: None,
+        load_factor: Some(-0.5),
+        load_factor_line: 0,
         sampling: Sampling::Lhs {
             samples: 4,
             seed: i64::MAX as u64,
@@ -181,6 +185,7 @@ fn small_files_exact() {
         write_sweep(&f),
         "[sweep]\n\
          model = \"a \\\"b\\\"\\\\c\\u0001\\u007F\\té.avl\"\n\
+         load_factor = -0.5\n\
          sampling = \"lhs\"\n\
          samples = 4\n\
          seed = 9223372036854775807\n\
@@ -348,6 +353,8 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     mass,
                     run,
                     case,
+                    load_factor: None,
+                    load_factor_line: 0,
                     sampling,
                     parameters: paths
                         .into_iter()
@@ -415,6 +422,12 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     Vec::new()
                 },
             };
+            f
+        })
+        // T3959: a load factor.
+        .prop_flat_map(|f| (Just(f), prop::option::of(-1e300..1e300f64)))
+        .prop_map(|(mut f, load_factor)| {
+            f.load_factor = load_factor;
             f
         })
         // T2680: a technology factor.

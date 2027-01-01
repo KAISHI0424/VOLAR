@@ -184,6 +184,7 @@ fn compare(dir: &Path, name: &str) -> bool {
             let some = [
                 "no_wake_lag",
                 "wake_cores",
+                "split_wings",
                 "empty_surfaces",
                 "idle_controls",
                 "misread_controls",

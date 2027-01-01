@@ -3586,6 +3586,85 @@ pub fn run_fill_all_from_mass(
     fills_from_mass(text, path?)?.every(text, uri, line, " for their modes")
 }
 
+/// T3956: the quick fix on the mark of T3855, at the header of the first case
+/// of a file none of whose cases has the masses of the `.mass` file beside it:
+/// that file's mass, inertias, center of gravity, density and gravity in every
+/// case, as AVL's `MSET 0` puts them there, each only when the file really
+/// gives it. A line that has the value already stays, as do all others; a
+/// value that no line gives gets one, unless it is zero.
+pub fn run_take_masses(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use volar_io::run::lines::{RunLine, RunLines};
+    use volar_io::run::mass::{MSET_PARAMETERS, OtherMass, given_by};
+    use volar_io::run::names::RunNames;
+    use volar_io::run::read::{RunTables, case_headers, parameters_given, read_run_bytes};
+    use volar_io::run::tables::UnitNames;
+    let path = path?;
+    let model = model_beside(path)?;
+    let beside = volar_io::case::companion_path(path, "mass");
+    let mass = volar_io::mass::read_mass_file(&beside).ok()?;
+    let controls = model.control_name_bytes();
+    let names = RunNames::new(&controls);
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &names, &mut tables);
+    if OtherMass::of(&bytes, &names, &report, &tables, &mass)?.line != line as usize + 1 {
+        return None;
+    }
+    let values = given_by(&mass, &MSET_PARAMETERS);
+    let mut edits = Vec::new();
+    let mut state = RunLines::new();
+    for (row, l) in (0..).zip(crate::layout::lsp_lines(text)) {
+        if let RunLine::Parameter { name, .. } = state.next_line(l)
+            && let Ok(p) = names.parameter(&name)
+            && let Some((_, v)) = values.iter().find(|(q, _)| *q == p)
+            && let Some(equals) = l.find('=')
+        {
+            // The number, with the blanks before it.
+            let rest = &l[equals + 1..];
+            let start = rest.len() - rest.trim_start().len();
+            let ends = |c: char| c.is_whitespace() || c.is_control() || c == ',';
+            let end = rest[start..].find(ends).map_or(rest.len(), |n| start + n);
+            if rest[start..end].parse() == Ok(*v) {
+                continue;
+            }
+            let at = |b: usize| {
+                let column = l[..equals + 1 + b].encode_utf16().count() as u32;
+                lsp_types::Position::new(row, column)
+            };
+            let range = lsp_types::Range::new(at(0), at(end));
+            edits.push(lsp_types::TextEdit::new(
+                range,
+                format!("{:>14}", v.to_string()),
+            ));
+        }
+    }
+    let given = parameters_given(&bytes, &names, &report, tables.nrun);
+    let headers = case_headers(&bytes, report.latin1);
+    let units = UnitNames::from_mass(&mass);
+    for (k, given) in given.iter().enumerate() {
+        let missing = values
+            .iter()
+            .filter(|(p, v)| !given[p.index() - 1] && *v != 0.0);
+        let missing: Values = missing.copied().collect();
+        if let Some((_, header)) = headers.iter().find(|(case, _)| *case == k + 1)
+            && !missing.is_empty()
+        {
+            let row = u32::try_from(header - 1).ok()?;
+            edits.push(parameter_lines(text, row, &missing, &units));
+        }
+    }
+    let title = format!(
+        "Put the masses of {} in every run case, as MSET 0 does",
+        beside.file_name()?.to_string_lossy()
+    );
+    Some(quick_fix(title, uri, edits))
+}
+
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check
 /// FILE.run` gives them: a warning on each line RUNGET warns about or
 /// skips and (T3566) on the header of a case that no command can trim, read

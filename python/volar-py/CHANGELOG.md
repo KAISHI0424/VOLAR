@@ -70,6 +70,9 @@ New options:
   twice the weight, as `volar trim --load-factor` does.
 - `cg=` in the functions of the two lines above and in `volar.modes`: the center of
   gravity somewhere else, trimmed again there, without editing the `.run` file.
+- `volar.sweep` and the other sweep functions: `load_factor = 2.5` in a sweep file's
+  `[sweep]` flies every point in such a pull-up; `volar.check_sweep` and
+  `volar.sweep_points` have it in `uses`.
 - `volar.solve` and `volar.derivatives`: `static_margin=10` puts the center of
   gravity where the trimmed case has that static margin, in percent of Cref.
 - `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
@@ -198,6 +201,11 @@ New options:
 - Sweep files take `per_g(elevator)` as a column, how many degrees a control turns
   for one g more in a pull-up, and the `maneuver_point` and `maneuver_margin`, the
   place of the center of gravity where that is zero.
+- Sweep files take `bending(Wing)` and `shear(Wing)` as columns: the largest
+  bending moment and shear along a surface's span, as `volar.shear` has them.
+- `volar.shear` has `joints` where a wing stands in the file as two surfaces or
+  more: what the outer panel hands over, and the loads at the inner one's root
+  with it.
 - Sweep files take `margin(Cm_q)` as a column: how much of this derivative of
   the modes' system is left where a mode turns unstable as it shrinks.
 
@@ -237,6 +245,9 @@ Messages:
   when its drag can't, as in drag counts.
 - Every function with `polars=` gives these warnings as `UserWarning`s, and one
   for polars that roll and yaw a symmetric airplane, as the program prints them.
+- `volar.check`: `split_wings` names surfaces that meet at their ends, such as a
+  wing's panels, but have different `COMPONENT` numbers, which costs lift at the joint.
+  `volar.load` and the functions that load a path warn of it.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

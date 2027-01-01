@@ -229,13 +229,17 @@ fn warn_clamped(py: Python<'_>, m: &Loaded, case: usize, clamps: &StripClamps) -
 }
 
 /// Load `path` (an .avl file) with the .run and .mass files beside it, as
-/// the `volar` program does, and build its mesh.
+/// the `volar` program does, and build its mesh. Warns where surfaces that
+/// meet, such as a wing's panels, have different COMPONENT numbers: AVL then
+/// weakens what they do to each other, and the wing loses lift
+/// (`volar.check` has them as `split_wings`).
 #[pyfunction]
-fn load(path: std::path::PathBuf) -> PyResult<Model> {
+fn load(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Model> {
     let case = volar_io::case::load(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
     let mesh =
         Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    warn_split(py, &case.avl, &mesh, &path)?;
     Ok(Model {
         inner: Arc::new(Loaded {
             case,
@@ -653,7 +657,9 @@ impl Prepared {
     /// `designs`, a dict by name, sets design variables for this state, the
     /// others being the setup's.
     /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e (the
-    /// moments in geometry axes, as `volar grid` writes them).
+    /// moments in geometry axes, as `volar grid` writes them). `CL` is the
+    /// lift of the forces on the vortices, which goes with the moments, and
+    /// `CLff` that of the wake far behind, which goes with `CDff` and `e`.
     /// With `fast`, the velocities come from the stored unit velocities
     /// (`Prepared::solve_fast`, equal to round-off, as `volar grid --fast`).
     /// `polars` names a side file of section polars: the state is then
@@ -2440,6 +2446,19 @@ fn warn(py: Python<'_>, text: String) -> PyResult<()> {
     )
 }
 
+/// A UserWarning where surfaces that meet, such as a wing's panels, stand in
+/// different components, in `volar check`'s words (T3967).
+fn warn_split(
+    py: Python<'_>,
+    avl: &volar_io::avl::AvlFile,
+    mesh: &Mesh,
+    path: &std::path::Path,
+) -> PyResult<()> {
+    let splits = mesh.split_wings(avl.header.core_used());
+    let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", path.display());
+    warn_all(py, splits.iter().map(note).collect())
+}
+
 /// A UserWarning for each of `texts`.
 fn warn_all(py: Python<'_>, texts: Vec<String>) -> PyResult<()> {
     texts.into_iter().try_for_each(|text| warn(py, text))
@@ -4112,6 +4131,7 @@ fn stall_polar<'py>(
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
         volar_cli::modes_json::load_quiet(&path, "stall").map_err(PyValueError::new_err)?;
+    warn_split(py, &loaded.file, &loaded.mesh, &path)?;
     let run_name = loaded.run_name;
     let n = match &loaded.run {
         RunFile::Read { tables, .. } => tables.nrun,
@@ -4442,11 +4462,15 @@ fn left_out_item(
 /// and Izz, `other_mass`, only when no run case has the .mass file's mass
 /// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
-/// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
+/// COMPONENT), `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the
 /// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
-/// `core`, the CORE numbers that keep them apart).
-/// The functions that solve don't repeat these warnings and notes.
+/// `core`, the CORE numbers that keep them apart) and `split_wings` (a list
+/// of the surfaces that meet at their ends but stand in different components,
+/// so that AVL weakens what they do to each other: `surfaces`, `components`
+/// and `component`, the number that joins them).
+/// The functions that solve don't repeat these warnings and notes, but for
+/// `split_wings`, a UserWarning of `volar.load` and of those that load a path.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 #[pyo3(signature = (path, *, polars=None))]
@@ -4501,7 +4525,7 @@ fn mass<'py>(
 /// variable whose trim in the base run case the sweep drops), and for a
 /// sweep that passes `uses`, a dict with what it reads: the `model`, `mass`
 /// and `run` files (None for a companion that does not exist), the base run
-/// `case`, `polars` (None, or a dict with `file`, `karman_tsien`,
+/// `case`, its `load_factor` (None without), `polars` (None, or a dict with `file`, `karman_tsien`,
 /// `wave_drag` and `extend_polars`) and `mode_system` (a dict with `approximate`, `rate_terms`,
 /// `lag` and `lag_pairs`), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
@@ -6436,7 +6460,7 @@ fn of_cases<'py>(
     if empty {
         return Err(PyValueError::new_err("the list of run cases is empty"));
     }
-    let mut model = load(path.to_path_buf())?;
+    let mut model = load(py, path.to_path_buf())?;
     let polars = match &overrides.side.file {
         Some(side) => Some(Arc::new(overrides.side.read(py, &model.inner, side)?)),
         None => None,
@@ -6577,6 +6601,9 @@ impl ElementsArg {
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// Its `totals` hold two lifts: `CL`, of the forces on the vortices, which
+/// goes with the moments, and `CLff`, of the wake far behind, which goes with
+/// `CDff` and `e`.
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar solve`'s options of those names.
@@ -7083,7 +7110,7 @@ fn grid<'py>(
     if fast && polars.is_some() {
         return Err(refuse("give either fast or polars".into()));
     }
-    let mut model = load(path.clone())?;
+    let mut model = load(py, path.clone())?;
     let targets = Overrides {
         forces,
         ..Overrides::default()

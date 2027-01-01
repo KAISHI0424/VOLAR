@@ -10,6 +10,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { removeFolder } from "./folders";
+import { codeActions } from "./code-actions";
 
 // A hover's text as plain words: VS Code shows a plain-text hover as
 // escaped Markdown (spaces as &nbsp;, some marks after a backslash).
@@ -427,12 +428,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let copy: vscode.CodeAction | undefined;
     while (copy === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       copy = actions.find((a) => a.title === "Copy run case 1 to a new run case 8");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -470,12 +466,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let remove: vscode.CodeAction | undefined;
     while (remove === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       remove = actions.find((a) => a.title === "Remove run case 3 (later cases move up one)");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -524,12 +515,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let move: vscode.CodeAction | undefined;
     while (move === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       move = actions.find((a) => a.title === "Move run case 2 down");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -564,12 +550,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let reset: vscode.CodeAction | undefined;
     while (reset === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       reset = actions.find((a) => a.title === "Reset to AVL's default: alpha -> alpha = 0");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -605,12 +586,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let reset: vscode.CodeAction | undefined;
     while (reset === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       reset = actions.find((a) => a.title === "Set alpha to AVL's starting value 0.00000 (0)");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -643,12 +619,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let fix: vscode.CodeAction | undefined;
     while (fix === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       fix = actions.find((a) => a.title === "Write the unit Lunit as AVL 3.52 does");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -679,13 +650,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let action: vscode.CodeAction | undefined;
     while (action === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(0, 0, 0, 0),
-          vscode.CodeActionKind.Source.value,
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(0, 0, 0, 0), vscode.CodeActionKind.Source);
       action = actions.find((a) => a.title.startsWith("Write all missing units"));
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -778,12 +743,7 @@ suite(".run file hovers", () => {
     const end = Date.now() + 20000;
     let fix: vscode.CodeAction | undefined;
     while (fix === undefined && Date.now() < end) {
-      const actions =
-        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          uri,
-          new vscode.Range(row, 3, row, 3),
-        )) ?? [];
+      const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
       fix = actions.find((a) => a.title === "Write the unit kg/m^3 in place of slug/ft^3, as AVL 3.52 does");
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -818,12 +778,7 @@ suite(".run file hovers", () => {
     }
     assert.ok(mark);
     assert.strictEqual(mark.message, "X_cg is in Lunit with the .mass file beside it; the line says m");
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        new vscode.Range(row, 3, row, 3),
-      )) ?? [];
+    const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
     assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
   });
 
@@ -853,12 +808,7 @@ suite(".run file hovers", () => {
     };
     const [mark] = await marks(1);
     assert.strictEqual(mark?.message, "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4");
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        mark.range,
-      )) ?? [];
+    const actions = await codeActions(uri, mark.range);
     const fix = actions.find((a) => a.title === "Add X_cg = 3.4 from the .avl file");
     assert.ok(fix?.edit, actions.map((a) => a.title).join("\n"));
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
@@ -897,12 +847,7 @@ suite(".run file hovers", () => {
       mark?.message,
       "run case 1 can't be trimmed: add `alpha -> alpha = 0`, `qc/2V -> qc/2V = 0` to the run case",
     );
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        mark.range,
-      )) ?? [];
+    const actions = await codeActions(uri, mark.range);
     const fix = actions.find((a) => a.title === "Add alpha = 0 and qc/2V = 0");
     assert.ok(fix?.edit, actions.map((a) => a.title).join("\n"));
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
@@ -948,12 +893,7 @@ suite(".run file hovers", () => {
     }
     // Right after the value.
     assert.deepStrictEqual(got, [`${" alpha     =   8.24035".length} deg`]);
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        new vscode.Range(row, 3, row, 3),
-      )) ?? [];
+    const actions = await codeActions(uri, new vscode.Range(row, 3, row, 3));
     const fix = actions.find((a) => a.title === "Write the unit deg as AVL 3.52 does");
     assert.ok(fix, actions.map((a) => a.title).join("\n"));
     assert.ok(fix.edit);

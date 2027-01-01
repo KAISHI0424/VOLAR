@@ -163,6 +163,7 @@ test("full.json: every field, in order, with its value", async () => {
       ["sweep.run", "plane.run"],
       ["sweep.polars", ""],
       ["sweep.case", "2"],
+      ["sweep.load_factor", ""],
       ["sweep.sampling", "lhs"],
       ["sweep.samples", "5"],
       ["sweep.seed", "9007199254740993"],
@@ -236,6 +237,8 @@ test("each edit sends its change", async () => {
     ["sweep.mass", "", { op: "set", table: "sweep", key: "mass", value: null }],
     ["sweep.case", "3", { op: "set", table: "sweep", key: "case", value: 3 }],
     ["sweep.case", "", { op: "set", table: "sweep", key: "case", value: null }],
+    ["sweep.load_factor", " 2.5 ", { op: "set", table: "sweep", key: "load_factor", value: 2.5 }],
+    ["sweep.load_factor", "", { op: "set", table: "sweep", key: "load_factor", value: null }],
     ["sweep.sampling", "factorial", { op: "set", table: "sweep", key: "sampling", value: null }],
     ["sweep.fast", "false", { op: "set", table: "sweep", key: "fast", value: false }],
     ["output.columns", "CL, CD  Cm", { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cm"] }],
@@ -283,6 +286,7 @@ test("text the form cannot take gets an exact message", async () => {
     ["sweep.model", "  ", "a sweep needs a model"],
     ["sweep.case", "two", 'case: "two" is not a number'],
     ["sweep.case", "1.5", 'case: "1.5" is not a whole number'],
+    ["sweep.load_factor", "2.5 g", 'Load factor: "2.5 g" is not a number'],
     ["parameter.0.values", "", "values: give at least one number"],
     ["parameter.0.values", "1, x", 'values: "x" is not a number'],
     ["parameter.2.count", "2.5", 'count: "2.5" is not a whole number'],
@@ -853,6 +857,10 @@ test("T1753: the names fields complete the name after the last comma", async () 
   // No `downwash` for the whole airplane: its start, once.
   assert.deepStrictEqual(f.listCompletions("", model), [...columns, "downwash("]);
   assert.deepStrictEqual(f.listCompletions("CL, do", model), ["CL, downwash("]);
+  // T3961: nor of the shear and the bending moment.
+  const carried = [...model, ...parts.flatMap((p) => [`shear(${p})`, `bending(${p})`])];
+  assert.deepStrictEqual(f.listCompletions("", carried), [...columns, "downwash(", "shear(", "bending("]);
+  assert.deepStrictEqual(f.listCompletions("bending(W", carried), ["bending(Wing)"]);
   assert.deepStrictEqual(
     f.listCompletions("downwash", model),
     parts.map((p) => `downwash(${p})`),
@@ -1393,6 +1401,31 @@ test("T1977: the run case hint gives way to the case note", async () => {
   assert.ok(docs.includes("case = 1                # optional run case, from 1"));
 });
 
+test("T3960: the load factor stands under the run case, with what the case lacks for it", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const ids = f.fieldsOf(full).fields.map((g) => g.id);
+  assert.strictEqual(ids[ids.indexOf("sweep.case") + 1], "sweep.load_factor");
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((g) => g.id === "sweep.load_factor");
+  assert.deepStrictEqual(field(full), {
+    id: "sweep.load_factor",
+    label: "Load factor",
+    kind: "text",
+    value: "",
+    line: 0,
+    hint: f.FIELD_HINTS.load_factor,
+  });
+  const pull = { ...full, sweep: { ...full.sweep, load_factor: 2.5 } };
+  assert.deepStrictEqual([field(pull)?.value, field(pull)?.note], ["2.5", undefined]);
+  const lacks = "`load_factor`: run case 1 of F has no velocity above zero";
+  assert.deepStrictEqual([field({ ...pull, load_factor_error: lacks })?.note], [lacks]);
+  // An older server sends neither key.
+  const older = structuredClone(full) as unknown as { sweep: Record<string, unknown>; load_factor_error?: unknown };
+  delete older.sweep.load_factor;
+  delete older.load_factor_error;
+  assert.deepStrictEqual([field(older)?.value, field(older)?.note], ["", undefined]);
+});
+
 test("T1978: an lhs sweep's samples and seed fields carry hints", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown> };
@@ -1639,6 +1672,10 @@ const HINT_T1976 =
 const HINT_T1979 =
   "where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
 
+const HINT_T3960 =
+  "fly every point in a pull-up with the lift at this many times the weight, such as 2.5, wings level at the run case's speed, " +
+  "as volar trim --load-factor; empty: the run case's own trim";
+
 const HINT_T1983 =
   "MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, " +
   "roll_level, spiral_level, roll_spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3";
@@ -1660,6 +1697,7 @@ test("T1757: the explained fields carry their hints", async () => {
     ["sweep.polars", POLARS_HINT],
     // T1977: the run case.
     ["sweep.case", "the base run case of the run file, from 1 (default 1)"],
+    ["sweep.load_factor", HINT_T3960],
     [
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
@@ -2041,6 +2079,12 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
   );
   assert.ok(withPolars(false, null).includes('\nfast = true\npolars = "p/w.polars"\n\n['));
   assert.ok(withPolars(false, null, true).includes('\npolars = "p/w.polars"\nextend_polars = true\n\n['));
+  // T3960: the failed points fly again in the same pull-up.
+  assert.ok(
+    rerunSweepText({ ...full.sweep, load_factor: 2.5 }, points, "plane.sweep.toml").includes(
+      "\ncase = 2\nload_factor = 2.5\n",
+    ),
+  );
   // T1800: Copy as parameters copies the same tables.
   assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
@@ -2807,6 +2851,8 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     "stalled_strips",
     "made_up_strips",
     "downwash(Outer Wing)",
+    "bending(Outer Wing)",
+    "shear(Stab)",
     "Cma(Stab)",
     "Cnb",
     "CLb",

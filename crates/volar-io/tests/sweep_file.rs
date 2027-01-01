@@ -44,6 +44,8 @@ fn full_file() {
             mass: Some("b737.mass".into()),
             run: Some("b737.run".into()),
             case: Some(2),
+            load_factor: None,
+            load_factor_line: 0,
             sampling: Sampling::Factorial,
             parameters: vec![
                 Parameter {
@@ -723,6 +725,39 @@ fn kappa_key() {
     ] {
         let e = parse_sweep(&text(&format!("kappa = {value}"))).unwrap_err();
         assert_eq!(e.to_string(), msg);
+    }
+}
+
+/// T3959: `[sweep]` `load_factor`: a finite number at its line, and what the
+/// parser says to anything else.
+#[test]
+fn load_factor_key() {
+    let text = |key: &str| {
+        format!("[sweep]\nmodel = 'a.avl'\n{key}\n[[parameter]]\npath = 'beta'\nvalues = [1]\n")
+    };
+    for (key, want) in [
+        ("load_factor = 2.5", (Some(2.5), 3)),
+        ("case = 2\nload_factor = -1", (Some(-1.0), 4)),
+        ("load_factor = 0", (Some(0.0), 3)),
+        ("", (None, 0)),
+    ] {
+        let f = parse_sweep(&text(key)).unwrap();
+        assert_eq!((f.load_factor, f.load_factor_line), want, "{key}");
+        assert_eq!(f.asks_of_the_case(), want.0.is_some());
+        let uses = f.used_lines("a.avl", None, None);
+        let case = f.case.unwrap_or(1);
+        let more = want
+            .0
+            .map_or(String::new(), |n| format!(", load factor {n}"));
+        assert!(uses[0].ends_with(&format!(", run case {case}{more}")));
+    }
+    for value in ["inf", "nan", "'2'", "true"] {
+        let e = parse_sweep(&text(&format!("load_factor = {value}"))).unwrap_err();
+        assert_eq!(
+            (e.line, e.message.contains("`load_factor` must be a")),
+            (3, true),
+            "{e}"
+        );
     }
 }
 

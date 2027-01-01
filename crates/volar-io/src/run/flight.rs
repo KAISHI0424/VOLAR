@@ -69,6 +69,48 @@ impl RunTables {
         )
     }
 
+    /// Run case `ir` (from 1) trimmed for level flight at `velocity`, or its
+    /// own speed, as `C1` and its `V` command do with the CL cleared (T1631).
+    /// With `load_factor` (T3893, VOLAR's own) the wings are level and the lift
+    /// is that many times the weight, n: the CL is n times that of level flight
+    /// and the pitch rate (n - 1) g / V. A mass, gravity or density of zero or
+    /// less takes `m`'s, as [`level_flight_setup`](Self::level_flight_setup)
+    /// has it; what a pull-up needs above zero
+    /// ([`super::pull_up::PullUp::lacks`]) is not looked at here.
+    ///
+    /// # Panics
+    /// If case `ir` is not in the tables.
+    pub fn fly_level(
+        &mut self,
+        ir: usize,
+        (velocity, load_factor): (Option<f64>, Option<f64>),
+        refs: FlightReferences,
+        m: &MassValues,
+    ) {
+        let k = ir - 1;
+        if load_factor.is_some() {
+            self.parval[k][Parameter::Bank as usize] = 0.0;
+        }
+        let own = self.parval[k][Parameter::Velocity as usize];
+        self.level_flight_setup(ir, refs, m);
+        let (icon, conval, parval) = (&mut self.icon[k], &mut self.conval[k], &mut self.parval[k]);
+        parval[Parameter::Velocity as usize] = velocity.unwrap_or(own);
+        parval[Parameter::Cl as usize] = 0.0;
+        let unit = m.length_unit;
+        level_flight_recompute(icon, conval, parval, ir, refs, unit, &mut Vec::new());
+        if let Some(n) = load_factor {
+            let speed = parval[Parameter::Velocity as usize];
+            let gravity = parval[Parameter::Gravity as usize];
+            let chord = refs.cref * unit;
+            let cl = n * parval[Parameter::Cl as usize];
+            parval[Parameter::Cl as usize] = cl;
+            parval[Parameter::LoadFactor as usize] = n;
+            conval[Constraint::Cl.index() - 1] = cl;
+            conval[Constraint::PitchRate.index() - 1] =
+                (n - 1.0) * gravity * chord / (2.0 * speed * speed);
+        }
+    }
+
     /// `TRMSET`'s setup for steady pitch rate (looping) flight (`C2`), on
     /// run case `ir` (from 1). The same start as
     /// [`level_flight_setup`](Self::level_flight_setup) (CL from a CL

@@ -114,6 +114,7 @@
   },
   "held": [],
   "left_out": null,
+  "load_factor_error": null,
   "mach_warnings": [],
   "no_flap_table": null,
   "no_wake_lag": null,
@@ -158,6 +159,7 @@
       "class": "IIL"
     },
     "kappa": 0.95,
+    "load_factor": null,
     "mass": "plane.mass",
     "max_points": 100,
     "mode_system": {

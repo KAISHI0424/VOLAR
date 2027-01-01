@@ -18,7 +18,7 @@ use volar_io::run::flight::{
     FlightReferences, LEVEL_FLIGHT_UNCONVERGED, level_flight, level_flight_recompute,
 };
 use volar_io::run::mass::MassValues;
-use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
+use volar_io::run::tables::{Constraint, IPTOT, Parameter, UnitNames, Variable};
 use volar_io::run::write::write_run;
 use volar_testdata::{exact_match_tol, trim_setup_states, workspace_root};
 
@@ -193,4 +193,68 @@ fn saved_run_files_equal_avls() {
         }
         assert!(messages.iter().any(|l| l.contains("turn radius")), "{full}");
     }
+}
+
+/// T3959: `RunTables::fly_level` at a load factor, on every run case of bd (banked
+/// up to 60 degrees) and b737's: the lift is that many times the weight, the
+/// pitch rate (n - 1) g / V, the wings are level and the speed stays; the same
+/// again changes nothing, and 1 g is the level flight that `C1` sets up.
+#[test]
+fn a_load_factor_is_that_many_weights() {
+    let runs = workspace_root().join("reference/avl-3.52/runs");
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-14 * b.abs().max(1e-3);
+    let mut seen = 0;
+    for (name, speeds) in [("b737", None), ("bd", Some(7.5))] {
+        let case = load(&runs.join(format!("{name}.avl"))).unwrap();
+        let RunFile::Read { tables, .. } = case.run else {
+            panic!("{:?}", case.run)
+        };
+        let m = MassValues::from_file(case.mass.as_ref());
+        let h = &case.avl.header;
+        let refs = FlightReferences {
+            sref: h.sref_used(),
+            cref: h.cref_used(),
+            bref: h.bref_used(),
+        };
+        let unit = m.length_unit;
+        for ir in 1..=tables.nrun {
+            let of =
+                |t: &volar_io::run::read::RunTables, p: Parameter| t.parval[ir - 1][p as usize];
+            for n in [-1.0, 0.0, 0.5, 1.0, 2.5, 9.0] {
+                for speed in [None, speeds] {
+                    let mut t = tables.clone();
+                    t.fly_level(ir, (speed, Some(n)), refs, &m);
+                    let v = speed.unwrap_or(of(&tables, Parameter::Velocity));
+                    assert_eq!(of(&t, Parameter::Velocity).to_bits(), v.to_bits());
+                    assert_eq!(of(&t, Parameter::Bank), 0.0);
+                    let g = of(&t, Parameter::Gravity);
+                    let q = 0.5 * of(&t, Parameter::Density) * v * v;
+                    let weight = of(&t, Parameter::Mass) * g;
+                    let cl = Constraint::Cl.index() - 1;
+                    let lift = t.conval[ir - 1][cl] * q * refs.sref * unit * unit;
+                    assert!(near(lift / weight, n), "{name} {ir} {n}: {lift} {weight}");
+                    let pitch = t.conval[ir - 1][Constraint::PitchRate.index() - 1];
+                    let want = (n - 1.0) * g / v * refs.cref * unit / (2.0 * v);
+                    assert!(near(pitch, want), "{name} {ir} {n}: {pitch} {want}");
+                    // Everything else of the trim, and no roll or yaw rate.
+                    let icon = &t.icon[ir - 1];
+                    assert_eq!(icon[Variable::Alpha.index() - 1], Constraint::Cl.index());
+                    for c in [Constraint::RollRate, Constraint::YawRate] {
+                        assert_eq!(t.conval[ir - 1][c.index() - 1], 0.0);
+                    }
+                    let mut again = t.clone();
+                    again.fly_level(ir, (None, Some(n)), refs, &m);
+                    assert_eq!(again, t, "{name} {ir} {n}");
+                    if n == 1.0 {
+                        let mut level = tables.clone();
+                        level.parval[ir - 1][Parameter::Bank as usize] = 0.0;
+                        level.fly_level(ir, (speed, None), refs, &m);
+                        assert_eq!(level, t, "{name} {ir}");
+                    }
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 2 * 6 * (1 + 7));
 }

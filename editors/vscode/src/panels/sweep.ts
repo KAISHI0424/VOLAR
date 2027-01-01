@@ -1091,6 +1091,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-range", column, sort });
   }
 
+  /** T3960, for the tests: types `text` in the field `id` of the form of `document`. */
+  typeField(document: vscode.TextDocument, id: string, text: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "type-field", id, text });
+  }
+
   /** T2771, T3091, for tests: press the first button beside a field's words, such as "Fill Lag pairs", in the open sweep editor of `document`. */
   pressFill(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-fill" });

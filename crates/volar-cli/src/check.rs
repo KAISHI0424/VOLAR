@@ -155,6 +155,8 @@ pub struct WakeNotes {
     lag: Option<NoWakeLag>,
     /// The wakes whose vortex cores reach another surface (T2675).
     cores: Vec<volar_geom::wake_cores::WakeCore>,
+    /// The surfaces that meet but have different components (T3964).
+    splits: Vec<volar_geom::split_wings::SplitWing>,
 }
 
 /// `file`'s [`WakeNotes`]; none for a model that can't be meshed.
@@ -165,6 +167,7 @@ pub fn wake_notes(file: &AvlFile, dir: &Path, latin1: bool) -> WakeNotes {
     WakeNotes {
         lag: mesh.no_wake_lag(),
         cores: mesh.wake_cores(file.header.core_used()),
+        splits: mesh.split_wings(file.header.core_used()),
     }
 }
 
@@ -520,6 +523,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 });
                 v["wake_cores"] = cores.collect();
             }
+            if !wakes.splits.is_empty() {
+                v["split_wings"] = crate::wake_cores::splits_json(&wakes.splits);
+            }
             if let Some(p) = polars {
                 v["polars"] = p.clone();
             }
@@ -789,7 +795,9 @@ pub fn run(
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);
-            for note in empty.chain(planes).chain(lag).chain(cores) {
+            // T3964: surfaces that meet but have different components.
+            let splits = wakes.splits.iter().map(ToString::to_string);
+            for note in empty.chain(planes).chain(lag).chain(cores).chain(splits) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = crate::output::out();
@@ -1608,13 +1616,18 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
 
 /// [`warning_lines`] of a command that solves `file`, then (T3114) one
 /// `<name>: note: ...` line per surface without vortex elements, in `volar
-/// check`'s words, as its loads of 0 look like results, and (T3215) per
-/// control that is on such surfaces only.
+/// check`'s words, as its loads of 0 look like results, (T3215) per control
+/// that is on such surfaces only, and (T3966) per wing whose panels AVL's
+/// vortex cores weaken. `name` is the file's path.
 pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut out = warning_lines(name, file, latin1);
     let idle = IdleControl::of(file);
     let idle = idle.iter().map(ToString::to_string);
-    for note in EmptySurfaces::of(file).notes(file).into_iter().chain(idle) {
+    let dir = Path::new(name).parent().unwrap_or(Path::new(""));
+    let splits = volar_geom::split_wings::SplitWing::of(file, dir, latin1);
+    let splits = splits.iter().map(ToString::to_string);
+    let empty = EmptySurfaces::of(file).notes(file);
+    for note in empty.into_iter().chain(idle).chain(splits) {
         out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
     }
     out

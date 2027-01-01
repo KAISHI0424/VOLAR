@@ -237,6 +237,14 @@ suite("commands", () => {
       const table = resultTables(shear, 1).tables.find((t) => t.title === SHEAR_TABLE);
       assert.strictEqual(table?.rows.length, 15);
       assert.strictEqual(table.rows[0][0], "Wing: shear");
+      assert.ok(!table.caption?.includes("goes on from"), table.caption);
+      // T3965: supra's wing in two panels: the root loads with the outer one's.
+      const supra = vanilla.with({ path: vanilla.path.replace("vanilla.avl", "supra.avl") });
+      const panels = (await vscode.commands.executeCommand(COMMANDS.showShear, supra, 5)) as RunAnswer | null;
+      assert.ok(panels !== null && solved(panels), JSON.stringify(panels)?.slice(0, 300));
+      const wing = resultTables(panels, 5).tables.find((t) => t.title === SHEAR_TABLE);
+      assert.match(wing?.caption ?? "", /\nOuter Wing goes on from the tip of Inner Wing at 2y\/Bref 0\.4706: /);
+      assert.match(wing?.caption ?? "", /the root of Inner Wing carries shear 0\.0545581 .* and bending 0\.0110163 /);
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
     // volar/run does and fires one run that remembers the target.

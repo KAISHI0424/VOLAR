@@ -483,6 +483,9 @@ fn lines_of(v: &serde_json::Value) -> Vec<String> {
         "model {model}, mass {mass}, run {run}, run case {}",
         u["case"]
     )];
+    if let Some(n) = u["load_factor"].as_f64() {
+        lines[0] += &format!(", load factor {n}");
+    }
     if let Some(p) = u["polars"].as_object() {
         let mut line = format!("polars {}", p["file"].as_str().unwrap());
         if p["karman_tsien"] == true {

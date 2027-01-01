@@ -764,6 +764,27 @@ export function coresNote(run: unknown, moved: unknown): string | null {
   );
 }
 
+/** `a, b and c`. */
+const listed = (all: readonly string[]): string =>
+  all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+
+/**
+ * T3967: a line for each group of surfaces that meet at their ends but stand
+ * in different components (`split_wings` of the solution), which AVL's vortex
+ * cores weaken: the note of `volar check`, whose quick fix joins them.
+ */
+export function splitNotes(splits: unknown): string[] {
+  return (Array.isArray(splits) ? (splits as Json[]) : []).flatMap((s) =>
+    Array.isArray(s.surfaces) && Array.isArray(s.components) && typeof s.component === "number"
+      ? [
+          `${listed(s.surfaces.map(String))} meet at their ends but stand in components ` +
+            `${listed(s.components.map(String))}, so AVL's vortex cores weaken what they do to each other there; ` +
+            `COMPONENT ${s.component} in each joins them (the note in the .avl file's editor has a quick fix).`,
+        ]
+      : [],
+  );
+}
+
 /**
  * T3568: the note `volar modes` prints for a run case whose density or gravity
  * is zero (`zero` in its JSON), or null.
@@ -1188,6 +1209,37 @@ const SHEAR_CURVES = [
 ] as const;
 
 /**
+ * T3965: a line for each place where a surface goes on from the tip of
+ * another (`joints`): what the inner one carries at its root with the loads
+ * that the outer one hands over there, which its own curve leaves out. The
+ * mirror image's only where its numbers have another size.
+ */
+function jointLines(joints: unknown, surfaces: readonly Json[], num: (v: unknown, d: number) => string): string[] {
+  const seen = new Set<string>();
+  return (Array.isArray(joints) ? (joints as Json[]) : []).flatMap((j) => {
+    const { inner, outer } = j;
+    if (typeof inner !== "string" || typeof outer !== "string") {
+      return [];
+    }
+    const own = surfaces.find((f) => f.name === inner);
+    const sizes = [j.root_shear, j.root_moment].map((v) => num(Math.abs(Number(v)), 7));
+    const key = [inner.replace(/ \(YDUP\)$/, ""), outer.replace(/ \(YDUP\)$/, ""), ...sizes].join("\n");
+    // A fin without a sideslip hands over round-off, which shows as 0.
+    const nothing = [j.shear, j.moment].every((v) => Number(num(v, 7)) === 0);
+    if (own === undefined || nothing || seen.has(key)) {
+      return [];
+    }
+    seen.add(key);
+    const root = (own.stations as Json[])[0];
+    return [
+      `${outer} goes on from the tip of ${inner} at 2y/Bref ${num(j.y, 4)}: with what it hands over there, the root of ` +
+        `${inner} carries shear ${num(j.root_shear, 7)} (its own curve ${num(root.shear, 7)}) and bending ` +
+        `${num(j.root_moment, 7)} (${num(root.moment, 7)}).`,
+    ];
+  });
+}
+
+/**
  * T2671: the answer of `volar shear --torsion --json` as tables: a row per
  * surface and curve with the curve's largest value (by size) and its place,
  * which a click charts, then each surface's stations, folded. The curves
@@ -1238,6 +1290,7 @@ function shearTables(answer: unknown, num: (v: unknown, d: number) => string): T
       charts: curves.map((c) => c.chart),
       caption: [
         `What each surface carries of the loads outboard of a station, as AVL's VM: ${SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`).join(", ")} about the quarter chord. Click a row to chart it.`,
+        ...jointLines(run.joints, surfaces, num),
         ...(flat.length === 0 ? [] : [`No chart without a span along y: ${flat.join(", ")}`]),
       ].join("\n"),
     },
@@ -1812,10 +1865,12 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
     const totals = pairs(obj(c.totals), TOTALS, 5, format);
     const gap = liftGap(c, ranForces(a).includes("trailing-legs"));
+    const split = splitNotes(obj(a.result).split_wings);
     tables.push({
       title: "Forces and moments (FT)",
       columns: ["", "value"],
       rows: totals,
+      ...(split.length === 0 ? {} : { caption: split.join("\n") }),
       ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
     const convergence = convergenceTable(a.convergence, a.trimConvergence, num);

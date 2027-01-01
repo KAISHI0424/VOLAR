@@ -9,6 +9,7 @@ model = "b737.avl"      # required: the .avl file
 mass = "b737.mass"      # optional mass file
 run = "b737.run"        # optional run file
 case = 1                # optional run case, from 1
+# load_factor = 2.5: see "Every point in a pull-up"
 sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
 samples = 20            # "lhs" only, at least 1
 seed = 7                # "lhs" only, an integer from 0 to 2^63 - 1
@@ -237,6 +238,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - `fast`, when given, is `true` or `false`: the solve path
   `run_sweep_file` takes when its caller leaves it open (default `false`).
 - A parameter's `path` is swept once; an output column is listed once.
+- `load_factor` (T3959) is a finite number. It can't go with what it sets
+  itself (see "Every point in a pull-up").
 - `hq_category` and `hq_class` (T1905) come together, with the names
   `volar modes --levels` takes (upper case).
 - `sensitivity_steps` and `sensitivity_tol` (T1559) need `sensitivities`;
@@ -658,6 +661,26 @@ counts with it. The columns stand after the mesh errors, the table also has
 the `iterations` column, and they have no sensitivity columns. Tests:
 `crates/volar-cli/tests/sweep_downwash.rs`.
 
+### What a wing's spar carries
+
+The `[output]` columns `shear(SURFACE)` and `bending(SURFACE)` (T3961), such as
+`bending(Wing)`, hold the largest shear and the largest bending moment along
+the surface's span at each point: of the numbers that `volar shear` lists for
+the surface and its `YDUPLICATE` image, the one of the largest size. Its sign is
+positive for a load upward on either half, where AVL's listing gives the moments
+of a left half the other sign. A wing's largest moment is at its root in most
+cases. A wing that the file has as two surfaces, an inner and an outer one, has
+a curve for each, and the inner one's leaves out what the outer one hands over
+at the joint, as AVL's does (`volar shear` tells it in a note). The numbers are
+`Vz/(q*Sref)` and `Mx/(q*Bref*Sref)`, as AVL's `VM` command has them: times the
+dynamic pressure `q`, `Sref` and, for the moment, `Bref`, they are a force and
+a moment. A sweep that changes `Sref` or `Bref` therefore needs those factors
+before its rows compare. Only the air's load is counted: the weight of the wing
+and its fuel, which relieves the spar, is not. With `load_factor = 2.5` in
+`[sweep]` the rows show what each design costs the spar at 2.5 g. A name that
+no surface has, or that two have, is refused on its line, and the two columns
+have no sensitivity columns. Tests: `crates/volar-cli/tests/sweep_bending.rs`.
+
 ### The other stability derivatives
 
 Beside `CLa`, `CYb`, `Clp`, `Cmq`, `Cnr` and `Cma`, the `[output]` columns may
@@ -694,6 +717,42 @@ point is solved; `volar check` and the editor say the same. `per_g` is NaN for a
 control that turns next to no pitching moment (a margin of one `Cref` would take
 more than 1000 degrees of it), the other two without a lift slope. None
 of them has sensitivity columns. Tests: `crates/volar-cli/tests/sweep_per_g.rs`.
+
+### Every point in a pull-up
+
+`load_factor = N` in `[sweep]` (T3959) flies every point as `volar trim
+--load-factor=N` flies the base run case: a pull-up from level flight at the run
+case's speed, wings level, with the lift at N times the weight (below 1 a
+push-over). The lift coefficient and the pitch rate, (N - 1) g / V, come from the
+`Sref` and `Cref` of each point's geometry, so a larger wing needs a smaller
+coefficient for the same load:
+
+```toml
+[sweep]
+model = "b737.avl"
+load_factor = 2.5
+
+[[parameter]]
+path = "Sref"
+values = [1100, 1260, 1400]
+
+[output]
+columns = ["CL", "CDff"]
+```
+
+CSV header: `Sref,CL,CDff,iterations,trim(alpha),trim(elevator),error`
+
+Here `CL` times `Sref` is the same in every row, and so is the angle of attack.
+The controls stay as the run case has them: an elevator that it trims to zero
+pitching moment is trimmed so at the load factor.
+
+Refused before any point is solved, by `volar check` and the editor too: a run
+case without a speed, mass, gravity or density (the last three may come from the
+mass file) and a model without a run file, on the line of `load_factor`; the
+paths `alpha`, `CL` and `qc2V`, which it sets; the sensitivities to `Sref` and
+`Cref`, since a sensitivity holds the lift coefficient and the pitch rate; and
+the mode columns, whose modes are those of a steady flight. Tests:
+`crates/volar-cli/tests/sweep_load_factor.rs`.
 
 ### One surface's part of a derivative
 

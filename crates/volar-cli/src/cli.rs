@@ -276,6 +276,11 @@ pub enum Command {
         /// constraints that drive its variables (JSON always lists them)
         #[arg(long, conflicts_with = "json")]
         needs_trim: bool,
+        /// Print them as AVL's MSET 0 changes them: with the mass, inertias,
+        /// center of gravity, density and gravity of the .mass file beside
+        /// the .avl file in every case, as a new .run file to save
+        #[arg(long)]
+        mset: bool,
         /// The run cases to print, from 1, or all (the default), or a
         /// list of cases and ranges such as 1,3 or 2-4
         #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]

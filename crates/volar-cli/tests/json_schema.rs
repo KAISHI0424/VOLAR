@@ -360,6 +360,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "controls",
             "limits",
             "wake_cores",
+            "split_wings",
             "trefftz_slopes",
             "uses",
             "apparent",
@@ -443,6 +444,50 @@ fn check_outputs() {
     bad["summary"]["iysym"] = json!(2);
     assert!(check_against(&bad, &s).is_some());
     assert!(loaded > 500 && errors > 100, "{loaded} {errors}");
+    // T3964: surfaces that meet, in different components.
+    let dir =
+        std::env::temp_dir().join(format!("volar-schema-split-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let panel = |a: u8, b: u8| {
+        format!("SURFACE\nP{a}\n2 1 2 1\nSECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n")
+    };
+    let text = format!("M\n0\n0 0 0\n8 1 8\n0 0 0\n{}{}", panel(0, 1), panel(1, 2));
+    std::fs::write(dir.join("split.avl"), text).unwrap();
+    let v = volar(&dir, &["check", "--json", "split.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_mutations_fail(&v, &s, "split.avl");
+    for (at, wrong) in [
+        ("/split_wings", json!([])),
+        ("/split_wings/0/surfaces", json!(["P0"])),
+        ("/split_wings/0/components/1", json!(1.5)),
+        ("/split_wings/0/component", json!("1")),
+    ] {
+        let mut m = v.clone();
+        *m.pointer_mut(at).unwrap() = wrong;
+        assert!(check_against(&m, &s).is_some(), "{at}");
+    }
+    // T3967: and the commands that solve say it the same way.
+    let want = v["split_wings"].clone();
+    std::fs::copy(runs_dir().join("vanilla.run"), dir.join("split.run")).unwrap();
+    for (command, name) in [
+        ("solve", "solve"),
+        ("run", "solve"),
+        ("trim", "solve"),
+        ("derivs", "derivs"),
+        ("shear", "shear"),
+        ("modes", "modes"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let file = ["split.avl", "split.run"][usize::from(command == "run")];
+        let args = [command, "--json", "--quiet", file];
+        let v = volar(&dir, &args);
+        assert_eq!(v["split_wings"], want, "{command}");
+        assert_eq!(check_against(&v, &s), None, "{command}");
+        assert_mutations_fail(&v, &s, command);
+        let mut m = v.clone();
+        m["split_wings"] = json!([]);
+        assert!(check_against(&m, &s).is_some(), "{command}");
+    }
 }
 
 #[test]
@@ -1995,6 +2040,8 @@ fn shear_outputs() {
         &["shear", "--json", "--case", "all", "vanilla.avl"][..],
         &["shear", "--json", "bd.avl"],
         &["shear", "--json", "testdes.avl"],
+        // T3963: a wing in two surfaces.
+        &["shear", "--json", "supra.avl"],
         // T2668: with the torsion.
         &["shear", "--json", "--torsion", "bd.avl"],
     ] {
@@ -2005,7 +2052,18 @@ fn shear_outputs() {
         assert_mutations_fail(&v, &s, args[args.len() - 1]);
         cases += v["cases"].as_array().unwrap().len();
     }
-    assert_eq!(cases, 8);
+    assert_eq!(cases, 9);
+    let v = volar(&dir, &["shear", "--json", "supra.avl"]);
+    let joints = v["cases"][0]["joints"].as_array().unwrap();
+    assert_eq!(joints.len(), 2);
+    for key in joints[0].as_object().unwrap().keys() {
+        let mut bad = v.clone();
+        bad["cases"][0]["joints"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(check_against(&bad, &s).is_some(), "a joint without {key}");
+    }
     let v = volar(&dir, &["shear", "--json", "test.avl"]);
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),
@@ -7456,7 +7514,8 @@ fn check_sweep_output() {
     assert_eq!(
         ok,
         serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": [], "uses": {
-            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "polars": null,
+            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "load_factor": null,
+            "polars": null,
             "mode_system": {"approximate": false, "rate_terms": false, "lag": null, "lag_pairs": []},
         }})
     );

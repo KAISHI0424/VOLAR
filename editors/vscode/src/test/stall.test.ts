@@ -14,6 +14,7 @@ import type { StallDrawn } from "../panels/stall";
 import { assertPictureOf, unlike } from "./png";
 import { removeFolder } from "./folders";
 import { assertRoomy, layout } from "./layout";
+import { codeActions } from "./code-actions";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -601,12 +602,7 @@ suite("Stall curve panel", () => {
       [6, "Put the deflections in order", "flap elevator, 0 = stall.csv; 10 = stall.csv"],
     ] as const) {
       const actions = await until(
-        () =>
-          vscode.commands.executeCommand<vscode.CodeAction[]>(
-            "vscode.executeCodeActionProvider",
-            side.uri,
-            side.lineAt(line).range,
-          ),
+        () => codeActions(side.uri, side.lineAt(line).range),
         (got) => got.some((a) => a.title === title),
       );
       const fix = actions.find((a) => a.title === title);

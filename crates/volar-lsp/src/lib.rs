@@ -39,6 +39,7 @@ pub mod run;
 pub mod same_place;
 pub mod sensitivities;
 pub mod side_file;
+pub mod split_wings;
 pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
@@ -935,6 +936,13 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T3956: or the .mass file's numbers in place of others.
+                    .chain(run::run_take_masses(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T3320: and what a case leaves out of the .avl file's.
                     .chain(run::run_fill_left_out(
                         doc.text(),
@@ -1017,6 +1025,14 @@ impl Server {
                             ))
                             // T3014: the CORE line that a wake's note names.
                             .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3964: one component for surfaces that meet.
+                            .chain(split_wings::split_fixes(
                                 doc.text(),
                                 uri,
                                 &path,

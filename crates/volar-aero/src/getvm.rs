@@ -15,8 +15,9 @@ pub struct ShearStation {
     pub y: f64,
     /// `Vz/(q*Sref)`: the shear.
     pub shear: f64,
-    /// `Mx/(q*Bref*Sref)`: the bending moment, with the sign that makes
-    /// an upward load positive on either side.
+    /// `Mx/(q*Bref*Sref)`: the bending moment. AVL turns its sign on a
+    /// surface whose middle lies at a negative y, so an upward load bends the
+    /// right wing by a positive and the left wing by a negative moment.
     pub moment: f64,
 }
 
@@ -35,6 +36,44 @@ pub struct SurfaceShear {
     pub strips: Vec<ShearStation>,
     /// The outboard edge of the last strip: zero shear and moment.
     pub tip: ShearStation,
+}
+
+impl SurfaceShear {
+    /// T3961: the curve's stations, from the root to the tip.
+    pub fn stations(&self) -> impl Iterator<Item = &ShearStation> {
+        std::iter::once(&self.root)
+            .chain(&self.strips)
+            .chain(std::iter::once(&self.tip))
+    }
+
+    /// The sign that AVL gives the moments of an upward load: -1 on a surface
+    /// whose middle lies at a negative y.
+    #[must_use]
+    pub fn side(&self) -> f64 {
+        if self.y_min + self.y_max < 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
+
+    /// T3961: the shear and the bending moment of the largest size along the
+    /// span, each with its sign: positive for a load along the strips'
+    /// normals, upward on a wing, on the left half too.
+    #[must_use]
+    pub fn largest(&self) -> (f64, f64) {
+        let largest = |of: fn(&ShearStation) -> f64| (self.stations().map(of)).fold(0.0, larger);
+        (largest(|s| s.shear), self.side() * largest(|s| s.moment))
+    }
+}
+
+/// The number of the two with the larger size; NaN once one is.
+pub(crate) fn larger(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.abs() <= a.abs() {
+        a
+    } else {
+        b
+    }
 }
 
 /// OUTVM's curves of every surface from the strips' spanloading `cnc`

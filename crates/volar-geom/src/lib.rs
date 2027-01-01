@@ -29,6 +29,7 @@ pub mod solids;
 pub mod spacing;
 pub mod span;
 pub mod spline;
+pub mod split_wings;
 pub mod strips;
 pub mod vec;
 pub mod wake_cores;

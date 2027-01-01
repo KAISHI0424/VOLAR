@@ -488,7 +488,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "volar sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, \
-             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, stall_margin, stalled_strips, made_up_strips, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, neutral_point, static_margin, maneuver_point, maneuver_margin, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns \
+             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, stall_margin, stalled_strips, made_up_strips, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, neutral_point, static_margin, maneuver_point, maneuver_margin, downwash(SURFACE), shear(SURFACE), bending(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns \
              short_period.re, short_period.im, short_period.zeta, short_period.wn, \
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
@@ -703,6 +703,7 @@ fn dry_run_as_json() {
                 "mass": null,
                 "run": Path::new("sub.run").display().to_string(),
                 "case": 1,
+                "load_factor": null,
                 "polars": null,
                 "mode_system": {
                     "approximate": false, "rate_terms": false, "lag": null, "lag_pairs": [],

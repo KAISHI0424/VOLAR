@@ -125,6 +125,7 @@ Usage: `volar runcases [OPTIONS] <FILE>`
 | `--avl` | `<AVL>` |  | The .avl file whose controls the run cases name [default: NAME.avl for the run-case file NAME.run] |
 | `--json` |  |  | Print the run cases as one JSON object (see docs/cli-json.md) |
 | `--needs-trim` |  |  | Also note on stderr each run case that needs trim, with the constraints that drive its variables (JSON always lists them) |
+| `--mset` |  |  | Print them as AVL's MSET 0 changes them: with the mass, inertias, center of gravity, density and gravity of the .mass file beside the .avl file in every case, as a new .run file to save |
 | `--case` | `<N\|all>` | `all` | The run cases to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4 |
 
 ## `volar stl`

@@ -94,40 +94,7 @@ pub fn edit_case(
     // level-flight setup, then V with the CL cleared, recomputed. T3893:
     // --load-factor starts there too, with the wings level.
     if t.velocity.is_some() || t.load_factor.is_some() {
-        use volar_io::run::flight::{level_flight, level_flight_recompute};
-        let (icon, conval, parval) = (
-            &mut tables.icon[ir],
-            &mut tables.conval[ir],
-            &mut tables.parval[ir],
-        );
-        if t.load_factor.is_some() {
-            parval[Parameter::Bank as usize] = 0.0;
-        }
-        let own = parval[Parameter::Velocity as usize];
-        level_flight(icon, conval, parval, case, refs, mass);
-        parval[Parameter::Velocity as usize] = t.velocity.unwrap_or(own);
-        parval[Parameter::Cl as usize] = 0.0;
-        let mut messages = Vec::new();
-        level_flight_recompute(
-            icon,
-            conval,
-            parval,
-            case,
-            refs,
-            mass.length_unit,
-            &mut messages,
-        );
-        if let Some(n) = t.load_factor {
-            let speed = parval[Parameter::Velocity as usize];
-            let gravity = parval[Parameter::Gravity as usize];
-            let chord = refs.cref * mass.length_unit;
-            let cl = n * parval[Parameter::Cl as usize];
-            parval[Parameter::Cl as usize] = cl;
-            parval[Parameter::LoadFactor as usize] = n;
-            conval[Constraint::Cl.index() - 1] = cl;
-            conval[Constraint::PitchRate.index() - 1] =
-                (n - 1.0) * gravity * chord / (2.0 * speed * speed);
-        }
+        tables.fly_level(case, (t.velocity, t.load_factor), refs, mass);
     }
     if let Some(m) = t.mach {
         tables.parval[ir][Parameter::Mach as usize] = m;

@@ -17,12 +17,16 @@
 //! constraint other than their own value (the case then needs EXEC's
 //! trim, as `volar solve` does it); `--needs-trim` notes them on stderr
 //! with the text output.
+//!
+//! Task T3955: `--mset` prints them as AVL's `MSET 0` changes them, with the
+//! mass properties of the configuration's `.mass` file in every case.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use volar_io::case::companion_path;
+use volar_io::run::mass::{MSET_PARAMETERS, MassValues, put_mass};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, parameters_given, read_run_bytes};
 use volar_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, UnitNames, Variable};
@@ -45,11 +49,13 @@ pub fn avl_for(run: &Path, avl: Option<&Path>) -> PathBuf {
 ///
 /// `case` (task T918) selects the run cases printed (all by default; a
 /// list in the order given); a case past the file is an error.
+/// `mset` (T3955): with the `.mass` file's values, as `MSET 0` puts them in
+/// (AVL puts zeros without a file, which is refused here).
 pub fn run(
     path: &Path,
     avl: Option<&Path>,
     json: bool,
-    needs_trim: bool,
+    (needs_trim, mset): (bool, bool),
     case: &CaseArg,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -142,8 +148,33 @@ pub fn run(
             ),
         );
     }
-    let units = volar_io::mass::read_mass_file(&companion_path(&avl_path, "mass"))
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    let mass_path = companion_path(&avl_path, "mass");
+    let mass = volar_io::mass::read_mass_file(&mass_path);
+    let units = (mass.as_ref()).map_or_else(|_| UnitNames::default(), UnitNames::from_mass);
+    let mut given = parameters_given(&bytes, &RunNames::new(&controls), &report, tables.nrun);
+    if mset {
+        let mass = match &mass {
+            Ok(m) => m,
+            Err(e) => {
+                let text = format!(
+                    "--mset writes the .mass file's values, and {} can't be read: {e}",
+                    mass_path.display()
+                );
+                return fail(None, text);
+            }
+        };
+        if mass.properties().is_none() && !json {
+            volar_cli::tell_line!(
+                "{}: note: no masses, so --mset gives every case a mass of 0, as AVL's MSET does",
+                mass_path.display()
+            );
+        }
+        let all = 1..=tables.nrun;
+        put_mass(&mut tables, all, &MassValues::from_file(Some(mass)));
+        for g in &mut given {
+            MSET_PARAMETERS.iter().for_each(|&p| g[p as usize] = true);
+        }
+    }
     if json {
         let mut v = json_report(
             (&name, &avl_name),
@@ -151,7 +182,7 @@ pub fn run(
             (report.latin1, &warnings),
             &controls,
             &units,
-            &parameters_given(&bytes, &RunNames::new(&controls), &report, tables.nrun),
+            &given,
         );
         if !matches!(case, CaseArg::All) {
             let all = v["cases"].as_array().cloned().unwrap_or_default();

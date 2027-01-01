@@ -3119,20 +3119,123 @@ fn a_case_gets_its_missing_masses_from_the_mass_file() {
     assert!(with_products > 0);
 }
 
-/// The text with every insertion of `action`, and the action's title.
+/// The text with every edit of `action`, and the action's title.
 fn all_inserted(t: &str, action: lsp_types::CodeAction) -> (String, String) {
     let mut changes = action.edit.unwrap().changes.unwrap().into_values();
     let mut edits = changes.next().unwrap();
     assert_eq!(changes.next(), None);
-    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start));
+    edits.sort_by_key(|e| std::cmp::Reverse((e.range.start, e.range.end)));
     let mut out = t.to_string();
+    let mut last = t.len();
     for e in edits {
-        assert_eq!(e.range.start, e.range.end);
-        let lines = t.split_inclusive('\n').take(e.range.start.line as usize);
-        let byte = lines.map(str::len).sum::<usize>() + e.range.start.character as usize;
-        out.insert_str(byte, &e.new_text);
+        let byte = |p: Position| {
+            let lines = t.split_inclusive('\n').take(p.line as usize);
+            lines.map(str::len).sum::<usize>() + p.character as usize
+        };
+        let (from, to) = (byte(e.range.start), byte(e.range.end));
+        assert!(from <= to && to <= last, "overlapping edits");
+        out.replace_range(from..to, &e.new_text);
+        last = from;
     }
     (out, action.title)
+}
+
+/// T3956: where no case has the mass file's masses the fix of that mark gives
+/// every case the twelve numbers it has after AVL's `MSET 0` (tests/data/mset),
+/// unrounded, and changes those lines alone; no fix without the mark.
+#[test]
+fn old_masses_are_replaced_by_the_mass_files() {
+    use volar_io::run::mass::{MSET_PARAMETERS, MassValues, put_mass};
+    use volar_io::run::read::{RunTables, read_run_bytes};
+    use volar_lsp::run::{run_diagnostics, run_take_masses};
+    let uri = "file:///x.run".parse().unwrap();
+    for name in ["supra", "supra0", "suprad"] {
+        let path = runs().join(format!("{name}.run"));
+        let recorded = read(&runs().join(format!("../../../tests/data/mset/runs__{name}__0.run")));
+        let recorded = recorded.replace("\r\n", "\n");
+        let model = volar_io::avl::parse_avl(&read(&path.with_extension("avl"))).unwrap();
+        let controls = model.control_name_bytes();
+        let table = |t: &str| {
+            let mut tables = RunTables::zeroed(controls.len());
+            let names = volar_io::run::names::RunNames::new(&controls);
+            let report = read_run_bytes(t.as_bytes(), &names, &mut tables);
+            assert!(report.error.is_none() && report.warnings.is_empty(), "{t}");
+            tables
+        };
+        let mass = volar_io::mass::read_mass_file(&path.with_extension("mass")).unwrap();
+        let whole = read(&path).replace("\r\n", "\n");
+        // As it is, and with lines missing and a number without a unit.
+        let thin: String = whole
+            .split_inclusive('\n')
+            .filter(|l| {
+                !l.starts_with(" X_cg") && !l.starts_with(" Iyy") && !l.starts_with(" density")
+            })
+            .collect::<String>()
+            .replace(" lb", "");
+        assert_ne!(thin, whole);
+        for (text, full) in [(whole, true), (thin, false)] {
+            for eol in ["\n", "\r\n"] {
+                let text = text.replace('\n', eol);
+                let mark = |t: &str| {
+                    let all = run_diagnostics(t, Some(&path)).into_iter();
+                    let mut ours = all.filter(|d| d.message.contains(".mass's "));
+                    ours.next().map(|d| d.range.start.line)
+                };
+                let row = mark(&text).unwrap();
+                for other in (0..text.lines().count() as u32).filter(|r| *r != row) {
+                    assert!(run_take_masses(&text, &uri, Some(&path), other).is_none());
+                }
+                let a = run_take_masses(&text, &uri, Some(&path), row).unwrap();
+                let (fixed, title) = all_inserted(&text, a);
+                assert_eq!(
+                    title,
+                    format!("Put the masses of {name}.mass in every run case, as MSET 0 does")
+                );
+                assert_eq!(mark(&fixed), None);
+                assert!(run_take_masses(&fixed, &uri, Some(&path), row).is_none());
+                assert_eq!(fixed.matches('\n').count(), fixed.matches(eol).count());
+                // The tables are those after MSET 0, and AVL's file but for its digits.
+                let (got, avl) = (table(&fixed), table(&recorded));
+                let mut want = table(&text);
+                let cases = want.nrun;
+                put_mass(&mut want, 1..=cases, &MassValues::from_file(Some(&mass)));
+                assert_eq!((got.nrun, &got.parval), (cases, &want.parval), "{name}");
+                assert_eq!((&got.icon, &got.conval), (&want.icon, &want.conval));
+                for (g, a) in got.parval[..cases].iter().zip(&avl.parval) {
+                    for p in MSET_PARAMETERS {
+                        let (g, a) = (g[p as usize], a[p as usize]);
+                        assert!((g - a).abs() <= 5.001e-6 * a.abs(), "{name} {p:?}: {g} {a}");
+                    }
+                }
+                if !full {
+                    continue;
+                }
+                // Line by line: the twelve alone change, up to their unit.
+                assert_eq!(fixed.lines().count(), text.lines().count());
+                for (a, b) in text.lines().zip(fixed.lines()).filter(|(a, b)| a != b) {
+                    let (key, old) = a.split_once('=').unwrap();
+                    let (same, new) = b.split_once('=').unwrap();
+                    assert_eq!(key, same);
+                    let names = MSET_PARAMETERS.map(|p| p.name());
+                    let named = |n: &[u8; 10]| n.trim_ascii_end() == key.trim().as_bytes();
+                    assert!(names.iter().any(named), "{a}");
+                    let unit = |s: &str| {
+                        s.trim_start()
+                            .split_once(' ')
+                            .map(|u| u.1.trim().to_string())
+                    };
+                    assert_eq!(unit(old), unit(new), "{a} / {b}");
+                }
+            }
+        }
+    }
+    for name in ["bd", "plane", "b737"] {
+        let path = runs().join(format!("{name}.run"));
+        let text = read(&path);
+        for row in 0..text.lines().count() as u32 {
+            assert!(run_take_masses(&text, &uri, Some(&path), row).is_none());
+        }
+    }
 }
 
 /// T3951: on the samples with several cases and a mass file the fix for every

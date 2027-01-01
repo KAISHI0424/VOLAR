@@ -1097,6 +1097,16 @@ test("T3727: the lower plot has the drag of the sections and the wake, and the g
   }
   assert.ok(!(s.stallLines(curve.points[2], whole) as string[]).some((l) => l.startsWith("CL/CD ")));
 
+  // T3925: and how steep the path is, right under the ratio (the recipe's numbers, docs/cli-recipes.md); none without lift.
+  const gliding = (ratio: number | null, name = glide) =>
+    s.stallLines({ ...curve.points[2], roll: { ...curve.points[2].roll, [glide]: ratio } }, name) as string[];
+  const under = (ratio: number | null) => gliding(ratio)[gliding(ratio).findIndex((l) => l.startsWith("CL/CD ")) + 1];
+  assert.strictEqual(under(23.43), "glides down at 2.44 deg");
+  assert.strictEqual(under(1), "glides down at 45 deg");
+  for (const lines of [gliding(0), gliding(-5), gliding(null), gliding(23.43, whole)]) {
+    assert.ok(!lines.some((l) => l.startsWith("glides down")), lines.join("; "));
+  }
+
   // A state without a solution, without its drag or without any leaves a gap; a program without the option has no such choice.
   const gaps = drag();
   gaps.points[1].CL = null;

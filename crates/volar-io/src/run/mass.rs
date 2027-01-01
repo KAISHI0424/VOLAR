@@ -95,6 +95,22 @@ pub fn mset_cases(i: i64, nrun: usize) -> Option<RangeInclusive<usize>> {
         .then_some(ir1 as usize..=ir2 as usize)
 }
 
+/// The parameters that [`put_mass`] sets.
+pub const MSET_PARAMETERS: [Parameter; 12] = [
+    Parameter::Mass,
+    Parameter::Ixx,
+    Parameter::Iyy,
+    Parameter::Izz,
+    Parameter::Ixy,
+    Parameter::Iyz,
+    Parameter::Izx,
+    Parameter::Gravity,
+    Parameter::Density,
+    Parameter::XCg,
+    Parameter::YCg,
+    Parameter::ZCg,
+];
+
 /// Store the mass properties `m` in run cases `cases` (1-based).
 // Ported from AVL 3.52 amass.f: MASPUT
 pub fn put_mass(tables: &mut RunTables, cases: RangeInclusive<usize>, m: &MassValues) {

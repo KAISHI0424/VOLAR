@@ -29,6 +29,12 @@ out["CL"], out["Cm"]                  # volar.OUTPUTS: CL CD CY Cl Cm Cn CLff CD
 setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 ```
 
+Each answer holds two lifts, here as in `volar.solve`'s `totals`: `CL`, from the
+forces on the vortices (AVL's `CLtot`), and `CLff`, from the wake far behind. They
+differ a little, more at a high angle of attack: `b737.avl` at 8 degrees has 1.2617
+and 1.2761. Take `CLff` with the induced drag `CDff` and `e`, and `CL` with the
+moments and the derivatives.
+
 `model.prepare(designs={"twist": 1.5})` sets design variables (the model's
 `DESIGN` lines, whose names are `model.designs`) for everything the setup
 solves, as the programs' `--design`; the others are zero. For one state,
@@ -100,7 +106,8 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `best_glide`, the largest `CL / (CDvis + CDind)` with its angle (and between the
-angles given, `refined`, with `refine=True`), `at_cl=0.8` adds `at_CL`, the
+angles given, `refined`, with `refine=True`; the path down is
+`math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
@@ -525,7 +532,9 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 refused file. `wake_cores` is there when a tail lies inside the vortex cores of
 the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
-keeps them apart (`core`). `run` tells of the `.run` file beside the model,
+keeps them apart (`core`). `split_wings` names surfaces that meet at their ends, such
+as a wing's panels, but have different `COMPONENT` numbers, which costs lift at the
+joint, and the number that joins them (`component`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
 or one with a mass but without the air's density, which the modes need too, or
 without a mass although there is a `.mass` file (`not_for_modes`), or whose
@@ -535,7 +544,8 @@ lies far outside the airplane (`far_centers`), or whose masses are no longer the
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 
-The functions that solve don't repeat what it says of the file: a line AVL
+Apart from `split_wings`, which is a UserWarning when a model is loaded, the
+functions that solve don't repeat what it says of the file: a line AVL
 ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so
 loads of 0. Check a model once before a loop over it:
 
