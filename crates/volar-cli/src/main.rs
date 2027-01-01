@@ -299,6 +299,7 @@ fn run(cli: Cli) -> ExitCode {
             yaw_rate,
             controls,
             state_from,
+            static_margin,
             targets,
             forces,
             designs,
@@ -339,6 +340,7 @@ fn run(cli: Cli) -> ExitCode {
                     controls,
                     designs,
                     rates,
+                    static_margin,
                     ..trim_targets(targets)
                 },
                 solve::Listings {
@@ -1074,6 +1076,7 @@ fn run(cli: Cli) -> ExitCode {
             critical_mach,
             decamber,
             extend_polars,
+            static_margin,
             targets,
             convergence,
             trim_convergence,
@@ -1090,6 +1093,7 @@ fn run(cli: Cli) -> ExitCode {
                 mach,
                 controls,
                 designs,
+                static_margin,
                 ..trim_targets(targets)
             },
             solve::Listings {

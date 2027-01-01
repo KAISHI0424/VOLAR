@@ -615,6 +615,11 @@ pub enum Command {
             conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls", "cl", "velocity", "load_factor", "cm_zero", "roll_zero", "yaw_zero"]
         )]
         state_from: Option<PathBuf>,
+        /// Put the center of gravity where the trim has this static margin, in
+        /// percent of Cref ahead of its neutral point (negative: behind it);
+        /// each run case gets its own place
+        #[arg(long = "static-margin", value_name = "PERCENT", value_parser = finite, allow_negative_numbers = true, conflicts_with_all = ["x_cg", "state_from"])]
+        static_margin: Option<f64>,
         #[command(flatten)]
         targets: TrimArgs,
         #[command(flatten)]
@@ -1086,6 +1091,11 @@ pub enum Command {
         decamber: bool,
         #[arg(long = "extend-polars", requires = "decamber", help = EXTEND_POLARS_SOLVE_HELP)]
         extend_polars: bool,
+        /// Put the center of gravity where the trim has this static margin, in
+        /// percent of Cref ahead of its neutral point (negative: behind it);
+        /// each run case gets its own place
+        #[arg(long = "static-margin", value_name = "PERCENT", value_parser = finite, allow_negative_numbers = true, conflicts_with = "x_cg")]
+        static_margin: Option<f64>,
         #[command(flatten)]
         targets: TrimArgs,
         /// Also print how far each trimmed case's CL and CDind are from

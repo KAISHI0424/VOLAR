@@ -1641,6 +1641,18 @@ $ volar sweep --summary static-margin.csv --first static_margin=0.1 --between
 
 The answer is 67.00 feet: 10 % of 11 feet ahead of the neutral point.
 
+For one margin no sweep is needed: `volar trim` and `volar derivs` put the
+weight there themselves, for the trim of each run case, and say where it is.
+
+```console
+$ volar trim b737.avl --static-margin=10
+$ volar derivs b737.avl --static-margin=10
+```
+
+```text
+volar trim: note: run case 1 of b737.avl: a static margin of 10 % is at X_cg = 66.9993263757176
+```
+
 `volar modes --table --levels` with `--cg` ahead of it says how well the
 airplane flies there ([dynamics.md](dynamics.md)).
 

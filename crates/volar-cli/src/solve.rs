@@ -246,7 +246,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // T3322: `volar check --solve` has them on stdout.
     if !listings.check_solve {
         let given = [
-            overrides.x_cg.map(|_| Parameter::XCg),
+            (overrides.x_cg.or(overrides.static_margin)).map(|_| Parameter::XCg),
             overrides.mach.map(|_| Parameter::Mach),
         ];
         let given: Vec<Parameter> = given.into_iter().flatten().collect();
@@ -390,6 +390,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         setup: volar_cli::last_setup::LastSetup::default(),
         setup_shared: std::cell::Cell::new(false),
         grid_failed: std::cell::Cell::new((0, 0)),
+        balanced: std::cell::RefCell::default(),
     };
     if model.listings.check_solve {
         return model.check_cases(&run);
@@ -462,6 +463,9 @@ fn case_numbers(case: &CaseArg, run: &RunFile) -> Vec<usize> {
 fn mrf_files(folder: &Path, case: usize) -> [std::path::PathBuf; 6] {
     ["ft", "st", "sb", "sm", "fn", "fs"].map(|kind| folder.join(format!("{kind}-{case}.txt")))
 }
+
+/// How many places `--static-margin` tries after the run case's own.
+const MOST_PLACES: usize = 20;
 
 /// After `--decamber`'s error for a strip past its polar's end (T3659).
 const EXTENDED_DOES: &str = "this state solves with --extend-polars, which carries the polars that end past stall on to 90 deg";
@@ -596,6 +600,9 @@ pub struct Overrides {
     pub rates: [Option<f64>; 3],
     /// `volar trim --cg` (T3313): the x of the center of gravity.
     pub x_cg: Option<f64>,
+    /// `volar trim --static-margin` (T3889): the center of gravity at this
+    /// static margin of each case's own trim, in percent of `Cref`.
+    pub static_margin: Option<f64>,
 }
 
 /// Why one run case printed no listing.
@@ -696,6 +703,9 @@ struct Model<'a> {
     /// `volar grid` (T950): the states that failed to solve, and how many
     /// the table holds.
     grid_failed: std::cell::Cell<(usize, usize)>,
+    /// `--static-margin` (T3889): the place of the center of gravity of each
+    /// case ([`Self::balance`]).
+    balanced: std::cell::RefCell<std::collections::BTreeMap<usize, f64>>,
     /// `--polars FILE` (T1032), read.
     polars: Option<Polars>,
     /// `--extend-polars` (T3655): they and their flap tables carried on, for
@@ -1692,6 +1702,7 @@ impl Model<'_> {
             setup: volar_cli::last_setup::LastSetup::default(),
             setup_shared: std::cell::Cell::default(),
             grid_failed: std::cell::Cell::default(),
+            balanced: self.balanced.clone(),
             polars,
             carried: None,
         }
@@ -2208,7 +2219,7 @@ impl Model<'_> {
         if edited.is_none() {
             // AVL's default case (no run file): the overrides set the
             // values of the variables' own constraints.
-            edit_default_constraints(&mut c, &self.targets());
+            edit_default_constraints(&mut c, &self.targets(case));
         }
         Ok(c)
     }
@@ -2594,7 +2605,7 @@ impl Model<'_> {
     /// default case then takes the overrides in
     /// [`Self::edited_default_point`]) or without overrides.
     fn edited_run(&self, case: usize) -> Option<RunFile> {
-        let targets = self.targets();
+        let targets = self.targets(case);
         if targets.is_empty() {
             return None;
         }
@@ -2617,7 +2628,7 @@ impl Model<'_> {
 
     /// The overrides as [`volar_cli::trim_edit::TrimTargets`] (T1663: the
     /// edit `volar modes` shares).
-    fn targets(&self) -> volar_cli::trim_edit::TrimTargets {
+    fn targets(&self, case: usize) -> volar_cli::trim_edit::TrimTargets {
         let o = self.overrides;
         volar_cli::trim_edit::TrimTargets {
             alpha: o.alpha,
@@ -2629,14 +2640,77 @@ impl Model<'_> {
             velocity: o.velocity,
             load_factor: o.load_factor,
             mach: o.mach,
-            x_cg: o.x_cg,
+            x_cg: o
+                .x_cg
+                .or_else(|| self.balanced.borrow().get(&case).copied()),
         }
+    }
+
+    /// `--static-margin` (T3889): the place of run case `case`'s center of
+    /// gravity from which its own trim has that margin. The neutral point
+    /// moves a little with the trim, so the place is solved for: each place
+    /// tried is trimmed afresh, and the next is where the line through the
+    /// last two has the margin.
+    fn balance(&self, case: usize) -> Result<(), Stop> {
+        let Some(percent) = self.overrides.static_margin else {
+            return Ok(());
+        };
+        if self.balanced.borrow().contains_key(&case) {
+            return Ok(());
+        }
+        let header = &self.file.header;
+        let cref = references(header).cref;
+        let because = |why: String| {
+            Stop::Error(format!(
+                "--static-margin {percent}: run case {case} of {}: {why}",
+                self.name
+            ))
+        };
+        // The distance that the margin is off at the place `x`.
+        let off = |x: f64| {
+            let there = self.with_geometry(self.file, self.mesh, self.polars.clone());
+            there.balanced.borrow_mut().insert(case, x);
+            let s = there.solved(case)?;
+            let d = stability_parts(header, Derivs::Stability, &s.point, &s.solution.totals);
+            let xnp = (d.summary.neutral_point)
+                .ok_or_else(|| because("no neutral point, as its CLa is 0".to_string()))?;
+            Ok(xnp - x - percent / 100.0 * cref)
+        };
+        let of_case = self.constraints(case)?.xyz_ref[0];
+        let (mut x, mut f) = (of_case, off(of_case)?);
+        // The first step takes the neutral point as fixed.
+        let mut slope = -1.0;
+        for _ in 0..MOST_PLACES {
+            if f.abs() <= 1e-12 * cref {
+                break;
+            }
+            let (next, f_next) = (x - f / slope, off(x - f / slope)?);
+            // Nearly -1, as the neutral point hardly moves; round-off over a
+            // tiny step says nothing.
+            slope = ((f_next - f) / (next - x)).clamp(-2.0, -0.5);
+            (x, f) = (next, f_next);
+        }
+        if f.is_nan() || f.abs() > 1e-10 * cref {
+            return Err(because(format!(
+                "no place found in {MOST_PLACES} steps (the last, {x}, is {} off)",
+                f.abs()
+            )));
+        }
+        self.balanced.borrow_mut().insert(case, x);
+        if !self.listings.quiet {
+            volar_cli::tell_line!(
+                "{}: note: run case {case} of {}: a static margin of {percent} % is at X_cg = {x}",
+                self.command(),
+                self.name
+            );
+        }
+        Ok(())
     }
 
     /// AVL's default case (no run file read) with the overrides: its
     /// rates are zero, so the angles set directly are all that changes.
-    fn edited_default_point(&self, mut p: OperatingPoint) -> OperatingPoint {
-        edit_default_point(&mut p, &self.targets());
+    fn edited_default_point(&self, case: usize, mut p: OperatingPoint) -> OperatingPoint {
+        edit_default_point(&mut p, &self.targets(case));
         p
     }
 
@@ -2657,6 +2731,7 @@ impl Model<'_> {
     /// Run case `case` (from 1), solved afresh: the bodies set up about
     /// the case's own reference point (T098).
     fn solved(&self, case: usize) -> Result<Solved, Stop> {
+        self.balance(case)?;
         let (file, mesh) = (self.file, self.mesh);
         let edited = self.edited_run(case);
         let run = edited.as_ref().unwrap_or(self.run);
@@ -2675,7 +2750,7 @@ impl Model<'_> {
                 }
                 Ok(p) => {
                     let p = if edited.is_none() {
-                        self.edited_default_point(p)
+                        self.edited_default_point(case, p)
                     } else {
                         p
                     };
