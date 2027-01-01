@@ -1,0 +1,13 @@
+# What the twist of the Supra's outer wing costs and spares the spar: a pull-up
+# at 7 g from its fastest run case (17.3 m/s, where that is a CL of 0.7).
+[sweep]
+model = "supra.avl"
+case = 5
+load_factor = 7
+
+[[parameter]]
+path = "twist"
+values = [-3, -2, -1, 0, 1, 2, 3]
+
+[output]
+columns = ["CL", "CDff", "bending(Inner Wing)", "bending(Outer Wing)", "shear(Outer Wing)"]

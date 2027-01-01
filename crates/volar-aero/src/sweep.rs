@@ -1620,21 +1620,14 @@ fn part_cells<'a>(
         // T3961: the number of the largest size on either half, with its sign.
         PartValue::Shear | PartValue::Bending => {
             let own = |k: usize| mesh.surfaces[mesh.image_of(k).unwrap_or(k)].name.trim() == name;
-            let along = (curves.iter().flatten().enumerate())
+            let halves = (curves.iter().flatten().enumerate())
                 .filter(|&(k, _)| own(k))
-                .flat_map(|(_, curve)| curve.stations());
-            let of = |s: &crate::ShearStation| match value {
-                PartValue::Shear => s.shear,
-                _ => s.moment,
-            };
-            let larger = |most: f64, x: f64| {
-                if most.is_nan() || x.abs() <= most.abs() {
-                    most
-                } else {
-                    x
-                }
-            };
-            along.map(of).reduce(larger).unwrap_or(f64::NAN) + 0.0
+                .map(|(_, curve)| match (value, curve.largest()) {
+                    (PartValue::Shear, (shear, _)) => shear,
+                    (_, (_, moment)) => moment,
+                });
+            // Without the sign of a surface that carries nothing.
+            halves.reduce(crate::getvm::larger).unwrap_or(f64::NAN) + 0.0
         }
         PartValue::Derivative(d) => {
             let share = shares.iter().flatten().find(|(s, _)| own(s) == name);

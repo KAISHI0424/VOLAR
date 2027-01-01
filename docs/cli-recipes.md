@@ -1527,6 +1527,64 @@ The two agree to within 0.3 percent of the induced drag up to 3 degrees. Use
 the design variable to look around, for it is quicker, and the angles for a
 large twist, for a dimension that is no angle, and for the last check.
 
+## What does the twist spare the spar?
+
+Tips that lift less cost some induced drag, but they also take load off the
+outer wing, and the spar is made for the hardest pull-up. A `load_factor` flies
+every point of a sweep in one, and the columns `bending(SURFACE)` and
+`shear(SURFACE)` say what each surface carries there:
+
+```toml
+# What the twist of the Supra's outer wing costs and spares the spar: a pull-up
+# at 7 g from its fastest run case (17.3 m/s, where that is a CL of 0.7).
+[sweep]
+model = "supra.avl"
+case = 5
+load_factor = 7
+
+[[parameter]]
+path = "twist"
+values = [-3, -2, -1, 0, 1, 2, 3]
+
+[output]
+columns = ["CL", "CDff", "bending(Inner Wing)", "bending(Outer Wing)", "shear(Outer Wing)"]
+```
+
+```console
+$ volar sweep tip-bending.toml -o tip-bending.csv
+```
+
+The columns are over the dynamic pressure and the reference lengths, as
+`volar shear` lists them. In the run case's 1.225 kg/m^3 at 17.3252 m/s, over
+1034 square inches and a span of 133.86 inches, a `bending` of 1 is
+417.0 N m and a `shear` of 1 is 122.6 N.
+
+The Supra's wing is two surfaces. `bending(Outer Wing)` is the moment at the
+joint between its panels, 31.5 inches from the center, where the outer panel is
+plugged on. At the center the spar carries the inner panel's own moment and what
+the joint hands over: the outer panel's moment, and its shear times those
+31.5 inches. In the table's numbers that is
+`bending(Inner Wing) + bending(Outer Wing) + shear(Outer Wing) * 31.5 / 133.86`.
+
+| Twist, degrees | At the joint, N m | Change, % | At the center, N m | Change, % | Induced drag, % |
+|----------------|-------------------|-----------|--------------------|-----------|-----------------|
+| -3 | 5.47 | -17.9 | 28.1 | -6.8 | 4.5 |
+| -2 | 5.86 | -11.9 | 28.8 | -4.5 | 2.1 |
+| -1 | 6.26 | -6.0 | 29.5 | -2.3 | 0.6 |
+| 0 | 6.65 | 0.0 | 30.2 | 0.0 | 0.0 |
+| 1 | 7.05 | 6.0 | 30.9 | 2.3 | 0.4 |
+| 2 | 7.45 | 11.9 | 31.6 | 4.5 | 1.7 |
+| 3 | 7.85 | 17.9 | 32.2 | 6.8 | 3.9 |
+
+Every degree of washout takes the same load off, 6 percent at the joint, while
+its drag grows with the square of the twist. So the first degree is the
+cheapest: it costs 0.6 percent of the induced drag in the pull-up. But the
+airplane pays for it at every speed, and most in fast flight, where the table of
+the recipe above has 3.2 percent for it at a `CL` of 0.3.
+
+The moments are those of the air's load alone. The wing's own weight pulls the
+other way in a pull-up, so the spar carries somewhat less.
+
 ## How tall must the fin be?
 
 An airplane turns its nose into the wind when `Cnb`, the yawing moment by

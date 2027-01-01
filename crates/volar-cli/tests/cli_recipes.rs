@@ -400,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 219);
+    assert_eq!(list.len(), 220);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -532,6 +532,8 @@ fn every_recipe_runs() {
         // T3394: a design variable, and its angles.
         ("tip-twist.toml", "toml"),
         ("tip-angles.toml", "toml"),
+        // T3962: what the twist spares the spar.
+        ("tip-bending.toml", "toml"),
         // T3673: the stall margin with the flap.
         ("flap-stall.toml", "toml"),
     ] {
@@ -651,6 +653,7 @@ fn every_recipe_runs() {
     stall_margin_of_flaps(&page, &dir);
     fin_height(&page, &dir);
     tip_twist(&page, &dir);
+    tip_bending(&page, &dir);
     dropped_wing(&page, &dir, &ran);
     ailerons_past_stall(&page, &dir);
     held_lift(&page, &dir);
@@ -1865,6 +1868,85 @@ fn tip_twist(page: &str, dir: &Path) {
         best[0], best[1], best[2]
     );
     assert!(page.contains(&said), "{said}");
+}
+
+/// T3962: the page's table of what the twist spares the spar in a pull-up, its
+/// units and the sentences about it, from the run case and the sweep.
+fn tip_bending(page: &str, dir: &Path) {
+    let says = |text: String| assert!(page.contains(&text), "{text}");
+    let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&read("tip-bending.csv")).unwrap();
+    let column = |name: &str| -> Vec<f64> {
+        let k = t.outputs.iter().position(|o| o == name).unwrap();
+        (t.rows.iter())
+            .map(|r| r.result.as_ref().unwrap()[k])
+            .collect()
+    };
+    // The run case's speed and density, and the lengths in meters.
+    let run = read("supra.run");
+    let fifth = run.split("Run case").nth(5).unwrap();
+    let number = |key: &str| -> f64 {
+        let line = fifth
+            .lines()
+            .find(|l| l.trim_start().starts_with(key))
+            .unwrap();
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    let (v, rho) = (number("velocity"), number("density"));
+    let inch = 0.0254;
+    let force = 0.5 * rho * v * v * 1034.0 * inch * inch;
+    let moment = force * 133.86 * inch;
+    says(format!("{rho} kg/m^3 at {v} m/s"));
+    says(format!(
+        "a `bending` of 1 is\n{moment:.1} N m and a `shear` of 1 is {force:.1} N"
+    ));
+    assert!((column("CL")[3] - 0.7).abs() < 1e-3);
+
+    let joint = column("bending(Outer Wing)");
+    let center: Vec<f64> = (joint.iter().zip(column("bending(Inner Wing)")))
+        .zip(column("shear(Outer Wing)"))
+        .map(|((outer, inner), shear)| inner + outer + shear * 31.5 / 133.86)
+        .collect();
+    let drag = column("CDff");
+    let percent = |of: &[f64], k: usize| {
+        let text = format!("{:.1}", 100.0 * (of[k] / of[3] - 1.0));
+        if text == "-0.0" { "0.0".into() } else { text }
+    };
+    let mut table = String::new();
+    for k in 0..7 {
+        let row = [
+            (k as i32 - 3).to_string(),
+            format!("{:.2}", joint[k] * moment),
+            percent(&joint, k),
+            format!("{:.1}", center[k] * moment),
+            percent(&center, k),
+            percent(&drag, k),
+        ];
+        table += &format!("| {} |\n", row.join(" | "));
+    }
+    assert!(page.contains(&format!("-|\n{table}\n")), "{table}");
+    // Every degree takes the same off the joint; the drag's curve is the twist's square.
+    let steps: Vec<f64> = joint.windows(2).map(|w| (w[1] - w[0]) / joint[3]).collect();
+    assert!(steps.iter().all(|s| (s - 0.06).abs() < 0.001), "{steps:?}");
+    let curve: Vec<f64> = (drag.windows(3))
+        .map(|d| d[0] - 2.0 * d[1] + d[2])
+        .collect();
+    assert!(
+        curve.iter().all(|c| (c / curve[2] - 1.0).abs() < 0.02),
+        "{curve:?}"
+    );
+    says(format!("it costs {} percent", percent(&drag, 2)));
+    let level = volar_aero::sweep::read_sweep_file_csv(&read("tip-twist.csv")).unwrap();
+    let k = level.outputs.iter().position(|o| o == "CDff").unwrap();
+    let at = |row: usize| level.rows[row].result.as_ref().unwrap()[k];
+    says(format!(
+        "has {:.1} percent for it at a `CL` of 0.3",
+        100.0 * (at(6) / at(9) - 1.0)
+    ));
+
+    // The joint is where the two surfaces meet.
+    let avl = read("supra.avl");
+    assert!(avl.contains(" 0.25     31.5     31.5 "));
 }
 
 /// T3403: the page's angles, table, warning margins and spread of rates of

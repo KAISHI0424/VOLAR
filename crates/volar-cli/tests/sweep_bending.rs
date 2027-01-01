@@ -81,7 +81,15 @@ fn largest(dir: &Path, args: &[&str], surface: &str, key: &str) -> (f64, Vec<f64
             let along: Vec<f64> = (stations.iter())
                 .map(|x| x[key].as_f64().unwrap())
                 .collect();
-            of(&along)
+            // AVL gives the moments of the left half the other sign.
+            let y = |key: &str| s[key].as_f64().unwrap();
+            let left = y("y_min") + y("y_max") < 0.0;
+            assert_eq!(left, !s["image_of"].is_null());
+            if left && key == "moment" {
+                -of(&along)
+            } else {
+                of(&along)
+            }
         })
         .collect();
     assert!(!halves.is_empty(), "{surface}");
@@ -174,6 +182,8 @@ fn a_sideslip_takes_the_half_that_bends_more() {
                 assert_eq!(column(&csv, column_)[row], want, "{column_} {beta} {bref}");
                 if surface == "WING" {
                     assert_eq!(halves.len(), 2);
+                    // Both halves of the wing bend up.
+                    assert!(halves.iter().all(|h| *h > 0.0), "{halves:?}");
                     assert!((halves[0] / halves[1] - 1.0).abs() > 0.01, "{halves:?}");
                 }
             }

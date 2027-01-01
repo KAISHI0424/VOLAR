@@ -15,8 +15,9 @@ pub struct ShearStation {
     pub y: f64,
     /// `Vz/(q*Sref)`: the shear.
     pub shear: f64,
-    /// `Mx/(q*Bref*Sref)`: the bending moment, with the sign that makes
-    /// an upward load positive on either side.
+    /// `Mx/(q*Bref*Sref)`: the bending moment. AVL turns its sign on a
+    /// surface whose middle lies at a negative y, so an upward load bends the
+    /// right wing by a positive and the left wing by a negative moment.
     pub moment: f64,
 }
 
@@ -43,6 +44,30 @@ impl SurfaceShear {
         std::iter::once(&self.root)
             .chain(&self.strips)
             .chain(std::iter::once(&self.tip))
+    }
+
+    /// T3961: the shear and the bending moment of the largest size along the
+    /// span, each with its sign: positive for a load along the strips'
+    /// normals, upward on a wing, on the left half too.
+    #[must_use]
+    pub fn largest(&self) -> (f64, f64) {
+        // Without the sign that AVL gives the left half.
+        let dir = if self.y_min + self.y_max < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let largest = |of: fn(&ShearStation) -> f64| (self.stations().map(of)).fold(0.0, larger);
+        (largest(|s| s.shear), dir * largest(|s| s.moment))
+    }
+}
+
+/// The number of the two with the larger size; NaN once one is.
+pub(crate) fn larger(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.abs() <= a.abs() {
+        a
+    } else {
+        b
     }
 }
 

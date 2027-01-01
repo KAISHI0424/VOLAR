@@ -666,8 +666,12 @@ the `iterations` column, and they have no sensitivity columns. Tests:
 The `[output]` columns `shear(SURFACE)` and `bending(SURFACE)` (T3961), such as
 `bending(Wing)`, hold the largest shear and the largest bending moment along
 the surface's span at each point: of the numbers that `volar shear` lists for
-the surface and its `YDUPLICATE` image, the one of the largest size, with its
-sign, positive for a load upward on either half. A wing's largest moment is at its root in most cases. They are
+the surface and its `YDUPLICATE` image, the one of the largest size. Its sign is
+positive for a load upward on either half, where AVL's listing gives the moments
+of a left half the other sign. A wing's largest moment is at its root in most
+cases. A wing that the file has as two surfaces, an inner and an outer one, has
+a curve for each, and the inner one's leaves out what the outer one hands over
+at the joint, as AVL's does. The numbers are
 `Vz/(q*Sref)` and `Mx/(q*Bref*Sref)`, as AVL's `VM` command has them: times the
 dynamic pressure `q`, `Sref` and, for the moment, `Bref`, they are a force and
 a moment. A sweep that changes `Sref` or `Bref` therefore needs those factors
