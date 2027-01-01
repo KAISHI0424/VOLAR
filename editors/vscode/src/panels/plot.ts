@@ -88,6 +88,8 @@ export interface PlotPlace {
   readonly under: readonly string[];
   /** T3699: the sides ("left", "right", "left right" or "") where the page's wide tables have hidden columns, by their boxes' ids. */
   readonly more: Readonly<Record<string, string>>;
+  /** T2955: how far the first column of each of these boxes is from its left edge with the box at its far right. */
+  readonly first: Readonly<Record<string, number>>;
 }
 
 /** T2887: a note typed on a plot, its place as fractions of the plot's width and height. */

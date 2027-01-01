@@ -80,6 +80,8 @@ suite("Root locus panel", () => {
     assert.ok(place.top < 150, `the plot starts ${place.top} pixels down`);
     // T3699: the table goes on at the right there, and in the wide panel not.
     assert.deepStrictEqual(place.more, { table: "right" });
+    // T2955: and its run cases stay at the left edge with the table at its far right.
+    assert.deepStrictEqual(place.first, { table: 0 });
     const wide = drawn("the wide panel", (d) => d.place.width > 480);
     await layout(0.3, 0.7);
     const { place: roomy } = await wide;

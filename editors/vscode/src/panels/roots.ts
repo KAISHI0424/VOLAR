@@ -28,6 +28,9 @@ const PAGE = {
   #table { margin-bottom: 8px; }
   #parameters th { text-align: right; }
   #parameters th, #parameters td { padding: 0 16px 0 0; white-space: nowrap; }
+  /* T2955: the run case stays beside its numbers, with a line where they pass under it. */
+  #parameters :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--vscode-editor-background); }
+  #table[data-more~="left"] #parameters :is(th, td):first-child { background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   #note, #levels { white-space: pre-line; }
   #levels { margin-bottom: 8px; }
   .key { vertical-align: middle; }

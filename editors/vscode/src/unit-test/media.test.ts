@@ -115,3 +115,58 @@ test("the page scripts pass ESLint, which finds a name nobody has", async () => 
   assert.deepStrictEqual(await of("legend.hidden = true;\n"), ["no-undef"]);
   assert.deepStrictEqual(await of("export function a() {}\nvar b = 1;\nvar b = a;\nb();\n"), ["no-redeclare"]);
 });
+
+/**
+ * T2955: every table of the webviews, by the file and the start of its line, and what keeps a wide one readable:
+ * "box" scrolls it in a box of its own (`.sideways`, its hidden sides shaded), "first column" keeps that at the left
+ * edge meanwhile. Each can grow wider than its panel. The Trefftz plane's two are pairs of a name and its number,
+ * six columns at most: no column of theirs names a row.
+ */
+const TABLES: readonly (readonly [string, string, string])[] = [
+  ["media/results.js", 'const table = el("table");', "first column"],
+  ["media/sweep.js", 'const table = el("table", { class: "preview" });', "box, first column"],
+  ["media/sweep.js", 'const table = el("table", { class: "preview strongest" });', "box, first column"],
+  ["media/sweep.js", 'const table = el("table", { class: "preview summary" });', "box, first column"],
+  ["media/sweep.js", 'const most = el("table", { class: "preview changes" });', "box, first column"],
+  ["media/sweep.js", 'const t = el("table", { class: "preview results" });', "box, first column"],
+  ["src/panels/roots.ts", '<table id="parameters">', "box, first column"],
+  ["src/panels/trefftz.ts", '<table id="controls">', "box"],
+  ["src/panels/trefftz.ts", '<table id="numbers">', "box"],
+];
+
+test("T2955: each table of the pages has a box to scroll in or a first column that stays", () => {
+  const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8").replaceAll("\r\n", "\n");
+  const files = [
+    ...SCRIPTS.map((f) => `media/${f}`),
+    ...fs
+      .readdirSync(path.join(ROOT, "src", "panels"))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `src/panels/${f}`),
+  ];
+  const made = /<table\b[^>]*>|^.*(?:\bel|createElement)\((["'`])table\1.*$/gm;
+  const found = files.flatMap((f) => [...read(f).matchAll(made)].map((m) => [f, m[0].trim()] as const));
+  const key = (t: readonly string[]) => `${t[0]}: ${t[1]}`;
+  assert.deepStrictEqual(found.map(key).sort(), TABLES.map(key).sort(), "a new table needs its line in TABLES");
+
+  const stays = (style: string) => /:first-child \{ position: sticky; left: (0|-1px);/.test(style);
+  for (const [file, start, kept] of TABLES) {
+    const text = read(file);
+    const ways: string[] = [];
+    if (file === "media/sweep.js") {
+      // `wide` puts a table into its box: each of them goes through it, and the page's style keeps the first column.
+      const name = /^const (\w+) /.exec(start)?.[1];
+      const after = text.slice(text.indexOf(start));
+      assert.ok(new RegExp(`\\bwide\\(${name}\\)`).test(after.slice(0, after.search(/\n\}\n/))), `${file}: ${start}`);
+      assert.match(text, /function wide\(table\) \{\n {2}const box = el\("div", \{ class: "sideways" \}, table\);/);
+      ways.push("box");
+    } else if (new RegExp(`class="sideways">(<table[^>]*></table>)*${start}`).test(text)) {
+      ways.push("box");
+    }
+    const style =
+      { "media/results.js": "src/panels/results.ts", "media/sweep.js": "src/panels/sweep.ts" }[file] ?? file;
+    if (stays(read(style))) {
+      ways.push("first column");
+    }
+    assert.strictEqual(ways.join(", "), kept, `${file}: ${start}`);
+  }
+});
