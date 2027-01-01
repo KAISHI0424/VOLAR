@@ -216,7 +216,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A run case without a line for its center of gravity, Mach number or `CDo`
   that the `.avl` file gives gets an information mark on its header: AVL
   takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
-  missing lines with those values.
+  missing lines with those values, and where several cases lack some a second one
+  does so in all of them.
 - A run case with a mass or an inertia that has no line for something else
   that its modes need, such as the air's density or gravity, gets one too, and
   so does one without any beside a `.mass` file with masses. Its

@@ -3344,6 +3344,29 @@ pub(crate) fn fill_left_out(
     (file, mass): (&volar_io::avl::AvlFile, &Path),
     line: u32,
 ) -> Option<lsp_types::CodeAction> {
+    fills_left_out(text, path, (file, mass)).one(text, uri, line)
+}
+
+/// T3954: a second quick fix at such a header where two or more run cases
+/// leave something out: [`run_fill_left_out`] for all of them in one edit.
+pub fn run_fill_all_left_out(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let path = path?;
+    let mass = volar_io::case::companion_path(path, "mass");
+    fills_left_out(text, path, (&model_beside(path)?, &mass)).every(text, uri, line, "")
+}
+
+/// What each run case of `text` leaves out of the model `file`'s values
+/// (T3319), with the units of the mass file `mass`, when that one reads.
+fn fills_left_out(
+    text: &str,
+    path: &Path,
+    (file, mass): (&volar_io::avl::AvlFile, &Path),
+) -> Fills {
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, left_out, read_run_bytes};
     use volar_io::run::tables::UnitNames;
@@ -3351,19 +3374,15 @@ pub(crate) fn fill_left_out(
     let names = RunNames::new(&controls);
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
     let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
-    let case = left_out(&bytes, &names, &report, &file.header)
-        .into_iter()
-        .find(|c| c.line == line as usize + 1)?;
-    let units = volar_io::mass::read_mass_file(mass)
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
-    Some(add_parameters(
-        text,
-        uri,
-        line,
-        &case.parameters,
-        &units,
-        "the .avl file",
-    ))
+    let cases = left_out(&bytes, &names, &report, &file.header).into_iter();
+    let cases =
+        cases.filter_map(|c| Some((u32::try_from(c.line).ok()?.checked_sub(1)?, c.parameters)));
+    Fills {
+        cases: cases.collect(),
+        units: volar_io::mass::read_mass_file(mass)
+            .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m)),
+        source: "the .avl file".to_string(),
+    }
 }
 
 /// Parameters of a run case with their values, to write into it.

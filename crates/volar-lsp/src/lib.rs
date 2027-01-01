@@ -942,6 +942,13 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T3954: in every case of the file.
+                    .chain(run::run_fill_all_left_out(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T3572: and the constraint lines that a case lacks.
                     .chain(run::run_add_constraints(
                         doc.text(),

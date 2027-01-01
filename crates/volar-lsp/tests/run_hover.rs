@@ -3218,6 +3218,61 @@ fn every_case_gets_its_missing_masses_at_once() {
     }
 }
 
+/// T3954: the same of the lines that the `.avl` file's values stand in for.
+#[test]
+fn every_case_gets_what_it_leaves_out_at_once() {
+    use volar_lsp::run::{run_fill_all_left_out, run_fill_left_out};
+    let uri: lsp_types::Uri = "file:///x.run".parse().unwrap();
+    for (name, count) in [("bd", 7_usize), ("vanilla", 5), ("supra", 5)] {
+        let path = runs().join(format!("{name}.run"));
+        let whole = read(&path).replace("\r\n", "\n");
+        // All cases but the first `keep`, without the lines of the center of
+        // gravity, and the last one without its Mach number too.
+        for keep in 0..=count {
+            let mut case = 0;
+            let cut: String = whole
+                .split_inclusive('\n')
+                .filter(|l| {
+                    case += usize::from(l.contains("Run case"));
+                    let key = l.split('=').next().unwrap().trim();
+                    let gone = key == "X_cg" || (key == "Mach" && case == count);
+                    !gone || case <= keep || l.contains("->")
+                })
+                .collect();
+            for eol in ["\n", "\r\n"] {
+                let cut = cut.replace('\n', eol);
+                let rows = (0..)
+                    .zip(cut.lines())
+                    .filter(|(_, l)| l.contains("Run case"));
+                let rows: Vec<u32> = rows.map(|(row, _)| row).collect();
+                let (mut each, mut done) = (cut.clone(), Vec::new());
+                for &row in rows.iter().rev() {
+                    if let Some(a) = run_fill_left_out(&each, &uri, Some(&path), row) {
+                        each = inserted(&each, a).0;
+                        done.push(row);
+                    }
+                }
+                let lack = count - keep;
+                assert_eq!(done.len(), lack, "{name} {keep}");
+                for row in 0..cut.lines().count() as u32 {
+                    let a = run_fill_all_left_out(&cut, &uri, Some(&path), row);
+                    assert_eq!(a.is_some(), lack > 1 && done.contains(&row), "{name} {row}");
+                    let Some(a) = a else { continue };
+                    let (fixed, title) = all_inserted(&cut, a);
+                    assert_eq!(
+                        title,
+                        format!("Add what {lack} run cases lack from the .avl file")
+                    );
+                    assert_eq!(fixed, each, "{name}");
+                }
+                assert!(run_fill_left_out(&each, &uri, Some(&path), rows[0]).is_none());
+                assert!(run_fill_all_left_out(&each, &uri, Some(&path), rows[0]).is_none());
+                assert!(run_fill_all_left_out(&cut, &uri, None, rows[0]).is_none());
+            }
+        }
+    }
+}
+
 /// T3848: what the fix is not offered for, and its text.
 #[test]
 fn what_the_mass_file_cannot_give() {
