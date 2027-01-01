@@ -2652,7 +2652,29 @@ fn glide_recipe() {
     }
     std::fs::write(dir.join("glide.py"), block("```python\n")).unwrap();
     let line = block("```console\n").trim().strip_prefix("$ ").unwrap();
-    assert!(run(&dir, line).status.success());
+    let out = run(&dir, line);
+    assert!(out.status.success());
+    // T3744: the page's words of the best glide are the command's own, and the
+    // numbers its JSON's.
+    let told = String::from_utf8(out.stderr).unwrap();
+    let json = run(&dir, &line.replace("-o glide.csv", "--json -q"));
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let best = &json["best_glide"];
+    let number = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap();
+    let words = part.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (glide, alpha) = (number(best, "CL/CD"), number(best, "alpha"));
+    let given = format!("`CL/CD`: {glide:.2} at {alpha} degrees of the angles given");
+    assert!(words.contains(&given), "{given}");
+    let best = &best["refined"];
+    let (glide, alpha) = (number(best, "CL/CD"), number(best, "alpha"));
+    let said = format!("the best glide CL/CD is {glide:.2} at {alpha:.4} deg");
+    assert!(
+        told.contains(&said) && words.contains(&format!("`{said}`")),
+        "{said}"
+    );
+    let path = (1.0 / glide).atan().to_degrees();
+    let path = format!("That is a path {path:.2} degrees down.");
+    assert!(words.contains(&path), "{path}");
     let python = python();
     assert!(python.is_some() || std::env::var_os("CI").is_none());
     if let Some(python) = python {

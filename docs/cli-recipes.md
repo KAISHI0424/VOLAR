@@ -2722,10 +2722,13 @@ sections, and `--induced-drag` adds `CDind`, that of the wake. For the test mode
 with its elevator at zero:
 
 ```console
-$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag -o glide.csv
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --refine -o glide.csv
 ```
 
-This script, saved as `glide.py`, adds the two drags and finds the largest `CL/CD`:
+The command itself names the largest `CL/CD`: 23.39 at -2 degrees of the angles
+given, and with `--refine` also in steps of 0.05 degrees between them:
+`the best glide CL/CD is 23.43 at -1.6500 deg`. That is a path 2.44 degrees
+down. For the whole curve this script, saved as `glide.py`, adds the two drags:
 
 ```python
 """python3 glide.py STALL.csv"""
