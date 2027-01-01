@@ -1196,7 +1196,9 @@ are stalled at `from` already. With `--other-drag` (T3972) each of these `CL/CD`
 counts the drag of what has no strips too, and `other_drag` is its coefficient.
 Where the run case or the mass file gives a mass, a gravity and a density, `speed`
 (T3981) is that of the steady glide there, in the units of the run case, and `sink`
-how fast it loses height; `refined` has its own two.
+how fast it loses height; `refined` has its own two. Then `least_sink` (T3984) is
+the glide of these angles that loses height the most slowly: `sink`, `speed`,
+`alpha`, `CL/CD` and `at_end`, as in `best_glide`.
 Without `--other-drag`, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
 which none of these `CL/CD` counts.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a

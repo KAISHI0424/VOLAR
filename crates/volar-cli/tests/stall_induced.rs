@@ -644,6 +644,31 @@ fn the_speed_of_the_best_glide() {
                 assert!((sink / speed / (drag / weight) - 1.0).abs() < 1e-9);
                 assert!((sink / speed / (1.0 / of(at, "CL/CD")).atan().sin() - 1.0).abs() < 1e-12);
             }
+            // T3984: of all rows the one that loses height the most slowly.
+            let rows = v["points"].as_array().unwrap().iter();
+            let glides = rows.filter(|p| of(p, "CL") > 1e-9).map(|p| {
+                let (cl, cd) = (of(p, "CL"), of(p, "CDvis") + of(p, "CDind") + other);
+                let force = cl.hypot(cd);
+                let speed = (2.0 * weight / (rho * 8.0 * unit * unit * force)).sqrt();
+                (speed * cd / force, speed, of(p, "alpha"), cl / cd)
+            });
+            let slowest = glides.reduce(|a, b| if b.0 < a.0 { b } else { a }).unwrap();
+            let least = &v["least_sink"];
+            near(of(least, "sink"), slowest.0);
+            near(of(least, "speed"), slowest.1);
+            assert_eq!(of(least, "alpha"), slowest.2);
+            near(of(least, "CL/CD"), slowest.3);
+            assert_eq!(least["at_end"], Value::Null);
+            assert!(slowest.0 < of(best, "sink") && slowest.1 < of(best, "speed"));
+            assert!(slowest.2 > of(best, "alpha"));
+            let longest: Vec<&str> = err.lines().filter(|l| l.contains("stays up")).collect();
+            let [speed, sink] = [slowest.1, slowest.0].map(volar_io::text::six_digits);
+            let line = format!(
+                "volar stall: it stays up longest at speed {speed}, sinking at {sink} at alpha \
+                 {:.4} deg",
+                slowest.2
+            );
+            assert_eq!(longest, [line]);
             // One line, of the better of the two.
             let last = states.last().unwrap().0;
             let [speed, sink] =
@@ -658,6 +683,8 @@ fn the_speed_of_the_best_glide() {
     let none = || {
         let args = [&sweep[..], &["--induced-drag", "--refine"]].concat();
         let best = json_of(&dir, &args)["best_glide"].clone();
+        assert!(json_of(&dir, &args).get("least_sink").is_none());
+        assert!(!volar(&dir, &args).2.contains("stays up"));
         for at in [&best, &best["refined"]] {
             assert!(at["CL/CD"].is_f64() && at.get("speed").is_none() && at.get("sink").is_none());
         }
@@ -674,9 +701,31 @@ fn the_speed_of_the_best_glide() {
     let p = level["points"].as_array().unwrap().iter();
     let p = p.clone().find(|p| p["alpha"] == best["alpha"]).unwrap();
     near(of(&level["at_speed"], "CL"), of(p, "CL") * steep);
+    // At an end of the angles it may be less past it.
+    for (angles, end, beyond) in [
+        ("--alpha=-6:-1:6", "largest", "past it"),
+        ("--alpha=9:12:4", "least", "below it"),
+        ("--alpha=3", "only", "at another"),
+    ] {
+        let args = ["stall", "test.avl", angles, sweep[3], "--induced-drag"];
+        assert_eq!(json_of(&dir, &args)["least_sink"]["at_end"], end);
+        let (_, _, err) = volar(&dir, &args);
+        let words = format!(" deg, at the {end} angle given: it may be less {beyond}");
+        let line = err.lines().find(|l| l.contains("stays up")).unwrap();
+        assert!(line.ends_with(&words), "{line}");
+    }
+    // Where no angle lifts there is none.
+    let down = [
+        "stall",
+        "test.avl",
+        "--alpha=-20:-14:3",
+        sweep[3],
+        "--induced-drag",
+    ];
+    assert!(json_of(&dir, &down).get("least_sink").is_none());
     // Without the drag there is no glide and no speed.
     let plain = json_of(&dir, &sweep);
-    assert!(plain.get("best_glide").is_none());
+    assert!(plain.get("best_glide").is_none() && plain.get("least_sink").is_none());
     assert!(flies(&volar(&dir, &sweep).2).is_empty());
     // No mass, and no gravity.
     with(&[("mass", "0"), ("grav.acc.", "9.81")]);

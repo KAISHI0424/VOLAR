@@ -123,6 +123,22 @@ impl RefinedGlide {
     }
 }
 
+/// What [`StallTable::least_sink`] finds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeastSink {
+    /// The index of its state.
+    pub state: usize,
+    /// Its `CL/CD`.
+    pub glide: f64,
+    /// Its speed and how fast it sinks ([`StallTable::glide_speed`]).
+    pub speed: f64,
+    /// How fast it sinks.
+    pub sink: f64,
+    /// Which end of the angles given it is at, as [`StallTable::best_glide`]
+    /// says it.
+    pub end: Option<&'static str>,
+}
+
 /// The best glide in steps of 0.05 degrees (T3735):
 /// [`StallTable::fine_angles_glide`] solved as a sweep of their own.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1954,14 +1970,36 @@ impl StallTable {
     /// rounding noise at 0 degrees is no lift.
     #[must_use]
     pub fn best_glide(&self) -> Option<(usize, f64, Option<&'static str>)> {
-        let cdind = self.cdind.as_ref()?;
-        let glides = (0..self.cl.len()).filter_map(|k| {
-            let drag = self.cdvis[k]? + cdind[k]? + self.other_drag.unwrap_or(0.0);
+        let (k, glide) = (self.glides()).reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
+    }
+
+    /// The states that lift, each with its `CL/CD` (T3734).
+    fn glides(&self) -> impl Iterator<Item = (usize, f64)> {
+        (0..self.cl.len()).filter_map(|k| {
+            let cdind = self.cdind.as_ref()?[k]?;
+            let drag = self.cdvis[k]? + cdind + self.other_drag.unwrap_or(0.0);
             let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
             (drag > 0.0).then_some((k, cl / drag))
+        })
+    }
+
+    /// The steady glide that loses height the most slowly (T3984), of the
+    /// states of [`Self::best_glide`]: the first of equal ones. `None` without
+    /// a weight ([`Self::unit_lift_speed`]) too.
+    #[must_use]
+    pub fn least_sink(&self) -> Option<LeastSink> {
+        let sinks = self.glides().filter_map(|(k, glide)| {
+            let (speed, sink) = self.glide_speed(self.cl[k]?, glide)?;
+            Some(LeastSink {
+                state: k,
+                glide,
+                speed,
+                sink,
+                end: self.end_of(self.sweep.points[k].alpha),
+            })
         });
-        let (k, glide) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
-        Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
+        sinks.reduce(|a, b| if b.sink < a.sink { b } else { a })
     }
 
     /// The speed of a steady glide of `CL/CD` `glide` at the lift coefficient
@@ -1985,7 +2023,8 @@ impl StallTable {
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
     /// stderr, that of [`Self::refined_glide`] (T3735), the better one's speed
-    /// ([`Self::glide_speed`]), and one for [`Self::left_out_cdo`].
+    /// ([`Self::glide_speed`]), that of [`Self::least_sink`], and one for
+    /// [`Self::left_out_cdo`].
     #[must_use]
     pub fn glide_lines(&self) -> Vec<String> {
         let Some((k, glide, end)) = self.best_glide() else {
@@ -2037,6 +2076,18 @@ impl StallTable {
             let [speed, sink] = [speed, sink].map(volar_io::text::six_digits);
             format!(
                 "the run case's weight flies that best glide at speed {speed} and sinks at {sink}"
+            )
+        }));
+        lines.extend(self.least_sink().map(|least| {
+            let [speed, sink] = [least.speed, least.sink].map(volar_io::text::six_digits);
+            let end = least.end.map(|end| {
+                let beyond = beyond(end);
+                format!(", at the {end} angle given: it may be less {beyond}")
+            });
+            format!(
+                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}",
+                self.sweep.points[least.state].alpha.to_degrees(),
+                end.unwrap_or_default()
             )
         }));
         lines.extend(self.left_out_cdo.map(|cd| {
@@ -2369,6 +2420,15 @@ impl StallTable {
                     }
                 }
             }
+        }
+        if let Some(least) = self.least_sink() {
+            v["least_sink"] = json!({
+                "sink": number(least.sink),
+                "speed": number(least.speed),
+                "alpha": number(alphas[least.state]),
+                "CL/CD": number(least.glide),
+                "at_end": least.end,
+            });
         }
         // One lift is an object, several are a list (T3753).
         for (key, at) in [("at_CL", &self.at_cl), ("at_speed", &self.at_speed)] {

@@ -92,6 +92,34 @@
     "at_speed": {
       "$ref": "#/$defs/at_speed"
     },
+    "least_sink": {
+      "description": "Only with --induced-drag, for one curve, where the run case or the mass file gives a mass, a gravity and a density and an angle lifts (T3984): the steady glide of the angles given that loses height the most slowly",
+      "type": "object",
+      "properties": {
+        "sink": {
+          "description": "How fast the airplane loses height, in the units of the run case",
+          "$ref": "#/$defs/number"
+        },
+        "speed": {
+          "description": "The speed of that glide",
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "description": "Its angle, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "CL/CD": {
+          "description": "Its CL / (CDvis + CDind), with the other_drag of best_glide",
+          "$ref": "#/$defs/number"
+        },
+        "at_end": {
+          "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
+          "enum": ["least", "largest", "only", null]
+        }
+      },
+      "required": ["sink", "speed", "alpha", "CL/CD", "at_end"],
+      "additionalProperties": false
+    },
     "best_glide": {
       "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
       "oneOf": [
