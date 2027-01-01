@@ -931,6 +931,11 @@
                 "minItems": 2,
                 "maxItems": 2,
                 "description": "The width of the strip of each at the joint, in the file's lengths"
+              },
+              "strips": {
+                "type": "integer",
+                "minimum": 2,
+                "description": "The `Nspan` of the second surface whose strips are as narrow there as the first one's; left out where its sections have strips of their own, or where that would pass one of AVL's limits"
               }
             },
             "required": ["surfaces", "widths"],

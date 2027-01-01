@@ -215,7 +215,7 @@ fn two_panels(strips: [(u32, f64); 2], lines: &str) -> String {
 fn uneven(text: &str) -> Vec<volar_geom::split_wings::UnevenJoint> {
     let avl = parse_avl(text).unwrap();
     let mesh = Mesh::from_avl(&avl, Path::new(""), false).unwrap();
-    mesh.uneven_joints()
+    mesh.uneven_joints(&avl, Path::new(""))
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn strips_of_very_different_width_where_two_surfaces_meet() {
         assert_eq!(
             j.to_string(),
             "the strips of Out are 5.0 times as wide as those of In where the two meet (0.5 and \
-             0.1), which puts the load beside the joint off; more strips on Out, or a spacing \
+             0.1), which puts the load beside the joint off; `Nspan` 20 on Out, or a spacing \
              that narrows them there, evens them"
         );
     }
@@ -258,10 +258,9 @@ fn strips_of_very_different_width_where_two_surfaces_meet() {
 #[test]
 fn the_strips_that_even_a_joint() {
     let of = |text: &str| {
-        let avl = parse_avl(text).unwrap();
         let found = uneven(text);
         assert_eq!(found.len(), 1, "{text}");
-        found[0].evened(&avl, Path::new(""))
+        found[0].strips
     };
     // 2 over strips of 0.1, with images and components of any kind.
     for lines in ["", "COMPONENT\n1\n", YDUP] {
@@ -298,10 +297,7 @@ fn the_strips_that_even_a_joint() {
 /// small for it.
 #[test]
 fn no_count_evens_strips_that_the_surface_line_does_not_set_or_past_avls_limits() {
-    let evened = |text: &str| {
-        let avl = parse_avl(text).unwrap();
-        uneven(text)[0].evened(&avl, Path::new(""))
-    };
+    let evened = |text: &str| uneven(text)[0].strips;
     let own = two_panels([(30, 0.), (4, 0.)], "")
         .replace("4 1. 4 0", "4 1.")
         .replace(
@@ -332,11 +328,11 @@ fn two_samples_have_uneven_strips_at_a_joint_and_a_gap_has_no_joint() {
             let file = volar_geom::input::load_avl_bytes(&bytes, &runs_dir()).unwrap();
             let mesh = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
             let name = path.file_name().unwrap().to_str().unwrap();
-            for j in mesh.uneven_joints() {
+            for j in mesh.uneven_joints(&file, &runs_dir()) {
                 assert_eq!(j.names, ["Fin", "Fuselage"], "{name}");
                 assert!((j.widths[1] - 1.11).abs() < 1e-12, "{name}");
                 // Its sections have strips of their own.
-                assert_eq!(j.evened(&file, &runs_dir()), None, "{name}");
+                assert_eq!(j.strips, None, "{name}");
                 found.push(name.to_string());
             }
             files += 1;

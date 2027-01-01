@@ -154,51 +154,12 @@ pub struct UnevenJoint {
     pub names: [String; 2],
     /// The width of the strip of each at the joint.
     pub widths: [f64; 2],
-}
-
-impl UnevenJoint {
-    /// How many strips (`Nspan`) the surface with the wide ones needs for them
-    /// to be no wider at the joint than the other's (T3973), its `Sspace` kept.
-    /// `self` is one of the mesh of `file` ([`Mesh::uneven_joints`]).
+    /// How many strips (`Nspan`) the one with the wide strips needs for them to
+    /// be no wider at the joint than the other's (T3973), its `Sspace` kept.
     ///
     /// `None` where its `SURFACE` line doesn't set its strips, so that each
     /// section has its own, and where the model would pass one of AVL's limits.
-    #[must_use]
-    pub fn evened(&self, file: &AvlFile, dir: &Path) -> Option<i32> {
-        let all = crate::strips::avl_surfaces(file);
-        let [fine, wide] = self.surfaces.map(|k| all.get(k).map(|s| s.surface));
-        let (fine, wide) = (fine?, wide?);
-        let now = file.surfaces[wide].span.as_ref().map(|s| s.n_span)?;
-        let with = |file: &AvlFile, k: usize, n: i32| {
-            let mut file = file.clone();
-            let span = file.surfaces[k].span.as_mut();
-            span.into_iter().for_each(|s| s.n_span = n);
-            file
-        };
-        // The two alone, bare: what else there is has no say in the strips.
-        let mut two = file.clone();
-        two.bodies.clear();
-        two.surfaces = [fine, wide].map(|k| file.surfaces[k].clone()).to_vec();
-        for s in &mut two.surfaces {
-            s.n_chord = 1;
-            s.sections.iter_mut().for_each(|c| c.airfoil = None);
-        }
-        let even = |n: &i32| {
-            Mesh::from_avl(&with(&two, 1, *n), dir, false).is_ok_and(|mesh| {
-                let own = mesh.own_ends();
-                let wider = |(i, p): Place, (j, q): Place| {
-                    own[j].1[q].width > own[i].1[p].width * (1.0 + 1e-9)
-                };
-                !joints(&own).into_iter().any(|(a, b)| wider(a, b))
-            })
-        };
-        let most = i32::try_from(crate::input::NSMAX).unwrap_or(i32::MAX);
-        let n = (now > 0).then(|| (now + 1..=most).find(even))??;
-        let fixed = with(file, wide, n);
-        let uses = crate::input::limit_uses(&fixed, dir)?;
-        let fits = crate::input::check_array_limits(&fixed).is_ok();
-        (fits && uses.iter().all(|u| u.used <= u.limit)).then_some(n)
-    }
+    pub strips: Option<i32>,
 }
 
 impl std::fmt::Display for UnevenJoint {
@@ -206,10 +167,14 @@ impl std::fmt::Display for UnevenJoint {
         let [fine, wide] = &self.names;
         let [a, b] = self.widths;
         let digits = volar_io::text::six_digits;
+        let more = match self.strips {
+            Some(n) => format!("`Nspan` {n}"),
+            None => "more strips".to_string(),
+        };
         write!(
             f,
             "the strips of {wide} are {:.1} times as wide as those of {fine} where the two meet \
-             ({} and {}), which puts the load beside the joint off; more strips on {wide}, or a \
+             ({} and {}), which puts the load beside the joint off; {more} on {wide}, or a \
              spacing that narrows them there, evens them",
             b / a,
             digits(b),
@@ -291,13 +256,14 @@ impl Mesh {
 
     /// Each pair of the file's own surfaces that meet at their ends, as
     /// [`Self::split_wings`] takes them whatever their components are, whose
-    /// strips there differ in width by more than three times.
+    /// strips there differ in width by more than three times. The mesh is that
+    /// of `file`, from the folder `dir`.
     #[must_use]
-    pub fn uneven_joints(&self) -> Vec<UnevenJoint> {
+    pub fn uneven_joints(&self, file: &AvlFile, dir: &Path) -> Vec<UnevenJoint> {
         let own = self.own_ends();
         let of = |((i, p), (j, q)): (Place, Place)| {
             let (a, b) = (own[i].1[p].width, own[j].1[q].width);
-            let (fine, wide) = if a <= b { (i, j) } else { (j, i) };
+            let (fine, (wide, end)) = if a <= b { (i, (j, q)) } else { (j, (i, p)) };
             (a.max(b) > UNEVEN * a.min(b)).then(|| UnevenJoint {
                 surfaces: [own[fine].0, own[wide].0],
                 names: [fine, wide].map(|k| {
@@ -305,8 +271,45 @@ impl Mesh {
                     name.trim_end_matches(' ').to_string()
                 }),
                 widths: [a.min(b), a.max(b)],
+                strips: self.evened(file, dir, own[wide].0, end, a.min(b)),
             })
         };
         joints(&own).into_iter().filter_map(of).collect()
+    }
+
+    /// The lowest `Nspan` of surface `k` for which its strip at the end `end`
+    /// is no wider than `width` ([`UnevenJoint::strips`]).
+    fn evened(&self, file: &AvlFile, dir: &Path, k: usize, end: usize, width: f64) -> Option<i32> {
+        let own = crate::strips::avl_surfaces(file).get(k)?.surface;
+        let now = file.surfaces[own].span.as_ref()?.n_span;
+        let with = |file: &AvlFile, own: usize, n: i32| {
+            let mut file = file.clone();
+            let span = file.surfaces[own].span.as_mut();
+            span.into_iter().for_each(|s| s.n_span = n);
+            file
+        };
+        // The surface alone, bare: what else there is has no say in its strips.
+        let mut bare = file.clone();
+        bare.bodies.clear();
+        bare.surfaces = vec![file.surfaces[own].clone()];
+        let s = &mut bare.surfaces[0];
+        let sides = if s.y_duplicate.take().is_some() { 2 } else { 1 };
+        s.n_chord = 1;
+        s.sections.iter_mut().for_each(|c| c.airfoil = None);
+        let even = |n: &i32| {
+            Mesh::from_avl(&with(&bare, 0, *n), dir, false).is_ok_and(|mesh| {
+                let own = mesh.own_ends();
+                own[0].1[end].width <= width * (1.0 + 1e-9)
+            })
+        };
+        // As many as AVL has room for.
+        let others = self.strips.len() - sides * self.surface_strips(k).len();
+        let most = crate::input::NSMAX.saturating_sub(others) / sides;
+        let most = i32::try_from(most).unwrap_or(i32::MAX);
+        let n = (now > 0).then(|| (now + 1..=most).find(even))??;
+        let fixed = with(file, own, n);
+        let uses = crate::input::limit_uses(&fixed, dir)?;
+        let fits = crate::input::check_array_limits(&fixed).is_ok();
+        (fits && uses.iter().all(|u| u.used <= u.limit)).then_some(n)
     }
 }

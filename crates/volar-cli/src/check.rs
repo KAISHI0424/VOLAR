@@ -170,7 +170,7 @@ pub fn wake_notes(file: &AvlFile, dir: &Path, latin1: bool) -> WakeNotes {
         lag: mesh.no_wake_lag(),
         cores: mesh.wake_cores(file.header.core_used()),
         splits: mesh.split_wings(file.header.core_used()),
-        uneven: mesh.uneven_joints(),
+        uneven: mesh.uneven_joints(file, dir),
     }
 }
 
@@ -530,7 +530,13 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 v["split_wings"] = crate::wake_cores::splits_json(&wakes.splits);
             }
             if !wakes.uneven.is_empty() {
-                let of = |j: &volar_geom::split_wings::UnevenJoint| json!({"surfaces": j.names, "widths": j.widths});
+                let of = |j: &volar_geom::split_wings::UnevenJoint| {
+                    let mut v = json!({"surfaces": j.names, "widths": j.widths});
+                    if let Some(n) = j.strips {
+                        v["strips"] = n.into();
+                    }
+                    v
+                };
                 v["uneven_joints"] = wakes.uneven.iter().map(of).collect();
             }
             if let Some(p) = polars {

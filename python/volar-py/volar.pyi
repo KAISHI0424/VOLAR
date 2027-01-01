@@ -935,9 +935,12 @@ class _SplitWing(TypedDict):
     component: int
 
 # Surfaces that meet with strips of very different width, the narrow ones first.
-class _UnevenJoint(TypedDict):
+class _UnevenJointBase(TypedDict):
     surfaces: list[str]
     widths: list[float]
+
+class _UnevenJoint(_UnevenJointBase, total=False):
+    strips: int
 
 class _CheckBase(TypedDict):
     file: str

@@ -118,7 +118,7 @@ pub fn split_fixes(
 /// T3973: a quick fix for the note on uneven strips, on lines `first..=last`
 /// (from 0) of the `.avl` editor `text`: the `Nspan` of the surface with the
 /// wide strips raised until they are as narrow at the joint as the other's
-/// ([`UnevenJoint::evened`]).
+/// ([`UnevenJoint::strips`]).
 #[must_use]
 pub fn even_fixes(
     text: &str,
@@ -150,7 +150,7 @@ pub fn even_fixes(
         let note = mine.iter().find(|d| ***d == note)?;
         let s = &file.surfaces[all[j.surfaces[1]].surface];
         let edit = strips_edit(text, &rows, s)?;
-        let n = j.evened(&file, dir)?;
+        let n = j.strips?;
         let [fine, wide] = &j.names;
         Some(CodeAction {
             title: format!("Give {wide} {n} strips, as narrow as those of {fine} where they meet"),
@@ -163,7 +163,10 @@ pub fn even_fixes(
             ..CodeAction::default()
         })
     };
-    mesh.uneven_joints().iter().filter_map(fix).collect()
+    mesh.uneven_joints(&file, dir)
+        .iter()
+        .filter_map(fix)
+        .collect()
 }
 
 /// The edit that gives surface `s` another `Nspan` on its `Nchordwise` line;

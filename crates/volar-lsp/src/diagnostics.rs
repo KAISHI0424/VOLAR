@@ -82,7 +82,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                     let splits = m.split_wings(file.header.core_used());
                     let mut all = crate::split_wings::split_hints(text, &file, &splits);
                     // T3968: and those whose strips differ much in width there.
-                    let uneven = m.uneven_joints();
+                    let uneven = m.uneven_joints(&file, dir);
                     all.extend(crate::split_wings::uneven_hints(text, &file, &uneven));
                     all
                 }))

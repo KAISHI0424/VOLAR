@@ -176,6 +176,11 @@ fn compare(dir: &Path, name: &str) -> bool {
     assert_eq!(notes.len(), uneven.len(), "{name}");
     for (note, j) in notes.iter().zip(uneven) {
         let [fine, wide] = [0, 1].map(|k| j["surfaces"][k].as_str().unwrap());
+        let more = match j.get("strips") {
+            Some(n) => format!("; `Nspan` {n} on {wide}, or "),
+            None => format!("; more strips on {wide}, or "),
+        };
+        assert!(note.contains(&more), "{note}");
         assert!(
             note.starts_with(&format!("{name}: note: the strips of {wide} are "))
                 && note.contains(&format!(" as those of {fine} where ")),

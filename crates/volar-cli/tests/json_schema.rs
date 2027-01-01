@@ -469,6 +469,8 @@ fn check_outputs() {
         ("/uneven_joints/0/surfaces", json!(["P0"])),
         ("/uneven_joints/0/surfaces", json!(["P0", "P1", "P2"])),
         ("/uneven_joints/0/widths", json!([0.1])),
+        ("/uneven_joints/0/strips", json!(0)),
+        ("/uneven_joints/0/strips", json!(2.5)),
         ("/uneven_joints/0/widths/0", json!(0)),
         ("/uneven_joints/0/widths/1", json!("1")),
     ] {

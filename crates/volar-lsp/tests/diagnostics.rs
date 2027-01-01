@@ -186,8 +186,9 @@ fn planes_note(text: &str, f: &volar_io::avl::AvlFile) -> Option<Key> {
 /// T3968: `volar check`'s notes on the strips where two surfaces meet, on the
 /// name of the surface with the wide ones, the line under its `SURFACE`.
 fn uneven_notes(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool) -> Vec<Key> {
-    let mesh = volar_geom::mesh::Mesh::from_avl(f, path.parent().unwrap(), latin1);
-    let uneven = mesh.map_or(Vec::new(), |m| m.uneven_joints());
+    let dir = path.parent().unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(f, dir, latin1);
+    let uneven = mesh.map_or(Vec::new(), |m| m.uneven_joints(f, dir));
     let of = |j: volar_geom::split_wings::UnevenJoint| {
         let named = |w: &[&str]| w[0].trim_end() == "SURFACE" && w[1].trim() == j.names[1];
         let lines: Vec<&str> = text.lines().collect();

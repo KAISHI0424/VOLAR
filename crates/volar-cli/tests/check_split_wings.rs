@@ -153,7 +153,12 @@ fn uneven_strips_at_a_joint_cost_what_the_recipe_says() {
             assert!((widths[0] - 0.1).abs() < 1e-12 && (widths[1] - 0.5).abs() < 1e-12);
             let note = "j.avl: note: the strips of Out are 5.0 times as wide as those of In where \
                         the two meet (0.5 and 0.1), which puts the load beside the joint off";
-            assert!(said.contains(note), "{said}");
+            // T3975: 2 over strips of 0.1.
+            assert_eq!(j["strips"], json!(20));
+            assert!(
+                said.contains(&format!("{note}; `Nspan` 20 on Out, or a ")),
+                "{said}"
+            );
         }
         assert_eq!(uneven.is_some(), strips == 4);
         let c = parsed(&dir, &["solve", "j.avl", "--alpha=3", flap, "--json", "-q"]);

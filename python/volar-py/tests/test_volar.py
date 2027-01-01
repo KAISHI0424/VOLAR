@@ -2544,7 +2544,8 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
     assert got == json.loads(subprocess.run([VOLAR, "check", "--json", "halves.avl"], capture_output=True).stdout)
     assert got["split_wings"] == [{"surfaces": ["Left", "Right"], "components": [1, 2], "component": 1}]
     [uneven] = got["uneven_joints"]
-    assert uneven == {"surfaces": ["Left", "Right"], "widths": pytest.approx([0.5, 3.0], rel=1e-12)}
+    widths = pytest.approx([0.5, 3.0], rel=1e-12)
+    assert uneven == {"surfaces": ["Left", "Right"], "widths": widths, "strips": 6}
     side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
     pathlib.Path("other.polars").write_text(side)
     pathlib.Path("wrong.polars").write_text("nonsense")
@@ -2802,7 +2803,7 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["run"]["properties"]["far_centers"]["items"], "_FarCase"),
     ]:
         req, opt = dicts[stub][:2]
-        assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
+        assert req == set(item["required"]) and req | opt == set(item["properties"]), stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
     some = {"error", "far_centers", "not_for_modes", "odd_inertias", "other_mass"}

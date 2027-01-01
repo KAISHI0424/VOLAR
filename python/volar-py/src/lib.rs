@@ -4473,7 +4473,8 @@ fn left_out_item(
 /// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
 /// `core`, the CORE numbers that keep them apart), `uneven_joints` (a list of the
 /// surfaces that meet with strips more than three times apart in width:
-/// `surfaces` and `widths`, the narrow ones first) and `split_wings` (a list
+/// `surfaces` and `widths`, the narrow ones first, and `strips`, the `Nspan`
+/// that evens the other) and `split_wings` (a list
 /// of the surfaces that meet at their ends but stand in different components,
 /// so that AVL weakens what they do to each other: `surfaces`, `components`
 /// and `component`, the number that joins them).
