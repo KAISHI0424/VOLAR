@@ -41,8 +41,10 @@ fn power_shell_offers(line: &str) -> Option<Vec<String>> {
     let dir = models();
     let file = dir.join("complete.ps1");
     let script = String::from_utf8(volar(&["completions", "powershell"]).stdout).unwrap();
+    // A quote inside a quoted string is written twice.
+    let typed = line.replace('\'', "''");
     let ask = format!(
-        "{script}\n$line = '{line}'\n\
+        "{script}\n$line = '{typed}'\n\
          $got = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n\
          $got.CompletionMatches | Where-Object {{ $_.ResultType -like 'Parameter*' }} | \
          ForEach-Object {{ $_.CompletionText }}\n"
@@ -92,7 +94,9 @@ fn power_shell_offers_values() {
     }
     // The script puts what it offers in order.
     assert_eq!(offers("volar st"), ["stall", "stl"]);
-    // T3629: the model's own controls and design variables.
+    // T3629: the model's own controls and design variables. All of them are
+    // tried before the test says which are wrong: only GitHub has PowerShell.
+    let mut wrong = Vec::new();
     for (line, want) in [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
@@ -197,8 +201,12 @@ fn power_shell_offers_values() {
         ("stl plane.avl -o a.stl --form", "--format"),
         ("trim --cm-z", "--cm-zero"),
     ] {
-        assert_eq!(offers(&format!("volar {line}")).join(" "), want, "{line}");
+        let got = offers(&format!("volar {line}")).join(" ");
+        if got != want {
+            wrong.push(format!("{line}: {got}, not {want}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// T3418: Elvish's script without the lines after clap_complete's own.
