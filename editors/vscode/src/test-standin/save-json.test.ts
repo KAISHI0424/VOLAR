@@ -259,6 +259,8 @@ suite("stand-in volar", () => {
 
       // T3503: a plot being worked out begins again.
       fs.rmSync(go);
+      // T3970: the run's second program (`volar derivs`) told of itself too, which isn't the plot's program.
+      fs.rmSync(`${slow}.pid`);
       const drawn: string[] = [];
       const draws = response.onDidDraw((d) => (d.input === "" ? 0 : drawn.push(d.title)));
       const plot = response.show(old, 1);
