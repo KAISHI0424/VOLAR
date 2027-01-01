@@ -229,13 +229,17 @@ fn warn_clamped(py: Python<'_>, m: &Loaded, case: usize, clamps: &StripClamps) -
 }
 
 /// Load `path` (an .avl file) with the .run and .mass files beside it, as
-/// the `volar` program does, and build its mesh.
+/// the `volar` program does, and build its mesh. Warns where surfaces that
+/// meet, such as a wing's panels, have different COMPONENT numbers: AVL then
+/// weakens what they do to each other, and the wing loses lift
+/// (`volar.check` has them as `split_wings`).
 #[pyfunction]
-fn load(path: std::path::PathBuf) -> PyResult<Model> {
+fn load(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Model> {
     let case = volar_io::case::load(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
     let mesh =
         Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    warn_split(py, &case.avl, &mesh, &path)?;
     Ok(Model {
         inner: Arc::new(Loaded {
             case,
@@ -2440,6 +2444,19 @@ fn warn(py: Python<'_>, text: String) -> PyResult<()> {
     )
 }
 
+/// A UserWarning where surfaces that meet, such as a wing's panels, stand in
+/// different components, in `volar check`'s words (T3967).
+fn warn_split(
+    py: Python<'_>,
+    avl: &volar_io::avl::AvlFile,
+    mesh: &Mesh,
+    path: &std::path::Path,
+) -> PyResult<()> {
+    let splits = mesh.split_wings(avl.header.core_used());
+    let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", path.display());
+    warn_all(py, splits.iter().map(note).collect())
+}
+
 /// A UserWarning for each of `texts`.
 fn warn_all(py: Python<'_>, texts: Vec<String>) -> PyResult<()> {
     texts.into_iter().try_for_each(|text| warn(py, text))
@@ -4112,6 +4129,7 @@ fn stall_polar<'py>(
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
         volar_cli::modes_json::load_quiet(&path, "stall").map_err(PyValueError::new_err)?;
+    warn_split(py, &loaded.file, &loaded.mesh, &path)?;
     let run_name = loaded.run_name;
     let n = match &loaded.run {
         RunFile::Read { tables, .. } => tables.nrun,
@@ -4449,7 +4467,8 @@ fn left_out_item(
 /// of the surfaces that meet at their ends but stand in different components,
 /// so that AVL weakens what they do to each other: `surfaces`, `components`
 /// and `component`, the number that joins them).
-/// The functions that solve don't repeat these warnings and notes.
+/// The functions that solve don't repeat these warnings and notes, but for
+/// `split_wings`, a UserWarning of `volar.load` and of those that load a path.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 #[pyo3(signature = (path, *, polars=None))]
@@ -6439,7 +6458,7 @@ fn of_cases<'py>(
     if empty {
         return Err(PyValueError::new_err("the list of run cases is empty"));
     }
-    let mut model = load(path.to_path_buf())?;
+    let mut model = load(py, path.to_path_buf())?;
     let polars = match &overrides.side.file {
         Some(side) => Some(Arc::new(overrides.side.read(py, &model.inner, side)?)),
         None => None,
@@ -7086,7 +7105,7 @@ fn grid<'py>(
     if fast && polars.is_some() {
         return Err(refuse("give either fast or polars".into()));
     }
-    let mut model = load(path.clone())?;
+    let mut model = load(py, path.clone())?;
     let targets = Overrides {
         forces,
         ..Overrides::default()

@@ -524,14 +524,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 v["wake_cores"] = cores.collect();
             }
             if !wakes.splits.is_empty() {
-                let splits = wakes.splits.iter().map(|s| {
-                    json!({
-                        "surfaces": s.names,
-                        "components": s.components,
-                        "component": s.advised(),
-                    })
-                });
-                v["split_wings"] = splits.collect();
+                v["split_wings"] = crate::wake_cores::splits_json(&wakes.splits);
             }
             if let Some(p) = polars {
                 v["polars"] = p.clone();

@@ -2450,6 +2450,15 @@ impl Model<'_> {
         if let Some(p) = &self.listings.polars {
             add_side_json(&mut out, p);
         }
+        // T3967: a wing's panels in different components.
+        let noted = matches!(
+            self.command(),
+            "volar solve" | "volar run" | "volar trim" | "volar derivs" | "volar shear"
+        );
+        let splits = self.mesh.split_wings(self.file.header.core_used());
+        if noted && !splits.is_empty() {
+            out["split_wings"] = wake_cores::splits_json(&splits);
+        }
         // T3655: what `--extend-polars` made up in it.
         if let Some((.., found)) = &self.carried {
             out["extended_polars"] = volar_cli::extend_polars::extended_json(found);

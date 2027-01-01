@@ -2978,6 +2978,41 @@ test("the shear, bending and torsion tables", () => {
   assert.deepStrictEqual(s6.rows[8], ["Horizontal tail: torsion", "-8.25109e-7", "0.00000"]);
 });
 
+// T3967: `split_wings` of the solution, in the words of `volar check`.
+test("the forces' table says that a wing's panels stand in different components", () => {
+  const caption = (splits: unknown) => {
+    const bd = load("bd") as unknown as { result: object };
+    const a = { ...bd, result: { ...bd.result, ...(splits === undefined ? {} : { split_wings: splits }) } };
+    return resultTables(a as unknown as RunAnswer, 1).tables.find((t) => t.title === "Forces and moments (FT)")
+      ?.caption;
+  };
+  const wing = { surfaces: ["Root", "Mid", "Tip"], components: [1, 3, 5], component: 1 };
+  const tail = { surfaces: ["Fin", "Stab"], components: [7, 8], component: 7 };
+  const words = (names: string, numbers: string, one: number) =>
+    `${names} meet at their ends but stand in components ${numbers}, so AVL's vortex cores weaken what they do to each ` +
+    `other there; COMPONENT ${one} in each joins them (the note in the .avl file's editor has a quick fix).`;
+  assert.strictEqual(
+    caption([wing, tail]),
+    `${words("Root, Mid and Tip", "1, 3 and 5", 1)}\n${words("Fin and Stab", "7 and 8", 7)}`,
+  );
+  for (const none of [
+    undefined,
+    [],
+    null,
+    "x",
+    [{ ...wing, component: null }],
+    [{ components: [1, 2], component: 1 }],
+  ]) {
+    assert.strictEqual(caption(none), undefined);
+  }
+  // The program's own words, but for its backticks and the quick fix.
+  const rust = fs.readFileSync(
+    path.join(__dirname, "..", "..", "..", "..", "crates", "volar-geom", "src", "split_wings.rs"),
+    "utf8",
+  );
+  assert.ok(rust.includes("{} meet at their ends but stand in components {}, so AVL's vortex cores weaken what"));
+});
+
 // T3965: what an outer panel hands over, supra's case 5 (`joints`).
 test("the shear table says what the outer panel of a wing hands over", () => {
   const of = (of: object, format?: "significant") => {

@@ -748,6 +748,11 @@ pub fn run(
         if let Some(m) = &moved {
             v["moved_by_cores"] = m.json();
         }
+        // T3967: a wing's panels in different components.
+        let splits = (loaded.mesh).split_wings(loaded.file.header.core_used());
+        if !splits.is_empty() {
+            v["split_wings"] = volar_cli::wake_cores::splits_json(&splits);
+        }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some(l) = levels {
             v["levels"] = volar_cli::modes_json::levels_json(l);

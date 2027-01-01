@@ -384,6 +384,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
 | `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of trim, run, derivs, hinge, shear, loads, survey, pressures, grid, response, bode and locus holds it the same way, that of modes in each case |
+| `split_wings` | array | Only when surfaces that meet at their ends stand in different components (T3967), which costs a wing in panels some of its lift: as `volar check --json` has it. The JSON of trim, run, derivs, shear and modes holds it the same way |
 
 Each case holds:
 

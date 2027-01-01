@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use volar_aero::StabilitySummary;
 use volar_geom::mesh::Mesh;
+use volar_geom::split_wings::SplitWing;
 use volar_geom::wake_cores::{WakeCore, core_numbers};
 use volar_io::avl::{AvlFile, VortexCore};
 use volar_io::sweep::SweepFile;
@@ -226,6 +227,21 @@ pub fn json(cores: &[WakeCore], bare: Option<Neutral>) -> Value {
         "neutral_point": of(bare.and_then(|b| b.xnp)),
         "static_margin": of(bare.and_then(|b| b.margin())),
     })
+}
+
+/// The key `split_wings` of `volar check --json` and of the commands that
+/// solve (T3964, T3967): an object per group of surfaces that meet at their
+/// ends but stand in different components.
+#[must_use]
+pub fn splits_json(splits: &[SplitWing]) -> Value {
+    let of = |s: &SplitWing| {
+        json!({
+            "surfaces": s.names,
+            "components": s.components,
+            "component": s.advised(),
+        })
+    };
+    splits.iter().map(of).collect()
 }
 
 #[cfg(test)]

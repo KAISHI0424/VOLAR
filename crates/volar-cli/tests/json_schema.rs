@@ -466,6 +466,28 @@ fn check_outputs() {
         *m.pointer_mut(at).unwrap() = wrong;
         assert!(check_against(&m, &s).is_some(), "{at}");
     }
+    // T3967: and the commands that solve say it the same way.
+    let want = v["split_wings"].clone();
+    std::fs::copy(runs_dir().join("vanilla.run"), dir.join("split.run")).unwrap();
+    for (command, name) in [
+        ("solve", "solve"),
+        ("run", "solve"),
+        ("trim", "solve"),
+        ("derivs", "derivs"),
+        ("shear", "shear"),
+        ("modes", "modes"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let file = ["split.avl", "split.run"][usize::from(command == "run")];
+        let args = [command, "--json", "--quiet", file];
+        let v = volar(&dir, &args);
+        assert_eq!(v["split_wings"], want, "{command}");
+        assert_eq!(check_against(&v, &s), None, "{command}");
+        assert_mutations_fail(&v, &s, command);
+        let mut m = v.clone();
+        m["split_wings"] = json!([]);
+        assert!(check_against(&m, &s).is_some(), "{command}");
+    }
 }
 
 #[test]

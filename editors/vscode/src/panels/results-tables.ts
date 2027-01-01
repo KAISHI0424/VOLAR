@@ -764,6 +764,27 @@ export function coresNote(run: unknown, moved: unknown): string | null {
   );
 }
 
+/** `a, b and c`. */
+const listed = (all: readonly string[]): string =>
+  all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
+
+/**
+ * T3967: a line for each group of surfaces that meet at their ends but stand
+ * in different components (`split_wings` of the solution), which AVL's vortex
+ * cores weaken: the note of `volar check`, whose quick fix joins them.
+ */
+export function splitNotes(splits: unknown): string[] {
+  return (Array.isArray(splits) ? (splits as Json[]) : []).flatMap((s) =>
+    Array.isArray(s.surfaces) && Array.isArray(s.components) && typeof s.component === "number"
+      ? [
+          `${listed(s.surfaces.map(String))} meet at their ends but stand in components ` +
+            `${listed(s.components.map(String))}, so AVL's vortex cores weaken what they do to each other there; ` +
+            `COMPONENT ${s.component} in each joins them (the note in the .avl file's editor has a quick fix).`,
+        ]
+      : [],
+  );
+}
+
 /**
  * T3568: the note `volar modes` prints for a run case whose density or gravity
  * is zero (`zero` in its JSON), or null.
@@ -1844,10 +1865,12 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
     const totals = pairs(obj(c.totals), TOTALS, 5, format);
     const gap = liftGap(c, ranForces(a).includes("trailing-legs"));
+    const split = splitNotes(obj(a.result).split_wings);
     tables.push({
       title: "Forces and moments (FT)",
       columns: ["", "value"],
       rows: totals,
+      ...(split.length === 0 ? {} : { caption: split.join("\n") }),
       ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
     const convergence = convergenceTable(a.convergence, a.trimConvergence, num);

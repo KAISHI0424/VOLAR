@@ -537,7 +537,8 @@ lies far outside the airplane (`far_centers`), or whose masses are no longer the
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 
-The functions that solve don't repeat what it says of the file: a line AVL
+Apart from `split_wings`, which is a UserWarning when a model is loaded, the
+functions that solve don't repeat what it says of the file: a line AVL
 ignores, or a surface that has no vortex elements (`Nchordwise` below 1) and so
 loads of 0. Check a model once before a loop over it:
 
