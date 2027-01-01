@@ -741,6 +741,84 @@ fn the_speed_of_the_best_glide() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3985: every row's glide with its speed and sink rate, which carry the weight
+/// with the row's own numbers; the other columns stay.
+#[test]
+fn the_speed_polar() {
+    let dir = line_model("speed-polar");
+    let with = |more: &[&'static str]| {
+        let args = ["stall", "test.avl", "--alpha=-10:20:16", "--induced-drag"];
+        [&args[..], more].concat()
+    };
+    let (code, out, err) = volar(&dir, &with(&["--speed-polar"]));
+    let want = "volar stall: --speed-polar: the speed of a glide needs the airplane's mass and \
+                gravity: run case 1 of test.run has no mass above zero and there is no mass file \
+                test.mass\n";
+    assert_eq!((code, &*out, &*err), (Some(1), "", want));
+    let mass = "g = 9.81\nrho = 0.9\n3.5 0 0 0 1 2 2.5\n";
+    std::fs::write(dir.join("test.mass"), mass).unwrap();
+    // The run case's own gravity of 1.
+    let (weight, rho) = (3.5, 1.225);
+    for more in [
+        &[][..],
+        &["--other-drag=0.03", "--cm-zero=elevator", "--damping"],
+    ] {
+        let (code, plain, _) = volar(&dir, &with(more));
+        let (same, csv, _) = volar(&dir, &with(&[more, &["--speed-polar"]].concat()));
+        assert_eq!((code, same), (Some(0), Some(0)));
+        let v = json_of(&dir, &with(&[more, &["--speed-polar"]].concat()));
+        let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        let of = |name: &str| head.iter().position(|h| *h == name).unwrap();
+        let at = of("speed");
+        assert_eq!((head[at - 1], head[at + 1]), ("CDind", "sink"));
+        let other = if more.is_empty() { 0.0 } else { 0.03 };
+        let points = v["points"].as_array().unwrap();
+        assert_eq!(csv.lines().count(), points.len() + 1);
+        let (mut flown, mut still) = (0, 0);
+        for ((with, without), p) in csv.lines().zip(plain.lines()).skip(1).zip(points) {
+            let mut row: Vec<&str> = with.split(',').collect();
+            let [cl, cdvis, cdind] =
+                ["CL", "CDvis", "CDind"].map(|n| row[of(n)].parse::<f64>().unwrap());
+            let cells: Vec<&str> = row.drain(at..at + 2).collect();
+            assert_eq!(row.join(","), without);
+            let [speed, sink] = [0, 1].map(|k| cells[k].parse::<f64>().ok());
+            assert_eq!([speed, sink], [p["speed"].as_f64(), p["sink"].as_f64()]);
+            let Some((speed, sink)) = speed.zip(sink) else {
+                assert!(
+                    cl < 0.0 && cells == ["", ""] && p["speed"].is_null() && p["sink"].is_null()
+                );
+                still += 1;
+                continue;
+            };
+            let force = 0.5 * rho * speed * speed * 8.0;
+            let (lift, drag) = (force * cl, force * (cdvis + cdind + other));
+            assert!((lift.hypot(drag) / weight - 1.0).abs() < 1e-12, "{speed}");
+            assert!(
+                (sink * weight / (speed * drag) - 1.0).abs() < 1e-12,
+                "{sink}"
+            );
+            flown += 1;
+        }
+        assert!(flown > 10 && still >= 1, "{flown} {still}");
+        // The glides that the command names are rows.
+        let named = [&v["best_glide"], &v["least_sink"]];
+        for one in named {
+            let p = points.iter().find(|p| p["alpha"] == one["alpha"]).unwrap();
+            assert_eq!([&p["speed"], &p["sink"]], [&one["speed"], &one["sink"]]);
+        }
+        let sinks = points.iter().filter_map(|p| p["sink"].as_f64());
+        assert_eq!(sinks.reduce(f64::min), v["least_sink"]["sink"].as_f64());
+        // The answer without the option is the same otherwise.
+        let mut bare = v.clone();
+        for p in bare["points"].as_array_mut().unwrap() {
+            let p = p.as_object_mut().unwrap();
+            assert!(p.remove("speed").is_some() && p.remove("sink").is_some());
+        }
+        assert_eq!(bare, json_of(&dir, &with(more)));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn what_other_drag_refuses() {
     let of = |more: &[&str]| {

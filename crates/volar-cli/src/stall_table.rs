@@ -196,6 +196,10 @@ fn beyond(end: &str) -> &'static str {
 /// The column with `--induced-drag` (T3726), after that of [`trim_column`].
 pub const INDUCED: &str = "CDind";
 
+/// The columns with `--speed-polar` (T3985), after [`INDUCED`]: the speed of the
+/// steady glide at each angle and how fast it sinks.
+pub const SPEED_POLAR: [&str; 2] = ["speed", "sink"];
+
 /// The columns with `--autorotation` (T3382), before the message: for the
 /// right wing dropped and then the left, the steady `p'b/2V` and the one from
 /// which the roll drives itself.
@@ -431,6 +435,9 @@ pub struct StallTable {
     /// ([`crate::stall_at_speed::unit_lift_speed`]), for the best glide's
     /// (T3981). Left `None` by [`stall_table`], which knows no weight.
     pub unit_lift_speed: Option<f64>,
+    /// Whether the table has the columns [`SPEED_POLAR`] (T3985), which need
+    /// that speed. Left `false` by [`stall_table`].
+    pub speed_polar: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -884,6 +891,7 @@ pub fn stall_table(
         left_out_cdo: (wanted.induced && wanted.other_drag.is_none() && point.cdref != 0.0)
             .then_some(point.cdref),
         unit_lift_speed: None,
+        speed_polar: false,
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1346,7 +1354,7 @@ impl StallTable {
     /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
-    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
+    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], [`SPEED_POLAR`] with [`Self::speed_polar`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -1365,6 +1373,8 @@ impl StallTable {
                 .chain(SPIN_YAW)
                 .map(str::to_string)
         }));
+        let speeds = self.speed_polar.then_some(SPEED_POLAR).into_iter();
+        let names = speeds.flatten().map(str::to_string).chain(names);
         let names = self.cdind.iter().map(|_| INDUCED.to_string()).chain(names);
         let trim = self.trimmed.iter();
         let names = trim
@@ -1385,6 +1395,8 @@ impl StallTable {
             let trim = self.trimmed.iter();
             let trim = trim.map(|t| t.deflections[k]);
             let trim = trim.chain(self.cdind.iter().map(|cd| cd[k]));
+            let flown = self.speed_polar.then(|| self.flown(k).unzip());
+            let trim = trim.chain(flown.into_iter().flat_map(|(speed, sink)| [speed, sink]));
             let trim: String = trim.map(|x| cell(x) + ",").collect();
             let mut more: String =
                 self.roll
@@ -1976,12 +1988,22 @@ impl StallTable {
 
     /// The states that lift, each with its `CL/CD` (T3734).
     fn glides(&self) -> impl Iterator<Item = (usize, f64)> {
-        (0..self.cl.len()).filter_map(|k| {
-            let cdind = self.cdind.as_ref()?[k]?;
-            let drag = self.cdvis[k]? + cdind + self.other_drag.unwrap_or(0.0);
-            let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
-            (drag > 0.0).then_some((k, cl / drag))
-        })
+        (0..self.cl.len()).filter_map(|k| Some((k, self.glide(k)?)))
+    }
+
+    /// The `CL/CD` of state `k`; `None` where it does not lift.
+    fn glide(&self, k: usize) -> Option<f64> {
+        let cdind = self.cdind.as_ref()?[k]?;
+        let drag = self.cdvis[k]? + cdind + self.other_drag.unwrap_or(0.0);
+        let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
+        (drag > 0.0).then_some(cl / drag)
+    }
+
+    /// The speed of the steady glide of state `k` and how fast it sinks
+    /// ([`Self::glide_speed`]); `None` where it does not lift.
+    #[must_use]
+    pub fn flown(&self, k: usize) -> Option<(f64, f64)> {
+        self.glide_speed(self.cl[k]?, self.glide(k)?)
     }
 
     /// The steady glide that loses height the most slowly (T3984), of the
@@ -1990,7 +2012,7 @@ impl StallTable {
     #[must_use]
     pub fn least_sink(&self) -> Option<LeastSink> {
         let sinks = self.glides().filter_map(|(k, glide)| {
-            let (speed, sink) = self.glide_speed(self.cl[k]?, glide)?;
+            let (speed, sink) = self.flown(k)?;
             Some(LeastSink {
                 state: k,
                 glide,
@@ -2333,6 +2355,12 @@ impl StallTable {
                 if let Some(cd) = &self.cdind {
                     point[INDUCED] = json!(cd[k].map(number));
                 }
+                if self.speed_polar {
+                    let (speed, sink) = self.flown(k).unzip();
+                    for (name, x) in SPEED_POLAR.into_iter().zip([speed, sink]) {
+                        point[name] = json!(x.map(number));
+                    }
+                }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();
                     let faster = self.faster_rolls.as_ref().and_then(|f| f[k].as_ref());
@@ -2403,8 +2431,7 @@ impl StallTable {
                     v["best_glide"]["refined"]["sink"] = number(sink);
                 }
             }
-            let flown =
-                (self.best_glide()).and_then(|(k, glide, _)| self.glide_speed(self.cl[k]?, glide));
+            let flown = self.best_glide().and_then(|(k, ..)| self.flown(k));
             if let Some((speed, sink)) = flown {
                 v["best_glide"]["speed"] = number(speed);
                 v["best_glide"]["sink"] = number(sink);

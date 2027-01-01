@@ -712,6 +712,28 @@
             }
           ]
         },
+        "speed": {
+          "description": "Only with --speed-polar (T3985): the speed of the steady glide at this angle, in the units of the run case; null where no lift carries the weight",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sink": {
+          "description": "Only with --speed-polar (T3985): how fast the airplane loses height in that glide; null where no lift carries the weight",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "CDind": {
           "description": "Only with --induced-drag (T3726): the airplane's induced drag coefficient, on the file's Sref, from the decambered strips' lift and their wake in the Trefftz plane; null without a solution",
           "oneOf": [

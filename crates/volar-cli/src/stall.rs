@@ -53,6 +53,8 @@ pub struct State<'a> {
     /// `--other-drag[=CD]` (T3972): the drag of what has no strips, in the
     /// best glide, the run case's `CDo` without a number.
     pub other_drag: Option<Option<f64>>,
+    /// Add the speed and the sink rate of each state's glide (T3985).
+    pub speed_polar: bool,
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
@@ -337,6 +339,13 @@ fn table(
     // T3788: a place of the center of gravity changes no weight.
     let speeds = state.at_speed;
     let at_speed = volar_cli::stall_at_speed::case_lifts(speeds, &case, k, &loaded.run_name)?;
+    if state.speed_polar
+        && let Some(lacks) = volar_cli::stall_at_speed::lacks_weight(&case, k, &loaded.run_name)
+    {
+        return Err(Some(format!(
+            "--speed-polar: the speed of a glide needs the airplane's mass and gravity: {lacks}"
+        )));
+    }
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -362,6 +371,7 @@ fn table(
         )?;
         if state.induced {
             table.unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
+            table.speed_polar = state.speed_polar;
         }
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);

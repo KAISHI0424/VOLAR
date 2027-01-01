@@ -2364,6 +2364,12 @@ pub enum Command {
         /// polars have; CDvis and CDind stay as they are
         #[arg(long, value_name = "CD", num_args = 0..=1, require_equals = true, value_parser = drag, requires = "induced_drag")]
         other_drag: Option<Option<f64>>,
+        /// Add the speed of the steady glide at every angle and its sink rate,
+        /// the columns speed and sink, with the run case's mass, gravity and
+        /// density or the mass file's: a glider's speed polar, in the units
+        /// of the run case. Empty where no lift carries the weight
+        #[arg(long, requires = "induced_drag")]
+        speed_polar: bool,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the

@@ -2909,6 +2909,15 @@ instead of 23.43, and has to fly slower for it, at 1.7 degrees instead of -1.65:
 $ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --refine --other-drag=0.02 -o glide.csv --force
 ```
 
+A pilot flies speeds and not angles. With the mass of the run case, or of a mass file,
+`--speed-polar` gives each angle's glide its speed and its sink rate, in the columns
+`speed` and `sink`; the least `sink` is the glide that stays up longest, which the
+command names too:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --other-drag=0.02 --speed-polar -o speeds.csv
+```
+
 The elevator that holds each angle changes the glide too (`--cm-zero elevator`).
 
 ## How much stall margin do the flaps leave?

@@ -35,12 +35,7 @@ pub fn case_lifts(
     k: usize,
     run_name: &str,
 ) -> Result<Vec<AtSpeed>, String> {
-    let (values, which) = match &case.run {
-        RunFile::Read { tables, .. } => {
-            (tables.parval[k - 1], format!("run case {k} of {run_name}"))
-        }
-        _ => ([0.0; IPTOT], "the default run case".to_string()),
-    };
+    let (values, which) = values_of(case, k, run_name);
     let r = volar_aero::references(&case.avl.header);
     let refs = FlightReferences {
         sref: r.sref,
@@ -86,6 +81,51 @@ pub fn unit_lift_speed(case: &Case, k: usize) -> Option<f64> {
     (speed > 0.0 && speed.is_finite()).then_some(speed)
 }
 
+/// What the weight lacks of run case `k` (from 1) of `case`, whose run file goes
+/// by `run_name`, where neither it nor the mass file gives a mass or a gravity.
+#[must_use]
+pub fn lacks_weight(case: &Case, k: usize, run_name: &str) -> Option<String> {
+    let (values, which) = values_of(case, k, run_name);
+    no_weight((&values, &which), (case.mass.as_ref(), &case.mass_path))
+}
+
+/// The parameters of run case `k` (from 1) of `case`, all zero without a run
+/// file, and its name for a reader.
+fn values_of(case: &Case, k: usize, run_name: &str) -> ([f64; IPTOT], String) {
+    match &case.run {
+        RunFile::Read { tables, .. } => {
+            (tables.parval[k - 1], format!("run case {k} of {run_name}"))
+        }
+        _ => ([0.0; IPTOT], "the default run case".to_string()),
+    }
+}
+
+/// [`lacks_weight`] of a run case's `values`; `case` says which it is.
+fn no_weight(
+    (values, case): (&[f64; IPTOT], &str),
+    (mass, mass_path): (Option<&MassFile>, &Path),
+) -> Option<String> {
+    let own = MassValues::from_file(mass);
+    let needed = [
+        ("mass", Parameter::Mass, own.mass),
+        ("gravity", Parameter::Gravity, own.gravity),
+    ];
+    let missing: Vec<&str> = (needed.into_iter())
+        .filter(|(_, p, of_file)| {
+            let given = values[*p as usize] > 0.0 || (mass.is_some() && *of_file > 0.0);
+            !given
+        })
+        .map(|(name, ..)| name)
+        .collect();
+    let file = mass_path.display();
+    let file = match mass {
+        Some(_) => format!("{file} has none either"),
+        None => format!("there is no mass file {file}"),
+    };
+    let missing = (!missing.is_empty()).then(|| missing.join(" and no "))?;
+    Some(format!("{case} has no {missing} above zero and {file}"))
+}
+
 /// Each speed with the lift coefficient of level flight at it. `values` are
 /// the run case's parameters, all zero without a run file; a mass, gravity or
 /// density of zero or less is the mass file's. `refs` are in the model's
@@ -105,27 +145,9 @@ fn level_lifts(
         return Ok(Vec::new());
     }
     let own = MassValues::from_file(mass);
-    let needed = [
-        ("mass", Parameter::Mass, own.mass),
-        ("gravity", Parameter::Gravity, own.gravity),
-    ];
-    let missing: Vec<&str> = (needed.into_iter())
-        .filter(|(_, p, of_file)| {
-            let given = values[*p as usize] > 0.0 || (mass.is_some() && *of_file > 0.0);
-            !given
-        })
-        .map(|(name, ..)| name)
-        .collect();
-    if !missing.is_empty() {
-        let file = mass_path.display();
-        let file = match mass {
-            Some(_) => format!("{file} has none either"),
-            None => format!("there is no mass file {file}"),
-        };
+    if let Some(lacks) = no_weight((values, case), (mass, mass_path)) {
         return Err(format!(
-            "--at-speed: the lift of level flight needs the airplane's mass and gravity: \
-             {case} has no {} above zero and {file}",
-            missing.join(" and no ")
+            "--at-speed: the lift of level flight needs the airplane's mass and gravity: {lacks}"
         ));
     }
     let lift = |&speed: &f64| {
