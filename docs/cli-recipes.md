@@ -140,6 +140,13 @@ $ volar solve bd.avl --trace --bodies
 $ volar solve b737.avl --listing fn --listing hm
 ```
 
+AVL's totals hold two lifts: `CLtot` from the forces on the vortices, `CLff` from
+the wake far behind. They differ a little, more at a high angle of attack:
+`b737.avl` at 8 degrees has 1.2617 and 1.2761, 1.1 % apart. Neither is wrong,
+and no command warns of it. Take `CLff` with the induced drag `CDff` and `e`,
+`CLtot` with the moments and the derivatives; what stands between the two is
+in the [table of stall.md](stall.md#reading-the-table).
+
 ## What AVL leaves out of the forces
 
 Three switches of OPER's `O` menu change which forces AVL counts: `T` adds those

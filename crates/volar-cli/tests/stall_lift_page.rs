@@ -57,3 +57,24 @@ fn the_lifts_and_what_stands_between_them() {
     }
     assert!(most < 1.5e-4, "{most}");
 }
+
+/// T3718: docs/cli-recipes.md's two lifts of b737 at 8 degrees are the
+/// command's, whose standard error stays without a word on them.
+#[test]
+fn the_recipes_two_lifts() {
+    let args = ["solve", "b737.avl", "--alpha=8"];
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(volar_testdata::runs_dir())
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let json: Value = serde_json::from_str(&volar(&[&args[..], &["--json"]].concat())).unwrap();
+    let total = |name: &str| json["cases"][0]["totals"][name].as_f64().unwrap();
+    let (near, wake) = (total("CL"), total("CLff"));
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let apart = 100.0 * (wake - near) / wake;
+    let words = format!("`b737.avl` at 8 degrees has {near:.4} and {wake:.4}, {apart:.1} % apart.");
+    assert!(page.contains(&words), "{words}");
+}
