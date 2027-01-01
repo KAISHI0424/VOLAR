@@ -526,11 +526,11 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
-or one with a mass but without the air's density, which the modes need too
-(`not_for_modes`), or whose moments of inertia no solid body has
-(`odd_inertias`), or whose center of gravity lies far outside the airplane
-(`far_centers`), or whose masses are no longer the `.mass` file's
-(`other_mass`).
+or one with a mass but without the air's density, which the modes need too, or
+without a mass although there is a `.mass` file (`not_for_modes`), or whose
+moments of inertia no solid body has (`odd_inertias`), or whose center of gravity
+lies far outside the airplane (`far_centers`), or whose masses are no longer the
+`.mass` file's (`other_mass`).
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 

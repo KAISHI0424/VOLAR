@@ -4400,8 +4400,8 @@ fn left_out_item(
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, `not_for_modes`, only
 /// when a case with a mass or an inertia lacks another value that `volar
-/// modes` needs, `far_centers`, only when a case's center of gravity lies far
-/// outside the airplane, `odd_inertias`, only when no solid body has a case's Ixx, Iyy
+/// modes` needs, or a case beside a .mass file with masses gives neither,
+/// `far_centers`, only when a case's center of gravity lies far outside the airplane, `odd_inertias`, only when no solid body has a case's Ixx, Iyy
 /// and Izz, `other_mass`, only when no run case has the .mass file's mass
 /// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one

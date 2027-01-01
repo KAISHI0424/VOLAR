@@ -3040,6 +3040,21 @@ fn a_case_gets_its_missing_masses_from_the_mass_file() {
                 &[P::Density, P::Gravity, P::Mass, P::Ixx, P::Izz, P::Izx],
                 false,
             ),
+            // T3949: none of its own.
+            (
+                &[
+                    P::Density,
+                    P::Gravity,
+                    P::Mass,
+                    P::Ixx,
+                    P::Iyy,
+                    P::Izz,
+                    P::Ixy,
+                    P::Iyz,
+                    P::Izx,
+                ],
+                true,
+            ),
         ]
         .map(|(gone, all)| {
             let inertia = [P::Ixx, P::Iyy, P::Izz].iter().any(|p| gone.contains(p));
@@ -3068,7 +3083,14 @@ fn a_case_gets_its_missing_masses_from_the_mass_file() {
                     assert!(title.contains(&label(p)), "{title}");
                 }
                 assert!(title.ends_with(&format!(" from {name}.mass")), "{title}");
-                let mark = "`volar modes` needs too";
+                let mark = "`volar modes` needs";
+                let before = run_diagnostics(&cut, Some(&path));
+                assert!(
+                    before
+                        .iter()
+                        .any(|d| d.range.start.line == row && d.message.contains(mark)),
+                    "{name}: {before:?}"
+                );
                 let marks = run_diagnostics(&fixed, Some(&path));
                 assert!(
                     marks

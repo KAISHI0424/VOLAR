@@ -526,7 +526,7 @@ fn the_samples_leave_nothing_out() {
 fn lacking(bytes: &[u8]) -> Vec<(usize, usize, String)> {
     let names = RunNames::new(&[]);
     let report = read_run_bytes(bytes, &names, &mut RunTables::zeroed(0));
-    not_for_modes(bytes, &names, &report)
+    not_for_modes(bytes, &names, &report, None)
         .into_iter()
         .map(|c| (c.line, c.case, c.message(None)))
         .collect()
@@ -656,7 +656,7 @@ fn the_note_says_what_the_mass_file_gives() {
             }
             let names = RunNames::new(&[]);
             let report = read_run_bytes(text.as_bytes(), &names, &mut RunTables::zeroed(0));
-            let notes = not_for_modes(text.as_bytes(), &names, &report);
+            let notes = not_for_modes(text.as_bytes(), &names, &report, None);
             let Some(note) = notes.first() else {
                 assert!(kept.iter().all(|k| *k < 3), "{text}");
                 continue;
@@ -676,6 +676,64 @@ fn the_note_says_what_the_mass_file_gives() {
                 );
             }
             assert_eq!(note.message(Some(("m.mass", &mass))), want);
+        }
+    }
+}
+
+/// T3949: a case without a mass or an inertia is noted only beside a `.mass` file
+/// that has masses, with the missing lines and what that file gives of them.
+#[test]
+fn a_case_without_masses_is_noted_beside_a_mass_file() {
+    let light = ["velocity", "density", "grav.acc."];
+    let heavy = ["mass", "Ixx", "Iyy", "Izz"];
+    let names = RunNames::new(&[]);
+    let row = "2 0 0 0 0.5 0.25 0.75\n";
+    for set in 0..1 << light.len() {
+        let (kept, missing): (Vec<_>, Vec<_>) = (0..light.len()).partition(|&k| set >> k & 1 == 1);
+        let mut text = "\n Run case  1:  a\n\n Run case  2:  b\n mass = 1\n".to_string();
+        text += " velocity = 1\n density = 1\n grav.acc. = 1\n Ixx = 1\n Iyy = 1\n Izz = 1\n";
+        let lines: String = kept
+            .iter()
+            .map(|&k| format!(" {} = 1.5\n", light[k]))
+            .collect();
+        text = text.replacen("  a\n", &format!("  a\n{lines}"), 1);
+        let report = read_run_bytes(text.as_bytes(), &names, &mut RunTables::zeroed(0));
+        let notes = |mass: Option<&str>| {
+            let mass = mass.map(volar_io::mass::parse_mass);
+            not_for_modes(text.as_bytes(), &names, &report, mass.as_ref())
+        };
+        // No file, one without masses, and an empty one.
+        for none in [None, Some("g = 9.81\nrho = 1.2\n"), Some("")] {
+            assert_eq!(notes(none), [], "{none:?}");
+        }
+        for (mass, gives) in [
+            (row.to_string(), vec![]),
+            (format!("rho = 1.2\n{row}"), vec!["density"]),
+            (
+                format!("rho = 1.2\ng = 9.81\n{row}"),
+                vec!["density", "grav.acc."],
+            ),
+        ] {
+            let all = |of: &dyn Fn(&str) -> bool| {
+                let some = missing.iter().map(|&k| light[k]).filter(|n| of(n));
+                let some: Vec<&str> = some.chain(heavy).collect();
+                let (last, first) = some.split_last().unwrap();
+                format!("{} and {last}", first.join(", "))
+            };
+            let [note] = &notes(Some(&mass))[..] else {
+                panic!("one note, of case 1: {text}");
+            };
+            assert_eq!((note.line, note.case, note.bare), (2, 1, true));
+            let file = volar_io::mass::parse_mass(&mass);
+            assert_eq!(
+                note.message(Some(("m.mass", &file))),
+                format!(
+                    "run case 1 has no {} lines, which `volar modes` needs; AVL 3.52 takes 0 \
+                     there; m.mass gives {}, which AVL's `MSET 0` writes into the run cases",
+                    all(&|_| true),
+                    all(&|n| gives.contains(&n))
+                )
+            );
         }
     }
 }

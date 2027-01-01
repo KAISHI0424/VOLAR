@@ -3444,7 +3444,7 @@ fn add_parameters(
 }
 
 /// T3848: a quick fix on the header of a run case that lacks a value its
-/// modes need (T3842): write those that the `.mass` file beside it has, with
+/// modes need (T3842; T3949: or all of them): write those that the `.mass` file beside it has, with
 /// the numbers `MSET` gives a case: the density, the gravity, the mass, the
 /// inertias and, with one of these, its products of inertia that aren't zero,
 /// each only when that file really gives it. A speed has no source.
@@ -3466,7 +3466,7 @@ pub fn run_fill_from_mass(
     let names = RunNames::new(&controls);
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
     let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
-    let case = not_for_modes(&bytes, &names, &report)
+    let case = not_for_modes(&bytes, &names, &report, Some(&mass))
         .into_iter()
         .find(|c| c.line == line as usize + 1)?;
     let given = parameters_given(&bytes, &names, &report, case.case);
@@ -3543,12 +3543,13 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
                 crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message())
             }),
     );
-    // T3842: what a case with a mass lacks for `volar modes`.
+    // T3842: what a case with a mass lacks for `volar modes`; T3949: or beside a mass file.
     let beside = volar_io::case::companion_path(path, "mass");
     let mass = volar_io::mass::read_mass_file(&beside).ok();
     let mass_name = beside.file_name().unwrap_or_default().to_string_lossy();
     let mass = mass.as_ref().map(|m| (&*mass_name, m));
-    out.extend(not_for_modes(&bytes, &names, &report).iter().map(|c| {
+    let lacking = not_for_modes(&bytes, &names, &report, mass.map(|(_, m)| m));
+    out.extend(lacking.iter().map(|c| {
         crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
     }));
     // T3938: that a case's center of gravity lies far outside the airplane.

@@ -1330,7 +1330,8 @@ struct RunFile {
     warnings: Vec<(usize, String)>,
     /// T3319: the cases that leave out what the `.avl` file gives.
     left_out: Vec<volar_io::run::read::LeftOut>,
-    /// T3842: the cases with a mass that lack another value of `volar modes`.
+    /// T3842: the cases with a mass that lack another value of `volar modes`, and
+    /// (T3949) those without any beside a mass file.
     not_for_modes: Vec<volar_io::run::read::NotForModes>,
     /// T3938: the cases with a center of gravity far outside the airplane.
     far_centers: Vec<volar_geom::far_center::FarCase>,
@@ -1398,7 +1399,12 @@ impl RunFile {
                 &[],
             ),
             odd_inertias: volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables),
-            not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
+            not_for_modes: volar_io::run::read::not_for_modes(
+                &bytes,
+                &names,
+                &report,
+                mass.as_ref().map(|(_, m)| m),
+            ),
             other_mass: mass.as_ref().and_then(|(_, m)| {
                 volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, m)
             }),

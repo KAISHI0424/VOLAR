@@ -112,6 +112,8 @@ A case that gives a mass or an inertia is meant for `volar modes`, so `volar che
 plane.run:1: note: run case 1 has a mass or an inertia, but no density line, which `volar modes` needs too; AVL 3.52 takes 0 there; plane.mass gives density, which AVL's `MSET 0` writes into the run cases
 ```
 
+A case without any of them is named only beside a `.mass` file that has masses: who writes one wants the modes, and AVL takes nothing from it by itself.
+
 The last part is there when the `.mass` file beside the model gives any of the missing ones. AVL's `MSET 0` puts the mass, inertias, density and gravity of that file into every case, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
 
 A center of gravity farther outside the airplane than the airplane is long is named too, in a run case and in the mass file: it is mostly in other units than the `.avl` file.

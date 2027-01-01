@@ -443,7 +443,8 @@ pub fn left_out(
 }
 
 /// T3842: a run case with a mass or an inertia, so one meant for `volar
-/// modes`, that has no line for something else the modes need. `RUNGET`
+/// modes`, that has no line for something else the modes need; (T3949) or one
+/// with none beside a `.mass` file with masses. `RUNGET`
 /// leaves 0 there, and AVL's MODE stops at some of these and goes on without
 /// air or weight at the others.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,6 +456,8 @@ pub struct NotForModes {
     /// The parameters without a line, in [`Parameter::ALL`] order: of the
     /// velocity, the density, the gravity, the mass and `Ixx`, `Iyy`, `Izz`.
     pub parameters: Vec<Parameter>,
+    /// T3949: whether the case gives no mass and no inertia at all.
+    pub bare: bool,
 }
 
 impl NotForModes {
@@ -462,7 +465,8 @@ impl NotForModes {
     /// an inertia, but no density line, which `volar modes` needs too; ...`.
     /// With the `.mass` file beside it and its name also which of them that
     /// file gives (T3854): `...; plane.mass gives density, which AVL's
-    /// `MSET 0` writes into the run cases`.
+    /// `MSET 0` writes into the run cases`. Of a [`Self::bare`] case: `run case 1
+    /// has no mass, Ixx, Iyy and Izz lines, which `volar modes` needs; ...`.
     pub fn message(&self, mass: Option<(&str, &crate::mass::MassFile)>) -> String {
         let names = self.parameters.iter().map(|p| p.name());
         let several = self.parameters.len() > 1;
@@ -477,9 +481,14 @@ impl NotForModes {
                 )
             })
         });
+        let (own, too) = if self.bare {
+            ("", "")
+        } else {
+            (" a mass or an inertia, but", " too")
+        };
         format!(
-            "run case {} has a mass or an inertia, but no {} line{}, which `volar modes` needs too; \
-             AVL 3.52 takes 0 there{}",
+            "run case {} has{own} no {} line{}, which `volar modes` needs{too}; AVL 3.52 takes 0 \
+             there{}",
             self.case,
             listed(names.map(|n| String::from_utf8_lossy(&n).trim_end().to_string())),
             if several { "s" } else { "" },
@@ -491,8 +500,15 @@ impl NotForModes {
 /// The run cases of a `.run` file that give a mass or an inertia and leave out
 /// another value `volar modes` needs ([`NotForModes`]), in the order of their
 /// headers; `report` is [`read_run_bytes`]'s for the same bytes and names.
+/// With a `mass` file beside it that has masses also those that give neither
+/// (T3949): who writes one wants the modes, and AVL takes it in only at `MSET`.
 /// None when AVL stops on the file or takes its default case instead.
-pub fn not_for_modes(bytes: &[u8], names: &RunNames, report: &RunGetReport) -> Vec<NotForModes> {
+pub fn not_for_modes(
+    bytes: &[u8],
+    names: &RunNames,
+    report: &RunGetReport,
+    mass: Option<&crate::mass::MassFile>,
+) -> Vec<NotForModes> {
     use Parameter::{Density, Gravity, Ixx, Iyy, Izz, Mass, Velocity};
     if report.error.is_some() {
         return Vec::new();
@@ -500,10 +516,12 @@ pub fn not_for_modes(bytes: &[u8], names: &RunNames, report: &RunGetReport) -> V
     let headers = case_headers(bytes, report.latin1);
     let nrun = headers.iter().map(|(case, _)| *case).max().unwrap_or(0);
     let given = parameters_given(bytes, names, report, nrun);
+    let masses = mass.is_some_and(|m| m.properties().is_some());
     let mut out: Vec<NotForModes> = Vec::new();
     for (case, line) in headers {
         let has = |p: &Parameter| given[case - 1][p.index() - 1];
-        if out.iter().any(|c| c.case == case) || ![Mass, Ixx, Iyy, Izz].iter().any(has) {
+        let bare = ![Mass, Ixx, Iyy, Izz].iter().any(has);
+        if out.iter().any(|c| c.case == case) || (bare && !masses) {
             continue;
         }
         let needed = [Velocity, Density, Gravity, Mass, Ixx, Iyy, Izz];
@@ -513,6 +531,7 @@ pub fn not_for_modes(bytes: &[u8], names: &RunNames, report: &RunGetReport) -> V
                 line,
                 case,
                 parameters,
+                bare,
             });
         }
     }
