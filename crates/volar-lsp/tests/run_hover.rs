@@ -3119,6 +3119,105 @@ fn a_case_gets_its_missing_masses_from_the_mass_file() {
     assert!(with_products > 0);
 }
 
+/// The text with every insertion of `action`, and the action's title.
+fn all_inserted(t: &str, action: lsp_types::CodeAction) -> (String, String) {
+    let mut changes = action.edit.unwrap().changes.unwrap().into_values();
+    let mut edits = changes.next().unwrap();
+    assert_eq!(changes.next(), None);
+    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start));
+    let mut out = t.to_string();
+    for e in edits {
+        assert_eq!(e.range.start, e.range.end);
+        let lines = t.split_inclusive('\n').take(e.range.start.line as usize);
+        let byte = lines.map(str::len).sum::<usize>() + e.range.start.character as usize;
+        out.insert_str(byte, &e.new_text);
+    }
+    (out, action.title)
+}
+
+/// T3951: on the samples with several cases and a mass file the fix for every
+/// case is the one-case fixes used in turn, and leaves the cases that lack
+/// nothing alone; one case alone has no second fix.
+#[test]
+fn every_case_gets_its_missing_masses_at_once() {
+    use volar_lsp::run::{run_fill_all_from_mass, run_fill_from_mass};
+    let uri = "file:///x.run".parse().unwrap();
+    for (name, count) in [("bd", 7), ("bd2", 7), ("bdc", 7), ("supra", 5)] {
+        let path = runs().join(format!("{name}.run"));
+        let whole = read(&path).replace("\r\n", "\n");
+        // Case k without the lines of `gone(k)`.
+        let without = |gone: &dyn Fn(usize) -> &'static [&'static str]| {
+            let mut case = 0;
+            let lines = whole.split_inclusive('\n').filter(|l| {
+                case += usize::from(l.contains("Run case"));
+                l.contains("->") || !gone(case).contains(&l.split('=').next().unwrap().trim())
+            });
+            lines.collect::<String>()
+        };
+        let all: &[&str] = &[
+            "mass",
+            "Ixx",
+            "Iyy",
+            "Izz",
+            "Ixy",
+            "Iyz",
+            "Izx",
+            "density",
+            "grav.acc.",
+        ];
+        let light: &[&str] = &["density"];
+        for (cut, lack) in [
+            (without(&|_| all), count),
+            // The first case lacks nothing, the others different lines.
+            (
+                without(&|k| match k {
+                    1 => &[],
+                    2 => &["density"],
+                    _ => &["Iyy", "grav.acc."],
+                }),
+                count - 1,
+            ),
+            (without(&|k| if k == 2 { light } else { &[] }), 1),
+            (whole.clone(), 0),
+        ] {
+            for eol in ["\n", "\r\n"] {
+                let cut = cut.replace('\n', eol);
+                let headers = |t: &str| {
+                    let rows = (0..).zip(t.lines()).filter(|(_, l)| l.contains("Run case"));
+                    rows.map(|(row, _)| row).collect::<Vec<u32>>()
+                };
+                // One after the other, from the last, so that the rows above stay.
+                let (mut each, mut done) = (cut.clone(), Vec::new());
+                for row in headers(&cut).into_iter().rev() {
+                    if let Some(a) = run_fill_from_mass(&each, &uri, Some(&path), row) {
+                        each = inserted(&each, a).0;
+                        done.push(row);
+                    }
+                }
+                assert_eq!(done.len(), lack, "{name}");
+                for row in 0..cut.lines().count() as u32 {
+                    let a = run_fill_all_from_mass(&cut, &uri, Some(&path), row);
+                    assert_eq!(a.is_some(), lack > 1 && done.contains(&row), "{name} {row}");
+                    let Some(a) = a else { continue };
+                    let (fixed, title) = all_inserted(&cut, a);
+                    assert_eq!(
+                        title,
+                        format!("Add what {lack} run cases lack for their modes from {name}.mass")
+                    );
+                    assert_eq!(fixed, each, "{name}");
+                    assert_eq!(fixed.matches('\n').count(), fixed.matches(eol).count());
+                }
+                let left = volar_lsp::run::run_diagnostics(&each, Some(&path));
+                assert!(
+                    left.iter()
+                        .all(|d| !d.message.contains("`volar modes` needs")),
+                    "{left:?}"
+                );
+            }
+        }
+    }
+}
+
 /// T3848: what the fix is not offered for, and its text.
 #[test]
 fn what_the_mass_file_cannot_give() {
@@ -3194,8 +3293,11 @@ fn what_the_mass_file_cannot_give() {
             "context": {"diagnostics": []}}),
     ));
     let r = r.response_result.unwrap();
-    let titles = r.as_array().unwrap().iter().map(|a| &a["title"]);
-    assert_eq!(titles.filter(|t| **t == title).count(), 1, "{r}");
+    let all = "Add what 2 run cases lack for their modes from m.mass";
+    for title in [title.as_str(), all] {
+        let titles = r.as_array().unwrap().iter().map(|a| &a["title"]);
+        assert_eq!(titles.filter(|t| **t == title).count(), 1, "{r}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

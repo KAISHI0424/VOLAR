@@ -3366,9 +3366,11 @@ pub(crate) fn fill_left_out(
     ))
 }
 
-/// The quick fix "Add ... from `source`" that writes `parameters` after the
-/// last parameter line of the run case with its header on `line` (or its last
-/// constraint line, a blank line between).
+/// Parameters of a run case with their values, to write into it.
+type Values = Vec<(volar_io::run::tables::Parameter, f64)>;
+
+/// The quick fix "Add ... from `source`" that writes `parameters` into the run
+/// case with its header on `line`.
 fn add_parameters(
     text: &str,
     uri: &lsp_types::Uri,
@@ -3377,6 +3379,52 @@ fn add_parameters(
     units: &volar_io::run::tables::UnitNames,
     source: &str,
 ) -> lsp_types::CodeAction {
+    let title = match parameters {
+        [(p, value)] => format!(
+            "Add {} = {value} from {source}",
+            String::from_utf8_lossy(&p.name()).trim_end()
+        ),
+        several => format!(
+            "Add {} from {source}",
+            volar_io::run::read::listed(
+                several
+                    .iter()
+                    .map(|(p, _)| { String::from_utf8_lossy(&p.name()).trim_end().to_string() })
+            )
+        ),
+    };
+    quick_fix(
+        title,
+        uri,
+        vec![parameter_lines(text, line, parameters, units)],
+    )
+}
+
+/// The quick fix `title` that makes `edits` in `uri`.
+fn quick_fix(
+    title: String,
+    uri: &lsp_types::Uri,
+    edits: Vec<lsp_types::TextEdit>,
+) -> lsp_types::CodeAction {
+    lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+/// `parameters` written after the last parameter line of the run case with its
+/// header on `line` (or its last constraint line, a blank line between).
+fn parameter_lines(
+    text: &str,
+    line: u32,
+    parameters: &[(volar_io::run::tables::Parameter, f64)],
+    units: &volar_io::run::tables::UnitNames,
+) -> lsp_types::TextEdit {
     use volar_io::run::lines::{RunLine, RunLines};
     // The line to write them after.
     let lines = crate::layout::lsp_lines(text);
@@ -3409,56 +3457,60 @@ fn add_parameters(
         new.push_str(l.trim_end());
     }
     let end = lsp_types::Position::new(after as u32, lines[after].encode_utf16().count() as u32);
-    let title = match parameters {
-        [(p, value)] => format!(
-            "Add {} = {value} from {source}",
-            String::from_utf8_lossy(&p.name()).trim_end()
-        ),
-        several => format!(
-            "Add {} from {source}",
-            volar_io::run::read::listed(
-                several
-                    .iter()
-                    .map(|(p, _)| { String::from_utf8_lossy(&p.name()).trim_end().to_string() })
-            )
-        ),
-    };
-    lsp_types::CodeAction {
-        title,
-        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
-        edit: Some(lsp_types::WorkspaceEdit {
-            changes: Some(
-                std::iter::once((
-                    uri.clone(),
-                    vec![lsp_types::TextEdit::new(
-                        lsp_types::Range::new(end, end),
-                        new,
-                    )],
-                ))
-                .collect(),
-            ),
-            ..Default::default()
-        }),
-        ..Default::default()
+    lsp_types::TextEdit::new(lsp_types::Range::new(end, end), new)
+}
+
+/// Values to write into the run cases of a file.
+struct Fills {
+    /// The line (from 0) of a case's header and its values, never none.
+    cases: Vec<(u32, Values)>,
+    units: volar_io::run::tables::UnitNames,
+    /// What they come from.
+    source: String,
+}
+
+impl Fills {
+    /// The quick fix for the case with its header on `line`.
+    fn one(&self, text: &str, uri: &lsp_types::Uri, line: u32) -> Option<lsp_types::CodeAction> {
+        let (_, parameters) = self.cases.iter().find(|c| c.0 == line)?;
+        let source = &self.source;
+        Some(add_parameters(
+            text,
+            uri,
+            line,
+            parameters,
+            &self.units,
+            source,
+        ))
+    }
+
+    /// T3951: the quick fix for every case, at the header of one of them,
+    /// where there are two or more; `lack` says what they lack.
+    fn every(
+        &self,
+        text: &str,
+        uri: &lsp_types::Uri,
+        line: u32,
+        lack: &str,
+    ) -> Option<lsp_types::CodeAction> {
+        let (n, source) = (self.cases.len(), &self.source);
+        if n < 2 || self.cases.iter().all(|c| c.0 != line) {
+            return None;
+        }
+        let edits = self.cases.iter();
+        let edits = edits.map(|(line, values)| parameter_lines(text, *line, values, &self.units));
+        let title = format!("Add what {n} run cases lack{lack} from {source}");
+        Some(quick_fix(title, uri, edits.collect()))
     }
 }
 
-/// T3848: a quick fix on the header of a run case that lacks a value its
-/// modes need (T3842; T3949: or all of them): write those that the `.mass` file beside it has, with
-/// the numbers `MSET` gives a case: the density, the gravity, the mass, the
-/// inertias and, with one of these, its products of inertia that aren't zero,
-/// each only when that file really gives it. A speed has no source.
-pub fn run_fill_from_mass(
-    text: &str,
-    uri: &lsp_types::Uri,
-    path: Option<&Path>,
-    line: u32,
-) -> Option<lsp_types::CodeAction> {
+/// What the `.mass` file beside the run file at `path` gives of the values that
+/// each of its run cases lacks for its modes (T3848).
+fn fills_from_mass(text: &str, path: &Path) -> Option<Fills> {
     use volar_io::run::mass::given_by;
     use volar_io::run::names::RunNames;
     use volar_io::run::read::{RunTables, not_for_modes, parameters_given, read_run_bytes};
     use volar_io::run::tables::{Parameter as P, UnitNames};
-    let path = path?;
     let model = model_beside(path)?;
     let beside = volar_io::case::companion_path(path, "mass");
     let mass = volar_io::mass::read_mass_file(&beside).ok()?;
@@ -3466,24 +3518,53 @@ pub fn run_fill_from_mass(
     let names = RunNames::new(&controls);
     let bytes = crate::diagnostics::load_bytes(text, Some(path));
     let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
-    let case = not_for_modes(&bytes, &names, &report, Some(&mass))
-        .into_iter()
-        .find(|c| c.line == line as usize + 1)?;
-    let given = parameters_given(&bytes, &names, &report, case.case);
-    let given = given.get(case.case - 1)?;
-    let inertias = [P::Ixx, P::Iyy, P::Izz];
-    let mut parameters = given_by(&mass, &case.parameters);
-    if case.parameters.iter().any(|p| inertias.contains(p)) {
-        let products = given_by(&mass, &[P::Ixy, P::Iyz, P::Izx]).into_iter();
-        parameters.extend(products.filter(|(p, v)| !given[p.index() - 1] && *v != 0.0));
-    }
-    if parameters.is_empty() {
-        return None;
-    }
-    let source = beside.file_name()?.to_string_lossy();
-    let units = UnitNames::from_mass(&mass);
-    let action = add_parameters(text, uri, line, &parameters, &units, &source);
-    Some(action)
+    let lacking = not_for_modes(&bytes, &names, &report, Some(&mass));
+    let most = lacking.iter().map(|c| c.case).max()?;
+    let given = parameters_given(&bytes, &names, &report, most);
+    let of_case = lacking.into_iter().filter_map(|case| {
+        let given = given.get(case.case - 1)?;
+        let inertias = [P::Ixx, P::Iyy, P::Izz];
+        let mut parameters = given_by(&mass, &case.parameters);
+        if case.parameters.iter().any(|p| inertias.contains(p)) {
+            let products = given_by(&mass, &[P::Ixy, P::Iyz, P::Izx]).into_iter();
+            parameters.extend(products.filter(|(p, v)| !given[p.index() - 1] && *v != 0.0));
+        }
+        let line = u32::try_from(case.line.checked_sub(1)?).ok()?;
+        (!parameters.is_empty()).then_some((line, parameters))
+    });
+    let source = beside.file_name()?.to_string_lossy().into_owned();
+    Some(Fills {
+        cases: of_case.collect(),
+        units: UnitNames::from_mass(&mass),
+        source,
+    })
+}
+
+/// T3848: a quick fix on the header of a run case that lacks a value its
+/// modes need (T3842; T3949: or all of them): write those that the `.mass`
+/// file beside it has, with the numbers `MSET` gives a case: the density, the
+/// gravity, the mass, the inertias and, with one of these, its products of
+/// inertia that aren't zero, each only when that file really gives it. A speed
+/// has no source.
+pub fn run_fill_from_mass(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    fills_from_mass(text, path?)?.one(text, uri, line)
+}
+
+/// T3951: a second quick fix at such a header where two or more run cases lack
+/// such values: [`run_fill_from_mass`] for all of them in one edit, as AVL's
+/// `MSET 0` fills every case.
+pub fn run_fill_all_from_mass(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    fills_from_mass(text, path?)?.every(text, uri, line, " for their modes")
 }
 
 /// T2424: the marks of a `.run` editor `text` at `path`, as `volar check

@@ -220,7 +220,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A run case with a mass or an inertia that has no line for something else
   that its modes need, such as the air's density or gravity, gets one too, and
   so does one without any beside a `.mass` file with masses. Its
-  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does.
+  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does; where
+  several cases lack some, a second one fills them all at once.
 - A run file of which no case has the `.mass` file's mass and inertias, as
   after an edit of that file, gets one too: AVL goes on with the old ones.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
