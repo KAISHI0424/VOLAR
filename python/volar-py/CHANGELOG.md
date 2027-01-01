@@ -50,6 +50,7 @@ New options:
   the run case's `CDo`, where that is not zero. With a mass, a gravity and a
   density `best_glide` also has its `speed` and the rate `sink` at which the
   airplane loses height, and `least_sink` is the glide that loses it the most slowly;
+  `refine=True` finds that one too between the angles given, and
   `speed_polar=True` gives both at every angle, the arrays `speed` and `sink`.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of

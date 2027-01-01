@@ -115,6 +115,46 @@
         "at_end": {
           "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
           "enum": ["least", "largest", "only", null]
+        },
+        "refined": {
+          "description": "Only with --refine too (T3989), and at no end of the angles given: the glide that loses height the most slowly of a second sweep in steps of 0.05 degrees about it",
+          "type": "object",
+          "properties": {
+            "CL/CD": {
+              "description": "Its CL / (CDvis + CDind)",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "Its angle, in degrees",
+              "$ref": "#/$defs/number"
+            },
+            "from": {
+              "description": "The first angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "to": {
+              "description": "The last angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "trim": {
+              "description": "Only with --cm-zero: the control's deflection there, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "speed": {
+              "description": "The speed of that glide",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "How fast the airplane loses height, the least of these angles",
+              "$ref": "#/$defs/number"
+            },
+            "from_stalled": {
+              "description": "Only where a strip is stalled at the first angle already: a smaller sink rate may come before it",
+              "const": true
+            }
+          },
+          "required": ["CL/CD", "alpha", "from", "to", "speed", "sink"],
+          "additionalProperties": false
         }
       },
       "required": ["sink", "speed", "alpha", "CL/CD", "at_end"],

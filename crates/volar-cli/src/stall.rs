@@ -346,6 +346,7 @@ fn table(
             "--speed-polar: the speed of a glide needs the airplane's mass and gravity: {lacks}"
         )));
     }
+    let unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -358,6 +359,7 @@ fn table(
             StallWanted {
                 induced: state.induced,
                 other_drag: state.other_drag.map(|cd| cd.unwrap_or(point.cdref)),
+                unit_lift_speed,
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,
@@ -369,10 +371,7 @@ fn table(
                 at_speed: &at_speed,
             },
         )?;
-        if state.induced {
-            table.unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
-            table.speed_polar = state.speed_polar;
-        }
+        table.speed_polar = state.speed_polar;
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);

@@ -1200,7 +1200,8 @@ Where the run case or the mass file gives a mass, a gravity and a density, `spee
 (T3981) is that of the steady glide there, in the units of the run case, and `sink`
 how fast it loses height; `refined` has its own two. Then `least_sink` (T3984) is
 the glide of these angles that loses height the most slowly: `sink`, `speed`,
-`alpha`, `CL/CD` and `at_end`, as in `best_glide`.
+`alpha`, `CL/CD` and `at_end`, as in `best_glide`, and with `--refine` (T3989) its
+own `refined` with the same keys: the least sink rate in steps of 0.05 degrees.
 Without `--other-drag`, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
 which none of these `CL/CD` counts.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a

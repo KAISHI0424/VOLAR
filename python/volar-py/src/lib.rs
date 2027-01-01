@@ -980,7 +980,8 @@ impl Prepared {
     /// is that of the steady glide there and `sink` how fast it loses height,
     /// in the units of the run case; `refined` has its own two. Then
     /// `least_sink` is a dict of the glide that loses height the most slowly:
-    /// `sink`, `speed`, `alpha`, `CL/CD` and `at_end`. `speed_polar=True` adds
+    /// `sink`, `speed`, `alpha`, `CL/CD` and `at_end`, and with `refine=True`
+    /// its own `refined`. `speed_polar=True` adds
     /// both at every angle, the arrays `speed` and `sink` (`volar stall
     /// --speed-polar`), NaN where the wing does not lift.
     /// `damping=True` adds per angle the roll damping `Clp` about the
@@ -1126,6 +1127,7 @@ impl Prepared {
         let wanted = StallWanted {
             induced: induced_drag,
             other_drag,
+            unit_lift_speed,
             damping,
             autorotation: autorotation != Rolls::None,
             faster_rolls: autorotation == Rolls::All,
@@ -1161,7 +1163,6 @@ impl Prepared {
             py, m, &prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
         let dicts = tables.into_iter().map(|(mut table, critical)| {
-            table.unit_lift_speed = unit_lift_speed;
             table.speed_polar = speed_polar;
             stall_items(py, &table, critical, &alphas, (refine, at_cl.1))
         });
@@ -2400,6 +2401,21 @@ fn stall_dict<'py>(
             }
             PyResult::Ok(())
         };
+        let refined = |r: &volar_cli::stall_table::RefinedGlide| {
+            let fine = PyDict::new(py);
+            fine.set_item("CL/CD", r.best.0)?;
+            fine.set_item("alpha", r.best.1)?;
+            fine.set_item("from", r.range.0)?;
+            fine.set_item("to", r.range.1)?;
+            flown(&fine, Some(r.cl), r.best.0)?;
+            if let Some(trim) = r.trim {
+                fine.set_item("trim", trim)?;
+            }
+            if r.stalled {
+                fine.set_item("from_stalled", true)?;
+            }
+            PyResult::Ok(fine)
+        };
         let best = table.best_glide().map(|(k, glide, end)| {
             let d = PyDict::new(py);
             d.set_item("CL/CD", glide)?;
@@ -2413,19 +2429,7 @@ fn stall_dict<'py>(
                 d.set_item("left_out_CDo", cd)?;
             }
             if let Some(r) = &table.refined_glide {
-                let fine = PyDict::new(py);
-                fine.set_item("CL/CD", r.best.0)?;
-                fine.set_item("alpha", r.best.1)?;
-                fine.set_item("from", r.range.0)?;
-                fine.set_item("to", r.range.1)?;
-                flown(&fine, Some(r.cl), r.best.0)?;
-                if let Some(trim) = r.trim {
-                    fine.set_item("trim", trim)?;
-                }
-                if r.stalled {
-                    fine.set_item("from_stalled", true)?;
-                }
-                d.set_item("refined", fine)?;
+                d.set_item("refined", refined(r)?)?;
             }
             PyResult::Ok(d)
         });
@@ -2437,6 +2441,9 @@ fn stall_dict<'py>(
             d_sink.set_item("alpha", points[least.state].alpha)?;
             d_sink.set_item("CL/CD", least.glide)?;
             d_sink.set_item("at_end", least.end)?;
+            if let Some(r) = &table.refined_sink {
+                d_sink.set_item("refined", refined(r)?)?;
+            }
             d.set_item("least_sink", d_sink)?;
         }
     }
@@ -4322,6 +4329,7 @@ fn stall_polar<'py>(
     let wanted = StallWanted {
         induced: induced_drag,
         other_drag: None,
+        unit_lift_speed: None,
         damping,
         autorotation: autorotation != Rolls::None,
         faster_rolls: autorotation == Rolls::All,

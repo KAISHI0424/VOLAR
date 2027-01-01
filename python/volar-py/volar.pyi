@@ -1398,8 +1398,8 @@ class _BestGlide(_BestGlideAt, total=False):
 
 # Of a run case or a mass file with a mass, a gravity and a density, where an
 # angle lifts: the glide that loses height the most slowly.
-_LeastSink = TypedDict(
-    "_LeastSink",
+_LeastSinkAt = TypedDict(
+    "_LeastSinkAt",
     {
         "sink": float,
         "speed": float,
@@ -1408,6 +1408,10 @@ _LeastSink = TypedDict(
         "at_end": Optional[Literal["least", "largest", "only"]],
     },
 )
+
+# With refine=True, and at no end of the angles.
+class _LeastSink(_LeastSinkAt, total=False):
+    refined: _FineGlide
 
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]

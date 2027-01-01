@@ -2417,7 +2417,7 @@ pub enum Command {
         /// the tables over deflections or --cg. With the stops of --cm-zero
         /// also the largest CL that the control holds between them, with a
         /// stall upside down the least CL, and with --induced-drag the best
-        /// glide
+        /// glide and the least sink rate
         #[arg(long)]
         refine: bool,
         /// Also look for the angle of attack at which the strips on their

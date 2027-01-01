@@ -9358,6 +9358,11 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
         assert (least is None) == (slow is None) == (own == "0" and of_file is None)
         if least is not None:
             assert least["alpha"] == math.radians(slow["alpha"]) > mine["alpha"]
+            # T3989: and the one between these angles.
+            fine, slow_fine = least.pop("refined"), slow.pop("refined")
+            for key in ("alpha", "from", "to"):
+                assert fine.pop(key) == pytest.approx(math.radians(slow_fine.pop(key)), rel=1e-15)
+            assert fine == slow_fine and fine["sink"] < least["sink"]
             assert {**least, "alpha": 0} == {**slow, "alpha": 0} and least["at_end"] is None
         for a, b in [(mine, printed), (mine["refined"], printed["refined"])]:
             assert {k: a[k] for k in ("speed", "sink") if k in a} == {k: b[k] for k in ("speed", "sink") if k in b}

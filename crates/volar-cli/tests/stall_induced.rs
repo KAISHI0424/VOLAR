@@ -416,6 +416,87 @@ fn the_best_glide_between_the_angles() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3989: with `--refine` the least sink rate in steps of 0.05 degrees too:
+/// the least of a sweep given in those steps, the same from coarse and fine
+/// angles, with other drag and with the moment held; none at an end of the
+/// angles, and none without a weight or `--refine`.
+#[test]
+fn the_least_sink_between_the_angles() {
+    let dir = line_model("fine-sink");
+    let data = workspace_root().join("tests/data/polars");
+    std::fs::copy(data.join("stall.csv"), dir.join("stall.csv")).unwrap();
+    std::fs::copy(data.join("test.run"), dir.join("test.run")).unwrap();
+    let run = |alphas: &str, more: &[&str]| {
+        let alphas = format!("--alpha={alphas}");
+        let args = [&["stall", "test.avl", &alphas, "--induced-drag"][..], more].concat();
+        let (_, _, err) = volar(&dir, &args);
+        let lines = err.lines().filter(|l| l.contains("stays up longest"));
+        let lines: Vec<String> = lines.map(str::to_string).collect();
+        (json_of(&dir, &args)["least_sink"].clone(), lines)
+    };
+    let of = |v: &Value, key: &str| v[key].as_f64().unwrap();
+    let near = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * b.abs(), "{a} {b}");
+    for (how, cd) in [
+        ("--control=elevator=0", "--other-drag=0"),
+        ("--control=elevator=0", "--other-drag=0.02"),
+        ("--cm-zero=elevator", "--other-drag=0"),
+    ] {
+        // The angles from -3 to 9 themselves in steps of 0.05 degrees.
+        let (every, _) = run("-3:9:241", &[how, cd]);
+        assert_eq!(every["at_end"], Value::Null);
+        // Down from past the stall the wing of the table is stalled at the
+        // angles of the least sink rate, so the fine ones go on up to them.
+        for alphas in ["-6:20:14", "-7:11:7", "16:-6:23", "16:-6:12"] {
+            let (least, lines) = run(alphas, &[how, cd, "--refine"]);
+            let fine = &least["refined"];
+            for key in ["sink", "speed", "alpha", "CL/CD"] {
+                near(of(fine, key), of(&every, key));
+            }
+            assert!(of(fine, "sink") <= of(&least, "sink"), "{least}");
+            assert!(of(fine, "from") < of(fine, "alpha") && of(fine, "alpha") < of(fine, "to"));
+            assert_eq!(fine.get("from_stalled"), None, "{least}");
+            let trim = fine.get("trim").map_or(String::new(), |deg| {
+                format!(", held by elevator {:.4} deg", deg.as_f64().unwrap())
+            });
+            assert_eq!(trim.is_empty(), how != "--cm-zero=elevator");
+            let line = format!(
+                "volar stall: in steps of 0.05 deg from alpha {:.4} to {:.4} deg it stays up \
+                 longest at speed {}, sinking at {} at {:.4} deg{trim}",
+                of(fine, "from"),
+                of(fine, "to"),
+                volar_io::text::six_digits(of(fine, "speed")),
+                volar_io::text::six_digits(of(fine, "sink")),
+                of(fine, "alpha"),
+            );
+            assert_eq!(lines[1..], [line], "{alphas}");
+            // The other numbers are those without it.
+            let (plain, first) = run(alphas, &[how, cd]);
+            assert_eq!((plain.get("refined"), &first[..]), (None, &lines[..1]));
+            let mut without = least.clone();
+            without.as_object_mut().unwrap().remove("refined").unwrap();
+            assert_eq!(without, plain);
+        }
+    }
+    let refine = ["--control=elevator=0", "--refine"];
+    // docs/stall.md has the line of its angles.
+    let (_, lines) = run("-6:20:27", &refine);
+    let line = lines[1].strip_prefix("volar stall: ").unwrap();
+    let page = volar_testdata::doc_text("docs/stall.md");
+    assert!(page.contains(&format!("`{line}`")), "{line}");
+    // At an end of the angles there is none, where the best glide has one.
+    let args = ["stall", "test.avl", "--alpha=-6:-1:6", "--induced-drag"];
+    let v = json_of(&dir, &[&args[..], &refine].concat());
+    assert!(v["best_glide"]["refined"].is_object(), "{v}");
+    assert_eq!(v["least_sink"].get("refined"), None);
+    assert_eq!(run("-6:-1:6", &refine).1.len(), 1);
+    // Without a weight there is neither.
+    let text = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let mass = " mass      =   1.00000     Munit";
+    std::fs::write(dir.join("test.run"), text.replace(mass, " mass      =   0")).unwrap();
+    assert_eq!(run("-6:20:27", &refine), (Value::Null, Vec::new()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_table_of_deflections_has_no_column_for_it() {
     let args = [
@@ -668,7 +749,11 @@ fn the_speed_of_the_best_glide() {
                  {:.4} deg",
                 slowest.2
             );
-            assert_eq!(longest, [line]);
+            assert_eq!(longest[0], line);
+            // T3989: with --refine the one between the angles too.
+            let fine = least.get("refined").is_some();
+            assert_eq!(fine, more.contains(&"--refine"));
+            assert_eq!(longest.len(), 1 + usize::from(fine));
             // One line, of the better of the two.
             let last = states.last().unwrap().0;
             let [speed, sink] =

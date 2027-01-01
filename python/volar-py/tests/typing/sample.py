@@ -49,6 +49,8 @@ def main(folder: pathlib.Path) -> None:
     print(whole["CL/CD"] / whole["other_drag"] if whole is not None and "other_drag" in whole else None)
     longest = prepared.stall([0.0, 0.1], polars="stall.polars", induced_drag=True)
     print(longest["least_sink"]["sink"] if "least_sink" in longest else None)
+    slowest = longest["least_sink"] if "least_sink" in longest else None
+    print(slowest["refined"]["sink"] if slowest is not None and "refined" in slowest else None)
     print(prepared.stall([0.0, 0.1], polars="stall.polars", induced_drag=True, speed_polar=True)["sink"])
     print(whole["speed"] / whole["sink"] if whole is not None and "speed" in whole and "sink" in whole else None)
     lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
