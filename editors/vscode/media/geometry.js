@@ -56,6 +56,8 @@ import * as THREE from "three";
 import {
   buildScene,
   besideScale,
+  MOST_BESIDE,
+  roomFov,
   fittedView,
   frame,
   hiddenParts,
@@ -127,7 +129,7 @@ import { Player, PLAYER_KEYS } from "./player.js";
 import { copyPicture, COPY_TITLE, decoded, pageState } from "./plot-page.js";
 import { Notes } from "./plot-notes.js";
 import { renamedMessage } from "./renamed.js";
-import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
+import { colourRange, flatLegendSvg, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
 const status = document.getElementById("status");
@@ -298,7 +300,8 @@ function placeCamera() {
   const { w, h } = area();
   camera = show.perspective ? cameras.with : cameras.without;
   // The target stays near the model: the loading's arrows and trailing legs reach some sizes past it.
-  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance), besides().beside);
+  const { beside, under } = besides();
+  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance), beside, under);
   light.position.copy(camera.position);
 }
 
@@ -329,23 +332,30 @@ function area() {
 
 /** T3876: the pixels at the right edge that the colour scale takes: its width, and 8 on either side. */
 let scaleWidth = 0;
+/** T3942: those at the lower edge that a flat one takes instead. */
+let scaleHeight = 0;
 
-/** T3876: the part of the width beside the colour scale, and how wide that room is by 1 high. */
+/**
+ * T3876: the parts of the width and (T3942) of the height that the colour scale
+ * takes, how wide the drawing's room is by 1 high, and the field of view of its height.
+ */
 function besides() {
   const { w, h } = area();
   const beside = besideScale(scaleWidth, w);
-  return { beside, aspect: ((1 - beside) * w) / h };
+  const under = besideScale(scaleHeight, h);
+  return { beside, under, aspect: ((1 - beside) * w) / ((1 - under) * h), fov: roomFov(FOV, under) };
 }
 
 /** The whole model of `bounds` framed in the panel as it is now (T2834: also a narrow one). */
 function framed(bounds) {
-  return frame(bounds, FOV, besides().aspect);
+  const { fov, aspect } = besides();
+  return frame(bounds, fov, aspect);
 }
 
 /** The toolbar's height the drawing was last fitted under. */
 let headHeight = head.offsetHeight;
-/** The room the colour scale was last drawn for: 8 pixels stay free above and below it. */
-let scaleRoom = null;
+/** The size of the drawing area that the colour scale was last drawn for. */
+let scaleArea = null;
 /** What the colour scale shows, or null without colours. */
 let scaleShown = null;
 
@@ -356,7 +366,7 @@ function render(atOnce = false) {
     headHeight = head.offsetHeight;
     keepFraming();
   }
-  if (scaleRoom !== null && area().h - 16 !== scaleRoom) {
+  if (scaleArea !== null && JSON.stringify(area()) !== scaleArea) {
     drawScale();
   }
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
@@ -820,15 +830,31 @@ function hatchMadeUp() {
   }
 }
 
-/** T2865: the colour scale, no higher than the panel. */
+/** T2865: the colour scale, no higher than the panel: 8 pixels stay free around it. */
 function drawScale() {
-  scaleRoom = area().h - 16;
+  const { w, h } = area();
+  scaleArea = JSON.stringify({ w, h });
   const legend = document.getElementById("legend");
-  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  const shape = document.body.classList;
+  shape.remove("flat");
+  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: h - 16 });
   // T3876: the drawing makes room for it, and takes that back once it goes.
-  const width = legend.offsetWidth === 0 ? 0 : legend.offsetWidth + 16;
-  if (width !== scaleWidth) {
-    scaleWidth = width;
+  let [wide, high] = [legend.offsetWidth === 0 ? 0 : legend.offsetWidth + 16, 0];
+  // T3942: in a panel too narrow for that it lies under the drawing, if that leaves the drawing enough.
+  if (wide > 0 && besideScale(wide, w) === 0) {
+    const upright = legend.innerHTML;
+    legend.innerHTML = flatLegendSvg({ ...scaleShown, width: w - 16, room: MOST_BESIDE * h - 16 });
+    shape.add("flat");
+    [wide, high] = [0, legend.offsetHeight + 16];
+    if (besideScale(high, h) === 0) {
+      legend.innerHTML = upright;
+      shape.remove("flat");
+      high = 0;
+    }
+  }
+  document.body.style.setProperty("--under", `${high}px`);
+  if (wide !== scaleWidth || high !== scaleHeight) {
+    [scaleWidth, scaleHeight] = [wide, high];
     keepFraming();
   }
 }
@@ -1613,7 +1639,8 @@ function showStrip(surface, strip) {
   select({ kind: "strip", index: surface, strip });
   const near = zoomedDistance(stripSize(geometryAnswer, surface, strip), view.distance, FOV);
   const far = near < view.distance && view.distance > (fitDistance ?? view.distance) * (1 + 1e-9);
-  if (inView(centre, view, FOV, besides().aspect, show.perspective) && !far) {
+  const { fov, aspect } = besides();
+  if (inView(centre, view, fov, aspect, show.perspective) && !far) {
     report(false);
     return;
   }
@@ -1642,9 +1669,9 @@ function showSelection() {
     report(false);
     return;
   }
-  const { aspect } = besides();
-  const { target, distance } = frame(box, FOV, aspect);
-  if (inView(target, view, FOV, aspect, show.perspective)) {
+  const { fov, aspect } = besides();
+  const { target, distance } = frame(box, fov, aspect);
+  if (inView(target, view, fov, aspect, show.perspective)) {
     report(false);
     return;
   }
@@ -1810,7 +1837,8 @@ const surveyPoints = () => (survey?.points ?? []).map((p) => p.point.map(Number)
 /** T2859: points the camera at the shown parts, as large as they fit at its angles. */
 function fit() {
   const others = [...surveyPoints(), ...player.places(endPoints(geometryAnswer, hidden))];
-  const f = fittedView(geometryAnswer, hidden, view, FOV, besides().aspect, show.perspective, others);
+  const { fov, aspect } = besides();
+  const f = fittedView(geometryAnswer, hidden, view, fov, aspect, show.perspective, others);
   const { target, distance } = f ?? framed(current.scene.bounds);
   Object.assign(view, { target, distance });
   fitted = JSON.stringify(view);

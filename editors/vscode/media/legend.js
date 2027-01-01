@@ -150,6 +150,61 @@ export function legendSvg({ title, min, max, map = "rainbow", height: tallest = 
   );
 }
 
+/** T3942: pixels of a character of the scale's text, at the most on the average. */
+const CHARACTER = 6.25;
+
+/**
+ * T3942: the legend of a narrow panel, `width` pixels wide and lying: `title`,
+ * the bar with the minimum at the left, and under it the min, the max and the
+ * ticks that fit between them. In `room` pixels the notes lose their last lines.
+ */
+export function flatLegendSvg({ title, min, max, map = "rainbow", notes = [], room = Infinity, width }) {
+  const fit = Math.max(1, Math.floor((width - 8) / CHARACTER));
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const text = (x, y, s, more = "") => `<text x="${x}" y="${y}" fill="currentColor"${more}>${esc(s)}</text>`;
+  const bar = { x: 4, y: 20, w: Math.max(width - 8, 1), h: 10 };
+  const scale = Math.max(Math.abs(min), Math.abs(max));
+  const ends = [`min ${endLabel(min, scale)}`, `max ${endLabel(max, scale)}`];
+  const lines = notes.flatMap((n) => wrapped(n, fit, 3));
+  const tall = (count) => 46 + (count === 0 ? 0 : 4 + 14 * count);
+  while (lines.length > 0 && tall(lines.length) > room) {
+    lines.pop();
+  }
+  const steps = 32;
+  const rects = Array.from(
+    { length: steps },
+    (_, i) =>
+      `<rect x="${(bar.x + (i * bar.w) / steps).toFixed(2)}" y="${bar.y}" width="${(bar.w / steps + 0.5).toFixed(2)}" height="${bar.h}" fill="${cssColour(map, (i + 0.5) / steps)}"/>`,
+  );
+  // The ticks that keep a character's room to what stands at their left and to the max.
+  const long = (s) => s.length * CHARACTER;
+  const last = bar.x + bar.w - long(ends[1]) - CHARACTER;
+  let free = bar.x + long(ends[0]) + CHARACTER;
+  const between = ticks(min, max, Math.min(6, Math.max(2, Math.round(bar.w / 60)))).flatMap((k) => {
+    const x = bar.x + fraction(k.value, min, max) * bar.w;
+    if (x - long(k.label) / 2 < free || x + long(k.label) / 2 > last) {
+      return [];
+    }
+    free = x + long(k.label) / 2 + CHARACTER;
+    const at = x.toFixed(2);
+    return [
+      `<line x1="${at}" x2="${at}" y1="${bar.y + bar.h}" y2="${bar.y + bar.h + 3}" stroke="currentColor"/>`,
+      text(at, 43, k.label, ' text-anchor="middle"'),
+    ];
+  });
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="${width}" height="${tall(lines.length)}" font-size="11">` +
+    text(bar.x, 14, wrapped(title, fit, 1)[0] ?? "", ' font-weight="600"') +
+    rects.join("") +
+    `<rect x="${bar.x}" y="${bar.y}" width="${bar.w}" height="${bar.h}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>` +
+    between.join("") +
+    text(bar.x, 43, ends[0]) +
+    text(bar.x + bar.w, 43, ends[1], ' text-anchor="end"') +
+    lines.map((s, i) => text(bar.x, 61 + 14 * i, s)).join("") +
+    `</svg>`
+  );
+}
+
 /** T2837: how many characters fit across the legend. */
 const NOTE_WIDTH = 24;
 

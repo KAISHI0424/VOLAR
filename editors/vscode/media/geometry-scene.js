@@ -189,12 +189,24 @@ export function frame(bounds, fovDeg = 40, aspect = 1) {
   return { target, radius, distance: radius / Math.sin(across) };
 }
 
-/** T3876: the most of a panel's width that the colour scale takes from the drawing; in a narrower one it lies over it. */
-const MOST_BESIDE = 0.4;
+/** T3876: the most of a panel's width (T3942: or height) that the colour scale takes from the drawing. */
+export const MOST_BESIDE = 0.4;
 
-/** T3876: the part of a panel `width` wide that the `taken` pixels of the colour scale at its right leave no drawing. */
-export function besideScale(taken, width) {
-  return taken > 0 && taken <= MOST_BESIDE * width ? taken / width : 0;
+/**
+ * T3876: the part of a panel `size` wide that the `taken` pixels of the colour
+ * scale at its right leave no drawing, or 0 when that is too much; T3942: or of
+ * one `size` high, with the flat scale under the drawing.
+ */
+export function besideScale(taken, size) {
+  return taken > 0 && taken <= MOST_BESIDE * size ? taken / size : 0;
+}
+
+/**
+ * T3942: the field of view, in degrees, of the drawing's room in a panel whose
+ * whole height has `fovDeg`, with the part `under` of it below the drawing.
+ */
+export function roomFov(fovDeg, under) {
+  return under > 0 ? (Math.atan(Math.tan(((fovDeg / 2) * Math.PI) / 180) * (1 - under)) * 360) / Math.PI : fovDeg;
 }
 
 /** T2859: how much of the panel, from its middle, a fitted drawing takes. */
@@ -648,7 +660,7 @@ export function parsedAngles(text) {
  * all of a model within `reach` of the target. T3876: the target stands in
  * the middle of what `beside` leaves, that part of the width at the right.
  */
-export function pointCamera(camera, view, fovDeg, aspect, reach, beside = 0) {
+export function pointCamera(camera, view, fovDeg, aspect, reach, beside = 0, under = 0) {
   if (camera.isOrthographicCamera) {
     const half = view.distance * Math.tan(((fovDeg / 2) * Math.PI) / 180);
     Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
@@ -656,9 +668,9 @@ export function pointCamera(camera, view, fovDeg, aspect, reach, beside = 0) {
   } else {
     Object.assign(camera, { fov: fovDeg, aspect, near: view.distance / 1000, far: view.distance * 100 });
   }
-  if (beside > 0) {
+  if (beside > 0 || under > 0) {
     // With perspective this sets the camera's aspect too.
-    camera.setViewOffset(aspect, 1, (aspect * beside) / 2, 0, aspect, 1);
+    camera.setViewOffset(aspect, 1, (aspect * beside) / 2, under / 2, aspect, 1);
   } else {
     camera.clearViewOffset();
   }
