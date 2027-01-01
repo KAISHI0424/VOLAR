@@ -9325,6 +9325,42 @@ def test_the_best_glide_with_other_drag(monkeypatch):
             setup.stall([0.0], polars="wing.polars", induced_drag=True, other_drag=bad)
 
 
+def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
+    """T3983: `speed` and `sink` are those of `volar stall --json`, bit for bit:
+    with the run case's weight, the mass file's in its length unit, and none."""
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    shutil.copy(ROOT / "tests/data/polars/stall.polars", "test.polars")
+    shutil.copy(ROOT / "tests/data/polars/stall.csv", "stall.csv")
+    run = (ROOT / "tests/data/polars/test.run").read_text()
+    mass = " mass      =   1.00000     Munit"
+    assert run.count(mass) == 1
+    given = "--alpha=0:8:5 --control=elevator=0 --induced-drag --other-drag=0.05 --refine --json -q"
+    args = ["stall", "test.avl", *given.split()]
+    angles = [math.radians(a) for a in [0.0, 2.0, 4.0, 6.0, 8.0]]
+    speeds = []
+    for own, of_file in [("2.5", None), ("2.5", "9"), ("0", "9"), ("0", None)]:
+        pathlib.Path("test.run").write_text(run.replace(mass, f" mass      =   {own}"))
+        if of_file is not None:
+            pathlib.Path("test.mass").write_text(f"Lunit = 0.3048 m\n{of_file} 0 0 0 1 2 2.5\n")
+        else:
+            pathlib.Path("test.mass").unlink(missing_ok=True)
+        printed = json.loads(subprocess.check_output([VOLAR, *args], text=True))["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            setup = volar.load("test.avl").prepare(1)
+            mine = setup.stall(angles, polars="test.polars", induced_drag=True, other_drag=0.05, refine=True)["best_glide"]
+        for a, b in [(mine, printed), (mine["refined"], printed["refined"])]:
+            assert {k: a[k] for k in ("speed", "sink") if k in a} == {k: b[k] for k in ("speed", "sink") if k in b}
+            assert ("speed" in a) == (own != "0" or of_file is not None) == ("sink" in a)
+        speeds.append(mine["refined"].get("speed"))
+    # The same weight on a smaller wing, and a heavier airplane on that.
+    assert speeds[0] * 1.000001 < speeds[1] < speeds[2] and speeds[3] is None
+    assert speeds[1] / speeds[0] == pytest.approx(1 / 0.3048, rel=1e-12)
+    assert speeds[2] / speeds[1] == pytest.approx(math.sqrt(9 / 2.5), rel=1e-12)
+
+
 def test_the_path_of_the_best_glide():
     """T3925: the README's expression gives its angle, which docs/stall.md
     and the recipe name for the same ratio too."""

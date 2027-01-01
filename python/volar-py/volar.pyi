@@ -1381,11 +1381,16 @@ _BestGlideAt = TypedDict(
 _FineGlideAt = TypedDict("_FineGlideAt", {"CL/CD": float, "alpha": float, "from": float, "to": float})
 
 class _FineGlide(_FineGlideAt, total=False):
+    # Of a run case or a mass file with a mass, a gravity and a density.
+    speed: float
+    sink: float
     trim: float
     from_stalled: Literal[True]
 
 # With refine=True, and at no end of the angles.
 class _BestGlide(_BestGlideAt, total=False):
+    speed: float
+    sink: float
     refined: _FineGlide
     other_drag: float
     # Without other_drag: the run case's CDo, where it is not zero.

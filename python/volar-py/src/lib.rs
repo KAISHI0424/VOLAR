@@ -975,7 +975,10 @@ impl Prepared {
     /// in the dict of the same name. `other_drag=CD` counts the drag coefficient
     /// of what has no strips, such as a fuselage, in these `CL/CD` too, and
     /// stands in the dict (`volar stall --other-drag`); without it,
-    /// `left_out_CDo` is the run case's `CDo` where that is not zero.
+    /// `left_out_CDo` is the run case's `CDo` where that is not zero. Where the
+    /// run case or the mass file gives a mass, a gravity and a density, `speed`
+    /// is that of the steady glide there and `sink` how fast it loses height,
+    /// in the units of the run case; `refined` has its own two.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -1138,9 +1141,13 @@ impl Prepared {
         let tables = stall_tables(
             py, m, &prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
-        let dicts = tables
-            .into_iter()
-            .map(|(table, critical)| stall_items(py, &table, critical, &alphas, (refine, at_cl.1)));
+        let unit_lift_speed = induced_drag
+            .then(|| volar_cli::stall_at_speed::unit_lift_speed(&m.case, self.case))
+            .flatten();
+        let dicts = tables.into_iter().map(|(mut table, critical)| {
+            table.unit_lift_speed = unit_lift_speed;
+            stall_items(py, &table, critical, &alphas, (refine, at_cl.1))
+        });
         let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
         if one {
             return Ok(dicts.remove(0).into_any());
@@ -2361,11 +2368,19 @@ fn stall_dict<'py>(
     }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
     if table.cdind.is_some() {
+        let flown = |d: &Bound<'py, PyDict>, cl: Option<f64>, glide: f64| {
+            if let Some((speed, sink)) = cl.and_then(|cl| table.glide_speed(cl, glide)) {
+                d.set_item("speed", speed)?;
+                d.set_item("sink", sink)?;
+            }
+            PyResult::Ok(())
+        };
         let best = table.best_glide().map(|(k, glide, end)| {
             let d = PyDict::new(py);
             d.set_item("CL/CD", glide)?;
             d.set_item("alpha", points[k].alpha)?;
             d.set_item("at_end", end)?;
+            flown(&d, table.cl[k], glide)?;
             if let Some(cd) = table.other_drag {
                 d.set_item("other_drag", cd)?;
             }
@@ -2378,6 +2393,7 @@ fn stall_dict<'py>(
                 fine.set_item("alpha", r.best.1)?;
                 fine.set_item("from", r.range.0)?;
                 fine.set_item("to", r.range.1)?;
+                flown(&fine, Some(r.cl), r.best.0)?;
                 if let Some(trim) = r.trim {
                     fine.set_item("trim", trim)?;
                 }

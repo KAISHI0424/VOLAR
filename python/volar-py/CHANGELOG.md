@@ -47,7 +47,9 @@ New options:
   angle the glide is best, `best_glide`, and with `refine=True` where it is
   between the angles given (`refined` in it). Its `other_drag=CD` counts the drag of
   what has no strips, such as a fuselage; without it `left_out_CDo` in the dict is
-  the run case's `CDo`, where that is not zero.
+  the run case's `CDo`, where that is not zero. With a mass, a gravity and a
+  density `best_glide` also has its `speed` and the rate `sink` at which the
+  airplane loses height.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of
   lifts gives a list. `volar.stall_polar(..., at_speed=30)` does so for the lift
