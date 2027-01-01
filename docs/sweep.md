@@ -689,7 +689,8 @@ base run case (the last three from the mass file where the run case has none)
 with the `Sref` and `Cref` of the point's geometry. A run case without a speed,
 and a model without a run file, are refused on the column's line before any
 point is solved; `volar check` and the editor say the same. `per_g` is NaN for a
-control that turns no pitching moment, the other two without a lift slope. None
+control that turns next to no pitching moment (a margin of one `Cref` would take
+more than 1000 degrees of it), the other two without a lift slope. None
 of them has sensitivity columns. Tests: `crates/volar-cli/tests/sweep_per_g.rs`.
 
 ### One surface's part of a derivative

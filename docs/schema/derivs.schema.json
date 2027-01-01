@@ -228,7 +228,7 @@
                     "type": "string"
                   },
                   "deflection": {
-                    "description": "How far it turns when it alone keeps the pitching moment, in degrees; null for one that turns no pitching moment",
+                    "description": "How far it turns when it alone keeps the pitching moment, in degrees; null for one that turns next to no pitching moment",
                     "$ref": "#/$defs/float_or_null"
                   },
                   "alpha": {

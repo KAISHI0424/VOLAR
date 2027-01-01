@@ -692,6 +692,39 @@
         "designs": [],
         "listing": "ST",
         "neutral_point": 68.10878237511722,
+        "per_g": {
+          "CL": 0.5444378766785938,
+          "controls": [
+            {
+              "alpha": 3.1411975336282825,
+              "deflection": -117.06053557507978,
+              "name": "slat"
+            },
+            {
+              "alpha": 2.8116999117038426,
+              "deflection": 5.000981175237477,
+              "name": "flap"
+            },
+            {
+              "alpha": null,
+              "deflection": null,
+              "name": "aileron"
+            },
+            {
+              "alpha": 4.5088518127240995,
+              "deflection": -2.3837371522705553,
+              "name": "elevator"
+            },
+            {
+              "alpha": null,
+              "deflection": null,
+              "name": "rudder"
+            }
+          ],
+          "maneuver_margin": 0.2964634838260679,
+          "maneuver_point": 68.52969832208676,
+          "pitch_rate": 0.00026312774400000005
+        },
         "spiral": 2.2324356384729214,
         "static_margin": 0.2581983977379281
       }

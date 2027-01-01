@@ -354,7 +354,9 @@ keeps all of these together:
   FT listing prints them and the stability, control and design variable
   derivatives as its ST listing does. Derivatives by surface says what each
   surface and body adds to the main ones: how much of the fin's work the
-  fuselage takes, for example.
+  fuselage takes, for example. Where the run case has a speed, Stability also
+  says how far each control turns for one g more in a pull-up, and where the
+  maneuver point is.
   Where `CLtot` is more than 1 % off `CLff`, hover either for why.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with

@@ -5348,7 +5348,7 @@ fn part_columns_follow_the_models_surfaces() {
         (
             "per_g(rudder)",
             "how many degrees rudder turns for one g more in a pull-up, at the run case's speed \
-             and weight (volar derivs --per-g); NaN where it turns no pitching moment",
+             and weight (volar derivs --per-g); NaN where it turns next to no pitching moment",
         ),
         (
             "margin(Cm_q)",

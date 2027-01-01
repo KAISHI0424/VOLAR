@@ -6110,6 +6110,8 @@ struct Overrides {
     /// T2641: `--polars`, a side file of section polars.
     side: SideArgs,
     forces: ForceOptions,
+    /// T3945: whether the cases need a speed and a weight, for `--per-g`.
+    per_g: bool,
 }
 
 impl Overrides {
@@ -6271,6 +6273,13 @@ impl Overrides {
                 run.display()
             )));
         }
+        if self.per_g && !matches!(loaded.case.run, RunFile::Read { .. }) {
+            let run = volar_io::case::companion_path(path, "run");
+            return Err(PyValueError::new_err(format!(
+                "per_g takes the speed and the weight of a run case of a .run file, and {name} has none ({} can't be read)",
+                run.display()
+            )));
+        }
         let targets = TrimTargets {
             alpha: self.alpha,
             cl: self.cl,
@@ -6290,14 +6299,29 @@ impl Overrides {
             cref: r.cref,
             bref: r.bref,
         };
-        // Only a velocity target reads the masses.
-        let mass_file = self.velocity.and_then(|_| {
-            volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok()
-        });
+        // Only a velocity target and a pull-up read the masses.
+        let mass_file = (self.velocity.is_some() || self.per_g)
+            .then(|| volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok())
+            .flatten();
         let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
         if let RunFile::Read { tables, .. } = &mut loaded.case.run {
             for &case in cases.iter().filter(|c| **c > 0) {
                 edit_case(tables, case, &targets, refs, &mass);
+                let pull = || volar_io::run::pull_up::PullUp::of(tables, case, &mass);
+                if self.per_g
+                    && case <= tables.nrun
+                    && let Some(what) = pull().lacks()
+                {
+                    let give = match what {
+                        "velocity" => "; give one with velocity",
+                        _ => "",
+                    };
+                    let run = volar_io::case::companion_path(path, "run");
+                    return Err(PyValueError::new_err(format!(
+                        "per_g: run case {case} of {} has no {what} above zero{give}",
+                        run.display()
+                    )));
+                }
             }
         }
         Ok(targets)
@@ -7616,6 +7640,15 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `designs`, and `neutral_point_without`, the neutral point that is left
 /// without its lift and moment slopes, as `volar derivs --by-surface` does
 /// (not with `axes="body"`).
+/// `per_g=True` adds `per_g`, a dict of what one g more in a pull-up asks for at the
+/// run case's speed and weight: `CL` and `pitch_rate` (`qc/2V`), how much more of
+/// each, `controls`, a dict per control of its `name` and the `deflection` and
+/// `alpha` in degrees that give it (None for one that turns next to no pitching
+/// moment), and `maneuver_point`, the x of the center of gravity where a pull-up
+/// needs no deflection, with `maneuver_margin`, how far the case's own is ahead
+/// of it, over Cref, as `volar derivs --per-g` does (not with `axes="body"`). A
+/// case without a speed or a weight, and a model without a run file, raise
+/// ValueError.
 /// `wake_cores=True` adds `wake_cores`, a dict: `pairs`, a list of the surfaces
 /// that the vortex cores of another one's wake reach (`upstream`,
 /// `downstream`, `height`, `radius`), and the `neutral_point` and
@@ -7647,7 +7680,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, per_g = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7655,6 +7688,7 @@ fn derivatives<'py>(
     case: Option<Cases>,
     axes: &str,
     by_surface: bool,
+    per_g: bool,
     wake_cores: bool,
     trefftz_slopes: bool,
     alpha: Option<f64>,
@@ -7682,6 +7716,7 @@ fn derivatives<'py>(
     let kind = derivative_axes(axes)?;
     for (name, given) in [
         ("by_surface", by_surface),
+        ("per_g", per_g),
         ("wake_cores", wake_cores),
         ("trefftz_slopes", trefftz_slopes),
     ] {
@@ -7698,6 +7733,7 @@ fn derivatives<'py>(
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
+    let overrides = Overrides { per_g, ..overrides };
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let file = &m.case.avl;
@@ -7706,6 +7742,14 @@ fn derivatives<'py>(
             use volar_cli::by_surface::{json, parts};
             let parts = parts(file, &m.mesh, kind, &t.point, &t.solution);
             value["by_surface"] = json(file, &parts);
+        }
+        if per_g && let RunFile::Read { tables, .. } = &m.case.run {
+            use volar_aero::pull_up::{Pull, per_g};
+            let mass = volar_io::run::mass::MassValues::from_file(m.case.mass.as_ref());
+            let own = volar_io::run::pull_up::PullUp::of(tables, case, &mass);
+            let pull = Pull::new(&own, &file.header);
+            let found = per_g(&file.header, &t.point, &t.solution, pull);
+            value["per_g"] = volar_cli::per_g::json(file, &found);
         }
         if wake_cores {
             value["wake_cores"] = r.wake_cores(py, &path, m, case)?;

@@ -3936,7 +3936,7 @@ pub fn column_meaning(column: &str) -> String {
             // T3944.
             PartValue::PerG => {
                 return format!(
-                    "how many degrees {name} turns for one g more in a pull-up, at the run case's speed and weight (volar derivs --per-g); NaN where it turns no pitching moment"
+                    "how many degrees {name} turns for one g more in a pull-up, at the run case's speed and weight (volar derivs --per-g); NaN where it turns next to no pitching moment"
                 );
             }
             // T3155.

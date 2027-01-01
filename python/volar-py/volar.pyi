@@ -192,7 +192,23 @@ class _TrefftzSlopes(TypedDict):
 class _WithTrefftzSlopes(TypedDict, total=False):
     trefftz_slopes: _TrefftzSlopes
 
-class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores, _WithTrefftzSlopes):
+class _Turn(TypedDict):
+    name: str
+    deflection: Optional[float]
+    alpha: Optional[float]
+
+class _PerG(TypedDict):
+    CL: float
+    pitch_rate: float
+    controls: list[_Turn]
+    maneuver_point: Optional[float]
+    maneuver_margin: Optional[float]
+
+# Only with `per_g=True`.
+class _WithPerG(TypedDict, total=False):
+    per_g: _PerG
+
+class _StabilityDerivatives(_PolarKeys, _BySurface, _WithPerG, _WithoutCores, _WithTrefftzSlopes):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -1782,6 +1798,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    per_g: bool = False,
     wake_cores: bool = False,
     trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
@@ -1811,6 +1828,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    per_g: Literal[False] = False,
     wake_cores: Literal[False] = False,
     trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
@@ -1840,6 +1858,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    per_g: bool = False,
     wake_cores: bool = False,
     trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
@@ -1870,6 +1889,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    per_g: Literal[False] = False,
     wake_cores: Literal[False] = False,
     trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,

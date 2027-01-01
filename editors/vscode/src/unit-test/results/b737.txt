@@ -62,6 +62,11 @@ rudder | 0.000000 | 0.000000 | -0.009313 | -0.000843 | 0.000000 | 0.004362 | 0.0
 Neutral point Xnp | 68.108782
 Static margin % of Cref (negative: unstable in pitch) | 25.820
 Clb Cnr / Clr Cnb | 2.232436
+Maneuver point (there a pull-up needs no control) | 68.529698
+Maneuver margin % of Cref | 29.646
+slat for one g more (deg) | -117.0605
+flap for one g more (deg) | 5.0010
+elevator for one g more (deg) | -2.3837
 ## Derivatives by surface
  | CLa | Cma | Cmq | CYb | Clb | Cnb | Clp | Cnr | Xnp % Cref
 Wing | 5.034793 | 0.085990 | -2.365335 | -0.021262 | -0.139472 | -0.004617 | -0.538430 | -0.002428 | -61.21

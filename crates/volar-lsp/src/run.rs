@@ -279,6 +279,28 @@ fn slopes_are_off(avl: &Path) -> bool {
         .is_ok_and(|file| volar_geom::input::BothPlanes::of(&file).is_some())
 }
 
+/// T3945: whether run case `case` of the run file that `args` name with `--run`
+/// (else the companion of the saved file `avl`) has the speed and the weight, its
+/// own or the mass file's, that `volar derivs --per-g` takes.
+fn has_pull_up(avl: &Path, args: &[String], case: usize) -> bool {
+    let of = |ext: &str| {
+        let flag = args.iter().position(|a| *a == format!("--{ext}"));
+        let named = flag.and_then(|k| args.get(k + 1)).map(PathBuf::from);
+        named.unwrap_or_else(|| volar_io::case::companion_path(avl, ext))
+    };
+    let Ok(files) = volar_io::case::load_with(avl, &of("mass"), &of("run")) else {
+        return false;
+    };
+    let volar_io::case::RunFile::Read { tables, .. } = &files.run else {
+        return false;
+    };
+    let mass = volar_io::run::mass::MassValues::from_file(files.mass.as_ref());
+    (1..=tables.nrun).contains(&case)
+        && volar_io::run::pull_up::PullUp::of(tables, case, &mass)
+            .lacks()
+            .is_none()
+}
+
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
 pub fn run_case_opts(
     cli: Option<&Path>,
@@ -433,6 +455,11 @@ pub fn run_case_opts(
     // T3778: the right slopes of CDff and e, where the listed ones are off.
     if opts.derivatives && slopes_are_off(avl) {
         derivs_args.push("--trefftz-slopes".to_string());
+    }
+    // T3945: one g more in a pull-up. A trim for another speed than the run case's
+    // is left out: the state file holds none.
+    if opts.derivatives && opts.trim_velocity.is_none() && has_pull_up(avl, &run_args, case) {
+        derivs_args.push("--per-g".to_string());
     }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &derivs_args[..]),

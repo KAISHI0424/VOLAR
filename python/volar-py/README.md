@@ -294,7 +294,9 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
 from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
-`volar derivs --by-surface` does. `wake_cores=True` adds the neutral point without
+`volar derivs --by-surface` does. `per_g=True` adds how many degrees each control turns
+for one g more in a pull-up, and the maneuver point: `["per_g"]["maneuver_point"]`.
+`wake_cores=True` adds the neutral point without
 the vortex cores of a wing's wake where they reach the tail: how far a finer mesh can
 still move it. `trefftz_slopes=True`, for a half wing above the ground, adds the right
 slopes of `CDff` and `e`, which AVL's listing has wrong there. `axes="body"` gives AVL's body axis listing (SB) and

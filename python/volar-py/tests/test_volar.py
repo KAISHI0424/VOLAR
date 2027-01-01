@@ -4499,6 +4499,39 @@ def test_derivatives_by_surface():
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
 
 
+def test_derivatives_per_g(tmp_path):
+    """T3945: `per_g=True` is `volar derivs --per-g --json`, bit for bit; the
+    maneuver point is where the elevator per g is zero."""
+    for name, args, given in [
+        ("bd.avl", ["--case=all"], {"case": None}),
+        ("b737.avl", ["--mixed", "--cg=66"], {"axes": "mixed", "cg": 66.0}),
+        ("plane.avl", ["--velocity=50", "--static-margin=12"], {"velocity": 50.0, "static_margin": 12.0}),
+        ("test.avl", ["--velocity=20"], {"velocity": 20.0}),
+    ]:
+        want = derivs_json(RUNS / name, "--per-g", *args)["cases"]
+        got = volar.derivatives(RUNS / name, per_g=True, **given)
+        assert (got if isinstance(got, list) else [got]) == want, name
+        assert all(len(c["per_g"]["controls"]) == len(c["controls"]) for c in want)
+    b737 = volar.derivatives(RUNS / "b737.avl", per_g=True, cg=66.0)["per_g"]
+    turns = {turn["name"]: turn["deflection"] for turn in b737["controls"]}
+    assert turns["elevator"] < 0 and turns["rudder"] is None
+    there = volar.derivatives(RUNS / "b737.avl", per_g=True, cg=b737["maneuver_point"])["per_g"]
+    still = {turn["name"]: turn["deflection"] for turn in there["controls"]}["elevator"]
+    assert abs(still) < 0.02 * abs(turns["elevator"]) and abs(there["maneuver_margin"]) < 0.01
+    assert "per_g" not in volar.derivatives(RUNS / "b737.avl")
+
+    with pytest.raises(ValueError, match="^per_g can't go with axes=\"body\"$"):
+        volar.derivatives(RUNS / "bd.avl", axes="body", per_g=True)
+    # Neither a speed nor a run file, in the program's words.
+    for avl, lacks in [(RUNS / "test.avl", "no velocity above zero"), (RUNS / "allegro.avl", "can't be read")]:
+        said = derivs_json(avl, "--per-g", code=1)
+        for case in (1, [1]):
+            with pytest.raises(ValueError) as e:
+                volar.derivatives(avl, case, per_g=True, skip=True)
+            words = said.replace("--per-g", "per_g").replace("--velocity", "velocity")
+            assert lacks in str(e.value) and words.strip().endswith(str(e.value))
+
+
 def test_dynamics_docs_point_to_the_wake_cores():
     """T3763: every function that builds a case's system says where the wake
     cores' shift can be read, and no other function does."""

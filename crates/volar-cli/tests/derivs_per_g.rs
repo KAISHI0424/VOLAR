@@ -121,6 +121,19 @@ fn the_pull_up_is_the_run_cases() {
     assert!((4.0 * quarter / cl - 1.0).abs() < 1e-12);
 }
 
+/// bd in a banked turn: the rudder's pitching moment is so small there that one g
+/// more would take some hundred thousand degrees of it, and it gets none.
+#[test]
+fn a_control_with_next_to_no_pitching_moment_has_none() {
+    let c = case("derivs", "bd.avl", &["--per-g", "--case=2"]);
+    let power = named(&c["controls"], "rudder")["Cm"].as_f64().unwrap();
+    assert!(power != 0.0 && power.abs() < 1e-4, "{power}");
+    let turns = &c["per_g"]["controls"];
+    assert!(named(turns, "rudder")["deflection"].is_null());
+    let elevator = named(turns, "elevator")["deflection"].as_f64().unwrap();
+    assert!((-25.0..-15.0).contains(&elevator), "{elevator}");
+}
+
 /// The text has the JSON's numbers, but for a control that turns no moment.
 #[test]
 fn the_text_has_the_same_numbers() {

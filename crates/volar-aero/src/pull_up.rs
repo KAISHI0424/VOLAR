@@ -46,8 +46,8 @@ pub struct Turn {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PerG {
     pub pull: Pull,
-    /// Each control's, in the `.avl` file's order; `None` for one that turns no
-    /// pitching moment.
+    /// Each control's, in the `.avl` file's order; `None` for one that turns
+    /// no pitching moment, or next to none.
     pub controls: Vec<Option<Turn>>,
     /// The x of the center of gravity at which a pull-up needs no deflection, in
     /// the `.avl` file's lengths, and how far the state's own is ahead of it, over
@@ -57,6 +57,11 @@ pub struct PerG {
 
 /// What is left of a slope and counts as none: round-off.
 const NO_SLOPE: f64 = 1e-9;
+
+/// The most degrees that a control turns for a maneuver margin of a whole `Cref`.
+/// One that would need more turns next to no pitching moment, such as the rudder
+/// of an airplane in a banked turn.
+const MOST_TURN: f64 = 1000.0;
 
 /// One g more by the derivatives of the `solution` at `point`: the lift gives
 /// `pull.cl` more and the pitching moment stays, at the pitch rate `pull.rate`,
@@ -82,7 +87,8 @@ pub fn per_g(header: &Header, point: &OperatingPoint, solution: &Solution, pull:
     let controls = (variable_derivatives(totals, alpha, dir).0.iter())
         .map(|c| {
             let power = cl.alpha * c.pitch - cm.alpha * c.cl;
-            (power.abs() > NO_SLOPE).then(|| Turn {
+            let enough = (cl.alpha * pull.cl).abs() <= MOST_TURN * power.abs();
+            (power.abs() > NO_SLOPE && enough).then(|| Turn {
                 deflection: needed / power,
                 alpha: ((c.pitch * lift - c.cl * moment) / power).to_degrees(),
             })

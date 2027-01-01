@@ -628,7 +628,7 @@ names:
   speed, gravity and density (the mass file's where the case has none): `CL` and
   `pitch_rate` (qc/2V), the lift and the turning it takes; `controls`, per control
   its `name` and how far it (`deflection`) and `alpha` turn in degrees, `null` for a
-  control that turns no pitching moment; `maneuver_point`, the x of the center of
+  control that turns next to no pitching moment; `maneuver_point`, the x of the center of
   gravity where no deflection is needed, in the `.avl` file's lengths, and
   `maneuver_margin`, how far the case's own is ahead of it, over `Cref`; both are
   `null` without a lift slope;
