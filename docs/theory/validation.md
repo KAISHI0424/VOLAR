@@ -83,22 +83,24 @@ By the number of vortices along the chord (deviations in brackets):
 
 | Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |
 | --- | --- | --- | --- | --- | --- | --- |
-| CLa | 2.7400 | 1.0 % | 2.7466 | +0.24 % | as AVL mode | yes |
+| CLa | 2.7430 | 1.0 % | 2.7466 | +0.13 % | as AVL mode | yes |
 | Xnp | 0.7510 | 1.0 % | 0.7508 | -0.03 % | as AVL mode | yes |
-| Cma | -3.0870 | 1.0 % | -3.0931 | -0.20 % | as AVL mode | yes |
+| Cma | -3.1000 | 1.0 % | -3.0931 | +0.22 % | as AVL mode | yes |
 | e | 0.9920 | 1.0 % | 0.9923 | +0.03 % | as AVL mode | yes |
 
-Cma: source [9].
+CLa: source [9].
 
-e: source [10].
+Cma: source [10].
+
+e: source [11].
 
 With a finer mesh (deviations in brackets):
 
 | Vortices | CLa | Xnp | Cma | e |
 | --- | --- | --- | --- | --- |
-| 80 | 2.74751 (+0.274 %) | 0.74922 (-0.238 %) | -3.08773 (-0.024 %) | 0.99313 (+0.113 %) |
-| 320 | 2.74661 (+0.241 %) | 0.75076 (-0.031 %) | -3.09309 (-0.197 %) | 0.99231 (+0.032 %) |
-| 1280 | 2.74718 (+0.262 %) | 0.75192 (+0.122 %) | -3.09848 (-0.372 %) | 0.99188 (-0.012 %) |
+| 80 | 2.74751 (+0.164 %) | 0.74922 (-0.238 %) | -3.08773 (+0.396 %) | 0.99313 (+0.113 %) |
+| 320 | 2.74661 (+0.131 %) | 0.75076 (-0.031 %) | -3.09309 (+0.223 %) | 0.99231 (+0.032 %) |
+| 1280 | 2.74718 (+0.152 %) | 0.75192 (+0.122 %) | -3.09848 (+0.049 %) | 0.99188 (-0.012 %) |
 
 11 of 12 quantities lie within their bands.
 
@@ -116,5 +118,6 @@ With a finer mesh (deviations in brackets):
 6. W. Letko and W. D. Wolhart, Effect of Sweepback on the Low-Speed Static and Rolling Stability Derivatives of Thin Tapered Wings of Aspect Ratio 4, NACA RM L9F14, 1949 (NTRS 19930085889, public), figure 2 and the section Straight-Flow Characteristics: NACA 65A006 section, Mach 0.13, Reynolds number 720000; the wing alone has a lift slope of 0.054 per degree near zero lift (the report's theory: 0.052)
 7. The same report, conclusion 2: the aerodynamic center at 27.0 percent of the mean aerodynamic chord, with the fuselage, which the report says has almost no effect on this wing's; its theory (Weissinger, one vortex along the chord) gives 26 percent, 0.9716 ft
 8. G. R. Hough, Lattice Arrangements for Rapid Convergence, in Vortex-Lattice Utilization, NASA SP-405, 1976 (NTRS 19760021093, public use permitted), section Swept Tapered Planforms: tip edges at x 1.27614 and 1.60947, y 0.94281; estimated converged values CLa 2.74, xcp 0.751 and K 1.008
-9. From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords
-10. The report's K = pi A CDi / CL^2, whose inverse is e
+9. W. H. Mason, Applied Computational Aerodynamics, chapter 6, Aerodynamics of 3D Lifting Surfaces through Vortex Lattice Methods, Virginia Tech, 1998, page 6-46 (section 6.9 and figure 6-33), the values of previous calculations: CLa 2.743 and Cma -3.10 per radian about the apex, with the mean chord; the report's three digits are 2.74
+10. Mason's page 6-46, as for CLa; the report's own numbers give -CLa xcp / Cref = -3.087 with Cref = (1 + 0.33333) / 2 root chords
+11. The report's K = pi A CDi / CL^2, whose inverse is e
