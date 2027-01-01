@@ -974,6 +974,10 @@ function spinLines(p, name) {
 /** T3704: the rolling moment of the control whose yawing moment `name` is, to read the two beside each other: with the same sign the nose turns towards the wing that drops. */
 const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "Cl_d(")] : []);
 
+/** T3925: how steep the path of a glide `CL/CD` is, where there is one. */
+const pathLines = (glide) =>
+  glide > 0 ? [`glides down at ${hoverNumber((Math.atan(1 / glide) * 180) / Math.PI, 3)} deg`] : [];
+
 /** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${hoverNumber(v)}`]);
@@ -988,6 +992,7 @@ export function stallLines(p, roll = null) {
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
       : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+    ...(roll === DRAGS.glide ? pathLines(p.roll[roll] ?? 0) : []),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${hoverNumber(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown

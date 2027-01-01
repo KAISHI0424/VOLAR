@@ -9266,6 +9266,21 @@ def test_induced_drag_past_stall(monkeypatch):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
 
 
+def test_the_path_of_the_best_glide():
+    """T3925: the README's expression gives its angle, which docs/stall.md
+    and the recipe name for the same ratio too."""
+    page = lambda *at: " ".join(ROOT.joinpath(*at).read_text(encoding="utf-8").split())
+    readme = page("python", "volar-py", "README.md")
+    stated = re.search(r'the path down is `([^`]*best\["CL/CD"\][^`]*)` steep, (\S+) degrees at (\S+)\), ', readme)
+    assert stated
+    words, degrees, ratio = stated.groups()
+    steep = eval(words, {"math": math, "best": {"CL/CD": float(ratio)}})
+    assert f"{steep:.2f}" == degrees
+    for at in ("stall.md", "cli-recipes.md"):
+        assert f"the best glide CL/CD is {ratio} at -1.6500 deg`" in page("docs", at)
+        assert f"{degrees} degrees down" in page("docs", at)
+
+
 def test_every_rate_of_a_dropped_wing(tmp_path, monkeypatch):
     """T3513: `autorotation="all"` adds `faster_right` and `faster_left`, the
     rates and their `from` of `volar stall --autorotation --json` to the last
