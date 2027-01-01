@@ -1185,6 +1185,34 @@ test("T3982: the best glide's label says how fast to fly it and how fast the air
   assert.deepStrictEqual(labels(flown, { width: 210, height: 500 }), [s.SHORT.glide(s.bestGlide(curve))]);
 });
 
+test("T3986: under the glide the state that stays up longest says so", async () => {
+  const s = await media("stall.js");
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const r = read("stall-drag.json");
+  const least = { sink: 0.86789, speed: 17.23456, alpha: 10, "CL/CD": 19, at_end: null };
+  const words = (sink: unknown, k: number, roll: string | null = glide) =>
+    s.stallLines(s.stallCurve({ ...r, least_sink: sink }).points[k], roll) as string[];
+  const line = "stays up longest: speed 17.23, sinks at 0.868";
+  for (const k of r.points.keys()) {
+    const [told, plain] = [words(least, k), words(undefined, k)];
+    assert.ok(!plain.includes(line) && (r.points[k].alpha === 10) === told.includes(line));
+    assert.deepStrictEqual(
+      told.filter((l) => l !== line),
+      plain,
+    );
+  }
+  const k = r.points.findIndex((p) => p.alpha === 10);
+  const [at, path] = [line, "glides down at "].map((w) => words(least, k).findIndex((l) => l.startsWith(w)));
+  assert.ok(path >= 0 && at === path + 1);
+  // Under the glide only, and with both numbers only.
+  for (const roll of [null, "Cm", drag]) {
+    assert.ok(!words(least, k, roll).includes(line));
+  }
+  for (const half of [{ ...least, speed: null }, { ...least, sink: undefined }, null]) {
+    assert.deepStrictEqual(words(half, k), words(undefined, k));
+  }
+});
+
 test("T3978: the glide says which CDo of the run case it leaves out", async () => {
   const s = await media("stall.js");
   const { drag, glide } = s.DRAGS as { drag: string; glide: string };

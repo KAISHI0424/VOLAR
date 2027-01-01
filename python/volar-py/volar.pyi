@@ -1396,8 +1396,22 @@ class _BestGlide(_BestGlideAt, total=False):
     # Without other_drag: the run case's CDo, where it is not zero.
     left_out_CDo: float
 
+# Of a run case or a mass file with a mass, a gravity and a density, where an
+# angle lifts: the glide that loses height the most slowly.
+_LeastSink = TypedDict(
+    "_LeastSink",
+    {
+        "sink": float,
+        "speed": float,
+        "alpha": float,
+        "CL/CD": float,
+        "at_end": Optional[Literal["least", "largest", "only"]],
+    },
+)
+
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]
+    least_sink: _LeastSink
 
 # With at_cl=: the angle that carries this lift, or None and why in `message`;
 # `CDind` with induced_drag, `trim` with cm_zero. A list for a list of lifts.

@@ -9336,9 +9336,9 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
     run = (ROOT / "tests/data/polars/test.run").read_text()
     mass = " mass      =   1.00000     Munit"
     assert run.count(mass) == 1
-    given = "--alpha=0:8:5 --control=elevator=0 --induced-drag --other-drag=0.05 --refine --json -q"
+    given = "--alpha=0:12:7 --control=elevator=0 --induced-drag --other-drag=0.05 --refine --json -q"
     args = ["stall", "test.avl", *given.split()]
-    angles = [math.radians(a) for a in [0.0, 2.0, 4.0, 6.0, 8.0]]
+    angles = [math.radians(a) for a in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0]]
     speeds = []
     for own, of_file in [("2.5", None), ("2.5", "9"), ("0", "9"), ("0", None)]:
         pathlib.Path("test.run").write_text(run.replace(mass, f" mass      =   {own}"))
@@ -9346,11 +9346,19 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
             pathlib.Path("test.mass").write_text(f"Lunit = 0.3048 m\n{of_file} 0 0 0 1 2 2.5\n")
         else:
             pathlib.Path("test.mass").unlink(missing_ok=True)
-        printed = json.loads(subprocess.check_output([VOLAR, *args], text=True))["best_glide"]
+        answer = json.loads(subprocess.check_output([VOLAR, *args], text=True))
+        printed = answer["best_glide"]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             setup = volar.load("test.avl").prepare(1)
-            mine = setup.stall(angles, polars="test.polars", induced_drag=True, other_drag=0.05, refine=True)["best_glide"]
+            table = setup.stall(angles, polars="test.polars", induced_drag=True, other_drag=0.05, refine=True)
+        mine = table["best_glide"]
+        # T3986: the glide that stays up longest, its angle in radians.
+        least, slow = table.get("least_sink"), answer.get("least_sink")
+        assert (least is None) == (slow is None) == (own == "0" and of_file is None)
+        if least is not None:
+            assert least["alpha"] == math.radians(slow["alpha"]) > mine["alpha"]
+            assert {**least, "alpha": 0} == {**slow, "alpha": 0} and least["at_end"] is None
         for a, b in [(mine, printed), (mine["refined"], printed["refined"])]:
             assert {k: a[k] for k in ("speed", "sink") if k in a} == {k: b[k] for k in ("speed", "sink") if k in b}
             assert ("speed" in a) == (own != "0" or of_file is not None) == ("sink" in a)

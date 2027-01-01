@@ -236,6 +236,11 @@ export function stallCurve(result, trimmed = null, turned = null) {
   // T3980: none where no angle lifts, which has no best glide.
   const otherDrag = number(result?.best_glide?.other_drag);
   const leftOut = number(result?.best_glide?.left_out_CDo);
+  /** T3986: at the angle of the least sink rate, `{speed, sink}`. */
+  const longest = (alpha) => {
+    const { alpha: at, speed, sink } = result.least_sink ?? {};
+    return at === alpha && number(speed) !== null && number(sink) !== null ? { longest: { speed, sink } } : {};
+  };
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
     held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
@@ -256,6 +261,7 @@ export function stallCurve(result, trimmed = null, turned = null) {
             message: typeof p.message === "string" ? p.message : "",
             ...(otherDrag === null ? {} : { otherDrag }),
             ...(leftOut === null ? {} : { leftOut }),
+            ...longest(p.alpha),
             roll: { ...rollOf(p, otherDrag ?? 0), ...trimAt(k) },
             from: drivenFrom(p),
             yaw: yawOf(p),
@@ -1005,6 +1011,10 @@ const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "
 const pathLines = (glide) =>
   glide > 0 ? [`glides down at ${hoverNumber((Math.atan(1 / glide) * 180) / Math.PI, 3)} deg`] : [];
 
+/** T3986: that this glide loses height the most slowly of the angles, where the program has a weight. */
+const longestLines = (at) =>
+  at === undefined ? [] : [`stays up longest: speed ${hoverNumber(at.speed, 4)}, sinks at ${hoverNumber(at.sink, 3)}`];
+
 /** T3978: what the glide does not count, where the run case has a `CDo`. */
 const leftOutLines = (cd) => (cd === undefined ? [] : [`without the run case's CDo of ${hoverNumber(cd)}`]);
 
@@ -1023,7 +1033,9 @@ export function stallLines(p, roll = null) {
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
       : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
-    ...(roll === DRAGS.glide ? [...pathLines(p.roll[roll] ?? 0), ...leftOutLines(p.leftOut)] : []),
+    ...(roll === DRAGS.glide
+      ? [...pathLines(p.roll[roll] ?? 0), ...longestLines(p.longest), ...leftOutLines(p.leftOut)]
+      : []),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${hoverNumber(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown

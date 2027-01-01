@@ -978,7 +978,9 @@ impl Prepared {
     /// `left_out_CDo` is the run case's `CDo` where that is not zero. Where the
     /// run case or the mass file gives a mass, a gravity and a density, `speed`
     /// is that of the steady glide there and `sink` how fast it loses height,
-    /// in the units of the run case; `refined` has its own two.
+    /// in the units of the run case; `refined` has its own two. Then
+    /// `least_sink` is a dict of the glide that loses height the most slowly:
+    /// `sink`, `speed`, `alpha`, `CL/CD` and `at_end`.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -2405,6 +2407,15 @@ fn stall_dict<'py>(
             PyResult::Ok(d)
         });
         d.set_item("best_glide", best.transpose()?)?;
+        if let Some(least) = table.least_sink() {
+            let d_sink = PyDict::new(py);
+            d_sink.set_item("sink", least.sink)?;
+            d_sink.set_item("speed", least.speed)?;
+            d_sink.set_item("alpha", points[least.state].alpha)?;
+            d_sink.set_item("CL/CD", least.glide)?;
+            d_sink.set_item("at_end", least.end)?;
+            d.set_item("least_sink", d_sink)?;
+        }
     }
     Ok(d)
 }

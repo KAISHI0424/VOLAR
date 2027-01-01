@@ -653,7 +653,7 @@ drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
 it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
 with a ring and a label (with a mass, a gravity and a density also the speed to fly
 it at and how fast the airplane sinks there), is how many meters the airplane glides per meter of
-height (hover a state for how steep its path is), and past stall it falls fast. **look between the angles** finds it to
+height (hover a state for how steep its path is, and which stays up longest), and past stall it falls fast. **look between the angles** finds it to
 0.05 degrees. **other drag** counts what has no strips, such as a fuselage or a
 landing gear: type its drag coefficient, `0.02`, or `CDo` for the run case's. While
 it is empty, a state under `CL/CD` says which `CDo` of the run case is left out.
