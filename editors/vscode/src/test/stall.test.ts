@@ -60,18 +60,21 @@ suite("Stall curve panel", () => {
     const uri = vscode.Uri.file(path.join(dir, "test.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
-    /** The program's own points at `alphas`: alpha and CL. */
-    const volar = (alphas: string, ...more: string[]) => {
+    const answer = (alphas: string, ...more: string[]) => {
       const program = path.join(
         path.dirname(api.serverPath ?? ""),
         `volar${process.platform === "win32" ? ".exe" : ""}`,
       );
       const args = ["stall", "test.avl", "--json", "--quiet", `--alpha=${alphas}`, ...more];
-      const { points } = JSON.parse(
+      return JSON.parse(
         execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
-      ) as { points: { alpha: number; CL: number }[] };
-      return points.map((p) => [p.alpha, p.CL]);
+      ) as {
+        points: { alpha: number; CL: number }[];
+        best_glide: { "CL/CD": number; alpha: number; speed: number; sink: number };
+      };
     };
+    /** The program's own points at `alphas`: alpha and CL. */
+    const volar = (alphas: string, ...more: string[]) => answer(alphas, ...more).points.map((p) => [p.alpha, p.CL]);
 
     const first = drawn("the plot", (d) => d.states.length > 0);
     assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri), true);
@@ -189,6 +192,19 @@ suite("Stall curve panel", () => {
     for (const [k, [, glide]] of (await slower).rolls.entries()) {
       assert.ok(Math.abs(lifts[k][1] / (drags[k][1] + 0.02) - glide) < 1e-9 * Math.abs(glide) + 1e-12);
     }
+    // T3982: with more the best glide is between the angles, with its speed and sink rate.
+    const slowest = drawn("the best glide's label", (d) => d.otherDrag === "0.05" && d.glide !== "");
+    panel.type("otherDrag", "0.05");
+    const { glide: flownAs, place } = await slowest;
+    const farthest = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05").best_glide;
+    const four = (x: number, n = 4) => Number(x.toPrecision(n));
+    const name = `best glide ${four(farthest["CL/CD"])} at ${farthest.alpha} deg`;
+    const full = `${name}: speed ${four(farthest.speed)}, sinks at ${four(farthest.sink, 3)}`;
+    assert.strictEqual(farthest.alpha, 4);
+    assert.ok(
+      flownAs === full || (place.width < 640 && full.includes(flownAs)),
+      `${flownAs}, ${place.width} pixels wide`,
+    );
     const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
     panel.type("otherDrag", "much");
     assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);

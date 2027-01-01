@@ -1153,6 +1153,38 @@ test("T3980: the lower plot's drag and glide count the drag of what has no strip
   }
 });
 
+test("T3982: the best glide's label says how fast to fly it and how fast the airplane sinks", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };
+  const r = read("stall-drag.json") as Dragged;
+  // With more drag at the first angle the best glide is at the second, 5 deg.
+  r.points[0].CDind = 0.5;
+  const roll = s.DRAGS.glide as string;
+  const best = { "CL/CD": 20, alpha: 5, at_end: null };
+  const wide = { width: 900, height: 500 };
+  const labels = (glide: object, size = wide) => {
+    const curve = s.stallCurve({ ...r, best_glide: glide });
+    const { svg } = s.stallSvg(curve, size, s.stallAxes(curve), roll) as { svg: string };
+    return [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  };
+  const [plain] = labels(best);
+  assert.match(plain, /^best glide \S+ at 5 deg$/);
+  const flown = { ...best, speed: 17.23456, sink: 0.86789 };
+  assert.deepStrictEqual(labels(flown), [`${plain}: speed 17.23, sinks at 0.868`]);
+  // Not another angle's speed, nor one half of the two.
+  for (const other of [{ alpha: 10 }, { speed: null }, { sink: undefined }]) {
+    assert.deepStrictEqual(labels({ ...flown, ...other }), [plain]);
+  }
+  // That between the angles has its own, or none.
+  const refined = { "CL/CD": 21.5, alpha: 6.05, from: 0, to: 10 };
+  const between = { ...flown, refined: { ...refined, speed: 16.5, sink: 0.7669 } };
+  assert.deepStrictEqual(labels(between), ["best glide 21.5 at 6.05 deg: speed 16.5, sinks at 0.767"]);
+  assert.deepStrictEqual(labels({ ...flown, refined }), ["best glide 21.5 at 6.05 deg"]);
+  // In fewer words without room.
+  const curve = s.stallCurve({ ...r, best_glide: flown });
+  assert.deepStrictEqual(labels(flown, { width: 210, height: 500 }), [s.SHORT.glide(s.bestGlide(curve))]);
+});
+
 test("T3978: the glide says which CDo of the run case it leaves out", async () => {
   const s = await media("stall.js");
   const { drag, glide } = s.DRAGS as { drag: string; glide: string };

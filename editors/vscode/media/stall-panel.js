@@ -381,6 +381,7 @@ function draw() {
     drives: plot.querySelectorAll(".drives").length,
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
+    glide: texts(".glide-text").join(""),
     held: texts(".held-text").join(""),
     first: texts(".first-text").join("; "),
     onset: texts(".onset-text").join("; "),

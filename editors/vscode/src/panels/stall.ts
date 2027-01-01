@@ -115,6 +115,8 @@ export interface StallDrawn {
   readonly apart: number;
   /** The labels of the largest lift and of where stall starts; "" without one. */
   readonly peak: string;
+  /** T3982: the best glide's label, where the lower plot draws it. */
+  readonly glide: string;
   readonly onset: string;
   /** T3551: the label of the least lift of a wing that stalls upside down. */
   readonly least: string;
@@ -396,6 +398,7 @@ export class StallPanel extends PlotPanel {
         drives: Number(m.drives),
         apart: Number(m.apart),
         peak: String(m.peak ?? ""),
+        glide: String(m.glide ?? ""),
         onset: String(m.onset ?? ""),
         least: String(m.least ?? ""),
         rolling: String(m.rolling ?? ""),

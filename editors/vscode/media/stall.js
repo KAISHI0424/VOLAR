@@ -138,9 +138,10 @@ export function drivenRanges({ points }) {
 /**
  * T3733: the largest glide `CL/CD` of `curve`, `{alpha, glide}`, or null: none
  * at the first or the last angle, for it may be larger past them. T3735: that
- * between the angles, `fineGlide`, where the program looked for it.
+ * between the angles, `fineGlide`, where the program looked for it. T3982: with
+ * the `speed` to fly it at and the `sink` rate where the program has a weight.
  */
-export function bestGlide({ points, fineGlide = null }) {
+export function bestGlide({ points, fineGlide = null, glideFlown = null }) {
   if (fineGlide !== null) {
     return fineGlide;
   }
@@ -149,7 +150,10 @@ export function bestGlide({ points, fineGlide = null }) {
     .filter((g) => g.glide !== null);
   const best = glides.reduce((a, b) => (a === null || b.glide > a.glide ? b : a), null);
   const lies = (over) => glides.some((g) => (g.alpha - best.alpha) * over > 0);
-  return best !== null && best.glide > 0 && lies(-1) && lies(1) ? best : null;
+  if (best === null || best.glide <= 0 || !lies(-1) || !lies(1)) {
+    return null;
+  }
+  return best.alpha === glideFlown?.alpha ? { ...best, ...glideFlown } : best;
 }
 
 /** T3481: the stops of the control whose deflections the lower plot `name` draws, `{min, max, peak}`, or null. */
@@ -200,7 +204,8 @@ export function rollAxis(curve, name) {
  * carry the lifts asked for (`--at-cl`), `{CL, alpha, CDvis, CDind, Cm}` each,
  * without those that no angle has, and T3813: `flown` those of the speeds asked
  * for (`--at-speed`), with the `speed` too. T3735: `fineGlide` is the best glide between
- * the angles, `{alpha, glide}`, or null. T3058: `flaps` are the curves of `turned`,
+ * the angles, `{alpha, glide}`, or null, and T3982: with its `speed` and `sink`, and
+ * `glideFlown` those of the answer's best angle. T3058: `flaps` are the curves of `turned`,
  * {@link flapCurves}. Null when there are no states.
  */
 export function stallCurve(result, trimmed = null, turned = null) {
@@ -278,6 +283,10 @@ export function stallCurve(result, trimmed = null, turned = null) {
   const ofFirst = result.refined?.of === "first_peak";
   const glide = result.best_glide?.refined ?? null;
   const [glides, glidesAt] = [number(glide?.["CL/CD"]), number(glide?.alpha)];
+  /** T3982: how the glide `best` of the answer is flown, `{speed, sink}`, or null. */
+  const flying = (best) =>
+    number(best?.speed) === null || number(best.sink) === null ? null : { speed: best.speed, sink: best.sink };
+  const coarse = flying(result.best_glide);
   return {
     points,
     peak: ofFirst ? given : (best ?? given),
@@ -291,7 +300,8 @@ export function stallCurve(result, trimmed = null, turned = null) {
     turnedDown: turnedIn(result.roll_reversals_down),
     least: top(result.refined_least) ?? top(result.CLmin),
     fineLeast,
-    fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides },
+    fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides, ...flying(glide) },
+    glideFlown: coarse === null ? null : { alpha: number(result.best_glide.alpha), ...coarse },
     rollsDown: number(result.autorotation_down_from),
     held,
     carried: carriedAt(result.at_CL),
@@ -385,6 +395,11 @@ export const carriedTexts = (states, holds = false) => {
 };
 /** T3733: the best glide, and its angle. */
 export const glideText = (best) => `best glide ${hoverNumber(best.glide, 4)} at ${hoverNumber(best.alpha, 4)} deg`;
+/** T3982: with its speed and how fast the airplane sinks there, where the program has a weight. */
+export const flownTexts = (best) =>
+  best.speed === undefined
+    ? []
+    : [`${glideText(best)}: speed ${hoverNumber(best.speed, 4)}, sinks at ${hoverNumber(best.sink, 3)}`];
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${hoverNumber(peak.CL, 4)} at ${hoverNumber(peak.alpha, 4)} deg`,
@@ -865,7 +880,14 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     below.markup.push(
       `<circle class="peak" cx="${px(cx)}" cy="${px(cy)}" r="6"/>`,
       ...((curve.fineGlide ?? null) === null ? [] : [`<circle class="fine" cx="${px(cx)}" cy="${px(cy)}" r="2"/>`]),
-      label("glide-text", [glideText(glide), SHORT.glide(glide)], "middle", () => ({ x: cx, y: cy + 24 }), false, over),
+      label(
+        "glide-text",
+        [...flownTexts(glide), glideText(glide), SHORT.glide(glide)],
+        "middle",
+        () => ({ x: cx, y: cy + 24 }),
+        false,
+        over,
+      ),
     );
   }
   const labels = [];
