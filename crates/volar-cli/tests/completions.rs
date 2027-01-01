@@ -38,9 +38,24 @@ fn without_values(script: &str) -> String {
 /// T2623: what PowerShell itself offers after `line`, with the script loaded.
 /// `None` where there is no PowerShell; GitHub's Linux and Windows have it.
 fn power_shell_offers(line: &str) -> Option<Vec<String>> {
+    let script = volar(&["completions", "powershell"]).stdout;
+    power_shell_completes(&String::from_utf8(script).unwrap(), line)
+}
+
+/// What PowerShell gives a completer after `line`: the word being typed and the
+/// command's parts, for a test's message.
+const POWER_SHELL_GIVES: &str = "\
+Register-ArgumentCompleter -Native -CommandName 'volar' -ScriptBlock {
+    param($word, $ast, $cursor)
+    $parts = $ast.CommandElements | ForEach-Object { '{' + $_.Extent.Text + '}' }
+    $text = \"[$word] $parts\"
+    [System.Management.Automation.CompletionResult]::new($text, $text, 'ParameterValue', $text)
+}";
+
+/// What PowerShell offers after `line` with the completer of `script`.
+fn power_shell_completes(script: &str, line: &str) -> Option<Vec<String>> {
     let dir = models();
     let file = dir.join("complete.ps1");
-    let script = String::from_utf8(volar(&["completions", "powershell"]).stdout).unwrap();
     // A quote inside a quoted string is written twice.
     let typed = line.replace('\'', "''");
     let ask = format!(
@@ -100,6 +115,10 @@ fn power_shell_offers_values() {
     for (line, want) in [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
+        // A quote that is still open.
+        ("trim plane.avl --cm-zero 'ele", "elevator"),
+        ("stl plane.avl --format 'o", "obj"),
+        ("stl bd.avl --skip \"Horizontal t", "'Horizontal tail'"),
         (
             "trim supra.avl --control ",
             "flap= aileron= elevator= rudder=",
@@ -201,9 +220,13 @@ fn power_shell_offers_values() {
         ("stl plane.avl -o a.stl --form", "--format"),
         ("trim --cm-z", "--cm-zero"),
     ] {
-        let got = offers(&format!("volar {line}")).join(" ");
+        let line = format!("volar {line}");
+        let got = offers(&line).join(" ");
         if got != want {
-            wrong.push(format!("{line}: {got}, not {want}"));
+            let gives = power_shell_completes(POWER_SHELL_GIVES, &line);
+            wrong.push(format!(
+                "{line}: {got}, not {want}; PowerShell gives {gives:?}"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
