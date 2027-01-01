@@ -980,7 +980,9 @@ impl Prepared {
     /// is that of the steady glide there and `sink` how fast it loses height,
     /// in the units of the run case; `refined` has its own two. Then
     /// `least_sink` is a dict of the glide that loses height the most slowly:
-    /// `sink`, `speed`, `alpha`, `CL/CD` and `at_end`.
+    /// `sink`, `speed`, `alpha`, `CL/CD` and `at_end`. `speed_polar=True` adds
+    /// both at every angle, the arrays `speed` and `sink` (`volar stall
+    /// --speed-polar`), NaN where the wing does not lift.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -1050,7 +1052,7 @@ impl Prepared {
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
     /// and `message` says why. For a list of lifts it is a list of such
     /// dicts.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, other_drag = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, other_drag = None, speed_polar = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1064,6 +1066,7 @@ impl Prepared {
         kappa: Option<f64>,
         induced_drag: bool,
         other_drag: Option<f64>,
+        speed_polar: bool,
         damping: bool,
         autorotation: Rolls,
         cm_zero: Option<Held>,
@@ -1084,6 +1087,20 @@ impl Prepared {
                 return Err(PyValueError::new_err(
                     "other_drag must be a finite number of zero or more",
                 ));
+            }
+        }
+        let unit_lift_speed = induced_drag
+            .then(|| volar_cli::stall_at_speed::unit_lift_speed(&self.model.case, self.case))
+            .flatten();
+        if speed_polar {
+            if !induced_drag {
+                return Err(PyValueError::new_err("speed_polar needs induced_drag=True"));
+            }
+            if unit_lift_speed.is_none() {
+                return Err(PyValueError::new_err(lacks_speed(
+                    &self.model.case,
+                    self.case,
+                )));
             }
         }
         let one = xyz_ref.is_none() && deflections.is_none();
@@ -1143,11 +1160,9 @@ impl Prepared {
         let tables = stall_tables(
             py, m, &prep, self.case, &states, &alphas, &polars, &args, wanted,
         )?;
-        let unit_lift_speed = induced_drag
-            .then(|| volar_cli::stall_at_speed::unit_lift_speed(&m.case, self.case))
-            .flatten();
         let dicts = tables.into_iter().map(|(mut table, critical)| {
             table.unit_lift_speed = unit_lift_speed;
+            table.speed_polar = speed_polar;
             stall_items(py, &table, critical, &alphas, (refine, at_cl.1))
         });
         let mut dicts = dicts.collect::<PyResult<Vec<_>>>()?;
@@ -2150,7 +2165,7 @@ fn peak_dict<'py>(
     Ok(d)
 }
 
-/// With `cm_zero` the array `trim(NAME)` in `d`, with `induced_drag` `CDind`, with `damping` `Clp`, `Cl_d(NAME)` per control,
+/// With `cm_zero` the array `trim(NAME)` in `d`, with `induced_drag` `CDind`, with `speed_polar` `speed` and `sink`, with `damping` `Clp`, `Cl_d(NAME)` per control,
 /// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`] and the moments of [`SPIN_YAW`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`, and
@@ -2162,8 +2177,8 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, INDUCED, RollDerivatives, SPIN_YAW, YAW, YAW_RATE, control_column,
-        trim_column, yaw_column,
+        AUTOROTATION, DAMPING, INDUCED, RollDerivatives, SPEED_POLAR, SPIN_YAW, YAW, YAW_RATE,
+        control_column, trim_column, yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
@@ -2173,6 +2188,14 @@ fn roll_items(
     if let Some(induced) = &table.cdind {
         let cells = induced.iter().map(|x| x.unwrap_or(f64::NAN));
         d.set_item(INDUCED, PyArray1::from_vec(py, cells.collect()))?;
+    }
+    if table.speed_polar {
+        let flown = (0..table.sweep.points.len()).map(|k| table.flown(k));
+        let (speed, sink): (Vec<f64>, Vec<f64>) =
+            flown.map(|x| x.unwrap_or((f64::NAN, f64::NAN))).unzip();
+        for (name, cells) in SPEED_POLAR.into_iter().zip([speed, sink]) {
+            d.set_item(name, PyArray1::from_vec(py, cells))?;
+        }
     }
     if let Some(roll) = &table.roll {
         let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
@@ -6014,6 +6037,22 @@ impl SolvedRun {
         }
         Ok(state.json())
     }
+}
+
+/// Why no glide of run case `k` (from 1) has a speed (T3988), as `volar stall
+/// --speed-polar` says it; without a density there are no Reynolds numbers
+/// either, which the command refuses before.
+fn lacks_speed(case: &volar_io::case::Case, k: usize) -> String {
+    let name = run_name(&case.avl_path, &case.run);
+    let needs = "speed_polar: the speed of a glide needs the airplane's";
+    volar_cli::stall_at_speed::lacks_weight(case, k, &name).map_or_else(
+        || {
+            format!(
+                "{needs} mass, gravity and a density above zero: run case {k} of {name} lacks one"
+            )
+        },
+        |lacks| format!("{needs} mass and gravity: {lacks}"),
+    )
 }
 
 /// How messages name the run cases of the model at `path`: by its run file,

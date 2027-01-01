@@ -110,7 +110,8 @@ angles given, `refined`, with `refine=True`; the path down is
 `math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `other_drag=0.02` counts the drag of a fuselage or a landing
 gear in that glide too, and with the mass, the gravity and the density of a run
 case or a mass file `best["speed"]` is how fast to fly it and `best["sink"]` how
-fast it loses height, and `least_sink` the glide that stays up longest, `at_cl=0.8` adds `at_CL`, the
+fast it loses height, and `least_sink` the glide that stays up longest (`speed_polar=True` has both at
+every angle, the arrays `speed` and `sink`: a glider's speed polar), `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the

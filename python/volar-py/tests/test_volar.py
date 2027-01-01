@@ -9369,6 +9369,59 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
     assert speeds[2] / speeds[1] == pytest.approx(math.sqrt(9 / 2.5), rel=1e-12)
 
 
+def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
+    """T3988: `speed_polar=True` is `volar stall --speed-polar`, bit for bit,
+    NaN without lift, for each deflection too; refused without a weight."""
+    import numpy as np
+
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    for name in ["stall.polars", "stall.csv", "test.run"]:
+        shutil.copy(ROOT / "tests/data/polars" / name, name)
+    degrees = [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0]
+    radians = [math.radians(a) for a in degrees]
+    given = {"polars": "stall.polars", "induced_drag": True}
+    args = ["stall", "test.avl", "--polars", "stall.polars", "--alpha=-12:12:7", "--induced-drag", "--speed-polar"]
+    printed = json.loads(
+        subprocess.check_output([VOLAR, *args, "--control=elevator=0", "--json", "-q"], text=True)
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        setup = volar.load("test.avl").prepare(1)
+        plain = setup.stall(radians, **given)
+        table = setup.stall(radians, speed_polar=True, **given)
+        flaps = setup.stall(radians, deflections={"elevator": [0.0, -5.0]}, speed_polar=True, **given)
+    assert not {"speed", "sink"} & plain.keys()
+    for key in ("speed", "sink"):
+        of_command = [math.nan if p[key] is None else p[key] for p in printed["points"]]
+        assert np.array_equal(table[key], of_command, equal_nan=True)
+        assert np.array_equal(table[key], flaps[0][key], equal_nan=True)
+        assert not np.array_equal(table[key][3:], flaps[1][key][3:])
+        assert np.array_equal(np.isnan(table[key]), ~(table["CL"] > 0)) and 0 < np.isnan(table[key]).sum() < 7
+    # A steady glide: the path is as steep as the drag over the lift, and lift
+    # and drag together carry the weight (mass 1, gravity 1, density 1.225, area 8).
+    up = table["CL"] > 0
+    lift, drag = table["CL"][up], (table["CDvis"] + table["CDind"])[up]
+    path = np.arctan2(drag, lift)
+    np.testing.assert_allclose(table["sink"][up], table["speed"][up] * np.sin(path), rtol=1e-12)
+    force = 0.5 * 1.225 * table["speed"][up] ** 2 * 8 * np.hypot(lift, drag)
+    np.testing.assert_allclose(force, 1.0, rtol=1e-12)
+    assert min(table["sink"][up]) == table["least_sink"]["sink"]
+    with pytest.raises(ValueError, match="^speed_polar needs induced_drag=True$"):
+        setup.stall([0.0], polars="stall.polars", speed_polar=True)
+    run = pathlib.Path("test.run").read_text()
+    for line, lacks in [
+        (" mass      =   1.00000     Munit", "mass and gravity: run case 1 of test.run has no mass above zero and "),
+        (" density   =   1.22500", "mass, gravity and a density above zero: run case 1 of test.run lacks one"),
+    ]:
+        assert run.count(line) == 1, line
+        pathlib.Path("test.run").write_text(run.replace(line, line.split("=")[0] + "= 0.0"))
+        without = volar.load("test.avl").prepare(1)
+        with pytest.raises(ValueError, match="^speed_polar: the speed of a glide needs the airplane's " + lacks):
+            without.stall([0.0], speed_polar=True, **given)
+
+
 def test_the_path_of_the_best_glide():
     """T3925: the README's expression gives its angle, which docs/stall.md
     and the recipe name for the same ratio too."""
