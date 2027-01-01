@@ -651,8 +651,8 @@ fn bad_input_gets_exact_messages() {
     assert_eq!(
         String::from_utf8(out.stderr).unwrap(),
         format!(
-            "volar locus: run case 1 of {}: SYSMAT refused the row at 0: missing [Mass, Ixx, \
-             Iyy, Izz]\n",
+            "volar locus: run case 1 of {}: SYSMAT refused the row at 0: the mass, \
+             Ixx, Iyy and Izz must be above 0\n",
             run.display()
         )
     );

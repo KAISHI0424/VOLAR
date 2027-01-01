@@ -339,7 +339,7 @@ fn on_sections(
     point: &OperatingPoint,
 ) -> Result<DecamberedState, String> {
     let (solution, warning) = raised_to(prep, (mesh, camber), &sections, point)?;
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e}"))?;
     let cd = strip_drag(&sections, &weights, &solution);
     let wake = strip_induced_drag((file, mesh), &solution.cl, point.mach);
     let state = (&sections[..], &solution);

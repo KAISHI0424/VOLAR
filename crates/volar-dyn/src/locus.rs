@@ -9,7 +9,7 @@ use crate::eigen::{
 };
 use crate::names::{ModeInfo, ModeName, mode_infos, time_scales};
 use crate::response::closed_loop;
-use crate::sysmat::{Missing, StateSpace, SysInputs, ip, sysmat};
+use crate::sysmat::{Missing, StateSpace, SysInputs, ip, not_positive, sysmat};
 use crate::washout::{LaggedLoop, OwnRoots, RowSystem, WashedLoop};
 use volar_math::Portable;
 
@@ -49,7 +49,7 @@ pub enum LocusError {
 impl std::fmt::Display for LocusError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(v, m) => write!(f, "SYSMAT refused the row at {v}: missing {m:?}"),
+            Self::Refused(v, m) => write!(f, "SYSMAT refused the row at {v}: {}", not_positive(m)),
             Self::Eigen(v, e) => write!(f, "no eigenvalues at {v}: {}", e.0),
             Self::NoLift(cl) => write!(f, "level flight needs a positive CL, not {cl}"),
         }

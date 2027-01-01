@@ -92,7 +92,10 @@ fn refusals_name_the_state() {
             missing: vec![Missing::Mass]
         })
     );
-    assert_eq!(e.to_string(), "state 1: SYSMAT refused it ([Mass])");
+    assert_eq!(
+        e.to_string(),
+        "state 1: SYSMAT refused it: the mass must be above 0"
+    );
 }
 
 /// T2816: a pair that splits into two real roots inside the crossing's

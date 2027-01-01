@@ -155,6 +155,18 @@ pub struct SpanSpacingStop {
     pub section: usize,
 }
 
+impl std::fmt::Display for SpanSpacingStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "section {}: too few spanwise vortices to place one on each side of it",
+            self.section
+        )
+    }
+}
+
+impl std::error::Error for SpanSpacingStop {}
+
 impl SpanSpacingStop {
     /// AVL's two lines for it, `surface` being the surface's name.
     pub fn avl_message(&self, surface: &str) -> String {

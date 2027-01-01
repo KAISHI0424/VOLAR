@@ -2058,7 +2058,7 @@ impl PolarBase {
             span,
             carried: self.carried.as_ref().map(|(span, _)| on_mesh(span)),
             weights: crate::polar::strip_weights(file)
-                .map_err(|e| format!("polars: spanwise spacing: {e:?}"))?,
+                .map_err(|e| format!("polars: spanwise spacing: {e}"))?,
             reynolds: conditions.reynolds,
         })
     }

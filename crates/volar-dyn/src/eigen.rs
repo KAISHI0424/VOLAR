@@ -46,7 +46,7 @@ pub fn eigenvalues<const N: usize>(
     let mut values: Vec<Eigenvalue> = scaled(parts.active_block(a))
         .0
         .eigenvalues()
-        .map_err(|e| EigenError(format!("eigenvalues did not converge: {e:?}")))?
+        .map_err(|_| EigenError("the eigenvalues did not converge".to_string()))?
         .into_iter()
         .map(|c| Eigenvalue { re: c.re, im: c.im })
         .collect();
@@ -311,7 +311,7 @@ fn modes_where<const N: usize>(
         let (block, scale) = scaled(parts.active_block(a));
         let evd = block
             .eigen()
-            .map_err(|e| EigenError(format!("eigenvectors did not converge: {e:?}")))?;
+            .map_err(|_| EigenError("the eigenvectors did not converge".to_string()))?;
         let (u, s) = (evd.U(), evd.S().column_vector());
         let value = |j: usize| Eigenvalue {
             re: s[j].re,
@@ -718,7 +718,7 @@ fn left_vectors<const N: usize>(
     let (m, scale) = scaled(faer::Mat::from_fn(N, N, |i, j| a[j][i]));
     let evd = m
         .eigen()
-        .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
+        .map_err(|_| EigenError("the left eigenvectors did not converge".to_string()))?;
     let (vectors, s) = (evd.U(), evd.S().column_vector());
     let u = |k: usize, j: usize| Complex {
         re: vectors[(k, j)].re * scale[k],
@@ -1275,7 +1275,12 @@ impl std::fmt::Display for SensitivitySweepError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused { index, missing } => {
-                write!(f, "state {}: SYSMAT refused it ({missing:?})", index + 1)
+                write!(
+                    f,
+                    "state {}: SYSMAT refused it: {}",
+                    index + 1,
+                    crate::sysmat::not_positive(missing)
+                )
             }
             Self::Eigen { index, error } => write!(f, "state {}: {}", index + 1, error.0),
         }

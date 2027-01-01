@@ -183,7 +183,7 @@ fn trimmed_system(
             let p = e.point().expect("a failed trim carries its state");
             let solution = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
                 .map(|f| f.with_force_options(s.session.force_options()))
-                .map_err(|e| format!("{e:?}"))
+                .map_err(|e| e.to_string())
                 .and_then(|f| solve_as_last(s, &f, p))?;
             (p.clone(), solution)
         }

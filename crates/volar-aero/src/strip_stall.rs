@@ -50,7 +50,7 @@ pub fn polars_of_strips(
     reynolds: &[f64],
     (mach, delcon): (f64, &[f64]),
 ) -> Result<StripSections, String> {
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e}"))?;
     let slopes: Vec<f64> = (0..mesh.strips.len())
         .map(|j| lattice_slope(mesh, j))
         .collect();

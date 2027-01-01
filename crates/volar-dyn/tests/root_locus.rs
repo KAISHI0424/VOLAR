@@ -147,7 +147,10 @@ fn a_refused_row_stops_the_sweep() {
     let m = inp.parval[ip::MASS];
     let e = root_locus(&inp, ip::MASS, &[m, 0.5 * m, 0.0, m]).unwrap_err();
     assert_eq!(e, LocusError::Refused(0.0, vec![Missing::Mass]));
-    assert_eq!(e.to_string(), "SYSMAT refused the row at 0: missing [Mass]");
+    assert_eq!(
+        e.to_string(),
+        "SYSMAT refused the row at 0: the mass must be above 0"
+    );
     assert!(root_locus(&inp, ip::MASS, &[]).unwrap().is_empty());
 }
 

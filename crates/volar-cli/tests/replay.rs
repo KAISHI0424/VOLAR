@@ -2078,6 +2078,33 @@ fn every_stop_is_a_sentence() {
     }
 }
 
+/// T3909: so is a run case file that stops AVL as it starts.
+#[test]
+fn a_start_up_that_stops_is_a_sentence() {
+    let dir = scratch("start-stop");
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    let crash =
+        " ---------------------------------------------\n Run case  1:  a\n\n alpha -> CL =\n";
+    std::fs::write(dir.join("plane.run"), crash).unwrap();
+    std::fs::write(dir.join("t.keys"), "quit\n").unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", "plane.avl", "t.keys", "--start-up"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(
+        err.lines().last(),
+        Some(
+            "volar replay: plane.avl: plane.run: line 4: a blank value or run-case index; AVL \
+             3.52 stops with \"Fortran runtime error: End of file\""
+        ),
+        "{err}"
+    );
+}
+
 /// T3906: a NaN state that OPER left ends MODE's `N`, where AVL's eigenvalue
 /// solver never ends; after OPER's `I` it goes on.
 #[test]

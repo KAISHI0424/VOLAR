@@ -593,7 +593,7 @@ pub(crate) fn solve_as_last(
 ) -> Result<crate::exec::Solution, String> {
     let (file, mesh, deldes) = (&s.case.avl, &s.mesh, &s.deldes);
     match &s.sections {
-        None => (setup.solve(file, mesh, point, deldes)).map_err(|e| format!("{e:?}")),
+        None => (setup.solve(file, mesh, point, deldes)).map_err(|e| e.to_string()),
         Some(p) => (p.solve(setup, file, mesh, point, deldes)).map_err(|e| e.to_string()),
     }
 }

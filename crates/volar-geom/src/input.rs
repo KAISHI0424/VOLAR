@@ -45,10 +45,7 @@ impl std::fmt::Display for BodyLayoutError {
                 write!(f, "{shapes} body shapes for {bodies} bodies")
             }
             BodyLayoutError::Thread { name, error, .. } => {
-                write!(
-                    f,
-                    "body '{name}': no thread line from its BFILE ({error:?})"
-                )
+                write!(f, "body '{name}': no thread line from its BFILE ({error})")
             }
         }
     }
@@ -358,7 +355,7 @@ pub fn load_avl_text(
         // Not reached: load_printing refuses such a file.
         line: 0,
         column: 1,
-        message: format!("{e:?}"),
+        message: e.to_string(),
     })?;
     let mut text = b"\n Reading file: ".to_vec();
     text.extend(volar_io::text::text_bytes(name.trim_matches(' ')));

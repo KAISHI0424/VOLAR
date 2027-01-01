@@ -59,3 +59,12 @@ fn surfaces_without_a_surface_nspanwise_are_not_checked_here() {
     );
     assert_eq!(check_spanwise(&parse_avl(&src).unwrap()), Ok(()));
 }
+
+/// T3909: what VOLAR's own messages say of such a surface.
+#[test]
+fn the_stop_is_a_sentence() {
+    assert_eq!(
+        SpanSpacingStop { section: 2 }.to_string(),
+        "section 2: too few spanwise vortices to place one on each side of it"
+    );
+}

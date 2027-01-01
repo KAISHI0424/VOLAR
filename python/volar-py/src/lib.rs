@@ -202,7 +202,7 @@ fn stall_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>
 /// its ends read, for `re_range` and `re_range_at`.
 fn re_range(file: &AvlFile, polars: &Polars, reynolds: &[f64]) -> PyResult<ReRange> {
     let weights = volar_aero::polar::strip_weights(file)
-        .map_err(|e| PyValueError::new_err(format!("spanwise spacing: {e:?}")))?;
+        .map_err(|e| PyValueError::new_err(format!("spanwise spacing: {e}")))?;
     Ok(ReRange::new(file, &polars.span, &weights, reynolds))
 }
 

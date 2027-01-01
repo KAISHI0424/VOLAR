@@ -141,6 +141,6 @@ fn errors() {
     );
     assert_eq!(
         e.to_string(),
-        "body 'Dup': no thread line from its BFILE (FirstPointDuplicated)"
+        "body 'Dup': no thread line from its BFILE (first input point duplicated)"
     );
 }
