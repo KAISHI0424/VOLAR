@@ -889,12 +889,19 @@ class _OddInertia(TypedDict):
     case: int
     message: str
 
+class _FarCase(TypedDict):
+    line: int
+    case: int
+    message: str
+
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
     error: _CheckWarning
     # Only when a case with a mass or an inertia lacks another value that
     # volar modes needs.
     not_for_modes: list[_NotForModes]
+    # Only when a case's center of gravity lies far outside the airplane.
+    far_centers: list[_FarCase]
     # Only when no solid body has a case's Ixx, Iyy and Izz.
     odd_inertias: list[_OddInertia]
     # Only when no run case has the .mass file's mass and inertias.

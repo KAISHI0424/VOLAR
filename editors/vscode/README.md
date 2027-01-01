@@ -148,7 +148,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   note: AVL then takes 1 of those units, such as 1 m/s^2. Quick fixes write the
   earth's gravity and the air's density at sea level in the file's units.
 - A row of it, or a run case, whose moments of inertia no solid body has gets a
-  note: one of them is negative or over the sum of the other two.
+  note: one of them is negative or over the sum of the other two. So does a center
+  of gravity far outside the airplane, which is mostly in other units.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.

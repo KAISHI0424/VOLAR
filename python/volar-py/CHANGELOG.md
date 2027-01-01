@@ -162,8 +162,9 @@ New options:
   a UTF-8 byte order mark as Excel's "CSV UTF-8" does.
 - `volar.check`: `run` has `not_for_modes` when a run case that gives a mass or
   an inertia has no line for something else that the modes need, such as the
-  density, and `other_mass` when no run case has the `.mass` file's mass and
-  inertias.
+  density, `other_mass` when no run case has the `.mass` file's mass and
+  inertias, `odd_inertias` when no solid body has a case's, and `far_centers` when a
+  case's center of gravity lies far outside the airplane.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.

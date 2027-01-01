@@ -2703,12 +2703,13 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
         (loaded["properties"]["run"]["properties"]["other_mass"], "_OtherMass"),
         (loaded["properties"]["run"]["properties"]["odd_inertias"]["items"], "_OddInertia"),
+        (loaded["properties"]["run"]["properties"]["far_centers"]["items"], "_FarCase"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    some = {"error", "not_for_modes", "odd_inertias", "other_mass"}
+    some = {"error", "far_centers", "not_for_modes", "odd_inertias", "other_mass"}
     assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
     assert set(run["properties"]) == set(run["required"]) | some
 

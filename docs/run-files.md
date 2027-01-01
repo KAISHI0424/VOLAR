@@ -114,7 +114,9 @@ plane.run:1: note: run case 1 has a mass or an inertia, but no density line, whi
 
 The last part is there when the `.mass` file beside the model gives any of the missing ones. AVL's `MSET 0` puts the mass, inertias, density and gravity of that file into every case, and the quick fix of this mark in VS Code writes the missing ones into the case. The speed is the case's own.
 
-Moments of inertia that no solid body has are named too: one that is negative, or over the sum of the other two, as when `Iyy` and `Izz` are exchanged or one is in other units. AVL finds modes with them all the same, and `volar modes`, `locus`, `response` and `bode` say it once more:
+A center of gravity farther outside the airplane than the airplane is long is named too, in a run case and in the mass file: it is mostly in other units than the `.avl` file.
+
+Moments of inertia that no solid body has are named as well: one that is negative, or over the sum of the other two, as when `Iyy` and `Izz` are exchanged or one is in other units. AVL finds modes with them all the same, and `volar modes`, `locus`, `response` and `bode` say it once more:
 
 ```text
 plane.run:1: note: run case 1: Iyy 2.095 is over Ixx + Izz = 1.2, which no body's is: are two of them exchanged, or is one missing or in other units?

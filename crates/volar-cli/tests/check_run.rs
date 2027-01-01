@@ -232,6 +232,15 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
             );
         }
     }
+    // T3938: only there when a case has one.
+    if let Some(cases) = run.get("far_centers") {
+        assert!(!cases.as_array().unwrap().is_empty());
+        for c in cases.as_array().unwrap() {
+            let message = c["message"].as_str().unwrap();
+            assert!(message.starts_with(&format!("run case {}: ", c["case"])));
+            out += &line(c, "note");
+        }
+    }
     // T3935: only there when a case has one.
     if let Some(cases) = run.get("odd_inertias") {
         assert!(!cases.as_array().unwrap().is_empty());
@@ -242,6 +251,76 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
         }
     }
     out + &other.unwrap_or_default()
+}
+
+/// T3938: a run case, and a mass file, whose center of gravity lies farther
+/// outside the airplane than it is long gets a note, in the text and the JSON.
+#[test]
+fn a_center_far_outside_the_airplane_is_noted() {
+    let dir = std::env::temp_dir().join(format!("volar-run-far-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let read = |name: &str| -> String {
+        let text = std::fs::read_to_string(runs_dir().join(name)).unwrap();
+        text.replace("\r\n", "\n")
+    };
+    let said = || -> Vec<String> {
+        let got = text(&volar(&dir, &["check", "plane.avl"], None).stdout);
+        let lines = got.split_inclusive('\n');
+        let of_run: String = lines.filter(|l| l.starts_with("plane.run:")).collect();
+        assert_eq!(json_lines(&dir, "plane.avl", 0), of_run);
+        let far = got.lines().filter(|l| l.contains("far outside"));
+        far.map(str::to_string).collect()
+    };
+    assert_eq!(said(), [""; 0]);
+    let json = |at: &str| -> serde_json::Value {
+        let out = volar(&dir, &["check", "--json", "plane.avl"], None);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v.pointer(at).cloned().unwrap_or_default()
+    };
+    assert_eq!(json("/mass/far_center"), serde_json::Value::Null);
+    assert_eq!(json("/run/far_centers"), serde_json::Value::Null);
+    // The run case's place in mm, and the mass file's.
+    let run: String = (read("plane.run").lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 24.63\n".into(),
+            "Z_cg" => " Z_cg = 223.9\n".into(),
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    std::fs::write(dir.join("plane.run"), &run).unwrap();
+    let mass = read("plane.mass").replace("0.02463", "24.63");
+    assert_ne!(mass, read("plane.mass"));
+    std::fs::write(dir.join("plane.mass"), mass).unwrap();
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() + 1;
+    let got = said();
+    let [of_mass, of_run] = &got[..] else {
+        panic!("{got:?}")
+    };
+    let x = "which lies between x = -0.25 and 6.3";
+    let units = "in other units than the .avl file's?";
+    assert_eq!(
+        of_mass,
+        &format!(
+            "plane.mass: note: C.G. x 24.63 Lunit is far outside the airplane, {x}: is it {units}"
+        )
+    );
+    let message = format!(
+        "run case 1: X_cg 24.63 and Z_cg 223.9 are far outside the airplane, {x} and z = 0 and \
+         1.5: are they {units}"
+    );
+    assert_eq!(of_run, &format!("plane.run:{header}: note: {message}"));
+    assert_eq!(
+        json("/mass/far_center"),
+        of_mass["plane.mass: note: ".len()..]
+    );
+    assert_eq!(
+        json("/run/far_centers"),
+        serde_json::json!([{"line": header, "case": 1, "message": message}])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3935: a run case whose inertias no solid body has gets a note at its

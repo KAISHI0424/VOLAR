@@ -571,3 +571,40 @@ fn a_missing_gravity_or_density_is_filled_in() {
     assert_eq!(r.as_array().unwrap().len(), 1, "{r}");
     assert_eq!(r[0]["title"], "Write rho = 1.225 kg/m^3 (air at sea level)");
 }
+
+/// T3938: a center of gravity far outside the airplane is told, as
+/// information: of a mass file at its first line that sets anything, of a run
+/// case at its header; without the model beside it nothing is known.
+#[test]
+fn a_center_far_outside_the_airplane_is_told() {
+    let info = Some(lsp_types::DiagnosticSeverity::INFORMATION);
+    let marks = |all: Vec<lsp_types::Diagnostic>| -> Vec<_> {
+        (all.into_iter())
+            .filter(|d| d.message.contains("far outside the airplane"))
+            .map(|d| (d.range.start.line, d.severity, d.message))
+            .collect()
+    };
+    let text = "# units\nLunit = 1 ft\n  1 99 0 0  1 2 3\n";
+    let beside = runs_dir().join("plane.mass");
+    let got = marks(mass_diagnostics(text, Some(&beside)));
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].0, got[0].1), (1, info));
+    assert!(got[0].2.starts_with("C.G. x 99 Lunit is far outside"));
+    assert_eq!(marks(mass_diagnostics(text, None)), []);
+    let near = text.replace("99", "1");
+    assert_eq!(marks(mass_diagnostics(&near, Some(&beside))), []);
+    let path = runs_dir().join("plane.run");
+    let run = std::fs::read_to_string(&path).unwrap();
+    let of = |run: &str| marks(volar_lsp::run::run_diagnostics(run, Some(&path)));
+    assert_eq!(of(&run), []);
+    let changed: String = (run.lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 99\n".into(),
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() as u32;
+    let got = of(&changed);
+    assert_eq!((got.len(), got[0].0, got[0].1), (1, header, info));
+    assert!(got[0].2.starts_with("run case 1: X_cg 99 is far outside"));
+}
