@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { MODES_TABLE, NO_APPARENT_MASS } from "../panels/results-tables";
 import { removeFolder } from "./folders";
+import { codeActions, quickFixes } from "./code-actions";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -174,12 +175,7 @@ suite("mass hover and hints", () => {
     const end = Date.now() + 20000;
     let fixes: vscode.CodeAction[] = [];
     while (fixes.length === 0 && Date.now() < end) {
-      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        new vscode.Range(2, 0, 2, 0),
-        vscode.CodeActionKind.QuickFix.value,
-      );
+      const actions = await quickFixes(uri, new vscode.Range(2, 0, 2, 0));
       fixes = (actions ?? []).filter((a) => a.edit !== undefined);
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -230,12 +226,7 @@ suite("mass hover and hints", () => {
     }
     assert.ok(text.includes("1 Lunit = 0.3048 m"), text);
     assert.ok(text.includes("AVL keeps another line's value: 1 Lunit = 2 ft."), text);
-    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-      "vscode.executeCodeActionProvider",
-      uri,
-      new vscode.Range(2, 0, 2, 0),
-      vscode.CodeActionKind.QuickFix.value,
-    );
+    const actions = await quickFixes(uri, new vscode.Range(2, 0, 2, 0));
     const fixes = (actions ?? []).filter((a) => a.edit !== undefined);
     assert.deepStrictEqual(
       fixes.map((a) => a.title),
@@ -523,12 +514,7 @@ suite("mass hover and hints", () => {
       ["Lunit =", "no `g`", "no `rho`"],
     );
     assert.ok(notes[0].message.startsWith("Lunit = 0.3048 ft makes one unit 0.3048 ft"), notes[0].message);
-    const actions =
-      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        doc.uri,
-        new vscode.Range(0, 2, 0, 2),
-      )) ?? [];
+    const actions = await codeActions(doc.uri, new vscode.Range(0, 2, 0, 2));
     const fix = actions.find((a) => a.title === "Write Lunit = 1 ft");
     assert.ok(fix);
     assert.ok(fix.edit);

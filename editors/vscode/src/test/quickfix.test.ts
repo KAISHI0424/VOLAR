@@ -8,6 +8,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { removeFolder } from "./folders";
+import { quickFixes } from "./code-actions";
 
 const TEXT = `[sweep]
 model = "vanilla.avl"
@@ -36,12 +37,7 @@ suite("sweep quick fixes", () => {
     const end = Date.now() + 20000;
     let titles: string[] = [];
     while (Date.now() < end) {
-      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        line,
-        vscode.CodeActionKind.QuickFix.value,
-      );
+      const actions = await quickFixes(uri, line);
       // Only fixes that edit the file: VS Code 1.151's own "Fix" and
       // "Explain" (chat commands) come back too.
       titles = (actions ?? []).filter((a) => a.edit !== undefined).map((a) => a.title);
@@ -52,6 +48,48 @@ suite("sweep quick fixes", () => {
     }
     assert.deepStrictEqual(titles, ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]);
     await removeFolder(dir);
+  });
+
+  // T3957: VS Code drops the question when a provider is registered meanwhile.
+  test("the tests ask for quick fixes again when VS Code cancels the question", async () => {
+    const doc = await vscode.workspace.openTextDocument({ language: "plaintext", content: "a\n" });
+    let asked = 0;
+    const title = "a slow fix";
+    const slow: vscode.CodeActionProvider = {
+      provideCodeActions: async () => {
+        asked++;
+        await new Promise((r) => setTimeout(r, 500));
+        return [new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix)];
+      },
+    };
+    const none: vscode.CodeActionProvider = { provideCodeActions: () => [] };
+    const registered = [vscode.languages.registerCodeActionsProvider("plaintext", slow)];
+    const range = new vscode.Range(0, 0, 0, 1);
+    const during = async <T>(question: () => Thenable<T>): Promise<T> => {
+      const [before, answer] = [asked, question()];
+      while (asked === before) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      registered.push(vscode.languages.registerCodeActionsProvider("plaintext", none));
+      return answer;
+    };
+    try {
+      await assert.rejects(
+        during(() =>
+          vscode.commands.executeCommand(
+            "vscode.executeCodeActionProvider",
+            doc.uri,
+            range,
+            vscode.CodeActionKind.QuickFix.value,
+          ),
+        ),
+        /Canceled/,
+      );
+      const found = await during(() => quickFixes(doc.uri, range));
+      assert.strictEqual(found.filter((a) => a.title === title).length, 1);
+    } finally {
+      registered.forEach((r) => r.dispose());
+    }
   });
 
   // T3083: every mark with one right answer, in one command of VS Code's own.
@@ -105,12 +143,7 @@ suite("sweep quick fixes", () => {
     const end = Date.now() + 20000;
     let titles: string[] = [];
     while (Date.now() < end) {
-      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        uri,
-        line,
-        vscode.CodeActionKind.QuickFix.value,
-      );
+      const actions = await quickFixes(uri, line);
       titles = (actions ?? []).filter((a) => a.edit !== undefined).map((a) => a.title);
       if (titles.length > 0) {
         break;
@@ -154,12 +187,7 @@ suite("sweep quick fixes", () => {
         [2, `run case 1 can't be trimmed: without the ignored line ${row + 1}, \`rudder\` has no constraint`],
       ],
     );
-    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-      "vscode.executeCodeActionProvider",
-      uri,
-      new vscode.Range(row, 0, row, 0),
-      vscode.CodeActionKind.QuickFix.value,
-    );
+    const actions = await quickFixes(uri, new vscode.Range(row, 0, row, 0));
     const fixes = (actions ?? []).filter((a) => a.edit !== undefined);
     assert.deepStrictEqual(
       fixes.map((a) => a.title),
@@ -202,12 +230,7 @@ suite("sweep quick fixes", () => {
     await until("the hint", () => hints().length === 1);
     const [hint] = hints();
     assert.deepStrictEqual([hint?.range.start.line, hint?.severity], [row, vscode.DiagnosticSeverity.Hint]);
-    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-      "vscode.executeCodeActionProvider",
-      uri,
-      new vscode.Range(row, 0, row, 0),
-      vscode.CodeActionKind.QuickFix.value,
-    );
+    const actions = await quickFixes(uri, new vscode.Range(row, 0, row, 0));
     const fix = actions.find((a) => a.title === "Add `CORE` 0 0.22 1");
     assert.ok(fix?.edit, actions.map((a) => a.title).join("; "));
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
@@ -243,12 +266,7 @@ suite("sweep quick fixes", () => {
       }
     };
     await until("the warnings", () => vscode.languages.getDiagnostics(uri).length === 2);
-    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-      "vscode.executeCodeActionProvider",
-      uri,
-      new vscode.Range(11, 0, 11, 0),
-      vscode.CodeActionKind.QuickFix.value,
-    );
+    const actions = await quickFixes(uri, new vscode.Range(11, 0, 11, 0));
     const title = "Use the real NACA 23012 for 2 sections (AFILE naca23012.dat)";
     const fix = actions.find((a) => a.title === title);
     assert.ok(fix?.command, actions.map((a) => a.title).join("; "));

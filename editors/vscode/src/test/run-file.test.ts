@@ -11,6 +11,7 @@ import { COMMANDS } from "../commands/messages";
 import type { VolarApi } from "../extension";
 import { nulRuns } from "../nul-bytes";
 import { removeFolder } from "./folders";
+import { quickFixes } from "./code-actions";
 
 suite("run cases from a .run file", () => {
   teardown(async () => {
@@ -119,12 +120,7 @@ suite("run cases from a .run file", () => {
         const mark = () => vscode.languages.getDiagnostics(run.uri).find((d) => d.message.includes("saved as"));
         await until(`${wrong}: the mark`, () => mark() !== undefined);
         const range = mark()?.range ?? editor.selection;
-        const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          run.uri,
-          range,
-          vscode.CodeActionKind.QuickFix.value,
-        );
+        const actions = await quickFixes(run.uri, range);
         const fixes = actions.filter((c) => c.title.startsWith("Save "));
         assert.deepStrictEqual(
           fixes.map((c) => c.title),
@@ -180,12 +176,7 @@ suite("run cases from a .run file", () => {
         assert.ok(there(), what);
       };
       await until("the marks", () => marks().length > 0);
-      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        run.uri,
-        marks()[0].range,
-        vscode.CodeActionKind.QuickFix.value,
-      );
+      const actions = await quickFixes(run.uri, marks()[0].range);
       const fixes = actions.filter((c) => /^(Change|Reopen|Save) /.test(c.title));
       assert.deepStrictEqual(
         fixes.map((c) => c.title),
@@ -197,6 +188,76 @@ suite("run cases from a .run file", () => {
       assert.strictEqual(done, true);
       assert.strictEqual(run.getText(), fs.readFileSync(run.fileName).toString("latin1"));
       await until("no marks", () => marks().length === 0);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await removeFolder(dir);
+    }
+  });
+
+  // T3957: the quick fixes that change every run case in one edit.
+  test("a quick fix for every run case takes all its marks away, and one Undo takes it back", async function () {
+    this.timeout(120000);
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.client, "the server is running");
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "reference", "avl-3.52", "runs");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-every-"));
+    const without = (lines: RegExp) => (text: string) => text.replace(lines, "");
+    const changes = [
+      {
+        name: "bd",
+        change: without(/^ (mass|Ixx|Iyy|Izz) .*\r?\n/gm),
+        mark: "which `volar modes` needs;",
+        marks: 7,
+        title: "Add what 7 run cases lack for their modes from bd.mass",
+      },
+      {
+        name: "bd",
+        change: without(/^ X_cg .*\r?\n/gm),
+        mark: "has no X_cg line;",
+        marks: 7,
+        title: "Add what 7 run cases lack from the .avl file",
+      },
+      // One mark, for the whole file.
+      {
+        name: "supra",
+        change: (text: string) => text,
+        mark: "not supra.mass's",
+        marks: 1,
+        title: "Put the masses of supra.mass in every run case, as MSET 0 does",
+      },
+    ];
+    const until = async (what: string, there: () => boolean) => {
+      for (let k = 0; k < 400 && !there(); k++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(there(), what);
+    };
+    try {
+      for (const [k, { name, change, mark, marks, title }] of changes.entries()) {
+        const own = path.join(dir, String(k));
+        fs.mkdirSync(own);
+        for (const ending of ["avl", "mass", "run"]) {
+          fs.copyFileSync(path.join(runs, `${name}.${ending}`), path.join(own, `${name}.${ending}`));
+        }
+        const file = path.join(own, `${name}.run`);
+        fs.writeFileSync(file, change(fs.readFileSync(file, "utf8")));
+        const doc = await vscode.workspace.openTextDocument(file);
+        await vscode.window.showTextDocument(doc);
+        const text = doc.getText();
+        const found = () => vscode.languages.getDiagnostics(doc.uri).filter((d) => d.message.includes(mark));
+        await until(`${title}: ${marks} marks`, () => found().length === marks);
+        const actions = await quickFixes(doc.uri, found()[marks - 1].range);
+        const edit = actions.find((c) => c.title === title)?.edit;
+        assert.ok(edit, `${title}: among ${actions.map((c) => c.title).join(" | ")}`);
+        assert.strictEqual(await vscode.workspace.applyEdit(edit), true);
+        await until(`${title}: no mark`, () => found().length === 0);
+        assert.notStrictEqual(doc.getText(), text);
+        await vscode.commands.executeCommand("undo");
+        assert.strictEqual(doc.getText(), text);
+        await until(`${title}: the marks again`, () => found().length === marks);
+        await vscode.commands.executeCommand("workbench.action.files.revert");
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      }
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await removeFolder(dir);
