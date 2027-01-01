@@ -658,7 +658,8 @@ height (hover a state for how steep its path is, and which stays up longest), an
 landing gear: type its drag coefficient, `0.02`, or `CDo` for the run case's. While
 it is empty, a state under `CL/CD` says which `CDo` of the run case is left out.
 **sink rate of the glide** is how fast the airplane loses height at each angle, in the
-units of the run case, with a ring at the least, where it stays up longest; hover a
+units of the run case, with a ring at the least, where it stays up longest (**look between the angles** finds
+that to 0.05 degrees too); hover a
 state for the speed to fly there. Its scale ends at four times the least, for with
 hardly any lift the airplane falls fast; type **lower limits** for more. It is `volar stall --speed-polar`'s and needs a mass
 and a gravity in the run case or the mass file.

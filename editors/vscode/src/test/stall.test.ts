@@ -71,7 +71,12 @@ suite("Stall curve panel", () => {
       ) as {
         points: { alpha: number; CL: number; sink?: number }[];
         best_glide: { "CL/CD": number; alpha: number; speed: number; sink: number };
-        least_sink: { alpha: number; speed: number; sink: number };
+        least_sink: {
+          alpha: number;
+          speed: number;
+          sink: number;
+          refined?: { alpha: number; speed: number; sink: number };
+        };
       };
     };
     /** The program's own points at `alphas`: alpha and CL. */
@@ -218,6 +223,17 @@ suite("Stall curve panel", () => {
     const { alpha, sink, speed } = polar.least_sink;
     const least = `least sink rate ${four(sink)} at ${alpha} deg: speed ${four(speed)}`;
     assert.ok(longest === least || (room.width < 640 && longest !== "" && least.includes(longest)), longest);
+    // T3991: the ring goes to the one between the angles, where there is one.
+    const nearer = drawn("the least sink rate between the angles", (d) => d.refine && d.rolls.length > 0);
+    panel.type("refine", "on");
+    const { glide: finest, place: space } = await nearer;
+    const finerSink = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", "--refine").least_sink.refined;
+    assert.ok(finerSink !== undefined && finerSink.alpha !== alpha && finerSink.sink < sink);
+    const label = `least sink rate ${four(finerSink.sink)} at ${four(finerSink.alpha)} deg: speed ${four(finerSink.speed)}`;
+    assert.ok(finest === label || (space.width < 640 && finest !== "" && label.includes(finest)), finest);
+    const without = drawn("the angles given alone", (d) => !d.refine && d.rolls.length > 0);
+    panel.type("refine", "");
+    await without;
     const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
     panel.type("lower", "CL/CD");
     await gliding2;

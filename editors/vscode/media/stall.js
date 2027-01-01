@@ -139,11 +139,20 @@ export function drivenRanges({ points }) {
   }, []);
 }
 
-/** T3987: the least sink rate of the answer, `{alpha, speed, sink}`, or null: none at the first or the last angle, for it may be less past them. */
-const leastSink = (least) =>
-  [least?.alpha, least?.speed, least?.sink].some((v) => number(v) === null) || least.at_end !== null
+/** T3987: the glide `least` of the answer that sinks the least, `{alpha, speed, sink}`, or null. */
+const sinkOf = (least) =>
+  [least?.alpha, least?.speed, least?.sink].some((v) => number(v) === null)
     ? null
     : { alpha: least.alpha, speed: least.speed, sink: least.sink };
+
+/** T3987: that to mark: none at the first or the last angle, for it may sink less past them. T3991: that between the angles, `fine`, where the program looked for it. */
+const leastSink = (least) => {
+  const [given, fine] = [sinkOf(least), sinkOf(least?.refined)];
+  if (given === null || least.at_end !== null) {
+    return null;
+  }
+  return fine === null ? given : { ...fine, fine: true };
+};
 
 /**
  * T3733: the largest glide `CL/CD` of `curve`, `{alpha, glide}`, or null: none
@@ -248,11 +257,11 @@ export function stallCurve(result, trimmed = null, turned = null) {
   // T3980: none where no angle lifts, which has no best glide.
   const otherDrag = number(result?.best_glide?.other_drag);
   const leftOut = number(result?.best_glide?.left_out_CDo);
-  /** T3986: at the angle of the least sink rate, `{speed, sink}`. */
-  const longest = (alpha) => {
-    const { alpha: at, speed, sink } = result.least_sink ?? {};
-    return at === alpha && number(speed) !== null && number(sink) !== null ? { longest: { speed, sink } } : {};
-  };
+  /** T3986: at the angle of the least sink rate, `{speed, sink}`, and T3991 with `between` that between the angles. */
+  const slowest = sinkOf(result?.least_sink);
+  const slower = sinkOf(result?.least_sink?.refined);
+  const longest = (alpha) =>
+    slowest?.alpha === alpha ? { longest: { ...slowest, ...(slower === null ? {} : { between: slower }) } } : {};
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
     held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
@@ -439,10 +448,10 @@ export const SHORT = {
 /** What the lower plot `roll` of `curve` marks with a ring: `alpha`, the `value` there, the `texts` of its label, the longest first, and whether it is between the angles solved (`fine`); or null. */
 const markOf = (curve, roll) => {
   if (roll === DRAGS.sink && (curve.leastSink ?? null) !== null) {
-    const { alpha, speed, sink } = curve.leastSink;
+    const { alpha, speed, sink, fine = false } = curve.leastSink;
     const at = `${hoverNumber(sink, 4)} at ${hoverNumber(alpha, 4)} deg`;
     const texts = [`least sink rate ${at}: speed ${hoverNumber(speed, 4)}`, `least sink rate ${at}`, at];
-    return { alpha, value: sink, texts, fine: false };
+    return { alpha, value: sink, texts, fine };
   }
   const glide = roll === DRAGS.glide ? bestGlide(curve) : null;
   return glide === null
@@ -1049,9 +1058,18 @@ const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "
 const pathLines = (glide) =>
   glide > 0 ? [`glides down at ${hoverNumber((Math.atan(1 / glide) * 180) / Math.PI, 3)} deg`] : [];
 
-/** T3986: that this glide loses height the most slowly of the angles, where the program has a weight. */
-const longestLines = (at) =>
-  at === undefined ? [] : [`stays up longest: speed ${hoverNumber(at.speed, 4)}, sinks at ${hoverNumber(at.sink, 3)}`];
+/** T3986: that this glide loses height the most slowly of the angles, where the program has a weight, and T3991 which one between them does. */
+const longestLines = (at) => {
+  const flown = ({ speed, sink }) => `speed ${hoverNumber(speed, 4)}, sinks at ${hoverNumber(sink, 3)}`;
+  if (at === undefined) {
+    return [];
+  }
+  const { between } = at;
+  return [
+    `stays up longest: ${flown(at)}`,
+    ...(between === undefined ? [] : [`longer still at ${hoverNumber(between.alpha, 4)} deg: ${flown(between)}`]),
+  ];
+};
 
 /** T3978: what the glide does not count, where the run case has a `CDo`. */
 const leftOutLines = (cd) => (cd === undefined ? [] : [`without the run case's CDo of ${hoverNumber(cd)}`]);

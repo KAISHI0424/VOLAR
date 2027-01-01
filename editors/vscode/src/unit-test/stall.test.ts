@@ -1249,6 +1249,62 @@ test("T3987: the sink rate of the glide is a plot of its own, with a ring at the
   assert.doesNotMatch((s.stallLines(curve.points[3], glide) as string[]).join("\n"), /sink|speed/);
 });
 
+test("T3991: the ring of the least sink rate stands between the angles where the program found it there", async () => {
+  const s = await media("stall.js");
+  const { glide, sink } = s.DRAGS as Record<"glide" | "sink", string>;
+  const r = read("stall-drag.json");
+  const sinks = [null, 0.9, 0.7, 0.8, 1.2];
+  const points = r.points.map((p, k) => ({ ...p, sink: sinks[k], speed: sinks[k] === null ? null : 20 - k }));
+  const fine = { sink: 0.68, speed: 18.5, alpha: 8.05, "CL/CD": 20, from: 5, to: 15 };
+  const given = { sink: 0.7, speed: 18, alpha: 10, "CL/CD": 19, at_end: null };
+  const draw = (least: unknown) => {
+    const curve = s.stallCurve({ ...r, points, least_sink: least });
+    const { svg, points: drawn } = s.stallSvg(curve, { width: 900, height: 500 }, s.stallAxes(curve), sink) as {
+      svg: string;
+      points: { x: number; y: number; state: number; roll?: boolean }[];
+    };
+    const ring = [...svg.matchAll(/<circle class="(peak|fine)" cx="([^"]+)" cy="([^"]+)" r="[62]"\/>/g)];
+    const lower = Math.min(...drawn.filter((p) => p.roll === true).map((p) => p.y));
+    return {
+      label: /<text class="glide-text"[^>]*>([^<]*)</.exec(svg)?.[1],
+      rings: ring.filter((m) => Number(m[3]) >= lower).map(([, name, x, y]) => [name, Number(x), Number(y)]),
+      at: (state: number) => drawn.find((p) => p.roll === true && p.state === state),
+      hover: (k: number, roll: string) => s.stallLines(curve.points[k], roll) as string[],
+    };
+  };
+  const between = draw({ ...given, refined: fine });
+  assert.strictEqual(between.label, "least sink rate 0.68 at 8.05 deg: speed 18.5");
+  const [left, right] = [between.at(1), between.at(2)];
+  assert.ok(left !== undefined && right !== undefined);
+  const x = left.x + ((8.05 - r.points[1].alpha) / (10 - r.points[1].alpha)) * (right.x - left.x);
+  const y = right.y + ((0.7 - 0.68) / (0.9 - 0.7)) * (right.y - left.y);
+  assert.deepStrictEqual(
+    between.rings.map(([name]) => name),
+    ["peak", "fine"],
+  );
+  for (const [, cx, cy] of between.rings) {
+    assert.ok(Math.abs(Number(cx) - x) < 0.011 && Math.abs(Number(cy) - y) < 0.011, `${cx} ${x}, ${cy} ${y}`);
+  }
+  // The state of the angles given says both, under the glide too.
+  const [plain, more] = [
+    "stays up longest: speed 18, sinks at 0.7",
+    "longer still at 8.05 deg: speed 18.5, sinks at 0.68",
+  ];
+  for (const roll of [glide, sink]) {
+    const lines = between.hover(2, roll);
+    assert.strictEqual(lines.indexOf(more), lines.indexOf(plain) + 1);
+    assert.ok(lines.includes(plain) && ![0, 1, 3, 4].some((k) => between.hover(k, roll).includes(more)));
+  }
+  // Without it, or with half of it, the ring stays at the angle given; at an end of the angles there is none.
+  for (const refined of [undefined, null, { ...fine, speed: null }, { ...fine, alpha: undefined }]) {
+    const alone = draw({ ...given, refined });
+    assert.strictEqual(alone.label, "least sink rate 0.7 at 10 deg: speed 18");
+    assert.deepStrictEqual(alone.rings, [["peak", Number(right.x.toFixed(2)), Number(right.y.toFixed(2))]]);
+    assert.ok(!alone.hover(2, sink).some((l) => l.startsWith("longer still")));
+  }
+  assert.strictEqual(draw({ ...given, at_end: "least", refined: fine }).label, undefined);
+});
+
 test("T3986: under the glide the state that stays up longest says so", async () => {
   const s = await media("stall.js");
   const { drag, glide } = s.DRAGS as { drag: string; glide: string };
