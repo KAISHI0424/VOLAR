@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { MOST_TRIES, SCRIPT_FAILED, loadPage, pageScript } from "../panels/page-load";
+import { pageModules, pageScripts, scriptSources } from "../panels/page-modules";
 import { removeFolder } from "./folders";
 
 suite("a panel's script", () => {
@@ -74,5 +75,33 @@ ${pageScript(nonce, src)}</body></html>`;
     const { messages, pages } = await said(() => "gone.js");
     assert.deepStrictEqual(messages, Array(MOST_TRIES + 1).fill(SCRIPT_FAILED));
     assert.strictEqual(pages, MOST_TRIES + 1);
+  });
+
+  test("T3929: a page with its modules in it runs without a file, also one that imports each other", async () => {
+    fs.writeFileSync(
+      path.join(dir, "first.js"),
+      'import { name } from "./second.js";\nexport const word = () => "</script>";\nacquireVsCodeApi().postMessage({ type: name() });\n',
+    );
+    fs.writeFileSync(
+      path.join(dir, "second.js"),
+      'import { word } from "./first.js";\nexport const name = () => `ready ${word()}`;\n',
+    );
+    const modules = pageModules(dir, "first.js");
+    fs.rmSync(path.join(dir, "first.js"));
+    fs.rmSync(path.join(dir, "second.js"));
+    const options = { enableScripts: true, localResourceRoots: [] };
+    const shown = vscode.window.createWebviewPanel("volar.pageLoadTest", "Modules", vscode.ViewColumn.Active, options);
+    panel = shown;
+    const said = new Promise<string>((done, fail) => {
+      const timer = setTimeout(() => fail(new Error("timed out waiting for the page")), 40000);
+      shown.webview.onDidReceiveMessage((m: { type: string }) => {
+        clearTimeout(timer);
+        done(m.type);
+      });
+    });
+    const csp = `default-src 'none'; ${scriptSources("n")}`;
+    shown.webview.html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp}"></head><body>
+${pageScripts("n", modules, "first.js")}</body></html>`;
+    assert.strictEqual(await said, "ready </script>");
   });
 });

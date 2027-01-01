@@ -34,7 +34,7 @@ function message(html: string): { type: string; geometry: unknown; items: unknow
 
 test("T2737: the page has the panel's elements, styles and scripts", () => {
   const { dir, html } = built();
-  const panel = geometryPage({ nonce: "n", source: "s", three: "t", main: "m" });
+  const panel = geometryPage({ source: "s", scriptSources: "x", scripts: "" });
   assert.deepStrictEqual(ids(html), ids(panel));
   assert.ok(
     ["head", "status", "toolbar", "show-menu", "labels", "legend", "tip"].every((id) => ids(html).includes(id)),

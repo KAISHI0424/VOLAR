@@ -53,7 +53,8 @@ import {
 
 import { saveEigenvalues, type SavedEigenvalues } from "./eigenvalue-file";
 import { keptTab, scriptMissing, takeBack } from "./kept-tab";
-import { loadPage, pageScript } from "./page-load";
+import { loadPage } from "./page-load";
+import { pageModules, pageScripts, scriptSources } from "./page-modules";
 import {
   pictureCopied,
   plotOf,
@@ -559,12 +560,11 @@ export class ResultsPanel implements vscode.Disposable {
       });
       return;
     }
-    const media = vscode.Uri.joinPath(this.extensionUri, "media");
     const panel = vscode.window.createWebviewPanel(
       RESULTS_VIEW_TYPE,
       "VOLAR Results",
       { viewColumn: this.beside === undefined ? vscode.ViewColumn.Beside : this.beside + 1, preserveFocus: true },
-      { enableScripts: true, localResourceRoots: [media], retainContextWhenHidden: true },
+      { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true },
     );
     this.attach(panel);
   }
@@ -574,16 +574,14 @@ export class ResultsPanel implements vscode.Disposable {
    * draws its last tables from its saved state (media/results-state.js).
    */
   restore(panel: vscode.WebviewPanel): void {
-    const media = vscode.Uri.joinPath(this.extensionUri, "media");
-    panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    panel.webview.options = { enableScripts: true, localResourceRoots: [] };
     this.attach(panel);
   }
 
   private attach(panel: vscode.WebviewPanel): void {
-    const media = vscode.Uri.joinPath(this.extensionUri, "media");
     this.panel = panel;
     this.ready = false;
-    loadPage(panel, () => this.html(panel.webview, media), scriptMissing);
+    loadPage(panel, () => this.html(panel.webview), scriptMissing);
     panel.webview.onDidReceiveMessage(
       (m: {
         type?: string;
@@ -1656,13 +1654,14 @@ export class ResultsPanel implements vscode.Disposable {
     }
   }
 
-  private html(webview: vscode.Webview, media: vscode.Uri): string {
+  private html(webview: vscode.Webview): string {
     const nonce = crypto.randomBytes(16).toString("base64");
-    const main = webview.asWebviewUri(vscode.Uri.joinPath(media, "results.js"));
+    const script = "results.js";
+    const modules = pageModules(vscode.Uri.joinPath(this.extensionUri, "media").fsPath, script);
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      scriptSources(nonce),
       // T2883: a saved plot's picture is drawn from its SVG text.
       "img-src data:",
     ].join("; ");
@@ -1776,7 +1775,7 @@ export class ResultsPanel implements vscode.Disposable {
 <div id="compared" hidden></div>
 <div id="banner" hidden></div>
 <div id="tables"></div>
-${pageScript(nonce, main.toString())}
+${pageScripts(nonce, modules, script)}
 </body>
 </html>`;
   }

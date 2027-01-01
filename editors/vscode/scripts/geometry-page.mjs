@@ -26,7 +26,9 @@ if (to === undefined) {
   console.error("usage: node scripts/geometry-page.mjs DIR [ANSWERS.json] [--light] [--run]");
   process.exit(2);
 }
-const { geometryPage } = createRequire(import.meta.url)(join(root, "out", "panels", "geometry-page.js"));
+const panels = (file) => createRequire(import.meta.url)(join(root, "out", "panels", file));
+const { geometryPage } = panels("geometry-page.js");
+const { pageScript } = panels("page-load.js");
 
 /** The colours of VS Code's Dark Modern and Light Modern the page uses. */
 const THEME = {
@@ -90,7 +92,13 @@ const stand = `<style>:root { ${colours.join(" ")} }</style>
 </script>
 </head>`;
 
-const page = geometryPage({ nonce, source: "'self'", three: "./three/three.js", main: "./media/geometry.js" });
+const page = geometryPage({
+  source: "'self'",
+  scriptSources: `script-src 'nonce-${nonce}' 'self'`,
+  // The files themselves (the panel's own page has them in it, T3929), so that an edit shows on a reload.
+  scripts: `<script type="importmap" nonce="${nonce}">{"imports": {"three": "./three/three.js"}}</script>
+${pageScript(nonce, "./media/geometry.js")}`,
+});
 mkdirSync(to, { recursive: true });
 cpSync(join(root, "media"), join(to, "media"), { recursive: true });
 cpSync(join(root, "out", "vendor", "three"), join(to, "three"), { recursive: true });
