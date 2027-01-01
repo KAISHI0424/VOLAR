@@ -91,6 +91,12 @@ pub fn json_report(
             .map(|w| json!({"line": w.line, "message": w.message}))
             .collect::<Vec<_>>(),
     });
+    let odd = file.odd_inertias();
+    if !odd.is_empty() {
+        v["odd_inertias"] = (odd.iter())
+            .map(|(line, message)| json!({"line": line, "message": message}))
+            .collect();
+    }
     let not_set = file.not_set();
     if !not_set.is_empty() {
         v["not_set"] = (not_set.iter())

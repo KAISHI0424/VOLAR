@@ -36,7 +36,7 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`). For a missing airfoil or body file also `likely`, the file that is likely meant (`foils/sd7037.dat`, T3529), as a name from the `.avl` file's folder, where there is one; so in the errors of a `.polars` file and of a sweep file |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
-| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above; since T3566 also, at its header, each run case that no command can trim, and why), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). `not_for_modes`, only when there is one: the cases that give a mass or an inertia but have no line for something else `volar modes` needs (T3842), each with its `line`, `case`, `message` and `parameters`, the names (`["density"]`). `other_mass`, only when a `.mass` file is beside the model and no run case has its mass and moments of inertia to 0.1 percent (T3855): the first case's `line`, `case`, `message`, `parameters` and `mass_file`, the values that differ by name (`{"mass": 1.2}`) in the run case and in the mass file. An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
+| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above; since T3566 also, at its header, each run case that no command can trim, and why), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). `not_for_modes`, only when there is one: the cases that give a mass or an inertia but have no line for something else `volar modes` needs (T3842), each with its `line`, `case`, `message` and `parameters`, the names (`["density"]`). `odd_inertias`, only when there is one: the cases with a mass whose `Ixx`, `Iyy` and `Izz` no solid body has (T3935), each with its `line`, `case` and `message`. `other_mass`, only when a `.mass` file is beside the model and no run case has its mass and moments of inertia to 0.1 percent (T3855): the first case's `line`, `case`, `message`, `parameters` and `mass_file`, the values that differ by name (`{"mass": 1.2}`) in the run case and in the mass file. An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
@@ -151,6 +151,12 @@ A file that names its units and has no `g` or no `rho` line gets a note after
 that line (T3858), because AVL then takes 1 of those units, and `MSET` writes it
 into the run cases: an airplane in m and kg would fly at 1 m/s^2.
 
+A row of it with a mass whose moments of inertia no solid body has also gets a
+note, with its line, and so does such a case of the `.run` file (T3935): none of
+`Ixx`, `Iyy` and `Izz` is negative, and none is over the sum of the other two (up
+to 5 percent over, for rounded values, goes without a note). AVL takes them all
+and finds the modes of an airplane that can't be.
+
 ## `volar check --json --polars <side file> <file.avl>` (T1161)
 
 With `--polars FILE`, a file that loads also gets a `polars` object: the
@@ -252,6 +258,7 @@ beside `plane.avl`:
 | `avl` | string or `null` | The `.avl` file that gave the reference point: `--avl`, or `<name>.avl` beside the mass file; `null` when there is none (the reference point is then 0 0 0; the text output's note) |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 |
 | `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or text it drops, in file order (the text output's `file:n: warning: text` lines) |
+| `odd_inertias` | array | Only when there is one (T3935): one `{"line": n, "message": text}` per row with a mass whose `Ixx`, `Iyy` and `Izz` no solid body has, one of them negative or over the sum of the other two; `volar check` prints it as a note |
 | `not_set` | array | Only for a file that names its units and has no `g` or no `rho` line (T3858): each one's `name` and the `message` that `volar check` prints; AVL then takes 1 of the file's units |
 | `mass` | number | Total mass (`RMASS0`), in the named mass unit (`Munit` times the table's sum) |
 | `cg` | array | CG x, y, z (`XYZMASS0`), in the named length unit |

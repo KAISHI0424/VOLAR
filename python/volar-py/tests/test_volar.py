@@ -2659,6 +2659,29 @@ def test_check_reads_the_run_file(tmp_path, monkeypatch):
     assert run["error"]["message"].startswith("not a number: Mach = x; AVL 3.52 reads no run cases")
 
 
+def test_check_and_mass_doubt_inertias(tmp_path, monkeypatch):
+    """T3935: `odd_inertias` of `volar.mass` and of both files of `volar.check`:
+    moments of inertia that no solid body has, in the program's words."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(RUNS / "plane.avl", "plane.avl")
+    path = pathlib.Path("plane.run")
+    path.write_text((RUNS / "plane.run").read_text())
+    pathlib.Path("plane.mass").write_text((RUNS / "plane.mass").read_text())
+    got = volar.check("plane.avl")
+    assert "odd_inertias" not in got["run"] and "odd_inertias" not in volar.mass("plane.mass")
+    path.write_text(re.sub(r"(?m)^ Izz .*$", " Izz = 9 slug-ft^2", path.read_text(), count=1))
+    with open("plane.mass", "a") as f:
+        f.write("1 0 0 0 1 4 2\n")
+    why = ", which no body's is: are two of them exchanged, or is one missing or in other units?"
+    [row] = volar.mass("plane.mass")["odd_inertias"]
+    assert row["message"] == "Iyy 4 is over Ixx + Izz = 3" + why
+    assert row["line"] == len(pathlib.Path("plane.mass").read_text().splitlines())
+    got = volar.check("plane.avl")
+    assert got["mass"]["odd_inertias"] == [row]
+    [case] = got["run"]["odd_inertias"]
+    assert case["case"] == 1 and case["message"] == "run case 1: Izz 9 is over Ixx + Iyy = 2.1009" + why
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
@@ -2679,12 +2702,13 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
         (loaded["properties"]["run"]["properties"]["other_mass"], "_OtherMass"),
+        (loaded["properties"]["run"]["properties"]["odd_inertias"]["items"], "_OddInertia"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    some = {"error", "not_for_modes", "other_mass"}
+    some = {"error", "not_for_modes", "odd_inertias", "other_mass"}
     assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
     assert set(run["properties"]) == set(run["required"]) | some
 
@@ -2805,6 +2829,7 @@ def test_mass_stubs_follow_the_schema():
     follows(loaded["warnings"]["items"], "_FileWarning")
     follows(loaded["inertia"], "_MassInertia")
     follows(loaded["not_set"]["items"], "_NotSet")
+    follows(loaded["odd_inertias"]["items"], "_FileWarning")
     for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
         for q in follows(loaded[key], stub).values():
             follows(q, "_MassQuantity")

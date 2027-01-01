@@ -41,8 +41,10 @@ use crate::lexer::Line;
 use crate::userio::{ReadError, read_reals};
 
 mod properties;
+mod solid;
 mod write;
 pub use properties::{DerivedUnits, MassProperties};
+pub use solid::{ROUNDED_INERTIA, no_solid_body};
 pub use write::{WriteError, write_mass_file};
 
 /// Number of columns in the mass table (and in `*` and `+` lines).

@@ -58,8 +58,11 @@ fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
             .collect();
         // T3858: then a `g` or `rho` that it doesn't set, as information.
         let first = volar_lsp::mass::first_parameter(&text).saturating_sub(1) as u32;
-        let notes: Vec<(u32, String)> = (file.not_set().into_iter())
-            .map(|(_, message)| (first, message))
+        // T3935: and before those a row with the inertias of no body.
+        let odd = file.odd_inertias().into_iter();
+        let odd = odd.map(|(line, message)| (line as u32 - 1, message));
+        let notes: Vec<(u32, String)> = odd
+            .chain((file.not_set().into_iter()).map(|(_, message)| (first, message)))
             .collect();
         noted += usize::from(!notes.is_empty());
         assert!(notes.is_empty() || !in_runs, "{p:?}");
@@ -427,6 +430,43 @@ fn a_missing_gravity_or_density_is_told() {
         let sizes = "Lunit = 0.0254\nMunit = 2\n";
         assert_eq!(marks(&format!("{sizes}{set}")), [], "{set:?}, no names");
     }
+}
+
+/// T3935: a row whose inertias no solid body has is told so on its line, as
+/// information, and a run case on its header's.
+#[test]
+fn the_inertias_of_no_body_are_told() {
+    let info = Some(lsp_types::DiagnosticSeverity::INFORMATION);
+    let why =
+        ", which no body's is: are two of them exchanged, or is one missing or in other units?";
+    let marks = |all: Vec<lsp_types::Diagnostic>| -> Vec<_> {
+        (all.into_iter())
+            .filter(|d| d.message.contains("no body"))
+            .map(|d| (d.range.start.line, d.severity, d.message))
+            .collect()
+    };
+    let text = "# mass x y z\n  1 2 3 4  1 2 3\n  1 2 3 4  1 4 2 ! tail\n";
+    assert_eq!(
+        marks(mass_diagnostics(text, None)),
+        [(2, info, format!("Iyy 4 is over Ixx + Izz = 3{why}"))]
+    );
+    let path = runs_dir().join("plane.run");
+    let run = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        marks(volar_lsp::run::run_diagnostics(&run, Some(&path))),
+        []
+    );
+    let changed = run.replace("2.09500", "9.00000");
+    assert_ne!(run, changed);
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() as u32;
+    assert_eq!(
+        marks(volar_lsp::run::run_diagnostics(&changed, Some(&path))),
+        [(
+            header,
+            info,
+            format!("run case 1: Izz 9 is over Ixx + Iyy = 2.1009{why}")
+        )]
+    );
 }
 
 /// T3863: its quick fixes write the earth's gravity and the air's density in

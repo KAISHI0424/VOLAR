@@ -3521,6 +3521,12 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     out.extend(not_for_modes(&bytes, &names, &report).iter().map(|c| {
         crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
     }));
+    // T3935: that no body has a case's inertias.
+    let odd = volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables);
+    out.extend(
+        odd.iter()
+            .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message)),
+    );
     // T3855: that no case has the masses of the .mass file.
     if let Some((name, mass)) = mass
         && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, mass)

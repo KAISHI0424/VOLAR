@@ -525,7 +525,8 @@ surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
 or one with a mass but without the air's density, which the modes need too
-(`not_for_modes`), or whose masses are no longer the `.mass` file's
+(`not_for_modes`), or whose moments of inertia no solid body has
+(`odd_inertias`), or whose masses are no longer the `.mass` file's
 (`other_mass`).
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.

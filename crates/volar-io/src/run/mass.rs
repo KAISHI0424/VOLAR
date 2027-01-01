@@ -116,6 +116,57 @@ pub fn put_mass(tables: &mut RunTables, cases: RangeInclusive<usize>, m: &MassVa
     }
 }
 
+/// T3935: a run case with a mass whose `Ixx`, `Iyy` and `Izz` no solid body
+/// has, so that its modes are no airplane's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OddInertia {
+    /// The line of the run case's (first) header, from 1.
+    pub line: usize,
+    /// The run case, from 1.
+    pub case: usize,
+    /// `run case 1: ` and [`crate::mass::no_solid_body`]'s words.
+    pub message: String,
+}
+
+impl OddInertia {
+    /// The ones of a `.run` file, in the order of their headers; `report` and
+    /// `tables` are [`super::read::read_run_bytes`]'s for the same bytes and
+    /// names. A case without a line for one of the three, where AVL takes 0, is
+    /// [`super::read::NotForModes`]' matter. None when AVL reads no case.
+    pub fn all(
+        bytes: &[u8],
+        names: &RunNames,
+        report: &RunGetReport,
+        tables: &RunTables,
+    ) -> Vec<Self> {
+        if report.error.is_some() {
+            return Vec::new();
+        }
+        let given = parameters_given(bytes, names, report, tables.nrun);
+        let mut out: Vec<Self> = Vec::new();
+        for (case, line) in case_headers(bytes, report.latin1) {
+            let moments = [Parameter::Ixx, Parameter::Iyy, Parameter::Izz];
+            let has = |p: &Parameter| given[case - 1][p.index() - 1];
+            let values = &tables.parval[case - 1];
+            if out.iter().any(|c| c.case == case)
+                || !moments.iter().all(has)
+                || values[Parameter::Mass as usize] <= 0.0
+            {
+                continue;
+            }
+            if let Some(doubt) = crate::mass::no_solid_body(moments.map(|p| values[p as usize])) {
+                let message = format!("run case {case}: {doubt}");
+                out.push(Self {
+                    line,
+                    case,
+                    message,
+                });
+            }
+        }
+        out
+    }
+}
+
 /// T3854: of `wanted` the parameters that `mass` really gives, with the values
 /// `MSET` writes into a run case: the gravity and the density when a line sets
 /// them, the mass, its inertias and `X_cg` to `Z_cg` when it has masses.

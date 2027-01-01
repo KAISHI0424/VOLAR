@@ -476,6 +476,36 @@ fn mass_outputs() {
     let mut bad = v.clone();
     bad["units"]["length"]["name_bytes"] = json!(["f"]);
     assert!(check_against(&bad, &s).is_some());
+    // T3935: a row with the inertias of no body, and such a run case.
+    assert!(v.get("odd_inertias").is_none());
+    let dir = std::env::temp_dir().join(format!("volar-json-odd-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::write(dir.join("plane.mass"), "1 0 0 0 1 9 1\n").unwrap();
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    std::fs::write(dir.join("plane.run"), run.replace("2.09500", "9.00000")).unwrap();
+    let odd = volar(&dir, &["mass", "--json", "plane.mass"]);
+    assert_eq!(odd["odd_inertias"][0]["line"], 1);
+    let all = volar(&dir, &["check", "--json", "plane.avl"]);
+    assert_eq!(all["run"]["odd_inertias"][0]["case"], 1);
+    assert_eq!(all["mass"]["odd_inertias"], odd["odd_inertias"]);
+    let of_check = schema("check.schema.json");
+    for (v, s, at) in [
+        (&odd, &s, "/odd_inertias"),
+        (&all, &of_check, "/mass/odd_inertias"),
+        (&all, &of_check, "/run/odd_inertias"),
+    ] {
+        assert_eq!(check_against(v, s), None, "{at}");
+        for wrong in [json!([]), json!(["a"]), json!([{"line": 1}]), json!(null)] {
+            let mut m = v.clone();
+            *m.pointer_mut(at).unwrap() = wrong.clone();
+            assert!(check_against(&m, s).is_some(), "{at} {wrong}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    let mut bad = v.clone();
+    bad["units"]["length"]["name_bytes"] = json!([1.5]);
+    assert!(check_against(&bad, &s).is_some());
     let mut bad = v.clone();
     bad["derived_units"]
         .as_object_mut()

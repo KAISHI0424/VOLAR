@@ -1187,7 +1187,8 @@ pub fn beside_mass(path: &Path) -> Option<(String, volar_io::mass::MassFile)> {
 /// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
 /// <unit>, N items, W warnings` (the numbers in the named units, to six
 /// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
-/// so AVL gets no C.G. (N items, W warnings)`, then (T3858) a note for each
+/// so AVL gets no C.G. (N items, W warnings)`, then (T3935) a note on the line of
+/// each row whose inertias no solid body has and (T3858) a note for each
 /// of `g` and `rho` that a file with named units doesn't set.
 pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
     let mut out = String::new();
@@ -1232,6 +1233,10 @@ pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
         None => out.push_str(&format!(
             "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
         )),
+    }
+    // T3935: rows with the inertias of no body.
+    for (line, message) in m.odd_inertias() {
+        out.push_str(&format!("{mass_name}:{line}: note: {message}\n"));
     }
     for (_, message) in m.not_set() {
         out.push_str(&format!("{mass_name}: note: {message}\n"));
@@ -1318,6 +1323,8 @@ struct RunFile {
     left_out: Vec<volar_io::run::read::LeftOut>,
     /// T3842: the cases with a mass that lack another value of `volar modes`.
     not_for_modes: Vec<volar_io::run::read::NotForModes>,
+    /// T3935: the cases whose inertias no solid body has.
+    odd_inertias: Vec<volar_io::run::mass::OddInertia>,
     /// T3855: the first case, when none has the mass file's masses.
     other_mass: Option<volar_io::run::mass::OtherMass>,
     /// The mass file beside the model, and its name.
@@ -1371,6 +1378,7 @@ impl RunFile {
                 0
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
+            odd_inertias: volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables),
             not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
             other_mass: mass.as_ref().and_then(|(_, m)| {
                 volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, m)
@@ -1447,6 +1455,9 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
             let message = c.message(run.mass());
             text.push_str(&format!("{name}:{}: note: {message}\n", c.line));
         }
+        for c in &run.odd_inertias {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message));
+        }
         if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message(mass)));
         }
@@ -1458,7 +1469,8 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
 /// `warnings`, `left_out` (each case's `line`, `case`, `message` and
 /// `parameters`, the `.avl` file's values by name), an `error` when AVL
 /// reads no run case from it, and `not_for_modes` (each case's `line`, `case`,
-/// `message` and `parameters`, the names; T3842) when there is one, and
+/// `message` and `parameters`, the names; T3842) when there is one,
+/// `odd_inertias` (each case's `line`, `case` and `message`; T3935) likewise, and
 /// `other_mass` (T3855) when no case has the `.mass` file's masses.
 fn json_run(run: &RunFile) -> serde_json::Value {
     use serde_json::json;
@@ -1499,6 +1511,12 @@ fn json_run(run: &RunFile) -> serde_json::Value {
             })
         });
         v["not_for_modes"] = cases.collect::<Vec<_>>().into();
+    }
+    if !run.odd_inertias.is_empty() {
+        let cases = run.odd_inertias.iter();
+        v["odd_inertias"] = cases
+            .map(|c| json!({"line": c.line, "case": c.case, "message": c.message}))
+            .collect();
     }
     if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
         let values = |pick: fn(&(_, f64, f64)) -> f64| {

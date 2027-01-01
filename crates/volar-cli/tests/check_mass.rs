@@ -232,3 +232,55 @@ fn a_missing_gravity_or_density_is_noted() {
         }
     }
 }
+
+/// T3935: a row with a mass whose inertias no solid body has gets a note on its
+/// line, in the text and in the JSON's `mass.odd_inertias` and `volar mass
+/// --json`'s; the numbers are those after the `*` and `+` lines. None for a row
+/// at the limit, or one without a mass or with a negative one.
+#[test]
+fn a_row_with_the_inertias_of_no_body_is_noted() {
+    let dir = scenario(
+        "# mass x y z Ixx Iyy Izz\n 2 1 0 0 1 2 3\n 2 1 0 0 3 1 1\n 0 0 0 0 9 0 0\n -1 0 0 0 0 9 0\n\
+         * 1 1 1 1 1 1 10\n 2 1 0 0 1 2 0.3\n 2 1 0 0 1 2 3\n+ 0 0 0 0 -5\n 1 1 0 0 1 2 0.3\n",
+    );
+    let why =
+        ", which no body's is: are two of them exchanged, or is one missing or in other units?";
+    let want = [
+        (3, format!("Ixx 3 is over Iyy + Izz = 2{why}")),
+        (8, format!("Izz 30 is over Ixx + Iyy = 3{why}")),
+        (
+            10,
+            "Ixx is -4, but no body has a negative moment of inertia".into(),
+        ),
+    ];
+    let out = check(&dir, "plane.avl");
+    let notes: Vec<&str> = (out.lines())
+        .filter(|l| l.starts_with("plane.mass:") && l.contains(": note: "))
+        .collect();
+    let lines = want
+        .iter()
+        .map(|(n, m)| format!("plane.mass:{n}: note: {m}"));
+    assert_eq!(notes, lines.collect::<Vec<_>>());
+    let want: serde_json::Value = (want.iter())
+        .map(|(n, m)| serde_json::json!({"line": n, "message": m}))
+        .collect();
+    let json = |args: &[&str]| -> serde_json::Value {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert_eq!(
+        json(&["check", "--json", "plane.avl"])["mass"]["odd_inertias"],
+        want
+    );
+    assert_eq!(
+        json(&["mass", "--json", "plane.mass"])["odd_inertias"],
+        want
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+    // AVL's own samples have none: bd's largest is 1.9 % over.
+    for name in ["bd", "b737", "plane", "supra"] {
+        let out = check(&runs_dir(), &format!("{name}.avl"));
+        assert!(!out.contains("no body"), "{name}: {out}");
+    }
+}

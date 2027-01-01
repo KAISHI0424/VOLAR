@@ -880,12 +880,19 @@ class _OtherMass(TypedDict):
     parameters: dict[str, float]
     mass_file: dict[str, float]
 
+class _OddInertia(TypedDict):
+    line: int
+    case: int
+    message: str
+
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
     error: _CheckWarning
     # Only when a case with a mass or an inertia lacks another value that
     # volar modes needs.
     not_for_modes: list[_NotForModes]
+    # Only when no solid body has a case's Ixx, Iyy and Izz.
+    odd_inertias: list[_OddInertia]
     # Only when no run case has the .mass file's mass and inertias.
     other_mass: _OtherMass
 
@@ -981,6 +988,8 @@ class _NotSet(TypedDict):
 class _Mass(_MassBase, total=False):
     # Only for a file that names its units and leaves one of them out.
     not_set: list[_NotSet]
+    # Only for a file with a row whose Ixx, Iyy and Izz no solid body has.
+    odd_inertias: list[_FileWarning]
     # Only with apparent=True.
     apparent: _Apparent
 
