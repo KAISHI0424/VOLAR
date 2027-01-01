@@ -64,6 +64,12 @@
 #                   positions (b737 only: 0.30, 0.42 and 0.49 s at five; 3.7,
 #                   4.8 and 4.6 before T3628 with a matrix for each place)
 #                                                      1.5-1.8, 1.9-2.0, 1.2-1.3
+#   eight_designs_states_vs_one, _trims_, _fast_  a sweep over eight twists of
+#                   the wing (a design variable) over the same sweep at one
+#                   (T3239): a direct state, a trimmed one, a fast direct one
+#                   (b737 only: 0.20, 0.33 and 0.18 s at eight; eight Mach
+#                   numbers, with a setup each, take 5.2, 7.6 and 5.5 times one)
+#                                                      1.2, 1.6-1.7, 1.0-1.1
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy) on four
 # cores; on one or two, plane.batch_vs_exact, plane.grid_vs_fresh and
 # b737.unit_solutions_vs_lu pass theirs, and the run's last line says so (T3047).
@@ -99,3 +105,7 @@ b737.eight_trims_sensitivity_vs_one = 2.5
 b737.five_places_states_vs_one = 2.7
 b737.five_places_trims_vs_one = 3.1
 b737.five_places_chains_vs_one = 2.0
+# A setup for each twist would be 5 and more.
+b737.eight_designs_states_vs_one = 2.5
+b737.eight_designs_trims_vs_one = 3.5
+b737.eight_designs_fast_vs_one = 2.0

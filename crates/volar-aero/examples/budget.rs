@@ -240,6 +240,56 @@ mod run {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// T3239: a b737 sweep over eight twists of the wing (a design variable
+    /// added to its sections) over the same sweep at one, for a direct state,
+    /// a trimmed one and a fast direct one. They share one setup (T1280,
+    /// T3238): with one each, as eight Mach numbers have, eight would take
+    /// 5.2, 7.6 and 5.5 times as long as one.
+    pub fn measure_designs(slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
+        let dir = std::env::temp_dir().join(format!("volar-budget-twist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let runs = volar_testdata::runs_dir();
+        let model = std::fs::read_to_string(runs.join("b737.avl")).unwrap();
+        let section = "AFILE\na1.dat\n";
+        let model = model.replace("\r\n", "\n");
+        assert!(model.matches(section).count() > 3);
+        let designed = format!("{section}DESIGN\ntwist 1.0\n");
+        std::fs::write(dir.join("b737.avl"), model.replace(section, &designed)).unwrap();
+        std::fs::copy(runs.join("a1.dat"), dir.join("a1.dat")).unwrap();
+        // Beside the model it would trim the other sweeps too.
+        std::fs::copy(runs.join("b737.run"), dir.join("trims.run")).unwrap();
+        for (what, head) in [
+            ("states", ""),
+            ("trims", "run = 'trims.run'\ncase = 1"),
+            ("fast", "fast = true"),
+        ] {
+            let [one, eight] =
+                [(1, "0.5"), (8, "-2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2")].map(|(n, twists)| {
+                    let file = dir.join("twists.toml");
+                    let text = format!(
+                        "[sweep]\nmodel = 'b737.avl'\n{head}\n\
+                     [[parameter]]\npath = 'twist'\nvalues = [{twists}]\n"
+                    );
+                    std::fs::write(&file, text).unwrap();
+                    let axes = volar_aero::exec::AxisOptions::default();
+                    best(5, || {
+                        let csv = volar_aero::sweep::run_sweep_file(&file, axes, None).unwrap();
+                        // No error in the last column of any row.
+                        let solved = csv.lines().skip(1).filter(|r| r.ends_with(',')).count();
+                        assert_eq!(solved, n);
+                        std::thread::sleep(slowdown * n as u32);
+                    })
+                });
+            println!(
+                "b737: {what} at eight twists {:.0} ms, at one {:.0} ms",
+                eight * 1e3,
+                one * 1e3
+            );
+            ratios.insert(format!("b737.eight_designs_{what}_vs_one"), eight / one);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     pub fn measure(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
         let dir = volar_testdata::runs_dir();
         let path_avl = dir.join(format!("{name}.avl"));
@@ -737,6 +787,7 @@ fn main() {
     }
     run::measure_grid("bd", slowdown, &mut ratios);
     run::measure_places(slowdown, &mut ratios);
+    run::measure_designs(slowdown, &mut ratios);
     for (k, r) in &ratios {
         let limit = budget
             .get(k)
@@ -772,9 +823,12 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 27);
+        assert_eq!(b.len(), 30);
         for what in ["states", "trims", "chains"] {
             assert!(b.contains_key(&format!("b737.five_places_{what}_vs_one")));
+        }
+        for what in ["states", "trims", "fast"] {
+            assert!(b.contains_key(&format!("b737.eight_designs_{what}_vs_one")));
         }
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
