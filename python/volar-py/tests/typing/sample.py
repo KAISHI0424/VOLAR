@@ -176,6 +176,7 @@ def main(folder: pathlib.Path) -> None:
     per_g: list[Optional[float]] = [turn["deflection"] for turn in pull_up["controls"]]
     faster = volar.derivatives(folder / "plane.avl", alpha=2.0, per_g=90.0)["per_g"]
     print(faster["maneuver_margin"])
+    print(volar.solve(folder / "plane.avl", load_factor=2.0, velocity=70)["totals"]["CL"])
     print(per_g, pull_up["maneuver_point"], pull_up["CL"] + pull_up["pitch_rate"])
     neutral: Optional[float] = derivs["neutral_point"]
     coreless = volar.derivatives(folder / "vanilla.avl", wake_cores=True)["wake_cores"]

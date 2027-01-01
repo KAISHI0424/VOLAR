@@ -3522,9 +3522,77 @@ def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
 
 
 @pytest.mark.parametrize(
+    "sample, kwargs, options",
+    [
+        ("plane", dict(load_factor=2), ["--load-factor=2"]),
+        ("plane", dict(load_factor=-0.5, velocity=90.0), ["--load-factor=-0.5", "--velocity=90"]),
+        ("b737", dict(load_factor=2.5, cm_zero="elevator", cg=66.0), ["--load-factor=2.5", "--cm-zero=elevator", "--cg=66"]),
+        ("test", dict(load_factor=1.5, velocity=20), ["--load-factor=1.5", "--velocity=20"]),
+    ],
+)
+def test_a_load_factor_equals_the_programs(sample, kwargs, options):
+    """T3952: `load_factor` gives `--load-factor`'s answers bit for bit in each
+    function that trims, and N times the lift of level flight."""
+    avl = RUNS / f"{sample}.avl"
+
+    def program(command, *more):
+        return derivs_json(avl, *options, *more, command=command)
+
+    points, line = [[3.0, 1.0, 0.5], [3.0, 3.0, 0.5]], "3,1,0.5:3,3,0.5:2"
+    solved = volar.solve(avl, **kwargs)
+    assert json.dumps(solved) == json.dumps(program("trim")["cases"][0])
+    derivs = volar.derivatives(avl, per_g=True, **kwargs)
+    assert json.dumps(derivs) == json.dumps(program("derivs", "--per-g")["cases"][0])
+    assert json.dumps(volar.hinge_moments(avl, **kwargs)) == json.dumps(program("hinge")["cases"][0])
+    assert volar.loads(avl, **kwargs)["force"].tolist() == [f["force"] for f in program("loads")["loads"]]
+    flow = volar.survey(avl, points, **kwargs)
+    assert flow["velocity"].tolist() == [f["velocity"] for f in program("survey", f"--line={line}")["points"]]
+    alpha, lift = solved["state"]["alpha"], solved["totals"]["CL"]
+    assert volar.shear(avl, **kwargs)["CL"] == lift == volar.solve_table(avl, 1, **kwargs)["CL"][0]
+    assert volar.pressures(avl, **kwargs)["state"]["alpha"] == flow["state"]["alpha"]
+    assert math.isclose(flow["state"]["alpha"], alpha, rel_tol=4e-16)
+    table = volar.grid(avl, {"beta": [0.0]}, **kwargs)
+    assert math.isclose(math.degrees(table["alpha"][0]), alpha, rel_tol=4e-16)
+    level = volar.solve(avl, **{**kwargs, "load_factor": 1})
+    assert math.isclose(lift, kwargs["load_factor"] * level["totals"]["CL"], rel_tol=1e-9)
+    # The trim's Newton steps leave a rate of 1e-26 where it is held at zero.
+    assert abs(level["state"]["qc/2V"]) < 1e-20 < abs(solved["state"]["qc/2V"])
+
+
+def test_a_load_factor_that_is_refused(tmp_path):
+    """T3952: a second target for the lift, no number, and a case without a
+    speed or a run file, in the program's words where it says them."""
+    plane = RUNS / "plane.avl"
+    for kwargs, message in [
+        (dict(load_factor=2, cl=0.5), "give either load_factor or cl"),
+        (dict(load_factor=2, alpha=1), "give either alpha or load_factor"),
+        (dict(load_factor=2, velocity=60, alpha=1), "give either alpha or velocity"),
+        (dict(load_factor=2, velocity=0), "velocity must be a finite number above zero"),
+        (dict(load_factor=math.nan), "load_factor must be finite"),
+        (dict(load_factor=-math.inf), "load_factor must be finite"),
+    ]:
+        for function in [volar.solve, volar.loads, volar.solve_table, volar.derivatives, volar.pressures]:
+            with pytest.raises(ValueError) as e:
+                function(plane, **kwargs)
+            assert str(e.value) == message, kwargs
+    with pytest.raises(ValueError, match="^per_g=30 gives a speed .* with load_factor per_g=True takes"):
+        volar.derivatives(plane, load_factor=2, per_g=30)
+    alone = tmp_path / "alone.avl"
+    shutil.copy(plane, alone)
+    for avl, lacks in [(alone, "changes a run case of a .run file"), (RUNS / "test.avl", "no velocity above zero")]:
+        said = derivs_json(avl, "--load-factor=2", code=1, command="trim")
+        words = said.replace("--load-factor", "load_factor").replace("--velocity", "velocity")
+        for function in [volar.solve, volar.shear]:
+            with pytest.raises(ValueError) as e:
+                function(avl, load_factor=2)
+            assert lacks in str(e.value) and words.strip().endswith(str(e.value)), words
+
+
+@pytest.mark.parametrize(
     "sample, percent, kwargs, options",
     [
         ("b737", 10, {}, []),
+        ("plane", 12, dict(load_factor=2), ["--load-factor=2"]),
         ("b737", -7.5, dict(cl=0.4, cm_zero="elevator"), ["--cl=0.4", "--cm-zero=elevator"]),
         ("bd", 10, dict(profile_drag=False), ["--no-profile-drag"]),
         ("plane", 0, dict(alpha=2), ["--alpha=2"]),

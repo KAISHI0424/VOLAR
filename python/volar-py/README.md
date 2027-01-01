@@ -332,8 +332,8 @@ set those directly instead of the run case's values, in
 in `survey`, `pressures` and `grid` as well.
 `cl=0.6` finds the angle of attack for that lift coefficient,
 `velocity=40` trims the case for level flight at that speed (in the .mass
-file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
-name or a list) finds the deflection with no pitching moment, as `volar
+file's units), `load_factor=2` for a pull-up at 2 g and `cm_zero="elevator"`
+(also `roll_zero` and `yaw_zero`, a name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
 `cg=0.2` puts the center of gravity at that x (in the `.avl` file's lengths)
 and trims there, with those targets or the run case's own.

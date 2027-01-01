@@ -66,7 +66,9 @@ New options:
   trim`'s targets, in `volar.solve`, `volar.solve_table`, `volar.derivatives`,
   `volar.hinge_moments`, `volar.shear`, `volar.loads`, `volar.survey`,
   `volar.pressures` and `volar.grid`.
-- `cg=` in the functions of the line above and in `volar.modes`: the center of
+- `load_factor=2` in the same functions: trimmed for a pull-up with the lift at
+  twice the weight, as `volar trim --load-factor` does.
+- `cg=` in the functions of the two lines above and in `volar.modes`: the center of
   gravity somewhere else, trimmed again there, without editing the `.run` file.
 - `volar.solve` and `volar.derivatives`: `static_margin=10` puts the center of
   gravity where the trimmed case has that static margin, in percent of Cref.
