@@ -136,7 +136,9 @@ suite("Time response panel", () => {
     assert.match(note.slice("run case 1: ".length), words);
     // With one it goes.
     fs.writeFileSync(path.join(dir, "vanilla.mass"), "g = 10\nrho = 0.2\n100 0.65 0 0 400 200 600\n");
-    const again = next(api.roots.onDidDraw, "the roots again", (d) => d.roots > 0);
+    // A page that gets its size late draws the old answer once more, so the new one is waited for.
+    const told = (d: { roots: number; note: string }) => d.roots > 0 && !d.note.startsWith(NO_APPARENT_MASS);
+    const again = next(api.roots.onDidDraw, "the roots with a mass file", told);
     assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
     assert.ok((await again).note.startsWith("run case 1: "));
   });
