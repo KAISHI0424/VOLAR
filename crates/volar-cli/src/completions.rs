@@ -568,12 +568,16 @@ set edit:completion:arg-completer[volar] = {|@words|
 
 /// The lines that answer with an option's values when the word before the
 /// one being typed is an option with a list of them (`volar stl --format `).
-/// The word being typed is the last one, unless it is still empty.
+/// The word being typed is the last one, unless it is still empty; PowerShell may
+/// give it with both quotes when only the first is typed, so they are compared
+/// without.
 fn power_shell_values(cmd: &Command) -> String {
     let mut out = String::from(
         "    $words = @($commandElements | ForEach-Object { $_.Extent.Text })
-    if ($words.Count -gt 1 -and $wordToComplete -ne '' -and
-        ($words[-1] -eq $wordToComplete -or $commandElements[-1].Value -eq $wordToComplete)) {
+    $quotes = [char[]]@(39, 34)
+    $bare = $wordToComplete.Trim($quotes)
+    if ($words.Count -gt 1 -and
+        ($words[-1].Trim($quotes) -eq $bare -or ($bare -ne '' -and $commandElements[-1].Value -eq $bare))) {
         $words = @($words[0..($words.Count - 2)])
     }
     $values = @(switch (\"$($words[1]) $($words[-1])\") {
@@ -586,7 +590,7 @@ fn power_shell_values(cmd: &Command) -> String {
     }
     out + "    })
     if ($values.Count -gt 0) {
-        return $values | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object {
+        return $values | Where-Object { $_ -like \"$bare*\" } | ForEach-Object {
             [CompletionResult]::new($_, $_, [CompletionResultType]::ParameterValue, $_)
         }
     }
@@ -624,7 +628,7 @@ fn power_shell_names(cmd: &Command) -> String {
     }}
     if ($kind -and $file) {{
         $file = $file -replace '^~(?=[/\\\\])', $HOME
-        $typed = $wordToComplete.Trim([char[]]@(39, 34)) -replace '`(.)', '$1'
+        $typed = $bare -replace '`(.)', '$1'
         return & volar {NAMES_COMMAND} $kind $file $typed 2>$null |
             Where-Object {{ $_.StartsWith($typed, [StringComparison]::OrdinalIgnoreCase) }} | ForEach-Object {{
                 $text = if ($_ -match '^[\\w=:.-]+$') {{ $_ }}
