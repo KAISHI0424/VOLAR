@@ -211,7 +211,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     context.subscriptions.push(
       tree,
       view,
-      vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      vscode.window.onDidChangeActiveTextEditor((e) => t.turned(e)),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration("volar.stlFlatThickness")) {
           t.rebuild();
