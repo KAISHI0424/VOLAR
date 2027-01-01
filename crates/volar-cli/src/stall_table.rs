@@ -130,6 +130,8 @@ pub struct RefinedGlide {
     /// The largest `CL / (CDvis + CDind)` of these states, and its angle
     /// (radians).
     pub best: (f64, f64),
+    /// The lift coefficient there.
+    pub cl: f64,
     /// The deflection (degrees) there of the control that holds the moment.
     pub trim: Option<f64>,
     /// The first and the last of the angles (radians).
@@ -409,6 +411,10 @@ pub struct StallTable {
     /// The run case's `CDo` that the best glide leaves out (T3978): `None`
     /// without the drag, with [`Self::other_drag`], and where it is zero.
     pub left_out_cdo: Option<f64>,
+    /// The speed at which the weight needs a lift coefficient of 1
+    /// ([`crate::stall_at_speed::unit_lift_speed`]), for the best glide's
+    /// (T3981). Left `None` by [`stall_table`], which knows no weight.
+    pub unit_lift_speed: Option<f64>,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -861,6 +867,7 @@ pub fn stall_table(
         other_drag: wanted.other_drag,
         left_out_cdo: (wanted.induced && wanted.other_drag.is_none() && point.cdref != 0.0)
             .then_some(point.cdref),
+        unit_lift_speed: None,
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1095,12 +1102,14 @@ pub fn stall_table(
             let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
             let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
             let drag = of(&cdvis) + of(&cdind) + table.other_drag.unwrap_or(0.0);
-            (drag > 0.0).then(|| airplane_lift((file, mesh), &d.cl) / drag)
+            let cl = airplane_lift((file, mesh), &d.cl);
+            (drag > 0.0).then(|| (cl / drag, cl))
         };
         let glides = (0..fine.len()).filter_map(|k| Some((k, glide(k)?)));
-        let (k, best) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        let (k, (best, cl)) = glides.reduce(|a, b| if b.1.0 > a.1.0 { b } else { a })?;
         Some(RefinedGlide {
             best: (best, fine[k]),
+            cl,
             trim: trims[k],
             range: (fine[0], fine[fine.len() - 1]),
             stalled: stalled_from(fine[0], false),
@@ -1955,6 +1964,17 @@ impl StallTable {
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
     }
 
+    /// The speed of a steady glide of `CL/CD` `glide` at the lift coefficient
+    /// `cl`, and how fast it sinks (T3981): lift and drag together carry the
+    /// weight, on a path `atan(CD/CL)` steep. `None` without a weight.
+    #[must_use]
+    pub fn glide_speed(&self, cl: f64, glide: f64) -> Option<(f64, f64)> {
+        // The force on the weight's line over the lift, `1 / cos(path)`.
+        let over = (1.0 + 1.0 / (glide * glide)).sqrt();
+        let speed = self.unit_lift_speed? / (cl * over).sqrt();
+        Some((speed, speed / (glide * over)))
+    }
+
     /// With `--at-cl` a line for each of its lifts (T3749) and with
     /// `--at-speed` one for each of its speeds (T3788), for stderr.
     pub fn at_cl_lines(&self) -> impl Iterator<Item = String> {
@@ -1964,8 +1984,8 @@ impl StallTable {
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
-    /// stderr, that of [`Self::refined_glide`] (T3735), and one for
-    /// [`Self::left_out_cdo`].
+    /// stderr, that of [`Self::refined_glide`] (T3735), the better one's speed
+    /// ([`Self::glide_speed`]), and one for [`Self::left_out_cdo`].
     #[must_use]
     pub fn glide_lines(&self) -> Vec<String> {
         let Some((k, glide, end)) = self.best_glide() else {
@@ -2006,6 +2026,17 @@ impl StallTable {
                 r.best.0,
                 r.best.1.to_degrees(),
                 held_by(r.trim).unwrap_or_default()
+            )
+        }));
+        let (cl, glide) = match self.refined_glide {
+            Some(r) => (Some(r.cl), r.best.0),
+            None => (self.cl[k], glide),
+        };
+        let flown = cl.and_then(|cl| self.glide_speed(cl, glide));
+        lines.extend(flown.map(|(speed, sink)| {
+            let [speed, sink] = [speed, sink].map(volar_io::text::six_digits);
+            format!(
+                "the run case's weight flies that best glide at speed {speed} and sinks at {sink}"
             )
         }));
         lines.extend(self.left_out_cdo.map(|cd| {
@@ -2316,6 +2347,16 @@ impl StallTable {
             }));
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = r.json();
+                if let Some((speed, sink)) = self.glide_speed(r.cl, r.best.0) {
+                    v["best_glide"]["refined"]["speed"] = number(speed);
+                    v["best_glide"]["refined"]["sink"] = number(sink);
+                }
+            }
+            let flown =
+                (self.best_glide()).and_then(|(k, glide, _)| self.glide_speed(self.cl[k]?, glide));
+            if let Some((speed, sink)) = flown {
+                v["best_glide"]["speed"] = number(speed);
+                v["best_glide"]["sink"] = number(sink);
             }
             if let Some(best) = v["best_glide"].as_object_mut() {
                 let drags = [

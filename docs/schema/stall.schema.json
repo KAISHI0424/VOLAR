@@ -115,6 +115,14 @@
               "type": "number",
               "minimum": 0
             },
+            "speed": {
+              "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "Beside speed: how fast the airplane loses height in that glide",
+              "$ref": "#/$defs/number"
+            },
             "left_out_CDo": {
               "description": "Only without --other-drag, for a run case whose CDo is not zero (T3978): that CDo, which no CL/CD here counts",
               "$ref": "#/$defs/number"
@@ -141,6 +149,14 @@
                 },
                 "trim": {
                   "description": "Only with --cm-zero: the control's deflection there, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "speed": {
+                  "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+                  "$ref": "#/$defs/number"
+                },
+                "sink": {
+                  "description": "Beside speed: how fast the airplane loses height in that glide",
                   "$ref": "#/$defs/number"
                 },
                 "from_stalled": {

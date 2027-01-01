@@ -58,6 +58,34 @@ pub fn case_lifts(
     Ok(lifts.into_iter().map(of).collect())
 }
 
+/// The speed at which the weight of run case `k` (from 1) of `case` needs a
+/// lift coefficient of 1, `sqrt(2 m g / (rho Sref))`, in the units of the mass
+/// file (T3981). A mass, gravity or density of zero or less is the mass file's;
+/// `None` where neither gives all three.
+#[must_use]
+pub fn unit_lift_speed(case: &Case, k: usize) -> Option<f64> {
+    let values = match &case.run {
+        RunFile::Read { tables, .. } => tables.parval[k - 1],
+        _ => [0.0; IPTOT],
+    };
+    let mass = case.mass.as_ref();
+    let own = MassValues::from_file(mass);
+    let of = |p: Parameter, of_file: f64| {
+        let given = values[p as usize];
+        let found = if given > 0.0 {
+            Some(given)
+        } else {
+            mass.map(|_| of_file)
+        };
+        found.filter(|x| *x > 0.0 && x.is_finite())
+    };
+    let weight = of(Parameter::Mass, own.mass)? * of(Parameter::Gravity, own.gravity)?;
+    let density = of(Parameter::Density, own.density)?;
+    let area = volar_aero::references(&case.avl.header).sref * own.length_unit * own.length_unit;
+    let speed = (2.0 * weight / (density * area)).sqrt();
+    (speed > 0.0 && speed.is_finite()).then_some(speed)
+}
+
 /// Each speed with the lift coefficient of level flight at it. `values` are
 /// the run case's parameters, all zero without a run file; a mass, gravity or
 /// density of zero or less is the mass file's. `refs` are in the model's

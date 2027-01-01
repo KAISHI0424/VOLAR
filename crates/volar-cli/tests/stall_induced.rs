@@ -44,15 +44,18 @@ fn new_folder(tag: &str) -> PathBuf {
     dir
 }
 
-/// test.avl with its run case and a polar of the lattice's own lift, in a new
-/// folder.
+/// test.avl with its run case, without a mass so that the best glide has no
+/// speed (T3981), and a polar of the lattice's own lift, in a new folder.
 fn line_model(tag: &str) -> PathBuf {
     let dir = new_folder(tag);
     let runs = workspace_root().join("reference/avl-3.52/runs");
     let polars = workspace_root().join("tests/data/polars");
     std::fs::copy(runs.join("test.avl"), dir.join("test.avl")).unwrap();
     std::fs::copy(runs.join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
-    std::fs::copy(polars.join("test.run"), dir.join("test.run")).unwrap();
+    let run = std::fs::read_to_string(polars.join("test.run")).unwrap();
+    let mass = " mass      =   1.00000     Munit";
+    assert_eq!(run.matches(mass).count(), 1);
+    std::fs::write(dir.join("test.run"), run.replace(mass, " mass      =   0")).unwrap();
     std::fs::copy(polars.join("stall.polars"), dir.join("test.polars")).unwrap();
     let rows = (-30..=30).map(|a| {
         let cl = 2.0 * std::f64::consts::PI * f64::from(a).to_radians();
@@ -580,6 +583,112 @@ fn the_best_glide_with_the_drag_of_what_has_no_strips() {
     // Nowhere lifting there is no glide.
     let (v, lines) = run(&["--alpha=-20:-14:3", "--other-drag"]);
     assert_eq!((&v["best_glide"], lines.len()), (&Value::Null, 0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3981: the best glide's speed carries the weight by lift and drag together,
+/// and it sinks as steeply as `CD/CL`; the weight is the run case's or the
+/// mass file's, in its units, and without one there is no speed.
+#[test]
+fn the_speed_of_the_best_glide() {
+    let dir = line_model("glide-speed");
+    let run_file = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let with = |values: &[(&str, &str)]| {
+        let mut text = run_file.clone();
+        for (name, value) in values {
+            let at = text.find(&format!(" {name}")).unwrap();
+            let end = at + text[at..].find('\n').unwrap();
+            text.replace_range(at..end, &format!(" {name:<10}=   {value}"));
+        }
+        std::fs::write(dir.join("test.run"), text).unwrap();
+    };
+    let sweep = [
+        "stall",
+        "test.avl",
+        "--alpha=-6:20:27",
+        "--control=elevator=0",
+    ];
+    let of = |v: &Value, key: &str| v[key].as_f64().unwrap();
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-12, "{a} {b}");
+    let flies = |err: &str| {
+        let lines = err.lines().filter(|l| l.contains("flies that best glide"));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+    // The weight, the density and the length unit that it is flown with.
+    let check = |weight: f64, rho: f64, unit: f64| {
+        for more in [&[][..], &["--refine"], &["--refine", "--other-drag=0.03"]] {
+            let args = [&sweep[..], &["--induced-drag"], more].concat();
+            let v = json_of(&dir, &args);
+            let best = &v["best_glide"];
+            let (_, _, err) = volar(&dir, &args);
+            let other = best["other_drag"].as_f64().unwrap_or(0.0);
+            // The state of the table, and the refined one solved on its own.
+            let mut states = vec![(best, v["points"].clone())];
+            if let Some(fine) = best.get("refined") {
+                let angle = format!("--alpha={:?}", of(fine, "alpha"));
+                let v = json_of(
+                    &dir,
+                    &["stall", "test.avl", &angle, sweep[3], "--induced-drag"],
+                );
+                states.push((fine, v["points"].clone()));
+            }
+            for (at, points) in &states {
+                let [alpha, speed, sink] = ["alpha", "speed", "sink"].map(|key| of(at, key));
+                let mut points = points.as_array().unwrap().iter();
+                let p = (points.find(|p| (of(p, "alpha") - alpha).abs() < 1e-9)).unwrap();
+                let (cl, cd) = (of(p, "CL"), of(p, "CDvis") + of(p, "CDind") + other);
+                // test.avl's Sref is 8.
+                let force = 0.5 * rho * speed * speed * 8.0 * unit * unit;
+                let (lift, drag) = (force * cl, force * cd);
+                assert!(((lift.powi(2) + drag.powi(2)).sqrt() / weight - 1.0).abs() < 1e-9);
+                assert!((sink / speed / (drag / weight) - 1.0).abs() < 1e-9);
+                assert!((sink / speed / (1.0 / of(at, "CL/CD")).atan().sin() - 1.0).abs() < 1e-12);
+            }
+            // One line, of the better of the two.
+            let last = states.last().unwrap().0;
+            let [speed, sink] =
+                ["speed", "sink"].map(|key| volar_io::text::six_digits(of(last, key)));
+            let line = format!(
+                "volar stall: the run case's weight flies that best glide at speed {speed} and \
+                 sinks at {sink}"
+            );
+            assert_eq!(flies(&err), [line]);
+        }
+    };
+    let none = || {
+        let args = [&sweep[..], &["--induced-drag", "--refine"]].concat();
+        let best = json_of(&dir, &args)["best_glide"].clone();
+        for at in [&best, &best["refined"]] {
+            assert!(at["CL/CD"].is_f64() && at.get("speed").is_none() && at.get("sink").is_none());
+        }
+        assert!(flies(&volar(&dir, &args).2).is_empty());
+    };
+    with(&[("mass", "2.5"), ("grav.acc.", "9.81")]);
+    check(2.5 * 9.81, 1.225, 1.0);
+    // At a CL of 1 it is `--at-speed`'s speed of level flight.
+    let args = [&sweep[..], &["--induced-drag"]].concat();
+    let best = json_of(&dir, &args)["best_glide"].clone();
+    let steep = (1.0 + of(&best, "CL/CD").powi(-2)).sqrt();
+    let at = format!("--at-speed={:?}", of(&best, "speed"));
+    let level = json_of(&dir, &[&args[..], &[&at]].concat());
+    let p = level["points"].as_array().unwrap().iter();
+    let p = p.clone().find(|p| p["alpha"] == best["alpha"]).unwrap();
+    near(of(&level["at_speed"], "CL"), of(p, "CL") * steep);
+    // Without the drag there is no glide and no speed.
+    let plain = json_of(&dir, &sweep);
+    assert!(plain.get("best_glide").is_none());
+    assert!(flies(&volar(&dir, &sweep).2).is_empty());
+    // No mass, and no gravity.
+    with(&[("mass", "0"), ("grav.acc.", "9.81")]);
+    none();
+    with(&[("mass", "2.5"), ("grav.acc.", "0")]);
+    none();
+    // The mass file's, in its length unit, where the run case has none.
+    let mass = "Lunit = 0.3048 m\ng = 9.5\nrho = 0.9\n3.5 0 0 0 1 2 2.5\n";
+    std::fs::write(dir.join("test.mass"), mass).unwrap();
+    check(2.5 * 9.5, 1.225, 0.3048);
+    with(&[("mass", "0"), ("grav.acc.", "9.81")]);
+    check(3.5 * 9.81, 1.225, 0.3048);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

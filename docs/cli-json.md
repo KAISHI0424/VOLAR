@@ -1194,7 +1194,10 @@ degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
 are stalled at `from` already. With `--other-drag` (T3972) each of these `CL/CD`
 counts the drag of what has no strips too, and `other_drag` is its coefficient.
-Without it, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
+Where the run case or the mass file gives a mass, a gravity and a density, `speed`
+(T3981) is that of the steady glide there, in the units of the run case, and `sink`
+how fast it loses height; `refined` has its own two.
+Without `--other-drag`, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
 which none of these `CL/CD` counts.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a
 table over these: `CL`, the lift asked for, `alpha`, the angle between those given

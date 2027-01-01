@@ -360,6 +360,9 @@ fn table(
                 at_speed: &at_speed,
             },
         )?;
+        if state.induced {
+            table.unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
+        }
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);
