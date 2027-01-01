@@ -9,7 +9,7 @@ export type DifferenceMode = "absolute" | "relative";
 
 /**
  * T1732: the quantities the All cases table can show, from each run's
- * flight state, its totals, or (Xnp, margin %, spiral) its derivatives.
+ * flight state, its totals, or (Xnp, margin %, maneuver %, elevator/g, spiral) its derivatives.
  */
 export const ALL_CASES_QUANTITIES = [
   "alpha",
@@ -34,6 +34,8 @@ export const ALL_CASES_QUANTITIES = [
   "e",
   "Xnp",
   "margin %",
+  "maneuver %",
+  "elevator/g",
   "spiral",
   "past Mcr",
   "CL polars",

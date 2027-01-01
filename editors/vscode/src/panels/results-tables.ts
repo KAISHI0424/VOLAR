@@ -1451,7 +1451,8 @@ function marginPercent(d: Json): number | null {
 
 /**
  * T1732: quantity `name` of a run: from its flight state, its totals, or
- * its derivatives (Xnp: the neutral point; T3311: margin %; spiral); T2943: or from its
+ * its derivatives (Xnp: the neutral point; T3311: margin %; T3947:
+ * maneuver % and elevator/g, none without a speed; spiral); T2943: or from its
  * strips (none at Mach 0).
  */
 function quantityOf(c: Json, d: Json, name: string): unknown {
@@ -1468,6 +1469,14 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
   }
   if (name === "margin %") {
     return marginPercent(d);
+  }
+  const pull = obj(d.per_g);
+  if (name === "maneuver %") {
+    return typeof pull.maneuver_margin === "number" ? 100 * pull.maneuver_margin : undefined;
+  }
+  if (name === "elevator/g") {
+    const turns = (Array.isArray(pull.controls) ? pull.controls : []) as Json[];
+    return turns.find((c) => String(c.name).toLowerCase() === "elevator")?.deflection;
   }
   return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
 }

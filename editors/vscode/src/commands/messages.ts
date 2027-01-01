@@ -434,6 +434,8 @@ export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
   e: "span efficiency",
   Xnp: "neutral point x",
   "margin %": "static margin, % of Cref",
+  "maneuver %": "maneuver margin, % of Cref (blank without a speed)",
+  "elevator/g": "degrees of the control named elevator for one g more in a pull-up",
   spiral: "spiral stability, Clb Cnr / Clr Cnb",
   "past Mcr": "strips past their critical Mach number (blank at Mach 0)",
   "CL polars": "lift coefficient of the strips on their section polars, stall included (volar.sectionPolars)",
