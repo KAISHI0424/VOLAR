@@ -935,6 +935,13 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T3956: or the .mass file's numbers in place of others.
+                    .chain(run::run_take_masses(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T3320: and what a case leaves out of the .avl file's.
                     .chain(run::run_fill_left_out(
                         doc.text(),

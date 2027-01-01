@@ -224,7 +224,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   quick fix writes those that the `.mass` file gives, as AVL's `MSET` does; where
   several cases lack some, a second one fills them all at once.
 - A run file of which no case has the `.mass` file's mass and inertias, as
-  after an edit of that file, gets one too: AVL goes on with the old ones.
+  after an edit of that file, gets one too: AVL goes on with the old ones. Its
+  quick fix puts that file's numbers in every case, as AVL's `MSET 0` does.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
   drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
