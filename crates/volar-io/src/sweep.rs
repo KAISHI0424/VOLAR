@@ -196,7 +196,7 @@ pub fn exact_only(column: &str) -> bool {
 
 /// T3259, T3277, T3300, T3155: how the messages write the `[output]` columns that are
 /// about one surface, body, control or derivative of the modes' system ([`part_column`]).
-pub const PART_COLUMNS: &str = "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r)";
+pub const PART_COLUMNS: &str = "downwash(SURFACE), shear(SURFACE), bending(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r)";
 
 /// T3155: the derivatives that `margin(DERIVATIVE)` takes, under the names of
 /// `volar modes --margins`: each force and moment by the three velocities and
@@ -298,6 +298,10 @@ pub fn whole_column(column: &str) -> Option<PartValue> {
 pub enum PartValue {
     /// The flow that the surface gets from the others and the bodies (T3259).
     Downwash,
+    /// The largest shear along the surface's span (T3961).
+    Shear,
+    /// The largest bending moment along the surface's span (T3961).
+    Bending,
     /// What the surface or body adds to this one of [`PART_DERIVATIVES`]
     /// (T3277), by its index.
     Derivative(usize),
@@ -329,6 +333,8 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
     let at = |names: &[&str]| names.iter().position(|d| *d == what);
     let value = match what {
         "downwash" => PartValue::Downwash,
+        "shear" => PartValue::Shear,
+        "bending" => PartValue::Bending,
         "margin" => PartValue::Margin,
         "per_g" => PartValue::PerG,
         _ => (at(&PART_DERIVATIVES).map(PartValue::Derivative))
@@ -338,7 +344,8 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
 }
 
 /// T3259, T3277: the [`PART_COLUMNS`] of the model `file`: each surface's
-/// downwash, then each surface's and body's part of every derivative, then
+/// downwash, (T3961) then each one's largest shear and bending moment, then
+/// each surface's and body's part of every derivative, then
 /// (T3300) the derivatives by each control, (T3944) what each turns for one g
 /// more and (T3155) the margins.
 #[must_use]
@@ -346,6 +353,8 @@ pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let surfaces = file.surfaces.iter().map(|s| s.name.trim());
     let bodies = file.bodies.iter().map(|b| b.name.trim());
     let downwash = surfaces.clone().map(|n| format!("downwash({n})"));
+    let loads =
+        (surfaces.clone()).flat_map(|n| ["shear", "bending"].map(|what| format!("{what}({n})")));
     let derivatives = (surfaces.chain(bodies))
         .flat_map(|n| PART_DERIVATIVES.iter().map(move |d| format!("{d}({n})")));
     let controls = file.control_names();
@@ -353,6 +362,7 @@ pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
         .flat_map(|n| CONTROL_DERIVATIVES.iter().map(move |d| format!("{d}({n})")));
     let per_g = controls.iter().map(|n| format!("per_g({n})"));
     downwash
+        .chain(loads)
         .chain(derivatives)
         .chain(by_control)
         .chain(per_g)
@@ -369,7 +379,9 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
     let surfaces = file.surfaces.iter().map(|s| s.name.trim());
     let bodies = file.bodies.iter().map(|b| b.name.trim());
     let (names, kind, kinds): (Vec<&str>, _, _) = match value {
-        PartValue::Downwash => (surfaces.collect(), "surface", "surfaces"),
+        PartValue::Downwash | PartValue::Shear | PartValue::Bending => {
+            (surfaces.collect(), "surface", "surfaces")
+        }
         PartValue::Derivative(_) => (
             surfaces.chain(bodies).collect(),
             "surface or body",

@@ -661,6 +661,22 @@ counts with it. The columns stand after the mesh errors, the table also has
 the `iterations` column, and they have no sensitivity columns. Tests:
 `crates/volar-cli/tests/sweep_downwash.rs`.
 
+### What a wing's spar carries
+
+The `[output]` columns `shear(SURFACE)` and `bending(SURFACE)` (T3961), such as
+`bending(Wing)`, hold the largest shear and the largest bending moment along
+the surface's span at each point: of the numbers that `volar shear` lists for
+the surface and its `YDUPLICATE` image, the one of the largest size, with its
+sign, positive for a load upward on either half. A wing's largest moment is at its root in most cases. They are
+`Vz/(q*Sref)` and `Mx/(q*Bref*Sref)`, as AVL's `VM` command has them: times the
+dynamic pressure `q`, `Sref` and, for the moment, `Bref`, they are a force and
+a moment. A sweep that changes `Sref` or `Bref` therefore needs those factors
+before its rows compare. Only the air's load is counted: the weight of the wing
+and its fuel, which relieves the spar, is not. With `load_factor = 2.5` in
+`[sweep]` the rows show what each design costs the spar at 2.5 g. A name that
+no surface has, or that two have, is refused on its line, and the two columns
+have no sensitivity columns. Tests: `crates/volar-cli/tests/sweep_bending.rs`.
+
 ### The other stability derivatives
 
 Beside `CLa`, `CYb`, `Clp`, `Cmq`, `Cnr` and `Cma`, the `[output]` columns may

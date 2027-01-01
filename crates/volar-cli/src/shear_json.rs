@@ -33,9 +33,7 @@ pub fn shear_json(
         .zip(shear_bending(mesh, &cnc, refs))
         .enumerate()
         .map(|(n, (surface, c))| {
-            let stations: Vec<Value> = std::iter::once(&c.root)
-                .chain(&c.strips)
-                .chain(std::iter::once(&c.tip))
+            let stations: Vec<Value> = (c.stations())
                 .enumerate()
                 .map(|(k, x)| {
                     let mut v = json!({

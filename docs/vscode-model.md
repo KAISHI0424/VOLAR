@@ -132,7 +132,8 @@ names, the trim targets `CL`, `CY`, `Cl`, `Cm`, `Cn` the base run case
 trims a variable to that the sweep does not set (T1560) and its model
 paths, each once), `"columns"` (T1753: the `[output]`
 column names `volar sweep` knows: its outputs, derivatives and mode
-columns, then when the model reads `downwash(NAME)` of each surface and `Cma(NAME)`
+columns, then when the model reads `downwash(NAME)`, `shear(NAME)` and
+`bending(NAME)` (T3961) of each surface and `Cma(NAME)`
 and the other derivatives of each surface and body, T3259, T3277), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`

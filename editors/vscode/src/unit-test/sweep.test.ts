@@ -857,6 +857,10 @@ test("T1753: the names fields complete the name after the last comma", async () 
   // No `downwash` for the whole airplane: its start, once.
   assert.deepStrictEqual(f.listCompletions("", model), [...columns, "downwash("]);
   assert.deepStrictEqual(f.listCompletions("CL, do", model), ["CL, downwash("]);
+  // T3961: nor of the shear and the bending moment.
+  const carried = [...model, ...parts.flatMap((p) => [`shear(${p})`, `bending(${p})`])];
+  assert.deepStrictEqual(f.listCompletions("", carried), [...columns, "downwash(", "shear(", "bending("]);
+  assert.deepStrictEqual(f.listCompletions("bending(W", carried), ["bending(Wing)"]);
   assert.deepStrictEqual(
     f.listCompletions("downwash", model),
     parts.map((p) => `downwash(${p})`),
@@ -2847,6 +2851,8 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     "stalled_strips",
     "made_up_strips",
     "downwash(Outer Wing)",
+    "bending(Outer Wing)",
+    "shear(Stab)",
     "Cma(Stab)",
     "Cnb",
     "CLb",

@@ -1581,6 +1581,11 @@ fn part_cells<'a>(
     let flow = (any(|v| v == PartValue::Downwash))
         .then(|| prepared.normalwash_parts(mesh, point, deldes))
         .transpose()?;
+    // T3961: as `volar shear` has them, with this point's reference lengths.
+    let curves = any(|v| matches!(v, PartValue::Shear | PartValue::Bending)).then(|| {
+        let cnc: Vec<f64> = solution.strips.iter().map(|s| s.cnc).collect();
+        crate::shear_bending(mesh, &cnc, crate::exec::references(&file.header))
+    });
     let shares =
         any(|v| matches!(v, PartValue::Derivative(_))).then(|| solution.shares(&file.header, mesh));
     let refs = crate::exec::references(&file.header);
@@ -1611,6 +1616,25 @@ fn part_cells<'a>(
             let at = (0..mesh.surfaces.len())
                 .find(|&k| mesh.image_of(k).is_none() && mesh.surfaces[k].name.trim() == name);
             (at.zip(flow.as_ref())).map_or(f64::NAN, |(k, f)| f.from_others(mesh, k))
+        }
+        // T3961: the number of the largest size on either half, with its sign.
+        PartValue::Shear | PartValue::Bending => {
+            let own = |k: usize| mesh.surfaces[mesh.image_of(k).unwrap_or(k)].name.trim() == name;
+            let along = (curves.iter().flatten().enumerate())
+                .filter(|&(k, _)| own(k))
+                .flat_map(|(_, curve)| curve.stations());
+            let of = |s: &crate::ShearStation| match value {
+                PartValue::Shear => s.shear,
+                _ => s.moment,
+            };
+            let larger = |most: f64, x: f64| {
+                if most.is_nan() || x.abs() <= most.abs() {
+                    most
+                } else {
+                    x
+                }
+            };
+            along.map(of).reduce(larger).unwrap_or(f64::NAN) + 0.0
         }
         PartValue::Derivative(d) => {
             let share = shares.iter().flatten().find(|(s, _)| own(s) == name);
@@ -1656,7 +1680,12 @@ fn part_cells<'a>(
             })
         }
         (
-            PartValue::Downwash | PartValue::Control(_) | PartValue::PerG | PartValue::Margin,
+            PartValue::Downwash
+            | PartValue::Shear
+            | PartValue::Bending
+            | PartValue::Control(_)
+            | PartValue::PerG
+            | PartValue::Margin,
             None,
         ) => f64::NAN,
         (value, Some(name)) => part(value, name),

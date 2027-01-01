@@ -37,6 +37,15 @@ pub struct SurfaceShear {
     pub tip: ShearStation,
 }
 
+impl SurfaceShear {
+    /// T3961: the curve's stations, from the root to the tip.
+    pub fn stations(&self) -> impl Iterator<Item = &ShearStation> {
+        std::iter::once(&self.root)
+            .chain(&self.strips)
+            .chain(std::iter::once(&self.tip))
+    }
+}
+
 /// OUTVM's curves of every surface from the strips' spanloading `cnc`
 /// (`CNC`, one per strip of `mesh`).
 ///

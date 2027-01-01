@@ -295,7 +295,7 @@ export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "
  * (volar_io::sweep::part_column): the flow it gets from the others, its part of
  * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|margin|per_g|C[LYDlmn][abdpqr])\(.+\)$/;
+const OF_PART = /^(downwash|shear|bending|margin|per_g|C[LYDlmn][abdpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905, T3155). */
 export function isModeColumn(name) {

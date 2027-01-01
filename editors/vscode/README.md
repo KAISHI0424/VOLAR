@@ -992,7 +992,7 @@ The form for a `*.sweep.toml` file: model files, sampling, one group per paramet
 (a list, a count, a step or bounds), derived values and outputs. The path field suggests
 the run-case names and the model's controls and paths, and notes a name the model does
 not have; the columns and sensitivities fields suggest names as you type, those about
-one surface once `Cma` or `downwash(` is typed, and the run case field the run file's
+one surface once `Cma`, `downwash(` or `bending(` (a wing root's moment) is typed, and the run case field the run file's
 cases.
 
 - Each change is written to the file as the edit you would make by hand, so

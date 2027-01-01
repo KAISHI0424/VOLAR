@@ -5423,6 +5423,10 @@ fn part_columns_follow_the_models_surfaces() {
     ];
     let mut every = volar_lsp::sweep::column_names();
     every.extend(of_bd.map(String::from));
+    // T3961: and what each surface carries.
+    for name in ["WING", "Horizontal tail", "Vertical tail"] {
+        every.extend(["shear", "bending"].map(|what| format!("{what}({name})")));
+    }
     for name in ["WING", "Horizontal tail", "Vertical tail", "Fuse pod"] {
         every.extend(volar_io::sweep::PART_DERIVATIVES.map(|d| format!("{d}({name})")));
     }
@@ -5506,6 +5510,15 @@ fn part_columns_follow_the_models_surfaces() {
     let tail = items.iter().find(|i| i.label == of_bd[1]).unwrap();
     assert_eq!(tail.detail.as_deref(), Some(meaning));
     for (column, meaning) in [
+        (
+            "shear(WING)",
+            "the largest shear along the span of `WING`, over q and Sref (Vz/(q*Sref) of volar shear)",
+        ),
+        (
+            "bending(WING)",
+            "the largest bending moment along the span of `WING`, most often at its root, over q, Sref and Bref \
+             (Mx/(q*Bref*Sref) of volar shear)",
+        ),
         (
             "Cma(Fuse pod)",
             "what `Fuse pod` adds to dCm/dalpha, per radian",

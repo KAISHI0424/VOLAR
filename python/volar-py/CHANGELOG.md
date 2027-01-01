@@ -201,6 +201,8 @@ New options:
 - Sweep files take `per_g(elevator)` as a column, how many degrees a control turns
   for one g more in a pull-up, and the `maneuver_point` and `maneuver_margin`, the
   place of the center of gravity where that is zero.
+- Sweep files take `bending(Wing)` and `shear(Wing)` as columns: the largest
+  bending moment and shear along a surface's span, as `volar.shear` has them.
 - Sweep files take `margin(Cm_q)` as a column: how much of this derivative of
   the modes' system is left where a mode turns unstable as it shrinks.
 

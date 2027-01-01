@@ -3969,6 +3969,17 @@ pub fn column_meaning(column: &str) -> String {
                     "the flow that `{name}` gets from the other surfaces and the bodies, degrees along its own normal (negative for a downwash)"
                 );
             }
+            // T3961.
+            PartValue::Shear => {
+                return format!(
+                    "the largest shear along the span of `{name}`, over q and Sref (Vz/(q*Sref) of volar shear)"
+                );
+            }
+            PartValue::Bending => {
+                return format!(
+                    "the largest bending moment along the span of `{name}`, most often at its root, over q, Sref and Bref (Mx/(q*Bref*Sref) of volar shear)"
+                );
+            }
             // T3300.
             PartValue::Control(k) => {
                 let coefficient = &volar_io::sweep::CONTROL_DERIVATIVES[k][..2];
