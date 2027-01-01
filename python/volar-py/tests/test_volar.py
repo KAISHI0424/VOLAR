@@ -3432,6 +3432,64 @@ def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
             getattr(volar, function)(avl, 1, cg=math.nan)
 
 
+@pytest.mark.parametrize(
+    "sample, percent, kwargs, options",
+    [
+        ("b737", 10, {}, []),
+        ("b737", -7.5, dict(cl=0.4, cm_zero="elevator"), ["--cl=0.4", "--cm-zero=elevator"]),
+        ("bd", 10, dict(profile_drag=False), ["--no-profile-drag"]),
+        ("plane", 0, dict(alpha=2), ["--alpha=2"]),
+    ],
+)
+def test_a_static_margin_equals_the_programs(sample, percent, kwargs, options):
+    """T3915: `static_margin` gives `--static-margin`'s answers bit for bit:
+    each run case at its own place, which has that margin."""
+    avl = RUNS / f"{sample}.avl"
+    cases = [1, 4, 7] if sample == "bd" else [1]
+    targets = dict(static_margin=percent, **kwargs)
+
+    def program(command):
+        flags = [f"--static-margin={percent}", f"--case={','.join(map(str, cases))}"]
+        return derivs_json(avl, *flags, *options, command=command)["cases"]
+
+    solved = volar.solve(avl, cases, **targets)
+    derivs = volar.derivatives(avl, cases, **targets)
+    assert json.dumps(derivs) == json.dumps(program("derivs"))
+    for s, d in zip(solved, derivs):
+        assert math.isclose(d["static_margin"], percent / 100, abs_tol=1e-9)
+        # The same as that place typed in, and as the case by itself.
+        place = s["reference"]["xyz"][0]
+        assert json.dumps(volar.derivatives(avl, d["case"], cg=place, **kwargs)) == json.dumps(d)
+        assert json.dumps(volar.solve(avl, d["case"], **targets)) == json.dumps(s)
+    if "alpha" not in kwargs:
+        assert json.dumps(solved) == json.dumps(program("trim"))
+
+
+def test_a_static_margin_that_is_refused(tmp_path):
+    """T3915: what `static_margin` can't go with, a model without a neutral
+    point, and a case that isn't there."""
+    avl = RUNS / "b737.avl"
+    for function in [volar.solve, volar.derivatives]:
+        with pytest.raises(ValueError, match="^static_margin must be finite"):
+            function(avl, static_margin=math.nan)
+        with pytest.raises(ValueError, match="^give only one of cg and static_margin$"):
+            function(avl, static_margin=10, cg=67)
+        for case in [0, 9]:
+            said = []
+            for margin in [None, 10]:
+                with pytest.raises(ValueError) as e:
+                    function(avl, case, static_margin=margin)
+                said.append(str(e.value))
+            assert said[0] == said[1]
+        # A fin alone has no lift at any angle of attack.
+        fin = tmp_path / "fin.avl"
+        points = "SECTION\n0 0 0 1 0\nSECTION\n0 0 1 1 0\n"
+        fin.write_text(f"fin\n0.0\n0 0 0\n1.0 1.0 1.0\n0 0 0\nSURFACE\nFin\n4 1.0 6 1.0\n{points}")
+        with pytest.raises(ValueError) as e:
+            function(fin, static_margin=5)
+        assert str(e.value) == f"static_margin 5: run case 1 of {fin}: no neutral point, as its CLa is 0"
+
+
 # T3422: this grid warns, which its own test checks.
 @pytest.mark.filterwarnings("ignore:run case 1 is trimmed once, so every state keeps its")
 @pytest.mark.parametrize("sample", ["plane", "b737"])

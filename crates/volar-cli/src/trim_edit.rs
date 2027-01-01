@@ -136,6 +136,55 @@ pub fn edit_case(
     }
 }
 
+/// How many places [`place_at_margin`] tries after the run case's own.
+const MOST_PLACES: usize = 20;
+
+/// `--static-margin` (T3889): the x of the center of gravity, in the `.avl`
+/// file's lengths, `percent` of `cref` ahead of the neutral point of the case
+/// trimmed there, which `neutral_point` gives for a place (`None`: no lift
+/// slope). That point moves a little with the trim, so the place is solved
+/// for from `own`, the run case's: the next place tried is where the line
+/// through the last two has the margin.
+///
+/// # Errors
+/// The outer one is `neutral_point`'s; the inner one says why there is no
+/// such place.
+pub fn place_at_margin<E>(
+    percent: f64,
+    cref: f64,
+    own: f64,
+    mut neutral_point: impl FnMut(f64) -> Result<Option<f64>, E>,
+) -> Result<Result<f64, String>, E> {
+    // The distance that the margin is off at the place `x`.
+    let mut off = |x: f64| Ok(neutral_point(x)?.map(|xnp| xnp - x - percent / 100.0 * cref));
+    let none = || Ok(Err("no neutral point, as its CLa is 0".to_string()));
+    let Some(mut f) = off(own)? else {
+        return none();
+    };
+    // The first step takes the neutral point as fixed.
+    let (mut x, mut slope) = (own, -1.0);
+    for _ in 0..MOST_PLACES {
+        if f.abs() <= 1e-12 * cref {
+            break;
+        }
+        let next = x - f / slope;
+        let Some(f_next) = off(next)? else {
+            return none();
+        };
+        // Nearly -1, as the neutral point hardly moves; round-off over a
+        // tiny step says nothing.
+        slope = ((f_next - f) / (next - x)).clamp(-2.0, -0.5);
+        (x, f) = (next, f_next);
+    }
+    if f.is_nan() || f.abs() > 1e-10 * cref {
+        return Ok(Err(format!(
+            "no place found in {MOST_PLACES} steps (the last, {x}, is {} off)",
+            f.abs()
+        )));
+    }
+    Ok(Ok(x))
+}
+
 /// What run case `case` of `tables` lacks for `--load-factor` (T3893): its
 /// own value of a speed (which `velocity` stands in for), a mass, a gravity
 /// or a density, else the mass file's as OPER's C1 menu takes them, must be
@@ -275,4 +324,63 @@ pub fn resolve_zero_moments(
         }
     }
     Ok(moment_zero)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_at_margin;
+    use std::convert::Infallible;
+
+    /// The place for a neutral point, and how many places it tried.
+    fn place(percent: f64, xnp: impl Fn(f64) -> Option<f64>) -> (Result<f64, String>, usize) {
+        let mut tried = 0;
+        let found = place_at_margin(percent, 2.0, 0.5, |x| {
+            tried += 1;
+            Ok::<_, Infallible>(xnp(x))
+        });
+        (found.unwrap(), tried)
+    }
+
+    #[test]
+    fn a_place_has_the_margin() {
+        // A neutral point that stays: the first step is exact.
+        assert_eq!(place(10.0, |_| Some(1.0)), (Ok(0.8), 2));
+        assert_eq!(place(-10.0, |_| Some(1.0)), (Ok(1.2), 2));
+        // The run case's own place has the margin already.
+        assert_eq!(place(25.0, |_| Some(1.0)), (Ok(0.5), 1));
+        // One that moves with the place, straight or curved.
+        for xnp in [
+            (|x| 1.0 + 0.1 * (x - 0.5)) as fn(f64) -> f64,
+            |x| 1.0 - 0.3 * x,
+            |x| 1.0 + 0.1 * x * x,
+        ] {
+            for percent in [-40.0, 0.0, 5.0, 300.0] {
+                let (found, tried) = place(percent, |x| Some(xnp(x)));
+                let x = found.unwrap();
+                let margin = 100.0 * (xnp(x) - x) / 2.0;
+                assert!((margin - percent).abs() < 1e-10, "{percent}: {margin}");
+                assert!(tried <= 8, "{percent}: {tried} places");
+            }
+        }
+    }
+
+    #[test]
+    fn no_place_has_the_margin() {
+        let (why, tried) = place(10.0, |_| None);
+        assert_eq!(why.unwrap_err(), "no neutral point, as its CLa is 0");
+        assert_eq!(tried, 1);
+        // It is lost on the way.
+        let (why, _) = place(10.0, |x| (x == 0.5).then_some(1.0));
+        assert_eq!(why.unwrap_err(), "no neutral point, as its CLa is 0");
+        // It is always as far ahead of the place, and one that is no number.
+        let (why, tried) = place(12.5, |x| Some(x + 1.0));
+        let why = why.unwrap_err();
+        assert!(why.starts_with("no place found in 20 steps (the last, "));
+        assert!(why.ends_with(" is 0.75 off)"), "{why}");
+        assert_eq!(tried, 21);
+        assert!(place(10.0, |_| Some(f64::NAN)).0.is_err());
+        // The solver's own error comes back as it is.
+        let failed = place_at_margin(10.0, 2.0, 0.5, |_| Err("no trim"));
+        assert_eq!(failed, Err("no trim"));
+    }
 }

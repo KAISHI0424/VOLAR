@@ -6047,6 +6047,8 @@ struct Overrides {
     zero_moments: Vec<(Constraint, String, &'static str)>,
     /// T3315: `--cg`.
     cg: Option<f64>,
+    /// T3915: `--static-margin`, in percent of Cref.
+    static_margin: Option<f64>,
     designs: Vec<(String, f64)>,
     /// T2641: `--polars`, a side file of section polars.
     side: SideArgs,
@@ -6084,6 +6086,74 @@ impl Overrides {
             zero_moments: zero_moments(zero),
             ..self
         })
+    }
+
+    /// T3915: these with each case's center of gravity at the static margin
+    /// `percent`, in percent of Cref; call it after [`Self::with_trim`].
+    fn with_margin(self, percent: Option<f64>) -> PyResult<Self> {
+        all_finite(percent.map(|m| ("static_margin", m)).into_iter())?;
+        if percent.is_some() && self.cg.is_some() {
+            return Err(PyValueError::new_err(
+                "give only one of cg and static_margin",
+            ));
+        }
+        Ok(Self {
+            static_margin: percent,
+            ..self
+        })
+    }
+
+    /// Run case `case` of `model`, edited by [`Self::apply`] to `targets`,
+    /// solved with its center of gravity where its static margin is
+    /// [`Self::static_margin`], if that is set: `volar trim
+    /// --static-margin`'s search.
+    fn solved(
+        &self,
+        py: Python<'_>,
+        (path, model): (&std::path::Path, &mut Model),
+        case: usize,
+        earlier: Option<&Prepared>,
+        targets: &TrimTargets,
+        polars: Option<&Arc<Polars>>,
+    ) -> PyResult<SolvedRun> {
+        use volar_cli::derivs_json::{Derivs, stability_parts};
+        use volar_io::run::tables::Parameter;
+        let Some(percent) = self.static_margin else {
+            return solved_case(py, path, model, case, earlier, targets, polars);
+        };
+        let own = match (case, model.inner.run_case(case.max(1))) {
+            (1.., Ok(run)) => run.xyz_ref[0],
+            // It says why there is no such case.
+            _ => return solved_case(py, path, model, case, earlier, targets, polars),
+        };
+        let header = model.inner.case.avl.header.clone();
+        let refs = volar_aero::references(&header);
+        let mut at = |x: f64| {
+            let loaded = Arc::get_mut(&mut model.inner).expect("no answer holds the model yet");
+            if let RunFile::Read { tables, .. } = &mut loaded.case.run
+                && (1..=tables.nrun).contains(&case)
+            {
+                tables.parval[case - 1][Parameter::XCg as usize] = x;
+            }
+            let targets = TrimTargets {
+                x_cg: Some(x),
+                ..targets.clone()
+            };
+            solved_case(py, path, model, case, None, &targets, polars)
+        };
+        let neutral_point = |x: f64| {
+            let t = at(x)?.solved;
+            let d = stability_parts(&header, Derivs::Stability, &t.point, &t.solution.totals);
+            Ok::<_, PyErr>(d.summary.neutral_point)
+        };
+        let x = volar_cli::trim_edit::place_at_margin(percent, refs.cref, own, neutral_point)?
+            .map_err(|why| {
+                let name = path.display();
+                PyValueError::new_err(format!(
+                    "static_margin {percent}: run case {case} of {name}: {why}"
+                ))
+            })?;
+        at(x)
     }
 
     /// These with the design variables `designs`.
@@ -6220,7 +6290,7 @@ fn of_cases<'py>(
     let wanted = match cases {
         Some(Cases::One(case)) => {
             let targets = overrides.apply(&mut model, path, &[case])?;
-            let r = solved_case(py, path, &model, case, None, &targets, polars)?;
+            let r = overrides.solved(py, (path, &mut model), case, None, &targets, polars)?;
             warn_side(py, &model.inner, case, &r, overrides.side.kappa)?;
             return answer(&model.inner, case, &r);
         }
@@ -6247,7 +6317,8 @@ fn of_cases<'py>(
     let mut earlier: Option<Prepared> = None;
     let mut skipped = Skipped::new(skip);
     for case in wanted {
-        let r = match solved_case(py, path, &model, case, earlier.as_ref(), &targets, polars) {
+        let at = (path, &mut model);
+        let r = match overrides.solved(py, at, case, earlier.as_ref(), &targets, polars) {
             Ok(r) => r,
             // A case that isn't in the file is a mistake of the call.
             Err(e) if model.inner.run_case(case).is_ok() => {
@@ -6258,7 +6329,8 @@ fn of_cases<'py>(
         };
         warn_side(py, &model.inner, case, &r, overrides.side.kappa)?;
         list.append(answer(&model.inner, case, &r)?)?;
-        earlier = Some(r.setup);
+        // Cases at a static margin have a place each, and move it in the model.
+        earlier = overrides.static_margin.is_none().then_some(r.setup);
     }
     skipped.tell(py, !list.is_empty())?;
     Ok(list.into_any())
@@ -6362,6 +6434,10 @@ impl ElementsArg {
 /// `volar trim`'s options, and its answer; `velocity` and the moments need a
 /// `.run` file. `cg` puts the center of gravity at that x, in the `.avl`
 /// file's lengths, as the run case's `X_cg` does, and trims there.
+/// `static_margin=10` instead puts it where the trimmed case has that margin,
+/// in percent of Cref ahead of its neutral point (negative: behind it), as
+/// `volar trim --static-margin` does; each run case gets its own place, which
+/// its `reference` has.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `polars` names a side file of section polars: each case is solved (or
@@ -6430,7 +6506,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -6447,6 +6523,7 @@ fn solve<'py>(
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
     cg: Option<f64>,
+    static_margin: Option<f64>,
     designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     critical_mach: bool,
@@ -6495,6 +6572,7 @@ fn solve<'py>(
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_margin(static_margin)?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
@@ -7470,6 +7548,9 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
 /// a lift coefficient, to level flight at a speed and controls to zero
 /// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `static_margin=10` instead puts it where the case's own trim has that
+/// margin, in percent of Cref ahead of its neutral point, as `volar derivs
+/// --static-margin` does; each run case gets its own place.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `by_surface=True` adds `by_surface`, a list of dicts: what each surface (with its
@@ -7509,7 +7590,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7529,6 +7610,7 @@ fn derivatives<'py>(
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
     cg: Option<f64>,
+    static_margin: Option<f64>,
     designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
@@ -7555,6 +7637,7 @@ fn derivatives<'py>(
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_margin(static_margin)?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;

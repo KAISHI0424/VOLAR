@@ -178,6 +178,8 @@ def main(folder: pathlib.Path) -> None:
     near_ground = volar.derivatives(folder / "greff.avl", trefftz_slopes=True)["trefftz_slopes"]
     print({slope["name"]: slope["CDff"] for slope in near_ground["controls"]})
     margin: Optional[float] = volar.derivatives(folder / "plane.avl", cg=0.2)["static_margin"]
+    at_ten = volar.derivatives(folder / "plane.avl", 1, static_margin=10)["static_margin"]
+    print(at_ten, volar.solve(folder / "plane.avl", static_margin=-7.5)["reference"]["xyz"][0])
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, margin, body["derivatives"]["CXu"], body["controls"][0]["name"])
     setup = volar.load(folder / "plane.avl").prepare()

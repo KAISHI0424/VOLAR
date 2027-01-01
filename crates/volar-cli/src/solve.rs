@@ -464,9 +464,6 @@ fn mrf_files(folder: &Path, case: usize) -> [std::path::PathBuf; 6] {
     ["ft", "st", "sb", "sm", "fn", "fs"].map(|kind| folder.join(format!("{kind}-{case}.txt")))
 }
 
-/// How many places `--static-margin` tries after the run case's own.
-const MOST_PLACES: usize = 20;
-
 /// After `--decamber`'s error for a strip past its polar's end (T3659).
 const EXTENDED_DOES: &str = "this state solves with --extend-polars, which carries the polars that end past stall on to 90 deg";
 
@@ -2647,10 +2644,7 @@ impl Model<'_> {
     }
 
     /// `--static-margin` (T3889): the place of run case `case`'s center of
-    /// gravity from which its own trim has that margin. The neutral point
-    /// moves a little with the trim, so the place is solved for: each place
-    /// tried is trimmed afresh, and the next is where the line through the
-    /// last two has the margin.
+    /// gravity from which its own trim has that margin.
     fn balance(&self, case: usize) -> Result<(), Stop> {
         let Some(percent) = self.overrides.static_margin else {
             return Ok(());
@@ -2666,36 +2660,16 @@ impl Model<'_> {
                 self.name
             ))
         };
-        // The distance that the margin is off at the place `x`.
-        let off = |x: f64| {
+        let neutral_point = |x: f64| {
             let there = self.with_geometry(self.file, self.mesh, self.polars.clone());
             there.balanced.borrow_mut().insert(case, x);
             let s = there.solved(case)?;
             let d = stability_parts(header, Derivs::Stability, &s.point, &s.solution.totals);
-            let xnp = (d.summary.neutral_point)
-                .ok_or_else(|| because("no neutral point, as its CLa is 0".to_string()))?;
-            Ok(xnp - x - percent / 100.0 * cref)
+            Ok::<_, Stop>(d.summary.neutral_point)
         };
-        let of_case = self.constraints(case)?.xyz_ref[0];
-        let (mut x, mut f) = (of_case, off(of_case)?);
-        // The first step takes the neutral point as fixed.
-        let mut slope = -1.0;
-        for _ in 0..MOST_PLACES {
-            if f.abs() <= 1e-12 * cref {
-                break;
-            }
-            let (next, f_next) = (x - f / slope, off(x - f / slope)?);
-            // Nearly -1, as the neutral point hardly moves; round-off over a
-            // tiny step says nothing.
-            slope = ((f_next - f) / (next - x)).clamp(-2.0, -0.5);
-            (x, f) = (next, f_next);
-        }
-        if f.is_nan() || f.abs() > 1e-10 * cref {
-            return Err(because(format!(
-                "no place found in {MOST_PLACES} steps (the last, {x}, is {} off)",
-                f.abs()
-            )));
-        }
+        let own = self.constraints(case)?.xyz_ref[0];
+        let x = volar_cli::trim_edit::place_at_margin(percent, cref, own, neutral_point)?
+            .map_err(because)?;
         self.balanced.borrow_mut().insert(case, x);
         if !self.listings.quiet {
             volar_cli::tell_line!(
