@@ -863,6 +863,7 @@ suite("sweep editor", () => {
       60_000,
       "the results of the run",
     );
+    const open = vscode.window.terminals.length;
     assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
     await done;
     // 100 kg at 10 m/s^2 and 30.8633 m/s in 0.2 kg/m^3 on 9 m^2, and no moment.
@@ -874,6 +875,10 @@ suite("sweep editor", () => {
       assert.ok(Math.abs(lift / want - 1) < 1e-4, `${lift} for ${want}`);
       assert.ok(Math.abs(moment) < 1e-9, row);
     }
+    // Windows deletes no folder that a terminal still stands in.
+    const ran = vscode.window.terminals.slice(open);
+    assert.strictEqual(ran.length, 1);
+    ran[0].dispose();
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await removeFolder(dir);
   });
