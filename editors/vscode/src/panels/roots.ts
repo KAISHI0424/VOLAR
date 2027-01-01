@@ -248,7 +248,7 @@ export class RootsPanel extends PlotPanel {
     const target = this.eigTarget;
     this.eigTarget = undefined;
     const swept = m.sweep !== undefined;
-    const offered = beside(uri, `${swept ? `-case-${m.case}.locus` : ""}.eig`);
+    const offered = beside(uri, `${swept ? `-case-${Number(m.case)}.locus` : ""}.eig`);
     const written = await saveEigenvalues(
       offered,
       target,

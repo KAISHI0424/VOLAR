@@ -609,7 +609,7 @@ function highAlphaNote(last: RunAnswer | null | undefined, cl: number | undefine
  */
 export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
   const note = highAlphaNote(last, cl);
-  return note === undefined ? undefined : `CL ${cl} ${note}`;
+  return note === undefined || cl === undefined ? undefined : `CL ${cl} ${note}`;
 }
 
 /**
@@ -640,7 +640,7 @@ export function velocityWarning(
 ): string | undefined {
   const cl = levelFlightCl(level, v);
   const note = highAlphaNote(last, cl);
-  return note === undefined || cl === undefined || level === undefined
+  return note === undefined || cl === undefined || level === undefined || v === undefined
     ? undefined
     : `Velocity ${v} gives level-flight CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ` +
         `${level.velocity}), which ${note}`;
@@ -655,7 +655,7 @@ export function loadFactorWarning(
   const own = levelFlightCl(level, level?.velocity);
   const cl = own === undefined || n === undefined ? undefined : n * own;
   const note = highAlphaNote(last, cl);
-  return note === undefined || cl === undefined || level === undefined
+  return note === undefined || cl === undefined || level === undefined || n === undefined
     ? undefined
     : `${n} g needs CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ${level.velocity}), which ${note}`;
 }

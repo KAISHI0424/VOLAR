@@ -282,7 +282,11 @@ export function caseDescription(c: RunCases["cases"][number]): string {
     return `${lead}untrimmed`;
   }
   const cl = new Map((c.constraints ?? []).filter((k) => k.constraint === "CL").map((k) => [k.variable, k.value]));
-  return `${lead}trims ${c.trim.map((v) => (cl.has(v) ? `${v} (CL ${cl.get(v)})` : v)).join(", ")}`;
+  const trims = c.trim.map((v) => {
+    const target = cl.get(v);
+    return target === undefined ? v : `${v} (CL ${target})`;
+  });
+  return `${lead}trims ${trims.join(", ")}`;
 }
 
 /**

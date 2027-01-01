@@ -1147,11 +1147,13 @@ const BY_SURFACE = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"] as c
  * own. T3276: and how far aft each part moves the neutral point.
  */
 function bySurfaceTable(d: Json, cref: number, num: (v: unknown, d: number) => string): Table {
-  const cell = (v: unknown, digits: number) => num(Math.abs(Number(v)) < 0.5 * 10 ** -digits ? 0 : v, digits);
+  const cell = (v: unknown, digits: number) =>
+    num(typeof v === "number" && Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v, digits);
   const row = (name: string, of: Json, moves: string) => [name, ...BY_SURFACE.map((k) => cell(of[k], 6)), moves];
   const parts = (d.by_surface as Json[]).map((p) => {
     const [whole, without] = [d.neutral_point, p.neutral_point_without];
-    const known = typeof whole === "number" && typeof without === "number";
+    // T3910: an answer without its reference lengths has no percent of the chord.
+    const known = typeof whole === "number" && typeof without === "number" && cref > 0;
     return row(String(p.name), obj(p.derivatives), known ? cell((100 * (whole - without)) / cref, 2) : "-");
   });
   return {
