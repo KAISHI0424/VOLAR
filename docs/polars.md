@@ -155,7 +155,10 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   past their largest lift, such as `stall.polars` below.
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and every line it refuses with its reason (T3068). The commands
-  that solve stop at the first.
+  that solve stop at the first. It also warns of a polar whose lift around
+  zero lift rises over three times as fast as a thin airfoil's, or less than a
+  third as fast (`slope_doubt.rs`): its angles may be in radians, or its drag in
+  the lift's column. The editor marks the file's name with the same words.
 
 A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
 number) is named on stderr, and with `--json` in a `clamped` list per case

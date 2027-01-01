@@ -573,6 +573,56 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "slope_warnings": {
+                  "description": "T3899: the polar files whose lift slope around zero lift can't be a section's (over three times a thin airfoil's, or under a third of it), as the text's warning lines give them. Only when there is one.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "line": {
+                        "description": "The side file's line that first names the file, from 1",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "file": {
+                        "description": "The polar file's name in that line",
+                        "type": "string"
+                      },
+                      "reynolds": {
+                        "description": "The Reynolds number of its first such polar",
+                        "type": "number"
+                      },
+                      "mach": {
+                        "description": "That polar's Mach number",
+                        "type": "number"
+                      },
+                      "slope": {
+                        "description": "Its lift slope around zero lift, per degree as the file has its angles",
+                        "type": "number"
+                      },
+                      "thin_airfoil_slope": {
+                        "description": "A thin airfoil's lift slope at that Mach number, per degree",
+                        "type": "number"
+                      },
+                      "message": {
+                        "description": "The text output's warning",
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "file",
+                      "reynolds",
+                      "mach",
+                      "slope",
+                      "thin_airfoil_slope",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [

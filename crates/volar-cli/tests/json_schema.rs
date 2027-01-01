@@ -2505,6 +2505,79 @@ fn check_flap_tables_output() {
     }
 }
 
+/// T3899: a polar file whose lift can't be a section's is in `slope_warnings`,
+/// as the text's warning has it.
+#[test]
+fn check_slope_warnings_output() {
+    let s = schema("check.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-slope-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data");
+    std::fs::copy(data.join("flap-tables/wing.avl"), dir.join("wing.avl")).unwrap();
+    let rows = |re: f64, rise: f64| {
+        let row = |a: f64| format!("{re},0,{a},{},0.01,0\n", rise * a);
+        format!(
+            "re,mach,alpha,cl,cd,cm\n{}{}{}",
+            row(-2.0),
+            row(0.0),
+            row(2.0)
+        )
+    };
+    std::fs::write(dir.join("good.csv"), rows(5e5, 0.1)).unwrap();
+    std::fs::write(dir.join("steep.csv"), rows(6e5, 6.25)).unwrap();
+    std::fs::write(dir.join("flat.csv"), rows(5e5, 0.0)).unwrap();
+    let model = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let name = volar_io::avl::parse_avl(&model).unwrap().surfaces[0]
+        .name
+        .clone();
+    let side = format!(
+        "# A wing\n{name}, 1, good.csv; steep.csv\n{name}, 2, steep.csv\n\
+         flap flap, 0 = good.csv; 10 = flat.csv\n"
+    );
+    std::fs::write(dir.join("wing.polars"), side).unwrap();
+    let v = volar(&dir, &["check", "--json", "wing.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    let thin = std::f64::consts::PI.powi(2) / 90.0;
+    let got = v["polars"]["slope_warnings"].as_array().unwrap();
+    let want = [
+        (
+            2,
+            "steep.csv",
+            6.25,
+            "is alpha in radians? It has to be in degrees",
+        ),
+        (4, "flat.csv", 0.0, "does its cl column hold the lift?"),
+    ];
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+        .args(["check", "wing.avl"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    for (got, (line, file, slope, end)) in got.iter().zip(want) {
+        let re = if file == "steep.csv" { 6e5 } else { 5e5 };
+        assert_eq!((&got["line"], &got["file"]), (&json!(line), &json!(file)));
+        assert!((got["slope"].as_f64().unwrap() - slope).abs() < 1e-12);
+        assert!((got["thin_airfoil_slope"].as_f64().unwrap() / thin - 1.0).abs() < 1e-12);
+        assert_eq!((&got["reynolds"], &got["mach"]), (&json!(re), &json!(0.0)));
+        let message = format!(
+            "{file}: cl changes by {slope} a degree at Re {re}, Mach 0, a thin airfoil's by 0.11: {end}"
+        );
+        assert_eq!(got["message"], message.as_str());
+        let told = format!("wing.polars:{line}: warning: {message}\n");
+        assert_eq!(text.matches(&told).count(), 1, "{text}");
+    }
+    assert_eq!(text.matches(": warning: ").count(), 2, "{text}");
+    for wrong in [json!([]), json!(null), json!([{"line": 2}])] {
+        let mut m = v.clone();
+        m["polars"]["slope_warnings"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "slope_warnings {wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3068: a side file with refused lines has them all in `errors`.
 #[test]
 fn check_refused_lines_output() {

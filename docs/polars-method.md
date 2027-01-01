@@ -85,6 +85,10 @@ case's own `.avl`, mass, run or side file.
 and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
 `volar check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
+`volar_aero::slope_doubt::slope_doubt` gives the doubt about a table whose
+lift slope around zero lift is over three times a thin airfoil's at its Mach
+number, or under a third of one's, and `side_slope_doubts` those of the files a
+side file names, for `volar check` and the editor's marks (T3899).
 
 ## How a strip's cd and cm are found (`volar_aero::polar`)
 

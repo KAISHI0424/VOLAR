@@ -199,6 +199,39 @@ fn without_a_model_the_first_line_says_so() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3899: a polar file whose angles are in radians has a warning under its
+/// name, in the program's words, beside the line that is refused.
+#[test]
+fn a_polar_in_radians_is_marked() {
+    let dir = folder("slope");
+    std::fs::write(
+        dir.join("rad.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-0.1,-0.6,0.01,0\n1e6,0,0.1,0.6,0.01,0\n",
+    )
+    .unwrap();
+    let side = dir.join("test.polars");
+    let text = "Wing, 1, a.csv;  rad.csv\r\nWing, 9, a.csv\r\nWing, 2, rad.csv\r\n";
+    let model = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let avl = dir.join("test.avl");
+    let got = volar_lsp::side_file::side_diagnostics(text, &side, Some((&avl, &model)));
+    let [refused, slope] = &got[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!(refused.severity, Some(DiagnosticSeverity::ERROR));
+    assert_eq!(slope.severity, Some(DiagnosticSeverity::WARNING));
+    let (start, end) = (slope.range.start, slope.range.end);
+    assert_eq!(
+        (start.line, start.character, end.line, end.character),
+        (0, 17, 0, 24)
+    );
+    let file = parse_avl(&model).unwrap();
+    let doubt = volar_aero::slope_doubt::side_slope_doubts(text, &file, &dir);
+    assert_eq!(doubt.len(), 1);
+    assert_eq!(slope.message, doubt[0].doubt.to_string());
+    assert!(slope.message.contains("is alpha in radians?"), "{slope:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The tree's own side files have no marks.
 #[test]
 fn the_test_polars_are_clean() {

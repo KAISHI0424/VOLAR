@@ -171,7 +171,11 @@ and its `deflections` in degrees (read by `volar stall` and
 `volar solve --decamber`), and (T1181)
 `symmetry_plane_warnings`: one object per polar on a surface in the plane
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
-`cm`, and the text's warning as `message`); or, when the side file stops, `error`
+`cm`, and the text's warning as `message`), and (T3899), only when there is
+one, `slope_warnings`: one object per polar file whose lift slope around zero
+lift can't be a section's (`line` and `file` in the side file, `reynolds`,
+`mach`, its `slope` and the `thin_airfoil_slope`, both per degree, and the
+text's warning as `message`); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read) and (T3068) `errors`, every refused line in the same form, `error`'s
 first (not for a file that can't be read), and exit code 1. Without `--polars`, a side file `<name>.polars`

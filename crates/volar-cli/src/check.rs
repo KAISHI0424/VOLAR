@@ -885,6 +885,8 @@ enum SideReport {
         /// The controls with a flap table and its deflections in degrees
         /// (T2727), in the side file's order.
         flaps: Vec<(String, Vec<f64>)>,
+        /// The polar files whose lift slope can't be a section's (T3899).
+        slopes: Vec<volar_aero::slope_doubt::SideSlopeDoubt>,
     },
     /// It stops: every line that is refused (T3068), with its message.
     Stop(Vec<(usize, String)>),
@@ -906,6 +908,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             uncovered: uncovered_strips(&p, file),
             drag: drag_sources(&p, file),
             symmetry: volar_aero::polar::symmetry_plane_warnings(&p, file),
+            slopes: volar_aero::slope_doubt::side_slope_doubts(&text, file, dir),
             flaps: {
                 let names = file.control_names();
                 flaps
@@ -991,7 +994,8 @@ fn strip_runs(strips: &[usize]) -> String {
 /// have no section polar, a note naming them (T1173) with where every
 /// strip's profile drag comes from (T2669), then one
 /// `FILE: warning: ...` line per polar that would roll and yaw a
-/// symmetric airplane (T1181). `Err` when the side file can't be read.
+/// symmetric airplane (T1181) and one `FILE:LINE: warning: ...` per polar
+/// file whose lift slope can't be a section's (T3899). `Err` when the side file can't be read.
 pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
     let name = side.display().to_string();
     Ok(match side_report(side, file)? {
@@ -1004,6 +1008,7 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             drag,
             symmetry,
             flaps,
+            slopes,
         } => {
             // T1438: a side file with the `swept` line says so.
             let swept = if std::fs::read(side)
@@ -1044,6 +1049,9 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             for w in &symmetry {
                 text.push_str(&format!("{name}: warning: {w}\n"));
             }
+            for s in &slopes {
+                text.push_str(&format!("{name}:{}: warning: {s}\n", s.line));
+            }
             (text, false)
         }
         SideReport::Stop(refused) => {
@@ -1064,7 +1072,8 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// `symmetry_plane_warnings` (T1181: surface, table from 1, cm, message)
 /// and whether it has the
 /// `swept` line (T1437), its `flaps` when it has flap tables (T2727:
-/// `control` and `deflections` in degrees), or its stop
+/// `control` and `deflections` in degrees) and its `slope_warnings` when a
+/// polar file has one (T3899), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`) with every refused line in `errors` (T3068). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
@@ -1080,6 +1089,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             drag,
             symmetry,
             flaps,
+            slopes,
         }) => {
             let mut report = json!({
                 "file": name,
@@ -1110,6 +1120,21 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                     .iter()
                     .map(|(control, at)| json!({"control": control, "deflections": at}))
                     .collect();
+            }
+            // T3899: only a side file with such a polar has the key.
+            if !slopes.is_empty() {
+                let warning = |s: &volar_aero::slope_doubt::SideSlopeDoubt| {
+                    json!({
+                        "line": s.line,
+                        "file": s.name,
+                        "reynolds": s.doubt.reynolds,
+                        "mach": s.doubt.mach,
+                        "slope": s.doubt.slope,
+                        "thin_airfoil_slope": s.doubt.thin,
+                        "message": s.to_string(),
+                    })
+                };
+                report["slope_warnings"] = slopes.iter().map(warning).collect();
             }
             (report, false)
         }
