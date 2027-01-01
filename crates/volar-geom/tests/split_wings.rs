@@ -253,6 +253,75 @@ fn strips_of_very_different_width_where_two_surfaces_meet() {
     assert_eq!(count([(30, 1.), (20, 0.)]), 1);
 }
 
+/// T3973: the strips that even a joint: the fewest whose width there is no more
+/// than the other surface's.
+#[test]
+fn the_strips_that_even_a_joint() {
+    let of = |text: &str| {
+        let avl = parse_avl(text).unwrap();
+        let found = uneven(text);
+        assert_eq!(found.len(), 1, "{text}");
+        found[0].evened(&avl, Path::new(""))
+    };
+    // 2 over strips of 0.1, with images and components of any kind.
+    for lines in ["", "COMPONENT\n1\n", YDUP] {
+        assert_eq!(of(&two_panels([(30, 0.), (4, 0.)], lines)), Some(20));
+    }
+    assert_eq!(of(&two_panels([(6, 0.), (20, 0.)], "")), Some(30));
+    // Cosine and sine spacing: each count that it gives, and no lower one, has
+    // the widths in order (a sine's narrow end is Out's tip or its joint).
+    for (space, n) in [(1., 4), (2., 4), (-2., 4)] {
+        let strips = (if space == -2. { 30 } else { 200 }, 0.);
+        let text = two_panels([strips, (n, space)], "");
+        let got = of(&text).unwrap();
+        let widths = |n: i32| {
+            let text = two_panels([strips, (n as u32, space)], "");
+            let mesh = Mesh::from_avl(&parse_avl(&text).unwrap(), Path::new(""), false).unwrap();
+            let at = |k: usize| mesh.surface_strips(k);
+            [
+                mesh.strips[at(0).end - 1].width,
+                mesh.strips[at(1).start].width,
+            ]
+        };
+        for k in n as i32..=got {
+            let [fine, wide] = widths(k);
+            assert_eq!(
+                wide <= fine * (1. + 1e-9),
+                k == got,
+                "{space} {k}: {fine} {wide}"
+            );
+        }
+    }
+}
+
+/// None where sections have strips of their own, or where AVL's arrays are too
+/// small for it.
+#[test]
+fn no_count_evens_strips_that_the_surface_line_does_not_set_or_past_avls_limits() {
+    let evened = |text: &str| {
+        let avl = parse_avl(text).unwrap();
+        uneven(text)[0].evened(&avl, Path::new(""))
+    };
+    let own = two_panels([(30, 0.), (4, 0.)], "")
+        .replace("4 1. 4 0", "4 1.")
+        .replace(
+            "0 3 0 1 0\nSECTION\n0 5 0 1 0",
+            "0 3 0 1 0 4 0\nSECTION\n0 5 0 1 0",
+        );
+    assert_eq!(evened(&own), None);
+    // Of 500 strips In has 300, so that Out may have 200: 2 over 0.01.
+    assert_eq!(evened(&two_panels([(300, 0.), (9, 0.)], "")), Some(200));
+    assert_eq!(evened(&two_panels([(301, 0.), (9, 0.)], "")), None);
+    // The images count too: 150 and 100 strips twice.
+    assert_eq!(evened(&two_panels([(150, 0.), (9, 0.)], YDUP)), Some(100));
+    assert_eq!(evened(&two_panels([(151, 0.), (9, 0.)], YDUP)), None);
+    // And the vortices, 5000 at most: 10 along the chord of 500 strips, not 11.
+    let chord =
+        |n: u32| two_panels([(300, 0.), (9, 0.)], "").replace("\n4 1.", &format!("\n{n} 1."));
+    assert_eq!(evened(&chord(10)), Some(200));
+    assert_eq!(evened(&chord(11)), None);
+}
+
 #[test]
 fn two_samples_have_uneven_strips_at_a_joint_and_a_gap_has_no_joint() {
     let (mut files, mut found) = (0, Vec::new());
@@ -266,6 +335,8 @@ fn two_samples_have_uneven_strips_at_a_joint_and_a_gap_has_no_joint() {
             for j in mesh.uneven_joints() {
                 assert_eq!(j.names, ["Fin", "Fuselage"], "{name}");
                 assert!((j.widths[1] - 1.11).abs() < 1e-12, "{name}");
+                // Its sections have strips of their own.
+                assert_eq!(j.evened(&file, &runs_dir()), None, "{name}");
                 found.push(name.to_string());
             }
             files += 1;

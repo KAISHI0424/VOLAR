@@ -1039,6 +1039,14 @@ impl Server {
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
+                            // T3973: more strips for the wide ones at a joint.
+                            .chain(split_wings::even_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             // T3646: a flat plate for the leftover points.
                             .chain(bare_sections::leftover_fixes(
                                 doc.text(),

@@ -115,7 +115,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   and a wing in panels loses lift. The quick fix gives them one number. The
   results panel says so too, under the forces. Where the strips of two such
   surfaces differ by more than three times in width at the joint, the one with the
-  wide strips gets a note too.
+  wide strips gets a note too, and a quick fix that raises its `Nspan` until they
+  are as narrow as the other's there.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or

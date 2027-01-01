@@ -156,6 +156,51 @@ pub struct UnevenJoint {
     pub widths: [f64; 2],
 }
 
+impl UnevenJoint {
+    /// How many strips (`Nspan`) the surface with the wide ones needs for them
+    /// to be no wider at the joint than the other's (T3973), its `Sspace` kept.
+    /// `self` is one of the mesh of `file` ([`Mesh::uneven_joints`]).
+    ///
+    /// `None` where its `SURFACE` line doesn't set its strips, so that each
+    /// section has its own, and where the model would pass one of AVL's limits.
+    #[must_use]
+    pub fn evened(&self, file: &AvlFile, dir: &Path) -> Option<i32> {
+        let all = crate::strips::avl_surfaces(file);
+        let [fine, wide] = self.surfaces.map(|k| all.get(k).map(|s| s.surface));
+        let (fine, wide) = (fine?, wide?);
+        let now = file.surfaces[wide].span.as_ref().map(|s| s.n_span)?;
+        let with = |file: &AvlFile, k: usize, n: i32| {
+            let mut file = file.clone();
+            let span = file.surfaces[k].span.as_mut();
+            span.into_iter().for_each(|s| s.n_span = n);
+            file
+        };
+        // The two alone, bare: what else there is has no say in the strips.
+        let mut two = file.clone();
+        two.bodies.clear();
+        two.surfaces = [fine, wide].map(|k| file.surfaces[k].clone()).to_vec();
+        for s in &mut two.surfaces {
+            s.n_chord = 1;
+            s.sections.iter_mut().for_each(|c| c.airfoil = None);
+        }
+        let even = |n: &i32| {
+            Mesh::from_avl(&with(&two, 1, *n), dir, false).is_ok_and(|mesh| {
+                let own = mesh.own_ends();
+                let wider = |(i, p): Place, (j, q): Place| {
+                    own[j].1[q].width > own[i].1[p].width * (1.0 + 1e-9)
+                };
+                !joints(&own).into_iter().any(|(a, b)| wider(a, b))
+            })
+        };
+        let most = i32::try_from(crate::input::NSMAX).unwrap_or(i32::MAX);
+        let n = (now > 0).then(|| (now + 1..=most).find(even))??;
+        let fixed = with(file, wide, n);
+        let uses = crate::input::limit_uses(&fixed, dir)?;
+        let fits = crate::input::check_array_limits(&fixed).is_ok();
+        (fits && uses.iter().all(|u| u.used <= u.limit)).then_some(n)
+    }
+}
+
 impl std::fmt::Display for UnevenJoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [fine, wide] = &self.names;
