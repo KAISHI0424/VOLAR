@@ -23,6 +23,7 @@
 //! csv = "out.csv"
 //! ```
 
+use crate::run::pull_up::PullUp;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -189,7 +190,7 @@ pub fn exact_only(column: &str) -> bool {
 
 /// T3259, T3277, T3300, T3155: how the messages write the `[output]` columns that are
 /// about one surface, body, control or derivative of the modes' system ([`part_column`]).
-pub const PART_COLUMNS: &str = "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), margin(CX_u) to margin(Cn_r)";
+pub const PART_COLUMNS: &str = "downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r)";
 
 /// T3155: the derivatives that `margin(DERIVATIVE)` takes, under the names of
 /// `volar modes --margins`: each force and moment by the three velocities and
@@ -227,9 +228,25 @@ pub const MORE_DERIVATIVES: [&str; 24] = [
     "Cla", "Clb", "Clq", "Clr", "Cmb", "Cmp", "Cmr", "Cna", "Cnb", "Cnp", "Cnq",
 ];
 
-/// T3312: the `[output]` columns of the balance in pitch, under the names of
-/// `volar derivs --json`; they stand with [`MORE_DERIVATIVES`].
-pub const BALANCE_COLUMNS: [&str; 2] = ["neutral_point", "static_margin"];
+/// T3312, T3944: the `[output]` columns of the balance in pitch, under the names
+/// of `volar derivs --json` (the last two of its `--per-g`); they stand with
+/// [`MORE_DERIVATIVES`].
+pub const BALANCE_COLUMNS: [&str; 4] = [
+    "neutral_point",
+    "static_margin",
+    "maneuver_point",
+    "maneuver_margin",
+];
+
+/// T3944: whether the `[output]` column `column` is about a pull-up, which takes
+/// the speed and the weight of the base run case
+/// ([`SweepFile::pull_up_refusals`]).
+#[must_use]
+pub fn is_pull_up(column: &str) -> bool {
+    use PartValue::{ManeuverMargin, ManeuverPoint, PerG};
+    let value = whole_column(column).or_else(|| part_column(column).map(|(value, _)| value));
+    matches!(value, Some(PerG | ManeuverPoint | ManeuverMargin))
+}
 
 /// T3280, T3312: what one of [`MORE_DERIVATIVES`] or [`BALANCE_COLUMNS`]
 /// holds of the whole airplane; `None` for every other column.
@@ -238,6 +255,8 @@ pub fn whole_column(column: &str) -> Option<PartValue> {
     match column {
         "neutral_point" => Some(PartValue::NeutralPoint),
         "static_margin" => Some(PartValue::StaticMargin),
+        "maneuver_point" => Some(PartValue::ManeuverPoint),
+        "maneuver_margin" => Some(PartValue::ManeuverMargin),
         _ if MORE_DERIVATIVES.contains(&column) => {
             let at = PART_DERIVATIVES.iter().position(|d| *d == column);
             at.map(PartValue::Derivative)
@@ -262,6 +281,13 @@ pub enum PartValue {
     NeutralPoint,
     /// How far the center of gravity is ahead of it, over `Cref` (T3312).
     StaticMargin,
+    /// How many degrees the control turns for one g more in a pull-up (T3944).
+    PerG,
+    /// The x of the center of gravity at which a pull-up needs no deflection
+    /// (T3944).
+    ManeuverPoint,
+    /// How far the center of gravity is ahead of it, over `Cref` (T3944).
+    ManeuverMargin,
     /// How many times its value one of [`MARGIN_DERIVATIVES`] has left where a
     /// mode turns unstable as it shrinks (T3155).
     Margin,
@@ -277,6 +303,7 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
     let value = match what {
         "downwash" => PartValue::Downwash,
         "margin" => PartValue::Margin,
+        "per_g" => PartValue::PerG,
         _ => (at(&PART_DERIVATIVES).map(PartValue::Derivative))
             .or_else(|| at(&CONTROL_DERIVATIVES).map(PartValue::Control))?,
     };
@@ -285,7 +312,8 @@ pub fn part_column(column: &str) -> Option<(PartValue, &str)> {
 
 /// T3259, T3277: the [`PART_COLUMNS`] of the model `file`: each surface's
 /// downwash, then each surface's and body's part of every derivative, then
-/// (T3300) the derivatives by each control and (T3155) the margins.
+/// (T3300) the derivatives by each control, (T3944) what each turns for one g
+/// more and (T3155) the margins.
 #[must_use]
 pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let surfaces = file.surfaces.iter().map(|s| s.name.trim());
@@ -296,9 +324,11 @@ pub fn part_columns(file: &crate::avl::AvlFile) -> Vec<String> {
     let controls = file.control_names();
     let by_control = (controls.iter())
         .flat_map(|n| CONTROL_DERIVATIVES.iter().map(move |d| format!("{d}({n})")));
+    let per_g = controls.iter().map(|n| format!("per_g({n})"));
     downwash
         .chain(derivatives)
         .chain(by_control)
+        .chain(per_g)
         .chain(MARGIN_DERIVATIVES.iter().map(|d| format!("margin({d})")))
         .filter(|c| part_column_error(file, c).is_none())
         .collect()
@@ -318,7 +348,7 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
             "surface or body",
             "surfaces or bodies",
         ),
-        PartValue::Control(_) => (file.control_names(), "control", "controls"),
+        PartValue::Control(_) | PartValue::PerG => (file.control_names(), "control", "controls"),
         PartValue::Margin => {
             let hint =
                 (!MARGIN_DERIVATIVES.contains(&name)).then(|| name_hint(name, &MARGIN_DERIVATIVES));
@@ -328,8 +358,11 @@ pub fn part_column_error(file: &crate::avl::AvlFile, column: &str) -> Option<Str
                 )
             });
         }
-        // `part_column` gives neither.
-        PartValue::NeutralPoint | PartValue::StaticMargin => return None,
+        // `part_column` gives none of them.
+        PartValue::NeutralPoint
+        | PartValue::StaticMargin
+        | PartValue::ManeuverPoint
+        | PartValue::ManeuverMargin => return None,
     };
     let why = match names.iter().filter(|n| **n == name).count() {
         0 => format!(
@@ -901,7 +934,8 @@ pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParamet
 /// beside the file does not know are among them, those that would change
 /// nothing beside its run case ([`SweepFile::held_refusals`]) and, of both
 /// kinds, the `[output]` sensitivities, `lag_pairs` (T3251) and `downwash(...)`
-/// `Cma(...)` and `Cnd(...)` columns (T3259, T3277, T3300). An expression with the name
+/// `Cma(...)` and `Cnd(...)` columns (T3259, T3277, T3300) and the columns about
+/// a pull-up ([`SweepFile::pull_up_refusals`]). An expression with the name
 /// of a parameter that is itself refused is not told for that. Empty for a
 /// file without any; a file that can't be read as a sweep at all has that one
 /// refusal.
@@ -1030,21 +1064,71 @@ impl SweepFile {
             .map(|(line, message)| SweepError { line, message })
             .collect()
     }
+
+    /// The model in the folder `dir` of this sweep file, with the run and mass
+    /// files that it names or the model's own, when the model reads.
+    #[must_use]
+    pub fn case_beside(&self, dir: &std::path::Path) -> Option<crate::case::Case> {
+        let model = dir.join(&self.model);
+        let beside = |named: &Option<String>, kind: &str| match named {
+            Some(name) => dir.join(name),
+            None => crate::case::companion_path(&model, kind),
+        };
+        let (mass, run) = (beside(&self.mass, "mass"), beside(&self.run, "run"));
+        crate::case::load_with(&model, &mass, &run).ok()
+    }
+
+    /// The pull-up of the base run case of `case` (T3944); none without a run
+    /// file, or when it lacks the run case.
+    #[must_use]
+    pub fn pull_up(&self, case: &crate::case::Case) -> Option<PullUp> {
+        let ir = self.case.unwrap_or(1);
+        let crate::case::RunFile::Read { tables, .. } = &case.run else {
+            return None;
+        };
+        let mass = crate::run::mass::MassValues::from_file(case.mass.as_ref());
+        (ir <= tables.nrun).then(|| PullUp::of(tables, ir, &mass))
+    }
+
+    /// The columns of this sweep about a pull-up ([`is_pull_up`]), each at its
+    /// line, when the base run case of `case` has no speed or no weight (T3944).
+    /// None when the run file lacks the run case, which has an error of its own.
+    #[must_use]
+    pub fn pull_up_refusals(&self, case: &crate::case::Case) -> Vec<SweepError> {
+        let run = case.run_path.display();
+        let why = match &case.run {
+            crate::case::RunFile::Read { .. } => {
+                let Some(what) = self.pull_up(case).and_then(|p| p.lacks()) else {
+                    return Vec::new();
+                };
+                let ir = self.case.unwrap_or(1);
+                format!(": run case {ir} of {run} has no {what} above zero")
+            }
+            _ => format!(
+                " takes the speed and the weight of a run case of a .run file, and {} has none ({run} can't be read)",
+                self.model
+            ),
+        };
+        let unnamed = |c: &String| part_column_error(&case.avl, c).is_some();
+        (self.columns.iter().zip(&self.column_lines))
+            .filter(|(c, _)| is_pull_up(c) && !unnamed(c))
+            .map(|(c, &line)| SweepError {
+                line,
+                message: format!("column `{c}`{why}"),
+            })
+            .collect()
+    }
 }
 
 /// The model beside a sweep file.
 struct Beside(crate::avl::AvlFile);
 
-/// [`SweepFile::held_refusals`] of the sweep file `file` in the folder `dir`,
-/// over the run file it names or the model's own.
+/// [`SweepFile::held_refusals`] and [`SweepFile::pull_up_refusals`] of the sweep
+/// file `file` in the folder `dir`.
 fn held_beside(file: &SweepFile, dir: &std::path::Path) -> Vec<SweepError> {
-    let model = dir.join(&file.model);
-    let run = match &file.run {
-        Some(name) => dir.join(name),
-        None => crate::case::companion_path(&model, "run"),
-    };
-    crate::case::load_with(&model, std::path::Path::new(""), &run)
-        .map_or(Vec::new(), |case| file.held_refusals(&case))
+    file.case_beside(dir).map_or(Vec::new(), |case| {
+        [file.held_refusals(&case), file.pull_up_refusals(&case)].concat()
+    })
 }
 
 /// The model that the sweep file `file` in the folder `dir` names, when it

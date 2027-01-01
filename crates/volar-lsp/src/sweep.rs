@@ -3665,7 +3665,8 @@ fn holding_run(s: &SweepFile, path: Option<&std::path::Path>) -> Option<std::pat
 /// `volar_io::avl::model_value`'s message; then (T1927) `[[derived]]` paths
 /// that are run-case, control or design names or name no value; then the
 /// other names that are none of the run-case, control and design names, and
-/// (T1560) the trim targets the base run case has no use for.
+/// (T1560) the trim targets the base run case has no use for, and (T3944) the
+/// columns about a pull-up that it has no speed or weight for.
 fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
     let Some(avl) = read_model(s, path) else {
         return Vec::new();
@@ -3729,8 +3730,14 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         let message = volar_io::sweep::held_refusal(p, s.case.unwrap_or(1), run.as_deref()?)?;
         Some((line, message))
     });
+    // T3944: the columns about a pull-up without the run case's speed or weight.
+    let pulls = s.columns.iter().any(|c| volar_io::sweep::is_pull_up(c));
+    let dir = path.filter(|_| pulls).and_then(std::path::Path::parent);
+    let case = dir.and_then(|d| s.case_beside(d));
+    let pulls = case.map_or(Vec::new(), |case| s.pull_up_refusals(&case));
+    let pulls = pulls.into_iter().map(|e| (e.line, e.message));
     let named = model.chain(derived).chain(plain).chain(lagged);
-    named.chain(columns).chain(held).collect()
+    named.chain(columns).chain(held).chain(pulls).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`
@@ -3822,12 +3829,12 @@ fn columns_of(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 52;
+const OTHER_COLUMNS: usize = 54;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
 /// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), the stall columns (T3667), the other
-/// derivatives (T3280, `MORE_DERIVATIVES`), the neutral point and the static margin (T3312, `BALANCE_COLUMNS`), then the mode
+/// derivatives (T3280, `MORE_DERIVATIVES`), the neutral point, the static margin and the two of a pull-up (T3312, T3944, `BALANCE_COLUMNS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` and `roll_spiral_level`); a test
 /// checks they are the CLI's. The columns about one surface of the model
 /// (`volar_io::sweep::part_columns`, T3259, T3277, T3300) are not among them.
@@ -3922,7 +3929,16 @@ pub fn column_meaning(column: &str) -> String {
         let k = match value {
             PartValue::Derivative(k) => k,
             // Of the whole airplane only.
-            PartValue::NeutralPoint | PartValue::StaticMargin => return String::new(),
+            PartValue::NeutralPoint
+            | PartValue::StaticMargin
+            | PartValue::ManeuverPoint
+            | PartValue::ManeuverMargin => return String::new(),
+            // T3944.
+            PartValue::PerG => {
+                return format!(
+                    "how many degrees {name} turns for one g more in a pull-up, at the run case's speed and weight (volar derivs --per-g); NaN where it turns no pitching moment"
+                );
+            }
             // T3155.
             PartValue::Margin => {
                 return format!(
@@ -3994,6 +4010,13 @@ pub fn column_meaning(column: &str) -> String {
         "neutral_point" => "the x of the neutral point (AVL's Xnp), Lunit",
         "static_margin" => {
             "how far the center of gravity is ahead of the neutral point, over Cref (0.1 is 10 %; negative is unstable in pitch)"
+        }
+        // T3944.
+        "maneuver_point" => {
+            "the x of the center of gravity at which one g more in a pull-up needs no deflection, at the run case's speed and weight, Lunit"
+        }
+        "maneuver_margin" => {
+            "how far the center of gravity is ahead of the maneuver point, over Cref (0.1 is 10 %)"
         }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",

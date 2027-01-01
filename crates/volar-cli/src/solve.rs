@@ -33,6 +33,7 @@ use volar_io::run::tables::Constraint;
 use volar_io::run::tables::Parameter;
 
 use serde_json::{Value, json};
+use volar_aero::pull_up::{PerG, Pull};
 use volar_aero::side_flaps::SideFlap;
 use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
@@ -42,7 +43,7 @@ use volar_cli::extend_polars::{Extended, extended, own_ends};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
-use volar_cli::per_g::{self, PerG};
+use volar_cli::per_g;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{
     SolvedCase, add_elements_json, add_pressures_json, run_title, solve_json,
@@ -59,6 +60,7 @@ use volar_cli::trim_convergence::TrimConvergence;
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_cli::wake_cores;
 use volar_io::avl::AvlFile;
+use volar_io::run::pull_up::PullUp;
 
 use crate::check::{error_text, solve_lines, warning_lines};
 
@@ -2192,8 +2194,11 @@ impl Model<'_> {
         let RunFile::Read { tables, .. } = edited.as_ref().unwrap_or(self.run) else {
             return None;
         };
-        let pull = || per_g::pull(self.file, tables, case, &self.mass);
-        (self.listings.per_g).then(|| per_g::per_g(self.file, point, solution, pull()))
+        (self.listings.per_g).then(|| {
+            let header = &self.file.header;
+            let pull = Pull::new(&PullUp::of(tables, case, &self.mass), header);
+            volar_aero::pull_up::per_g(header, point, solution, pull)
+        })
     }
 
     /// The case a `SolvedState` of run case `case` needs: the files as

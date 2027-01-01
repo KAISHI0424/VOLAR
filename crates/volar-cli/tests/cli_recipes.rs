@@ -400,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 217);
+    assert_eq!(list.len(), 218);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -1467,6 +1467,33 @@ fn elevator_per_g(page: &str, dir: &Path, ran: &Ran) {
         maneuver - still
     );
     assert!(flat.contains(&words), "{words}");
+
+    // T3944: the sweep's own columns at 1 g and at 2 g: the maneuver point of the
+    // step is between theirs, and so is the step, which the slope at 1 g also puts
+    // at the forward end to within 0.2 feet.
+    let at = ["per_g(elevator)", "maneuver_margin"].map(column);
+    let own: Vec<[f64; 2]> = (lines[1..].iter())
+        .map(|r| at.map(|k| r[k].parse().unwrap()))
+        .collect();
+    for (pair, (x, step)) in own.chunks(2).zip(&per_g) {
+        let [low, high] = [pair[0][0], pair[1][0]];
+        assert!(high < *step && *step < low, "{x}: {low} {step} {high}");
+    }
+    let zero = |from: usize, of: &dyn Fn(usize) -> f64| {
+        let (a, b) = (of(from), of(from + 2));
+        assert!(a * b < 0.0, "{a} {b}");
+        rows[from][0] - a * (rows[from + 2][0] - rows[from][0]) / (b - a)
+    };
+    let [one, two] = [6, 7].map(|k| zero(k, &|k| own[k][1]));
+    assert!(one < maneuver && maneuver < two, "{one} {maneuver} {two}");
+    let words = format!("That is {one:.2} feet, and the rows at 2 g give {two:.2} feet.");
+    assert!(flat.contains(&words), "{words}");
+    let line = "volar sweep --summary maneuver.csv --where \"qc2V=0\" --first \"maneuver_margin=0\" --between";
+    let told = String::from_utf8(ran[line].stdout.clone()).unwrap();
+    let told = told.lines().nth(1).unwrap().split(',').next().unwrap();
+    assert!((told.parse::<f64>().unwrap() - one).abs() < 1e-9, "{told}");
+    let end = zero(0, &|k| rows[k][3] + own[k][0] + 5.0);
+    assert!((end - front).abs() < 0.2, "{end} {front}");
 }
 
 /// T3776: the place that the page gives for half of the pitch damping has that

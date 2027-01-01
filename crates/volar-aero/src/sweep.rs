@@ -3,7 +3,9 @@
 //! Trefftz-plane values, with a reader. VOLAR's own format; AVL has none.
 
 use crate::exec::{AxisOptions, OperatingPoint, Solution, SolveError};
+use crate::pull_up::{Pull, per_g};
 use crate::sfforc::References;
+use volar_io::run::pull_up::PullUp;
 use volar_math::Portable;
 
 /// The output columns after the inputs, in order: the totals' CL, CD, CY
@@ -1567,6 +1569,7 @@ fn part_cells<'a>(
     prepared: &crate::Prepared,
     (point, deldes, solution): (&OperatingPoint, &[f64], &Solution),
     axes: AxisOptions,
+    pull_up: Option<&PullUp>,
 ) -> Result<Vec<String>, SolveError> {
     use crate::dermats::{
         force_derivatives, moment_derivatives, stability_rates, stability_summary,
@@ -1596,6 +1599,11 @@ fn part_cells<'a>(
     };
     let controls = any(|v| matches!(v, PartValue::Control(_)))
         .then(|| variable_derivatives(&solution.totals, point.alpha, dir).0);
+    // T3944: with the reference lengths of this point's geometry.
+    let pulled = pull_up.map(|p| {
+        let pull = Pull::new(p, &file.header);
+        per_g(&file.header, point, solution, pull)
+    });
     // The names are the model's (`check_surfaces`): NaN stands for one whose
     // share the totals leave out.
     let part = |value: PartValue, name: &str| match value {
@@ -1615,8 +1623,18 @@ fn part_cells<'a>(
             let by = at.zip(controls.as_ref()).and_then(|(k, by)| by.get(k));
             by.map_or(f64::NAN, |v| [v.cl, v.cy, v.cd, v.roll, v.pitch, v.yaw][d])
         }
+        // T3944.
+        PartValue::PerG => {
+            let at = file.control_names().iter().position(|n| *n == name);
+            let turn = at.zip(pulled.as_ref()).and_then(|(k, p)| p.controls[k]);
+            turn.map_or(f64::NAN, |t| t.deflection)
+        }
         // `mode_cells` has the margins.
-        PartValue::NeutralPoint | PartValue::StaticMargin | PartValue::Margin => f64::NAN,
+        PartValue::NeutralPoint
+        | PartValue::StaticMargin
+        | PartValue::ManeuverPoint
+        | PartValue::ManeuverMargin
+        | PartValue::Margin => f64::NAN,
     };
     let value = |(value, name): (PartValue, Option<&str>)| match (value, name) {
         (PartValue::Derivative(d), None) => derivative(&solution.totals, d),
@@ -1629,7 +1647,18 @@ fn part_cells<'a>(
                 _ => xnp,
             })
         }
-        (PartValue::Downwash | PartValue::Control(_) | PartValue::Margin, None) => f64::NAN,
+        // T3944.
+        (PartValue::ManeuverPoint | PartValue::ManeuverMargin, None) => {
+            let found = pulled.as_ref().and_then(|p| p.maneuver);
+            found.map_or(f64::NAN, |(x, margin)| match value {
+                PartValue::ManeuverPoint => x,
+                _ => margin,
+            })
+        }
+        (
+            PartValue::Downwash | PartValue::Control(_) | PartValue::PerG | PartValue::Margin,
+            None,
+        ) => f64::NAN,
         (value, Some(name)) => part(value, name),
     };
     Ok(wanted.map(|w| value(w).to_string()).collect())
@@ -1657,7 +1686,9 @@ fn check_surfaces(
 }
 
 /// T3242: the first path that changes nothing beside the base run case's own
-/// values ([`volar_io::sweep::SweepFile::held_refusals`]).
+/// values ([`volar_io::sweep::SweepFile::held_refusals`]), else (T3944) the first
+/// column about a pull-up that the run case has no speed or weight for
+/// ([`volar_io::sweep::SweepFile::pull_up_refusals`]).
 fn check_held(
     sweep: &volar_io::sweep::SweepFile,
     case: &volar_io::case::Case,
@@ -1665,6 +1696,7 @@ fn check_held(
     sweep
         .held_refusals(case)
         .into_iter()
+        .chain(sweep.pull_up_refusals(case))
         .next()
         .map_or(Ok(()), |e| {
             Err(SweepFileError::Bind(BindError {
@@ -2556,7 +2588,9 @@ pub(crate) fn run_file_value(
 /// (T3277, [`Solution::shares`]), and the derivatives by a control's deflection
 /// (T3300, [`crate::dermats::variable_derivatives`]); with them stand the
 /// [`MORE_DERIVATIVES`] and the [`BALANCE_COLUMNS`] (T3312) of the airplane.
-/// The `margin(NAME)` columns (T3155) stand after the mode columns.
+/// The `margin(NAME)` columns (T3155) stand after the mode columns. The columns
+/// about a pull-up (T3944, [`volar_io::sweep::is_pull_up`]) are refused here: they
+/// need the run case's speed and weight, which [`run_sweep_file`] takes.
 ///
 /// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
 /// `wave_drag`) every point is trimmed with the section polars' drag and
@@ -2601,7 +2635,7 @@ pub fn sweep_file_csv_trimmed(
         base,
         base_deldes,
         axes,
-        modes,
+        (modes, None),
         polars,
         progress,
     )
@@ -2619,7 +2653,7 @@ fn trimmed_csv(
     base: &crate::exec::RunConstraints,
     base_deldes: &[f64],
     axes: AxisOptions,
-    modes: Option<&ModeBase>,
+    (modes, pull_up): (Option<&ModeBase>, Option<&PullUp>),
     polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
@@ -2645,6 +2679,13 @@ fn trimmed_csv(
             message: format!(
                 "mode column `{column}` needs a mass file (the system's mass and inertia)"
             ),
+        })
+    };
+    // T3944: [`run_sweep_file`] has refused it with the reason.
+    let no_pull_up = |column: &str, line: usize| {
+        SweepFileError::Bind(BindError {
+            line,
+            message: format!("column `{column}` needs the speed and the weight of a run case"),
         })
     };
     // T2680: the critical Mach count, from the same solved state.
@@ -2681,11 +2722,17 @@ fn trimmed_csv(
                 margins.extend(all.into_iter().filter(|d| d.name() == name));
                 continue;
             }
+            if value == PartValue::PerG && pull_up.is_none() {
+                return Err(no_pull_up(c, line));
+            }
             parts.push((c, (value, Some(name))));
             continue;
         }
         // T3280, T3312.
         if let Some(value) = whole_column(c) {
+            if volar_io::sweep::is_pull_up(c) && pull_up.is_none() {
+                return Err(no_pull_up(c, line));
+            }
             parts.push((c, (value, None)));
             continue;
         }
@@ -3094,7 +3141,7 @@ fn trimmed_csv(
                 if !parts.is_empty() {
                     let wanted = parts.iter().map(|(_, p)| *p);
                     let state = (&t.point, &deldes[..], &t.solution);
-                    match part_cells(wanted, (edited, mesh), prepared, state, axes) {
+                    match part_cells(wanted, (edited, mesh), prepared, state, axes, pull_up) {
                         Ok(more) => cells.extend(more),
                         Err(e) => return (t.point, Err(e.to_string()), refs, empty.clone()),
                     }
@@ -5771,6 +5818,9 @@ fn run_edited(
             }),
             _ => None,
         };
+        // T3944.
+        let pulls = sweep.columns.iter().any(|c| volar_io::sweep::is_pull_up(c));
+        let pull_up = pulls.then(|| sweep.pull_up(&case)).flatten();
         trimmed_csv(
             (&sweep, follows, fast),
             &case.avl,
@@ -5780,7 +5830,7 @@ fn run_edited(
             &c,
             &deldes,
             axes,
-            modes.as_ref(),
+            (modes.as_ref(), pull_up.as_ref()),
             polars.as_ref(),
             progress,
         )

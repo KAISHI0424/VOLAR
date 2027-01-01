@@ -191,6 +191,9 @@ New options:
   surface or body adds to it (`Cnb(Fin)`), a control's power (`Cnd(rudder)`),
   a tail's downwash (`downwash(Stab)`), the `neutral_point` and the
   `static_margin`.
+- Sweep files take `per_g(elevator)` as a column, how many degrees a control turns
+  for one g more in a pull-up, and the `maneuver_point` and `maneuver_margin`, the
+  place of the center of gravity where that is zero.
 - Sweep files take `margin(Cm_q)` as a column: how much of this derivative of
   the modes' system is left where a mode turns unstable as it shrinks.
 

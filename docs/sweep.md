@@ -678,6 +678,20 @@ of a table ([cli.md](cli.md)), `--first static_margin=0.1 --between` finds
 where the center of gravity must be for a margin of 10 % of the chord. Tests:
 `crates/volar-cli/tests/sweep_balance_columns.rs`.
 
+### One g more in a pull-up
+
+The `[output]` columns `per_g(CONTROL)`, `maneuver_point` and `maneuver_margin`
+(T3944) hold what `volar derivs --per-g` gives at each point: how many degrees
+the control turns for one g more in a pull-up, such as `per_g(elevator)`, the x
+of the center of gravity at which that is zero, and how far the point's own is
+ahead of it, over `Cref`. They take the speed, mass, gravity and density of the
+base run case (the last three from the mass file where the run case has none)
+with the `Sref` and `Cref` of the point's geometry. A run case without a speed,
+and a model without a run file, are refused on the column's line before any
+point is solved; `volar check` and the editor say the same. `per_g` is NaN for a
+control that turns no pitching moment, the other two without a lift slope. None
+of them has sensitivity columns. Tests: `crates/volar-cli/tests/sweep_per_g.rs`.
+
 ### One surface's part of a derivative
 
 The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or

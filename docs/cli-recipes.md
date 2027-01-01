@@ -1692,7 +1692,7 @@ path = "qc2V"
 values = [0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4]
 
 [output]
-columns = ["Cma", "Cmd(elevator)"]
+columns = ["Cma", "Cmd(elevator)", "per_g(elevator)", "maneuver_margin"]
 ```
 
 ```console
@@ -1753,6 +1753,17 @@ $ volar derivs b737.avl --cg 66 --per-g
 
 That is the slope at 1 g. The elevator's step to 2 g, -2.00 degrees in the table,
 is a little more, because `Cma` grows with the angle of attack.
+
+In the sweep above the columns `per_g(elevator)` and `maneuver_margin` have
+these numbers at each row. So its rows at 1 g alone give the maneuver point
+too, where the margin is zero:
+
+```console
+$ volar sweep --summary maneuver.csv --where "qc2V=0" --first "maneuver_margin=0" --between
+```
+
+That is 68.51 feet, and the rows at 2 g give 68.85 feet. The 68.68 feet of the
+table, for the step from one to the other, lie between the two.
 
 ## How much damping can the airplane lose?
 

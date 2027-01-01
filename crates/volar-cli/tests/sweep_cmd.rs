@@ -488,7 +488,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "volar sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, \
-             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, stall_margin, stalled_strips, made_up_strips, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, neutral_point, static_margin, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns \
+             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error, stall_margin, stalled_strips, made_up_strips, CLb, CLp, CLq, CLr, CYa, CYp, CYq, CYr, CDa, CDb, CDp, CDq, CDr, Cla, Clb, Clq, Clr, Cmb, Cmp, Cmr, Cna, Cnb, Cnp, Cnq, neutral_point, static_margin, maneuver_point, maneuver_margin, downwash(SURFACE), CLa(SURFACE) to Cnr(SURFACE), CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns \
              short_period.re, short_period.im, short_period.zeta, short_period.wn, \
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
@@ -1941,7 +1941,7 @@ fn the_editor_knows_which_columns_are_exact() {
     ];
     let exact = [whole.concat(), others.concat(), MODE_COLUMNS.to_vec()].concat();
     let parts = volar_io::sweep::part_columns(&model);
-    assert!(fast.len() + exact.len() == 89 && parts.len() > 10);
+    assert!(fast.len() + exact.len() == 91 && parts.len() > 10);
     let all = (fast.iter().map(|c| (c.to_string(), false)))
         .chain(exact.iter().map(|c| (c.to_string(), true)))
         .chain(parts.into_iter().map(|c| (c, true)));

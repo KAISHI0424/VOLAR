@@ -225,7 +225,7 @@ fn the_files_order_and_a_name_that_is_not_there() {
         assert!(err.starts_with(&start), "{err}");
         assert!(
             err.contains(
-                ", CLd(CONTROL) to Cnd(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns "
+                ", CLd(CONTROL) to Cnd(CONTROL), per_g(CONTROL), margin(CX_u) to margin(Cn_r) and the mode columns "
             ),
             "{err}"
         );
