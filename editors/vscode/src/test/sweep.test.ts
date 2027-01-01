@@ -116,16 +116,16 @@ suite("sweep editor", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-tab-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
+    /** Whether `input` is a tab's of the folder; a test before this one may have left others open. */
+    const ours = (input: unknown): input is vscode.TabInputText | vscode.TabInputCustom =>
+      (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) &&
+      input.uri.path.includes(path.basename(dir));
     /** The folder's tabs: their names, and whether each is the form. */
     const tabs = (): [string, boolean][] =>
       vscode.window.tabGroups.all
         .flatMap((g) => g.tabs)
-        .flatMap(({ input, label }): [string, boolean][] =>
-          (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) &&
-          input.uri.path.includes(path.basename(dir))
-            ? [[label, input instanceof vscode.TabInputCustom]]
-            : [],
-        );
+        .filter(({ input }) => ours(input))
+        .map(({ input, label }) => [label, input instanceof vscode.TabInputCustom]);
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
     const drawnOf = (uri: vscode.Uri): Promise<unknown> =>
       next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri.toString());
@@ -164,7 +164,7 @@ suite("sweep editor", () => {
     // The form alone stays alone (VS Code opens a renamed file as text).
     const texts = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
-      .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.path.includes(path.basename(dir)));
+      .filter(({ input }) => ours(input) && input instanceof vscode.TabInputText);
     assert.ok(await vscode.window.tabGroups.close(texts));
     // Longer than the two tabs of one file take to close in a rename.
     await new Promise((r) => setTimeout(r, 1200));
@@ -178,12 +178,13 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("undo");
     await drawn;
     await until(both("u.sweep.toml"));
+    const columns = vscode.window.tabGroups.all.map((g) => g.tabs.filter(({ input }) => ours(input)));
     assert.deepStrictEqual(
-      vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => t.label)),
+      columns.map((column) => column.map(({ label }) => label)),
       [["VOLAR Sweep: u.sweep.toml"], ["u.sweep.toml"]],
     );
     assert.deepStrictEqual(fs.readdirSync(dir), ["u.sweep.toml"]);
-    await vscode.window.tabGroups.close(vscode.window.tabGroups.all[1]);
+    await vscode.window.tabGroups.close(columns[1]);
     // Its folder renamed.
     const moved = vscode.Uri.file(`${dir}-moved`);
     drawn = drawnOf(vscode.Uri.joinPath(moved, "u.sweep.toml"));
