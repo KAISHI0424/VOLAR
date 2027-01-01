@@ -2826,6 +2826,16 @@ fn extended_polars(
     })
 }
 
+/// T3934: the warnings of `volar sweep` about the section polars of the sweep
+/// file at `path`, with the side file as the sweep names it; empty without any.
+fn polar_warnings(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    let (Some(p), Some(path)) = (&s.polars, path) else {
+        return Vec::new();
+    };
+    let (model, side) = (beside(path, &s.model), beside(path, &p.file));
+    volar_aero::polar_doubt::side_file_warnings(&model, &side, &p.file)
+}
+
 /// T3795: the controls that the sweep file at `path` turns though its side
 /// file has no flap table for them, as `volar sweep --dry-run --json` has them;
 /// `None` too for more points than anyone waits for while typing.
@@ -2842,6 +2852,15 @@ fn no_flap_table(
 fn left_out(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
     let run = used_files(s, path)[1].take()?;
     volar_geom::input::sweep_left_out(s, &beside(path?, &s.model), &run)
+}
+
+/// T3940: [`volar_aero::sweep::base_case_notes`] of the sweep file at `path`
+/// and the run file it reads.
+fn case_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    let (Some(path), Some(run)) = (path, used_files(s, path)[1].take()) else {
+        return Vec::new();
+    };
+    volar_aero::sweep::base_case_notes(s, &beside(path, &s.model), &run)
 }
 
 /// The line (0-based) of that mark: the `case` line, else the run file's or
@@ -4562,6 +4581,17 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &note,
                 ));
             }
+            // T3940: and what is odd about it.
+            for (_, note) in case_notes(&s, path) {
+                if let Some(row) = left_out_row(text) {
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        row + 1,
+                        DiagnosticSeverity::INFORMATION,
+                        &note,
+                    ));
+                }
+            }
             // T3425: a fast path that no point takes.
             if let Some(note) = idle_fast(&s, path)
                 && let Some(row) = key_row(text, "fast")
@@ -4832,7 +4862,8 @@ pub fn sweep_form(text: &str) -> Value {
 /// the model (T2765), its pairs as `UPSTREAM:DOWNSTREAM` or `null` when a
 /// name can't stand in the list, else `null`; `left_out` (T3329) is `{line,
 /// message}` when the base run case has no line for a value that the model
-/// gives and the sweep doesn't set, else `null`; `exact_points` (T3397) says
+/// gives and the sweep doesn't set, else `null`; `case_notes` (T3940) lists
+/// [`volar_aero::sweep::base_case_notes`] the same way; `exact_points` (T3397) says
 /// that `fast` is for the sensitivities alone, else `null`; `extended_polars`
 /// (T3682) is `{above, below, left, message}`: past which angles the section
 /// polars are made up with `extend_polars`, else `null` (then `files` has the
@@ -4894,12 +4925,16 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     })),
                 "left_out": left_out(&s, path)
                     .map(|(line, message)| json!({"line": line, "message": message})),
+                "case_notes": (case_notes(&s, path).into_iter())
+                    .map(|(line, message)| json!({"line": line, "message": message}))
+                    .collect::<Vec<_>>(),
                 "exact_points": exact_points(&s, path),
                 "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
                     json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})
                 }),
                 "no_flap_table": no_flap_table(&s, path)
                     .map(|f| json!({"controls": f.controls, "message": f.note()})),
+                "polar_warnings": polar_warnings(&s, path),
             })
         }
         Err(e) => json!({

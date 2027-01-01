@@ -332,10 +332,14 @@ test("a caption goes with the copies and the report", async () => {
   }
   // T3568: a run case without gravity, or without density either; the plots' pages say the same.
   const {
+    inertiaNote,
+    inertiaNotes,
     massNote,
     zeroNote: onPlots,
     zeroNotes,
   } = (await import(pathToFileURL(path.resolve(__dirname, "../../media/numbers.js")).href)) as {
+    inertiaNote: (run: unknown, odd: unknown) => string;
+    inertiaNotes: (cases: { case: number; odd_inertia?: string }[]) => string;
     massNote: (result: unknown) => string;
     zeroNote: (run: unknown, zero: unknown) => string;
     zeroNotes: (cases: { case: number; zero?: string[] }[]) => string;
@@ -354,6 +358,20 @@ test("a caption goes with the copies and the report", async () => {
     assert.strictEqual(onPlots(1, zero), want);
   }
   assert.deepStrictEqual([onPlots(1, undefined), onPlots(1, [])], ["", ""]);
+  // T3937: and one whose inertias no solid body has.
+  const why = "Iyy 4 is over Ixx + Izz = 3, which no body's is";
+  const odd = answer("spiral") as unknown as { modes: { cases: Record<string, unknown>[] } };
+  odd.modes.cases[0].odd_inertia = why;
+  const oddCaption = resultTables(odd as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  assert.strictEqual(oddCaption, `${note}\nrun case 1: ${why}`);
+  assert.deepStrictEqual(
+    [why, "", undefined, null, 3].map((x) => inertiaNote(2, x)),
+    [`run case 2: ${why}`, "", "", "", ""],
+  );
+  const o = (run: number) => ({ case: run, odd_inertia: why });
+  assert.strictEqual(inertiaNotes([{ case: 1 }]), "");
+  assert.strictEqual(inertiaNotes([{ case: 1 }, o(2)]), `run case 2: ${why}`);
+  assert.strictEqual(inertiaNotes([o(1), { case: 2 }, o(3)]), `run case 1: ${why} (1 more case too)`);
   // T3884: and a model without a mass file.
   assert.strictEqual(massNote({ no_apparent_mass: true }), NO_APPARENT_MASS);
   assert.deepStrictEqual([{}, undefined, null, { no_apparent_mass: false }].map(massNote), ["", "", "", ""]);
@@ -3573,4 +3591,66 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
   assert.deepStrictEqual(cells(table({ CL: 0.5, CDvis: 0, CDff: 0 }, still))[0][3], ["CL/CD", "-", "-"]);
   assert.deepStrictEqual(table({ CL: 1 }, { ...still, CL: null, CDvis: null, CDind: null }), []);
   assert.deepStrictEqual(table({ CL: 1 }, null), []);
+});
+
+// T3910: whatever an answer lacks (one of an older program, or of a case
+// without it) or can't give (`null`: JSON has no NaN), no table, caption or
+// note shows a raw `undefined`, `null`, `NaN` or `[object Object]`. ESLint
+// refuses them in the texts of src/; here every key of the recorded answers
+// goes away or turns null in turn, wherever it stands. Only the rows' own
+// labels stay (a surface's or control's `name`, the two of a wake's warning, the `state` of a mode's shape):
+// the schema asks for them, and the program always has one.
+test("T3910: no table shows a raw value for what an answer lacks", () => {
+  const label = (key: string, v: unknown) =>
+    ["name", "downstream", "upstream"].includes(key) || (key === "state" && typeof v === "string");
+  const changed = (v: unknown, key: string, by: "gone" | "null"): unknown =>
+    Array.isArray(v)
+      ? v.map((x) => changed(x, key, by))
+      : typeof v === "object" && v !== null
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([k, x]) => by === "null" || k !== key || label(k, x))
+              .map(([k, x]) => [k, k === key && !label(k, x) ? null : changed(x, key, by)]),
+          )
+        : v;
+  const keysOf = (v: unknown, keys: Set<string>) => {
+    if (typeof v === "object" && v !== null) {
+      for (const [k, x] of Object.entries(v)) {
+        if (!Array.isArray(v)) {
+          keys.add(k);
+        }
+        keysOf(x, keys);
+      }
+    }
+    return keys;
+  };
+  const cells = (answer: unknown) => {
+    const t = resultTables(answer as RunAnswer, 1).tables;
+    return t.find((x) => x.columns.includes("Xnp % Cref"))?.rows[0];
+  };
+  const bd = load("bd");
+  assert.strictEqual(cells(bd)?.at(-1), "-344.22");
+  assert.strictEqual(cells(changed(bd, "Cref", "gone"))?.at(-1), "-");
+  assert.strictEqual(cells(changed(bd, "CLa", "null"))?.[1], "");
+  let read = 0;
+  const shown = new Set<string>();
+  for (const file of fs.readdirSync(FIXTURES).filter((f) => f.endsWith(".json"))) {
+    const name = file.replace(".json", "");
+    const whole = load(name);
+    for (const key of ["", ...keysOf(whole, new Set())]) {
+      for (const by of ["gone", "null"] as const) {
+        const answer = changed(whole, key, by) as RunAnswer;
+        for (const format of ["avl", "significant"] as const) {
+          const r = resultTables(answer, 1, format);
+          const text = resultsMarkdown(r);
+          for (const raw of text.match(/.{0,40}(\b(undefined|null|NaN|Infinity)\b|\[object ).{0,20}/g) ?? []) {
+            shown.add(`${name}, ${key} ${by}: ${raw}`);
+          }
+          read++;
+        }
+      }
+    }
+  }
+  assert.deepStrictEqual([...shown], []);
+  assert.ok(read > 1000, String(read));
 });

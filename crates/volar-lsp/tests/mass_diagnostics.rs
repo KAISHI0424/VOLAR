@@ -58,8 +58,11 @@ fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
             .collect();
         // T3858: then a `g` or `rho` that it doesn't set, as information.
         let first = volar_lsp::mass::first_parameter(&text).saturating_sub(1) as u32;
-        let notes: Vec<(u32, String)> = (file.not_set().into_iter())
-            .map(|(_, message)| (first, message))
+        // T3935: and before those a row with the inertias of no body.
+        let odd = file.odd_inertias().into_iter();
+        let odd = odd.map(|(line, message)| (line as u32 - 1, message));
+        let notes: Vec<(u32, String)> = odd
+            .chain((file.not_set().into_iter()).map(|(_, message)| (first, message)))
             .collect();
         noted += usize::from(!notes.is_empty());
         assert!(notes.is_empty() || !in_runs, "{p:?}");
@@ -429,6 +432,43 @@ fn a_missing_gravity_or_density_is_told() {
     }
 }
 
+/// T3935: a row whose inertias no solid body has is told so on its line, as
+/// information, and a run case on its header's.
+#[test]
+fn the_inertias_of_no_body_are_told() {
+    let info = Some(lsp_types::DiagnosticSeverity::INFORMATION);
+    let why =
+        ", which no body's is: are two of them exchanged, or is one missing or in other units?";
+    let marks = |all: Vec<lsp_types::Diagnostic>| -> Vec<_> {
+        (all.into_iter())
+            .filter(|d| d.message.contains("no body"))
+            .map(|d| (d.range.start.line, d.severity, d.message))
+            .collect()
+    };
+    let text = "# mass x y z\n  1 2 3 4  1 2 3\n  1 2 3 4  1 4 2 ! tail\n";
+    assert_eq!(
+        marks(mass_diagnostics(text, None)),
+        [(2, info, format!("Iyy 4 is over Ixx + Izz = 3{why}"))]
+    );
+    let path = runs_dir().join("plane.run");
+    let run = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        marks(volar_lsp::run::run_diagnostics(&run, Some(&path))),
+        []
+    );
+    let changed = run.replace("2.09500", "9.00000");
+    assert_ne!(run, changed);
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() as u32;
+    assert_eq!(
+        marks(volar_lsp::run::run_diagnostics(&changed, Some(&path))),
+        [(
+            header,
+            info,
+            format!("run case 1: Izz 9 is over Ixx + Iyy = 2.1009{why}")
+        )]
+    );
+}
+
 /// T3863: its quick fixes write the earth's gravity and the air's density in
 /// the file's units after its last parameter; read back, the file gives both
 /// and in SI units they are 9.80665 m/s^2 and 1.225 kg/m^3.
@@ -530,4 +570,41 @@ fn a_missing_gravity_or_density_is_filled_in() {
     let r = r.response_result.unwrap();
     assert_eq!(r.as_array().unwrap().len(), 1, "{r}");
     assert_eq!(r[0]["title"], "Write rho = 1.225 kg/m^3 (air at sea level)");
+}
+
+/// T3938: a center of gravity far outside the airplane is told, as
+/// information: of a mass file at its first line that sets anything, of a run
+/// case at its header; without the model beside it nothing is known.
+#[test]
+fn a_center_far_outside_the_airplane_is_told() {
+    let info = Some(lsp_types::DiagnosticSeverity::INFORMATION);
+    let marks = |all: Vec<lsp_types::Diagnostic>| -> Vec<_> {
+        (all.into_iter())
+            .filter(|d| d.message.contains("far outside the airplane"))
+            .map(|d| (d.range.start.line, d.severity, d.message))
+            .collect()
+    };
+    let text = "# units\nLunit = 1 ft\n  1 99 0 0  1 2 3\n";
+    let beside = runs_dir().join("plane.mass");
+    let got = marks(mass_diagnostics(text, Some(&beside)));
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].0, got[0].1), (1, info));
+    assert!(got[0].2.starts_with("C.G. x 99 Lunit is far outside"));
+    assert_eq!(marks(mass_diagnostics(text, None)), []);
+    let near = text.replace("99", "1");
+    assert_eq!(marks(mass_diagnostics(&near, Some(&beside))), []);
+    let path = runs_dir().join("plane.run");
+    let run = std::fs::read_to_string(&path).unwrap();
+    let of = |run: &str| marks(volar_lsp::run::run_diagnostics(run, Some(&path)));
+    assert_eq!(of(&run), []);
+    let changed: String = (run.lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 99\n".into(),
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() as u32;
+    let got = of(&changed);
+    assert_eq!((got.len(), got[0].0, got[0].1), (1, header, info));
+    assert!(got[0].2.starts_with("run case 1: X_cg 99 is far outside"));
 }

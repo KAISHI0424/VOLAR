@@ -139,7 +139,8 @@ pub fn model_beside(side: &Path, ext: &str) -> Option<PathBuf> {
 }
 
 /// The marks on the side file `text` at `side`: each line that `volar check`
-/// refuses, all of them at once, in its words; `model` is the model's path
+/// refuses, all of them at once, in its words, and (T3899) each polar file
+/// whose lift slope or drag can't be a section's; `model` is the model's path
 /// and text ([`model_of`]). Without a model that can be read nothing is
 /// checked, and the first line says so.
 pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -> Vec<Diagnostic> {
@@ -163,10 +164,18 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
         Err(e) => return unchecked(format!("{} can't be read ({e})", name(model))),
     };
     let dir = side.parent().unwrap_or(Path::new(""));
-    refused_lines(text, &file, dir, FlapLines::Read)
+    let mut marks: Vec<Diagnostic> = refused_lines(text, &file, dir, FlapLines::Read)
         .iter()
         .map(|e| refused_mark(text, dir, e))
-        .collect()
+        .collect();
+    for s in volar_aero::polar_doubt::side_polar_doubts(text, &file, dir) {
+        let raw = text.lines().nth(s.line - 1).unwrap_or_default();
+        marks.push(Diagnostic {
+            range: span_range(raw, s.line as u32 - 1, &s.span),
+            ..mark(s.line, DiagnosticSeverity::WARNING, &s.doubt.to_string())
+        });
+    }
+    marks
 }
 
 /// The mark of the refused line `error` of the side file `text` in `dir`.

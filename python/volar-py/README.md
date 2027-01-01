@@ -350,7 +350,9 @@ sweep theory on. `karman_tsien=True` reads the side file's tables as
 measured at Mach 0, with the Karman-Tsien rule at the case's Mach number, as
 `--karman-tsien` does, and lists the strips past their critical Mach number
 (`critical_mach_strips`) and near it (`near_critical_strips`), with the
-technology factor `kappa=` (0.87); a `UserWarning` names them.
+technology factor `kappa=` (0.87); a `UserWarning` names them. So does one
+a polar file whose lift or drag can't be an airfoil's, as with its angles in
+radians or its drag in counts.
 `volar.hinge_moments("plane.avl", 1)` returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
@@ -523,7 +525,9 @@ surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
 or one with a mass but without the air's density, which the modes need too
-(`not_for_modes`), or whose masses are no longer the `.mass` file's
+(`not_for_modes`), or whose moments of inertia no solid body has
+(`odd_inertias`), or whose center of gravity lies far outside the airplane
+(`far_centers`), or whose masses are no longer the `.mass` file's
 (`other_mass`).
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
@@ -611,13 +615,17 @@ for d in points["dropped_trims"]:
 
 Both have `left_out` (`line` and `message`) when the base run case has no line
 for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there. Both
-have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
+have `case_notes`, a list of the same, when that case's center of gravity lies
+far outside the airplane, or when no solid body has its moments of inertia and the
+sweep asks for modes. Both have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
 nothing, because every point is trimmed and there are no sensitivities. And both
 have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are
 made up, and how many polars stay as they are, and `no_flap_table` (`controls`
 and `note`) when it asks for a stall column and turns a flap by a degree or more
-that the side file has no flap table for.
+that the side file has no flap table for, and `polar_warnings`, a list of
+sentences, when a section polar's lift or drag can't be an airfoil's or the polars
+roll and yaw a symmetric airplane.
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,

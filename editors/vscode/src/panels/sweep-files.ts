@@ -269,7 +269,7 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     out.push(`max_points = ${sweep.max_points}`);
   }
   if (sweep.fast !== null) {
-    out.push(`fast = ${sweep.fast}`);
+    out.push(`fast = ${String(sweep.fast)}`);
   }
   // T2992: the points' drag and trim hang on the polars.
   const polars = sweep.polars ?? null;
@@ -326,7 +326,7 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     if (modes !== null) {
       for (const key of ["approximate", "rate_terms"] as const) {
         if (modes[key] !== null) {
-          out.push(`${key} = ${modes[key]}`);
+          out.push(`${key} = ${String(modes[key])}`);
         }
       }
       if (modes.lag !== null) {

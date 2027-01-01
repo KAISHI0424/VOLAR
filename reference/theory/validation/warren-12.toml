@@ -9,8 +9,9 @@ alpha = [0, 2]
 
 [[expect]]
 quantity = "CLa"
-value = 2.74
+value = 2.743
 band = 0.01
+source = "W. H. Mason, Applied Computational Aerodynamics, chapter 6, Aerodynamics of 3D Lifting Surfaces through Vortex Lattice Methods, Virginia Tech, 1998, page 6-46 (section 6.9 and figure 6-33), the values of previous calculations: CLa 2.743 and Cma -3.10 per radian about the apex, with the mean chord; the report's three digits are 2.74"
 
 [[expect]]
 quantity = "Xnp"
@@ -19,9 +20,9 @@ band = 0.01
 
 [[expect]]
 quantity = "Cma"
-value = -3.087
+value = -3.10
 band = 0.01
-source = "From the report's own numbers: -CLa xcp / Cref with Cref = (1 + 0.33333) / 2 root chords"
+source = "Mason's page 6-46, as for CLa; the report's own numbers give -CLa xcp / Cref = -3.087 with Cref = (1 + 0.33333) / 2 root chords"
 
 [[expect]]
 quantity = "e"

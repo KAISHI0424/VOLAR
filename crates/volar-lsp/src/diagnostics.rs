@@ -204,7 +204,9 @@ fn control_notes(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
 /// Diagnostics for the text of a `.mass` file at `path` (if it has one on
 /// disk): the lines AVL skips and the text it drops, as warnings
 /// ([`volar_io::mass::parse_mass_bytes`], which never fails), and as
-/// information a unit's name with another one's size and (T3858) a `g` or
+/// information a unit's name with another one's size, (T3938) a center of
+/// gravity far outside the airplane of the model beside it, (T3935) a row whose
+/// inertias no solid body has and (T3858) a `g` or
 /// `rho` that a file with named units doesn't set.
 pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let bytes = load_bytes(text, path);
@@ -245,6 +247,17 @@ pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 DiagnosticSeverity::INFORMATION,
                 &crate::mass::unit_mixup_message(m),
             )
+        }))
+        // T3938: a center of gravity far outside the airplane of the model
+        // beside it, where the units stand.
+        .chain(
+            (path.and_then(crate::run::model_beside))
+                .and_then(|avl| volar_geom::far_center::far_mass_center(&avl, &file))
+                .map(|m| diagnostic(text, first, 1, DiagnosticSeverity::INFORMATION, &m)),
+        )
+        // T3935: a row with the inertias of no body.
+        .chain(file.odd_inertias().iter().map(|(line, message)| {
+            diagnostic(text, *line, 1, DiagnosticSeverity::INFORMATION, message)
         }))
         .chain(not_set.iter().map(|(_, message)| {
             diagnostic(text, first, 1, DiagnosticSeverity::INFORMATION, message)

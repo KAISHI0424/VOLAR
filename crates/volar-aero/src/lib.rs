@@ -222,6 +222,7 @@ pub mod outsurf;
 pub mod outtot;
 pub mod plotmenu;
 pub mod polar;
+pub mod polar_doubt;
 pub mod refmenu;
 pub mod sfforc;
 pub mod side_flaps;

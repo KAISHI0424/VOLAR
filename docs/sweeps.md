@@ -172,7 +172,8 @@ run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
 one, the path `ALL_PATHS` means every one but the header values a run case
-holds its own of, `sensitivity_header.rs`, and `SHAPE_PATHS` those that
+holds its own of, `sensitivity_header.rs`, which `base_sensitivity_paths` lists without
+solving anything, T3923, and `SHAPE_PATHS` those that
 change the airplane's shape, and
 `pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
 puts the strongest paths first, `sensitivity_sort.rs`).
@@ -223,7 +224,8 @@ is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks
 solve path; `None` takes the file's `fast` key (default `false`). `exact_column` (T3406)
 names the first output column that sends every point through AVL's trim loop, where the
 fast path is for the sensitivities alone. `trimmed_names` (T3416) names the variables that a
-run case trims, as its file does. `run_sweep_file_to` also writes the text to
+run case trims, as its file does, and `base_case_notes` (T3940) says what `volar check` notes of the
+base run case's center of gravity and inertias, less what the sweep sets. `run_sweep_file_to` also writes the text to
 the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.

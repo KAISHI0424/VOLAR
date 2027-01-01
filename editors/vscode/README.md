@@ -85,6 +85,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - An open `NAME.polars` is checked as you type, with the model beside it:
   every line that `volar check` would stop at is marked with its reason (no
   such surface or section, a polar file that is missing or can't be read).
+  A polar file whose lift or drag can't be an airfoil's has a warning: its
+  angles may be in radians, or its drag in counts.
   The polar files it names open with Ctrl+click, and hovering a name lists
   that file's polars with their Reynolds numbers, Mach numbers and ranges.
   Completion (Ctrl+Space) offers the surfaces and sections that have no line
@@ -145,6 +147,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A `.mass` file that names its units and has no `g` or no `rho` line gets a
   note: AVL then takes 1 of those units, such as 1 m/s^2. Quick fixes write the
   earth's gravity and the air's density at sea level in the file's units.
+- A row of it, or a run case, whose moments of inertia no solid body has gets a
+  note: one of them is negative or over the sum of the other two. So does a center
+  of gravity far outside the airplane, which is mostly in other units.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.

@@ -2344,6 +2344,214 @@
     0 Control variables
     0 Design parameters
 
+=== avl-quirks/cdcl-equal/e1_after_a_good_one.avl 907
+
+ Reading file: e1_after_a_good_one.avl  ...
+
+ Configuration: CDCL test e1_after_a_good_one                               
+
+   Building surface: S1                                      
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+ * AINPUT: previous section defined with no polar
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e2_second_surface.avl 1098
+
+ Reading file: e2_second_surface.avl  ...
+
+ Configuration: CDCL test e2_second_surface                                 
+
+   Building surface: S1                                      
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+    Reading CD(CL) data for section
+     CLneg    =   -0.300  CD@CLneg =    0.01600
+     CL@CDmin =    0.400  CDmin    =    0.01100
+     CLpos    =    1.100  CD@CLpos =    0.02100
+
+   Building surface: S2                                      
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   80 Strips
+  320 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e3_surface_polar.avl 536
+
+ Reading file: e3_surface_polar.avl  ...
+
+ Configuration: CDCL test e3_surface_polar                                  
+
+   Building surface: S1                                      
+ ** Polar data for surface (all sections)
+    Reading CD(CL) data for surface
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e4_second_surface_polar.avl 828
+
+ Reading file: e4_second_surface_polar.avl  ...
+
+ Configuration: CDCL test e4_second_surface_polar                           
+
+   Building surface: S1                                      
+ ** Polar data for surface (all sections)
+    Reading CD(CL) data for surface
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+
+   Building surface: S2                                      
+ ** Polar data for surface (all sections)
+    Reading CD(CL) data for surface
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   80 Strips
+  320 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e5_each_section.avl 953
+
+ Reading file: e5_each_section.avl  ...
+
+ Configuration: CDCL test e5_each_section                                   
+
+   Building surface: S1                                      
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+ * AINPUT: previous section defined with no polar
+    Reading CD(CL) data for section
+     CLneg    =    0.700  CD@CLneg =    0.02100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.700  CD@CLpos =    0.02100
+ * AINPUT: previous section defined with no polar
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e6_last_section.avl 853
+
+ Reading file: e6_last_section.avl  ...
+
+ Configuration: CDCL test e6_last_section                                   
+
+   Building surface: S1                                      
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+    Reading CD(CL) data for section
+     CLneg    =   -0.300  CD@CLneg =    0.01600
+     CL@CDmin =    0.400  CDmin    =    0.01100
+     CLpos    =    1.100  CD@CLpos =    0.02100
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+=== avl-quirks/cdcl-equal/e7_with_an_airfoil.avl 676
+
+ Reading file: e7_with_an_airfoil.avl  ...
+
+ Configuration: CDCL test e7_with_an_airfoil                                
+
+   Building surface: S1                                      
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.01500
+     CL@CDmin =    0.500  CDmin    =    0.01000
+     CLpos    =    1.200  CD@CLpos =    0.02000
+    Reading CD(CL) data for section
+     CLneg    =    0.500  CD@CLneg =    0.01100
+     CL@CDmin =    0.000  CDmin    =    0.00000
+     CLpos    =    0.500  CD@CLpos =    0.01100
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    1 Control variables
+    1 Design parameters
+
 === avl-quirks/controls-geom/c01_te_flap.avl 309
 
  Reading file: c01_te_flap.avl  ...

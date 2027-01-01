@@ -102,6 +102,14 @@
             "$ref": "#/$defs/warning"
           }
         },
+        "odd_inertias": {
+          "description": "Only when there is one: the rows with a mass whose Ixx, Iyy and Izz no solid body has, one of them negative or over the sum of the other two (T3935)",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/warning"
+          }
+        },
         "not_set": {
           "description": "Only when the file names its units and has no g or no rho line (T3858): AVL then takes 1 of those units",
           "type": "array",

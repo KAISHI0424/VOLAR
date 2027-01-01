@@ -162,9 +162,21 @@ fn side_opens(side: &std::path::Path) -> PyResult<()> {
 /// The section polars of the side file `side` for the configuration `m`: a
 /// file that isn't there or can't be opened is an OSError, one whose
 /// contents are refused a ValueError, each with the program's message.
-fn read_side(m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
+/// T3933: its warnings in the program's words are UserWarnings.
+fn read_side(py: Python<'_>, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
     side_opens(side)?;
-    on_mesh(m, read_polars(side, &m.case.avl, &m.case.avl_path))
+    let polars = on_mesh(m, read_polars(side, &m.case.avl, &m.case.avl_path))?;
+    warn_all(py, polars.warnings(side, &m.case.avl))?;
+    Ok(polars)
+}
+
+/// [`read_side`] of a side file that may hold flap tables too.
+fn read_side_with_flaps(py: Python<'_>, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
+    side_opens(side)?;
+    let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
+    let polars = on_mesh(m, polars)?;
+    warn_all(py, polars.warnings(side, &m.case.avl))?;
+    Ok(polars)
 }
 
 /// The polars read, on the configuration's mesh; a ValueError with the
@@ -496,7 +508,13 @@ impl Prepared {
     /// The side file of `args` read for this setup, at the Reynolds numbers
     /// of run case `case`; not with `fast`, which has no section polars
     /// (T2653).
-    fn side(&self, args: SideArgs, case: usize, fast: bool) -> PyResult<Option<StateSide>> {
+    fn side(
+        &self,
+        py: Python<'_>,
+        args: SideArgs,
+        case: usize,
+        fast: bool,
+    ) -> PyResult<Option<StateSide>> {
         let Some(file) = &args.file else {
             return Ok(None);
         };
@@ -507,7 +525,7 @@ impl Prepared {
             return Err(PyValueError::new_err(NO_DRAG_WITH_POLARS));
         }
         let m = &self.model;
-        let polars = args.read(m, file)?;
+        let polars = args.read(py, m, file)?;
         let reynolds = side_reynolds(m, case, &polars)?;
         let re = re_range(&m.case.avl, &polars, &reynolds)?;
         Ok(Some(StateSide {
@@ -664,7 +682,7 @@ impl Prepared {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
         let setup = self.with_designs(designs)?;
         let p = setup.point(alpha, beta, wrot, delcon)?;
-        if let Some(side) = setup.side(args, setup.case, fast)? {
+        if let Some(side) = setup.side(py, args, setup.case, fast)? {
             let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -710,7 +728,7 @@ impl Prepared {
         let setup = self.with_designs(designs)?;
         let p = setup.point(alpha, beta, wrot, delcon)?;
         let (mesh, deldes) = (&setup.model.mesh, setup.deldes());
-        let side = setup.side(args, setup.case, fast)?;
+        let side = setup.side(py, args, setup.case, fast)?;
         let with_side = side
             .as_ref()
             .map(|side| setup.solve_with_polars(py, &p, &side.polars, &side.reynolds))
@@ -819,7 +837,7 @@ impl Prepared {
         };
         let name = m.case.avl_path.display();
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let (t, clamps) = match self.side(args, case, false)? {
+        let (t, clamps) = match self.side(py, args, case, false)? {
             None => (self.trimmed(py, &run).map_err(stopped)?, None),
             Some(side) => {
                 let t = self
@@ -885,7 +903,7 @@ impl Prepared {
         let setup = self.with_designs(designs)?;
         let p = setup.point(alpha, beta, wrot, delcon)?;
         let m = &setup.model;
-        if let Some(side) = setup.side(args, setup.case, fast)? {
+        if let Some(side) = setup.side(py, args, setup.case, fast)? {
             let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -1135,7 +1153,7 @@ impl Prepared {
     ) -> PyResult<Bound<'py, PyAny>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
         let states = self.states(py, &states)?;
-        let side = self.side(args, self.case, fast)?;
+        let side = self.side(py, args, self.case, fast)?;
         let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
             let d = outputs(py, s)?;
             if told {
@@ -1176,7 +1194,7 @@ impl Prepared {
         let kind = derivative_axes(axes)?;
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
         let states = self.states(py, &states)?;
-        let side = self.side(args, self.case, fast)?;
+        let side = self.side(py, args, self.case, fast)?;
         let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
             let file = &self.model.case.avl;
             let v = json_loads(py, &derivs_json(file, kind, self.case, &states[k].point, s))?;
@@ -1526,9 +1544,7 @@ fn stall_tables(
         Option<serde_json::Value>,
     )>,
 > {
-    side_opens(side)?;
-    let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
-    let mut polars = on_mesh(m, polars)?;
+    let mut polars = read_side_with_flaps(py, m, side)?;
     polars.span.karman_tsien = args.karman_tsien;
     let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {}", m.case.avl_path.display());
@@ -1746,9 +1762,7 @@ fn stall_deflections<'py>(
         }
         StallRows::Places(..) => 0,
     };
-    side_opens(side)?;
-    let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
-    let mut polars = on_mesh(m, polars)?;
+    let mut polars = read_side_with_flaps(py, m, side)?;
     polars.span.karman_tsien = args.karman_tsien;
     let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {name}");
@@ -2389,6 +2403,22 @@ fn warn(py: Python<'_>, text: String) -> PyResult<()> {
     )
 }
 
+/// A UserWarning for each of `texts`.
+fn warn_all(py: Python<'_>, texts: Vec<String>) -> PyResult<()> {
+    texts.into_iter().try_for_each(|text| warn(py, text))
+}
+
+/// [`read_side`]'s warnings about `side`, when there is one, for the functions
+/// that leave reading it to the program's library.
+fn warn_side_file(
+    py: Python<'_>,
+    avl_path: &std::path::Path,
+    side: Option<&std::path::Path>,
+) -> PyResult<()> {
+    let texts = side.map(|side| volar_cli::strip_polars::side_file_warnings(avl_path, side));
+    warn_all(py, texts.unwrap_or_default())
+}
+
 /// T2211: a UserWarning `point N: ...` for each point whose `Mach`
 /// value the solve refuses, as `volar sweep` prints it (T2206, T2213).
 fn warn_mach(
@@ -2623,6 +2653,7 @@ fn modes<'py>(
     let cases = py
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))
         .map_err(PyValueError::new_err)?;
+    warn_side_file(py, &path, setup.polars.as_deref())?;
     let mut texts = Vec::with_capacity(cases.len());
     let mut skipped = Skipped::new(skip && !one);
     for c in cases {
@@ -2729,6 +2760,7 @@ impl SystemArgs {
         let built = py
             .detach(|| volar_cli::modes_json::file_case_system(path, case, &setup))
             .map_err(PyValueError::new_err)?;
+        warn_side_file(py, path, setup.polars.as_deref())?;
         warn_notes(py, path, case, &built)?;
         Ok(built)
     }
@@ -2961,6 +2993,7 @@ fn locus<'py>(
             let asked = (approximate, crossings, levels);
             let of = || volar_cli::modes_json::file_cg_locus(&path, case, &setup, &values, asked);
             let locus = py.detach(of).map_err(PyValueError::new_err)?;
+            warn_side_file(py, &path, side_file.as_deref())?;
             warn_notes(py, &path, case, &locus.case)?;
             let trims = side_file.is_some().then(|| trims_json(&locus.trimmed));
             let found = (locus.crossings, locus.meetings, locus.level_changes);
@@ -2971,6 +3004,7 @@ fn locus<'py>(
             let (built, rows, trims) = py
                 .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, swept))
                 .map_err(PyValueError::new_err)?;
+            warn_side_file(py, &path, side_file.as_deref())?;
             warn_notes(py, &path, case, &built)?;
             (
                 built.title,
@@ -3834,9 +3868,9 @@ fn strip_polars<'py>(
             Refused::File(m) => PyOSError::new_err(m),
             Refused::Case(m) => PyValueError::new_err(m),
         })?;
-    for w in warnings {
-        warn(py, w)?;
-    }
+    let side = polars.unwrap_or_else(|| volar_io::case::companion_path(&path, "polars"));
+    warn_side_file(py, &path, Some(&side))?;
+    warn_all(py, warnings)?;
     let mut lines = csv.lines();
     let names: Vec<&str> = lines.next().unwrap_or_default().split(',').collect();
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
@@ -4288,8 +4322,17 @@ fn idle_fast_item(
     Ok(())
 }
 
+/// The warnings about the section polars of the sweep file at `path` (T3934).
+fn sweep_polar_warnings(path: &std::path::Path) -> Vec<String> {
+    volar_aero::sweep::checked_sweep_file(path).map_or_else(
+        |_| Vec::new(),
+        |(sweep, model, ..)| volar_cli::strip_polars::sweep_file_warnings(path, &sweep, &model),
+    )
+}
+
 /// The sweep's `extended_polars` item (T3679), when it carries its polars on,
-/// and its `no_flap_table` item (T3770), when its stall columns lack one.
+/// its `no_flap_table` item (T3770), when its stall columns lack one, and its
+/// `polar_warnings` (T3934), when there are any.
 fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult<()> {
     if let Some(found) = volar_aero::sweep::extended_polars(path) {
         let e = PyDict::new(d.py());
@@ -4305,10 +4348,15 @@ fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult
         e.set_item("note", note)?;
         d.set_item("no_flap_table", e)?;
     }
+    let warnings = sweep_polar_warnings(path);
+    if !warnings.is_empty() {
+        d.set_item("polar_warnings", warnings)?;
+    }
     Ok(())
 }
 
-/// The sweep's `left_out` item (T3324), when its base run case leaves out what
+/// The sweep's `case_notes` item (T3940), when its base run case is odd, and its
+/// `left_out` item (T3324), when that case leaves out what
 /// the model gives, as the program's JSON has it.
 fn left_out_item(
     d: &Bound<'_, PyDict>,
@@ -4321,6 +4369,16 @@ fn left_out_item(
         n.set_item("line", line)?;
         n.set_item("message", message)?;
         d.set_item("left_out", n)?;
+    }
+    let odd = pyo3::types::PyList::empty(d.py());
+    for (line, message) in volar_aero::sweep::base_case_notes(sweep, model, run) {
+        let n = PyDict::new(d.py());
+        n.set_item("line", line)?;
+        n.set_item("message", message)?;
+        odd.append(n)?;
+    }
+    if !odd.is_empty() {
+        d.set_item("case_notes", odd)?;
     }
     Ok(())
 }
@@ -4342,7 +4400,9 @@ fn left_out_item(
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, `not_for_modes`, only
 /// when a case with a mass or an inertia lacks another value that `volar
-/// modes` needs, `other_mass`, only when no run case has the .mass file's mass
+/// modes` needs, `far_centers`, only when a case's center of gravity lies far
+/// outside the airplane, `odd_inertias`, only when no solid body has a case's Ixx, Iyy
+/// and Izz, `other_mass`, only when no run case has the .mass file's mass
 /// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
 /// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
@@ -4599,6 +4659,7 @@ fn sweep_csv(
     if let Some(found) = volar_aero::sweep::bare_flaps(&path) {
         warn(py, found.note())?;
     }
+    warn_all(py, sweep_polar_warnings(&path))?;
     with_progress(py, progress, |report| match &points {
         Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
         None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),
@@ -5601,15 +5662,11 @@ impl SideArgs {
 
     /// The side file's section polars for the configuration `m`, with these
     /// corrections; the file must be given.
-    fn read(&self, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
+    fn read(&self, py: Python<'_>, m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
         let mut polars = if self.decamber {
-            side_opens(side)?;
-            on_mesh(
-                m,
-                read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path),
-            )?
+            read_side_with_flaps(py, m, side)?
         } else {
-            read_side(m, side)?
+            read_side(py, m, side)?
         };
         polars.span.karman_tsien = self.karman_tsien;
         if let Some(kappa) = self.wave_drag {
@@ -6283,7 +6340,7 @@ fn of_cases<'py>(
     }
     let mut model = load(path.to_path_buf())?;
     let polars = match &overrides.side.file {
-        Some(side) => Some(Arc::new(overrides.side.read(&model.inner, side)?)),
+        Some(side) => Some(Arc::new(overrides.side.read(py, &model.inner, side)?)),
         None => None,
     };
     let polars = polars.as_ref();
@@ -6931,7 +6988,7 @@ fn grid<'py>(
     let polars = polars
         .map(|side| {
             let m = &model.inner;
-            let mut p = read_side(m, &side)?;
+            let mut p = read_side(py, m, &side)?;
             p.span.karman_tsien = karman_tsien;
             if let Some(kappa) = wave_drag {
                 p.span.wave_drag = Some(lock_wave_drag(m, kappa)?);

@@ -904,6 +904,14 @@ pub fn add_zero_json(v: &mut Value, zero: &[&str]) {
     }
 }
 
+/// The key `odd_inertia` of a run case whose inertias no solid body has
+/// ([`CaseSystem::inertia_note`]'s words), in `v` (T3937).
+pub fn add_inertia_json(v: &mut Value, note: Option<String>) {
+    if let Some(note) = note {
+        v["odd_inertia"] = note.into();
+    }
+}
+
 /// One case of `volar modes --json`'s `cases` from its trimmed system
 /// (`case`, `state`, `eigenvalues` and `modes`; the binary adds the keys
 /// of its polar options), for the reference span `bref` and the mass
@@ -965,6 +973,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "modes": modes,
     });
     add_zero_json(&mut out, &cs.zero());
+    add_inertia_json(&mut out, cs.inertia_note());
     add_same_names(&mut out, &same);
     add_closed_form_limits(&mut out, &limits);
     if o.cg_margin {
@@ -1256,7 +1265,7 @@ pub fn file_cases_json_with(
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
                 let polars = files.add_polars_json(path, &cs, setup, &mut v)?;
-                Ok((v, cs.zero_note().into_iter().chain(polars).collect()))
+                Ok((v, case_notes(&cs, &loaded.file).chain(polars).collect()))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })
@@ -1376,6 +1385,20 @@ pub fn file_cg_locus(
     })
 }
 
+/// What Python's functions say of a run case's own numbers:
+/// [`crate::dynamics::CaseSystem::notes`] and (T3939) that its center of
+/// gravity lies far outside the airplane, which the commands say of the `.run`
+/// file.
+fn case_notes(
+    cs: &crate::dynamics::CaseSystem,
+    file: &volar_io::avl::AvlFile,
+) -> impl Iterator<Item = String> {
+    let names = ["X_cg", "Y_cg", "Z_cg"];
+    let place = std::array::from_fn(|k| Some((names[k], cs.parval[ip::XCG + k], "")));
+    let far = volar_geom::far_center::far_center(file, place);
+    cs.notes().into_iter().chain(far)
+}
+
 /// [`file_case_system`]'s case with the configuration it is of.
 fn file_case(
     path: &std::path::Path,
@@ -1390,7 +1413,7 @@ fn file_case(
                 notes: {
                     let polars =
                         files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?;
-                    cs.zero_note().into_iter().chain(polars).collect()
+                    case_notes(&cs, &files.loaded.file).chain(polars).collect()
                 },
                 case: cs,
                 controls: names.iter().map(ToString::to_string).collect(),

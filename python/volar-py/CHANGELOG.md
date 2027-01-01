@@ -6,7 +6,10 @@ New functions:
 
 - `volar.mass`: a mass file's total mass, center of gravity and inertia, and
   with `apparent=True` the mass of the air that moves with the wings. `not_set`
-  names a gravity or an air density that the file leaves out, which AVL takes as 1.
+  names a gravity or an air density that the file leaves out, which AVL takes as 1,
+  and `odd_inertias` the rows with moments of inertia that no solid body has;
+  `volar.modes`, `locus`, `response` and the frequency functions warn of such a run case, and
+  of one whose center of gravity lies far outside the airplane.
 - `volar.compare_tables`: two tables of `volar.grid` or `volar.sweep` beside
   each other, each output with its largest change.
 - `volar.response`: the time history after a control step, a doublet or a
@@ -160,17 +163,22 @@ New options:
   a UTF-8 byte order mark as Excel's "CSV UTF-8" does.
 - `volar.check`: `run` has `not_for_modes` when a run case that gives a mass or
   an inertia has no line for something else that the modes need, such as the
-  density, and `other_mass` when no run case has the `.mass` file's mass and
-  inertias.
+  density, `other_mass` when no run case has the `.mass` file's mass and
+  inertias, `odd_inertias` when no solid body has a case's, and `far_centers` when a
+  case's center of gravity lies far outside the airplane.
 - `volar.check_sweep` and `volar.sweep_points` have `left_out` when the base run
   case has no line for a value that the `.avl` file gives, such as `X_cg`, and
   `idle_fast` when `fast = true` changes nothing in the sweep.
+- They have `case_notes` when that case's center of gravity lies far outside the
+  airplane, or its moments of inertia are no solid body's and the sweep has modes.
 - `volar.check_sweep` and `volar.sweep_points` have `extended_polars` when the
   sweep file has `extend_polars = true`: the angles past which its section polars
   are made up. `volar.sweep` and `volar.sweep_csv` say it in a UserWarning.
 - They have `no_flap_table` when the sweep file asks for a stall column and turns
   a flap that the side file has no flap table for, whose strips then stall as
   the section as drawn does; the two sweeps warn of it too.
+- They have `polar_warnings` when the sweep file's section polars can't be right,
+  and the two sweeps warn of those too.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
   there in another folder: the name to write instead.
 - `volar.check_sweep` tells every line that a sweep refuses, not only the
@@ -217,6 +225,11 @@ Messages:
 
 - `volar.check` names a control that a run file can't set, such as `flap`
   after `yawflap` or `roll`, as `misread_controls`.
+- `volar.check`: `polars` has `slope_warnings` when the lift of a polar file
+  can't be an airfoil's, as with its angles in radians, and `drag_warnings`
+  when its drag can't, as in drag counts.
+- Every function with `polars=` gives these warnings as `UserWarning`s, and one
+  for polars that roll and yaw a symmetric airplane, as the program prints them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

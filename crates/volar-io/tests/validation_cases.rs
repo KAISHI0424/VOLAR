@@ -76,8 +76,10 @@ fn the_warren_wing_is_the_reports() {
     // "This gives a taper ratio of 1/3 and an aspect ratio of 2.8284."
     assert!((h.bref * h.bref / h.sref - 2.8284).abs() < 5e-5);
     let value = |q: &str| c.expect.iter().find(|e| e.quantity == q).unwrap().value;
-    assert_eq!((value("CLa"), value("Xnp")), (2.74, 0.751));
-    assert!((value("Cma") + 2.74 * 0.751 / mean).abs() < 5e-4);
+    assert_eq!((value("CLa"), value("Xnp")), (2.743, 0.751));
+    // T3434: the two sources agree to the digits that each prints.
+    assert_eq!(value("Cma"), -3.10);
+    assert!((value("Cma") + value("CLa") * value("Xnp") / mean).abs() < 0.011);
     assert!((value("e") - 1.0 / 1.008).abs() < 5e-4);
 }
 

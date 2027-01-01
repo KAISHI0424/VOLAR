@@ -3166,7 +3166,7 @@ pub fn run_constraint_completion(
 }
 
 /// The `.avl` file beside the `.run` file `path`, when it loads.
-fn model_beside(path: &Path) -> Option<volar_io::avl::AvlFile> {
+pub(crate) fn model_beside(path: &Path) -> Option<volar_io::avl::AvlFile> {
     let avl = volar_io::case::companion_path(path, "avl");
     let dir = avl.parent().unwrap_or(Path::new(""));
     volar_geom::input::load_avl_bytes(&std::fs::read(&avl).ok()?, dir).ok()
@@ -3521,6 +3521,18 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     out.extend(not_for_modes(&bytes, &names, &report).iter().map(|c| {
         crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message(mass))
     }));
+    // T3938: that a case's center of gravity lies far outside the airplane.
+    let far = volar_geom::far_center::FarCase::all(&file, &bytes, &names, &report, &tables, &[]);
+    out.extend(
+        far.iter()
+            .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message)),
+    );
+    // T3935: that no body has a case's inertias.
+    let odd = volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables);
+    out.extend(
+        odd.iter()
+            .map(|c| crate::diagnostics::line_diagnostic(text, c.line, S::INFORMATION, &c.message)),
+    );
     // T3855: that no case has the masses of the .mass file.
     if let Some((name, mass)) = mass
         && let Some(c) = volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, mass)

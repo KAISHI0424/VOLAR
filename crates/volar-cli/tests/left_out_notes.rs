@@ -281,3 +281,155 @@ fn the_samples_say_nothing() {
     }
     assert!(seen >= 14, "{seen} samples");
 }
+
+/// T3939: the same commands name a run case whose center of gravity lies far
+/// outside the airplane (T3938), in `volar check`'s words: for the cases asked
+/// for alone, not where an option gives the place, and not with `-q`.
+#[test]
+fn the_flown_case_names_a_center_far_outside_the_airplane() {
+    let dir = std::env::temp_dir().join(format!("volar-far-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs().join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs().join("plane.run")).unwrap();
+    let run = run.replace("\r\n", "\n");
+    // A second case with its center at 24.63, the first's in inches or so.
+    let second: String = (run.lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 24.63\n".into(),
+            _ => l.replace("Run case  1", "Run case  2") + "\n",
+        })
+        .collect();
+    let both = format!("{run}{second}");
+    std::fs::write(dir.join("plane.run"), &both).unwrap();
+    let header = both
+        .lines()
+        .position(|l| l.contains("Run case  2"))
+        .unwrap()
+        + 1;
+    let want = format!(
+        "plane.run:{header}: note: run case 2: X_cg 24.63 is far outside the airplane, which lies \
+         between x = -0.25 and 6.3: is it in other units than the .avl file's?\n"
+    );
+    let notes = |args: &[&str]| -> String {
+        let out = volar(&dir, args);
+        let said = String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
+        (said.split_inclusive('\n'))
+            .filter(|l| l.contains("far outside"))
+            .collect()
+    };
+    assert_eq!(notes(&["check", "plane.avl"]), want);
+    let commands: [&[&str]; 7] = [
+        &["solve", "plane.avl"],
+        &["trim", "plane.avl"],
+        &["derivs", "plane.avl"],
+        &["modes", "plane.avl"],
+        &["locus", "plane.avl", "--speed=20:30:2"],
+        &["response", "plane.avl", "--control=elevator", "--step=1"],
+        &["bode", "plane.avl", "--control=elevator"],
+    ];
+    for command in commands {
+        let with = |more: &[&str]| notes(&[command, more].concat());
+        assert_eq!(with(&["--case=2"]), want, "{command:?}");
+        assert_eq!(with(&["--case=1"]), "", "{command:?}");
+        assert_eq!(with(&["--case=2", "-q"]), "", "{command:?}");
+    }
+    assert_eq!(notes(&["modes", "plane.avl", "--case=all"]), want);
+    for command in ["trim", "modes"] {
+        let at = [command, "plane.avl", "--case=2", "--cg=0.1"];
+        assert_eq!(notes(&at), "", "{command}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3940: so do a sweep's run, its dry run, its rerun and its check, for the base
+/// case alone: a far center less the coordinates that the sweep sets, and odd
+/// inertias with mode columns. In their JSON it is `case_notes`.
+#[test]
+fn a_sweep_names_what_is_odd_about_its_base_case() {
+    let dir = std::env::temp_dir().join(format!("volar-odd-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs().join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs().join("plane.run")).unwrap();
+    let run = run.replace("\r\n", "\n");
+    let second: String = (run.lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 24.63\n".into(),
+            "Z_cg" => " Z_cg = -90\n".into(),
+            "Izz" => " Izz = 4\n".into(),
+            _ => l.replace("Run case  1", "Run case  2") + "\n",
+        })
+        .collect();
+    let both = format!("{run}{second}");
+    std::fs::write(dir.join("plane.run"), &both).unwrap();
+    let is_second = |l: &str| l.contains("Run case  2");
+    let header = both.lines().position(is_second).unwrap() + 1;
+    let both = "run case 2: X_cg 24.63 and Z_cg -90 are far outside the airplane, which lies \
+                between x = -0.25 and 6.3 and z = 0 and 1.5: are they in other units than the \
+                .avl file's?"
+        .to_string();
+    let one = "run case 2: Z_cg -90 is far outside the airplane, which lies between z = 0 and \
+               1.5: is it in other units than the .avl file's?"
+        .to_string();
+    let odd = "run case 2: Izz 4 is over Ixx + Iyy = 2.1009, which no body's is: are two of them \
+               exchanged, or is one missing or in other units?"
+        .to_string();
+    let sweep = |case: usize, path: &str, column: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = {case}\n[[parameter]]\npath = \"{path}\"\n\
+             values = [0.1]\n[output]\ncolumns = [\"{column}\"]\n"
+        )
+    };
+    let rerun = ["sweep", "s.toml", "--rerun-failed", "old.csv", "-o"];
+    let rerun = [&rerun[..], &["new.csv", "--force"]].concat();
+    let mode = "roll.re";
+    for (case, path, column, want) in [
+        (1, "alpha", mode, vec![]),
+        (2, "alpha", "CL", vec![both.clone()]),
+        (2, "alpha", mode, vec![both.clone(), odd.clone()]),
+        (2, "X_cg", mode, vec![one.clone(), odd.clone()]),
+        (2, "X_cg", "CL", vec![one.clone()]),
+    ] {
+        let what = format!("case {case}, {path}, {column}");
+        std::fs::write(dir.join("s.toml"), sweep(case, path, column)).unwrap();
+        let table = volar(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert!(table.stderr.is_empty(), "{what}: {table:?}");
+        std::fs::write(dir.join("old.csv"), &table.stdout).unwrap();
+        let notes: Vec<String> = (want.iter())
+            .map(|n| format!("plane.run:{header}: note: {n}"))
+            .collect();
+        let json: Vec<serde_json::Value> = (want.iter())
+            .map(|n| serde_json::json!({"line": header, "message": n}))
+            .collect();
+        for args in [
+            &["sweep", "s.toml"][..],
+            &["sweep", "s.toml", "--dry-run"],
+            &["check", "s.toml"],
+            &rerun,
+        ] {
+            let out = volar(&dir, args);
+            assert!(out.status.success(), "{what}: {args:?}: {out:?}");
+            let said = String::from_utf8(out.stderr).unwrap();
+            let said: Vec<&str> = (said.lines())
+                .filter(|l| l.contains("plane.run:") && l.contains(": note: "))
+                .collect();
+            assert_eq!(said, notes, "{what}: {args:?}");
+            if args.len() == 2 && args[0] == "sweep" {
+                continue;
+            }
+            let out = volar(&dir, &[args, &["--json"]].concat());
+            let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            let got = v.get("case_notes");
+            let got = got.map(|n| n.as_array().unwrap().clone());
+            assert_eq!(
+                got,
+                (!json.is_empty()).then(|| json.clone()),
+                "{what}: {args:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

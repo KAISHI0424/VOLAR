@@ -686,6 +686,10 @@ class _MatricesKey(TypedDict, total=False):
 class _ZeroKey(TypedDict, total=False):
     zero: list[Literal["density", "gravity"]]
 
+# Only for a run case whose Ixx, Iyy and Izz no solid body has: why.
+class _OddInertiaKey(TypedDict, total=False):
+    odd_inertia: str
+
 class _SameName(TypedDict):
     name: Literal["short_period", "phugoid", "dutch_roll", "roll_spiral"]
     frequencies: list[float]
@@ -702,7 +706,7 @@ class _SameNameKey(TypedDict, total=False):
 class _ClosedFormLimitsKey(TypedDict, total=False):
     closed_form_limits: list[str]
 
-class _ModesCase(_MatricesKey, _ZeroKey, _SameNameKey, _ClosedFormLimitsKey):
+class _ModesCase(_MatricesKey, _ZeroKey, _OddInertiaKey, _SameNameKey, _ClosedFormLimitsKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters
@@ -765,12 +769,17 @@ class _SweepPoints(_SweepPointsBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when the base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when the base run case's center of gravity lies far outside the
+    # airplane, or its inertias are no solid body's and the sweep has modes.
+    case_notes: list[_SweepLeftOut]
     # Only when fast = true changes nothing in the sweep.
     idle_fast: str
     # Only when the sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
     # Only when a stall column's flap has no flap table.
     no_flap_table: _NoFlapTable
+    # Only when the section polars can't be right.
+    polar_warnings: list[str]
 
 # models: each point's .avl file, by its name in the folder.
 class _SweepModels(TypedDict):
@@ -878,12 +887,26 @@ class _OtherMass(TypedDict):
     parameters: dict[str, float]
     mass_file: dict[str, float]
 
+class _OddInertia(TypedDict):
+    line: int
+    case: int
+    message: str
+
+class _FarCase(TypedDict):
+    line: int
+    case: int
+    message: str
+
 class _CheckRun(_CheckRunBase, total=False):
     # Only when AVL reads no run case from the file.
     error: _CheckWarning
     # Only when a case with a mass or an inertia lacks another value that
     # volar modes needs.
     not_for_modes: list[_NotForModes]
+    # Only when a case's center of gravity lies far outside the airplane.
+    far_centers: list[_FarCase]
+    # Only when no solid body has a case's Ixx, Iyy and Izz.
+    odd_inertias: list[_OddInertia]
     # Only when no run case has the .mass file's mass and inertias.
     other_mass: _OtherMass
 
@@ -979,6 +1002,8 @@ class _NotSet(TypedDict):
 class _Mass(_MassBase, total=False):
     # Only for a file that names its units and leaves one of them out.
     not_set: list[_NotSet]
+    # Only for a file with a row whose Ixx, Iyy and Izz no solid body has.
+    odd_inertias: list[_FileWarning]
     # Only with apparent=True.
     apparent: _Apparent
 
@@ -1023,12 +1048,17 @@ class _CheckSweep(_CheckSweepBase, total=False):
     no_wake_lag: _NoWakeLag
     # Only when a passing sweep's base run case leaves out what the model gives.
     left_out: _SweepLeftOut
+    # Only when a passing sweep's base run case's center of gravity lies far outside
+    # the airplane, or its inertias are no solid body's and the sweep has modes.
+    case_notes: list[_SweepLeftOut]
     # Only when fast = true changes nothing in a passing sweep.
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.
     extended_polars: _ExtendedPolars
     # Only when a passing sweep's stall column has a flap without a flap table.
     no_flap_table: _NoFlapTable
+    # Only when a passing sweep's section polars can't be right.
+    polar_warnings: list[str]
 
 class _DoubledSensitivity(TypedDict):
     step: float

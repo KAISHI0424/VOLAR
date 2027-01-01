@@ -134,7 +134,7 @@ fn counts_are_avls_and_reach_every_limit() {
         loaded += 1;
     }
     // The 442 files AVL loads too and the 10 point-limits files only VOLAR loads.
-    assert_eq!(loaded, 452);
+    assert_eq!(loaded, 459);
     assert_eq!(nodes_checked, 14);
     // e01, e04, e05, e06: bodies, and no node slot at all.
     assert_eq!(empty, 4);

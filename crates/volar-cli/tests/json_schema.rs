@@ -370,6 +370,8 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "idle_fast",
             "extended_polars",
             "no_flap_table",
+            "polar_warnings",
+            "case_notes",
         ];
         if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
@@ -474,6 +476,46 @@ fn mass_outputs() {
     assert!(check_against(&bad, &s).unwrap().contains("fewer than 3"));
     let mut bad = v.clone();
     bad["units"]["length"]["name_bytes"] = json!(["f"]);
+    assert!(check_against(&bad, &s).is_some());
+    // T3935: a row with the inertias of no body, and such a run case.
+    assert!(v.get("odd_inertias").is_none());
+    let dir = std::env::temp_dir().join(format!("volar-json-odd-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::write(dir.join("plane.mass"), "1 -999 0 0 1 9 1\n").unwrap();
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    let run = run.replace("2.09500", "9.00000");
+    // T3938: and a center of gravity far outside the airplane.
+    let run = run.replacen(" X_cg ", " X_cg = 999 ! ", 1);
+    std::fs::write(dir.join("plane.run"), run).unwrap();
+    let odd = volar(&dir, &["mass", "--json", "plane.mass"]);
+    assert_eq!(odd["odd_inertias"][0]["line"], 1);
+    let all = volar(&dir, &["check", "--json", "plane.avl"]);
+    assert_eq!(all["run"]["odd_inertias"][0]["case"], 1);
+    assert_eq!(all["mass"]["odd_inertias"], odd["odd_inertias"]);
+    let of_check = schema("check.schema.json");
+    for (v, s, at) in [
+        (&odd, &s, "/odd_inertias"),
+        (&all, &of_check, "/mass/odd_inertias"),
+        (&all, &of_check, "/run/odd_inertias"),
+        (&all, &of_check, "/run/far_centers"),
+    ] {
+        assert_eq!(check_against(v, s), None, "{at}");
+        for wrong in [json!([]), json!(["a"]), json!([{"line": 1}]), json!(null)] {
+            let mut m = v.clone();
+            *m.pointer_mut(at).unwrap() = wrong.clone();
+            assert!(check_against(&m, s).is_some(), "{at} {wrong}");
+        }
+    }
+    assert!(all["mass"]["far_center"].is_string());
+    for wrong in [json!(""), json!(null), json!([])] {
+        let mut m = all.clone();
+        m["mass"]["far_center"] = wrong.clone();
+        assert!(check_against(&m, &of_check).is_some(), "{wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    let mut bad = v.clone();
+    bad["units"]["length"]["name_bytes"] = json!([1.5]);
     assert!(check_against(&bad, &s).is_some());
     let mut bad = v.clone();
     bad["derived_units"]
@@ -2503,6 +2545,102 @@ fn check_flap_tables_output() {
         m["polars"]["flaps"] = wrong.clone();
         assert!(check_against(&m, &s).is_some(), "flaps {wrong}");
     }
+}
+
+/// T3899: a polar file whose lift can't be a section's is in `slope_warnings`,
+/// as the text's warning has it; T3931: one whose drag can't in `drag_warnings`.
+#[test]
+fn check_slope_warnings_output() {
+    let s = schema("check.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-slope-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data");
+    std::fs::copy(data.join("flap-tables/wing.avl"), dir.join("wing.avl")).unwrap();
+    let rows = |re: f64, rise: f64| {
+        let row = |a: f64| format!("{re},0,{a},{},0.01,0\n", rise * a);
+        format!(
+            "re,mach,alpha,cl,cd,cm\n{}{}{}",
+            row(-2.0),
+            row(0.0),
+            row(2.0)
+        )
+    };
+    std::fs::write(dir.join("good.csv"), rows(5e5, 0.1)).unwrap();
+    std::fs::write(dir.join("steep.csv"), rows(6e5, 6.25)).unwrap();
+    std::fs::write(dir.join("flat.csv"), rows(5e5, 0.0)).unwrap();
+    let counts = rows(5e5, 0.1).replace(",0.01,0\n", ",80,0\n");
+    std::fs::write(dir.join("counts.csv"), counts).unwrap();
+    let model = std::fs::read_to_string(dir.join("wing.avl")).unwrap();
+    let name = volar_io::avl::parse_avl(&model).unwrap().surfaces[0]
+        .name
+        .clone();
+    let side = format!(
+        "# A wing\n{name}, 1, good.csv; steep.csv\n{name}, 2, steep.csv\n{name}, 3, counts.csv\n\
+         flap flap, 0 = good.csv; 10 = flat.csv\n"
+    );
+    std::fs::write(dir.join("wing.polars"), side).unwrap();
+    let v = volar(&dir, &["check", "--json", "wing.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    let thin = std::f64::consts::PI.powi(2) / 90.0;
+    let got = v["polars"]["slope_warnings"].as_array().unwrap();
+    let want = [
+        (
+            2,
+            "steep.csv",
+            6.25,
+            "is alpha in radians? It has to be in degrees",
+        ),
+        (5, "flat.csv", 0.0, "does its cl column hold the lift?"),
+    ];
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+        .args(["check", "wing.avl"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    for (got, (line, file, slope, end)) in got.iter().zip(want) {
+        let re = if file == "steep.csv" { 6e5 } else { 5e5 };
+        assert_eq!((&got["line"], &got["file"]), (&json!(line), &json!(file)));
+        assert!((got["slope"].as_f64().unwrap() - slope).abs() < 1e-12);
+        assert!((got["thin_airfoil_slope"].as_f64().unwrap() / thin - 1.0).abs() < 1e-12);
+        assert_eq!((&got["reynolds"], &got["mach"]), (&json!(re), &json!(0.0)));
+        let message = format!(
+            "{file}: cl changes by {slope} a degree at Re {re}, Mach 0, a thin airfoil's by 0.11: {end}"
+        );
+        assert_eq!(got["message"], message.as_str());
+        let told = format!("wing.polars:{line}: warning: {message}\n");
+        assert_eq!(text.matches(&told).count(), 1, "{text}");
+    }
+    let message = "counts.csv: cd is 80 at its least at Re 500000, Mach 0, a laminar flat plate's \
+                   0.00376: is cd in drag counts? It has to be a coefficient, 0.0001 per count";
+    let drag = v["polars"]["drag_warnings"].as_array().unwrap();
+    let [drag] = &drag[..] else {
+        panic!("{drag:?}");
+    };
+    assert_eq!(
+        (&drag["line"], &drag["file"], &drag["message"]),
+        (&json!(4), &json!("counts.csv"), &json!(message))
+    );
+    assert_eq!(
+        (&drag["least_cd"], &drag["reynolds"]),
+        (&json!(80.0), &json!(5e5))
+    );
+    let plate = 2.656 / 5e5_f64.sqrt();
+    assert!((drag["flat_plate_cd"].as_f64().unwrap() / plate - 1.0).abs() < 1e-12);
+    let told = format!("wing.polars:4: warning: {message}\n");
+    assert_eq!(text.matches(&told).count(), 1, "{text}");
+    assert_eq!(text.matches(": warning: ").count(), 3, "{text}");
+    for wrong in [json!([]), json!(null), json!([{"line": 2}])] {
+        let mut m = v.clone();
+        for key in ["slope_warnings", "drag_warnings"] {
+            m["polars"] = v["polars"].clone();
+            m["polars"][key] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3068: a side file with refused lines has them all in `errors`.
@@ -4710,6 +4848,226 @@ fn sweep_no_flap_table_output() {
         assert!(v.get("no_flap_table").is_none(), "{name}");
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// T3937: `odd_inertia` of the four commands that build a run case's modes, a
+/// text and only for a case with the inertias of no solid body.
+#[test]
+fn odd_inertia_outputs() {
+    let dir = std::env::temp_dir().join(format!("volar-json-inert-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    for (command, more, at) in [
+        ("modes", &[][..], "/cases/0"),
+        ("locus", &["--speed=20:30:3"], ""),
+        ("response", &["--control=elevator", "--step=1"], ""),
+        ("bode", &["--control=elevator"], ""),
+    ] {
+        let s = schema(&format!("{command}.schema.json"));
+        let args = [&[command, "plane.avl", "--json", "-q"], more].concat();
+        std::fs::write(dir.join("plane.run"), &run).unwrap();
+        let fine = volar(&dir, &args);
+        assert_eq!(check_against(&fine, &s), None, "{command}");
+        assert!(fine.pointer(at).unwrap().get("odd_inertia").is_none());
+        let odd = run.replace("2.09500", "9.00000");
+        std::fs::write(dir.join("plane.run"), odd).unwrap();
+        let mut v = volar(&dir, &args);
+        assert_eq!(check_against(&v, &s), None, "{command}");
+        let said = &v.pointer(at).unwrap()["odd_inertia"];
+        assert!(
+            said.as_str().unwrap().starts_with("Izz 9 is over "),
+            "{command}"
+        );
+        for wrong in [json!(""), json!(true), json!(null), json!([])] {
+            v.pointer_mut(at).unwrap()["odd_inertia"] = wrong.clone();
+            assert!(check_against(&v, &s).is_some(), "{command} {wrong}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3934: and so do their `polar_warnings` and those of `--rerun-failed`, for a
+/// section polar with its drag in percent, as the text outputs warn of it; none
+/// for the sample's own.
+#[test]
+fn sweep_polar_warnings_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-polar-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(workspace_root().join("tests/data/flap-tables")).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+    }
+    let up = std::fs::read_to_string(dir.join("up.csv")).unwrap();
+    let percent = up
+        .lines()
+        .map(|l| match &l.split(',').collect::<Vec<_>>()[..] {
+            [re, mach, alpha, cl, cd, cm] if *cd != "cd" => {
+                let cd = 100.0 * cd.parse::<f64>().unwrap();
+                format!("{re},{mach},{alpha},{cl},{cd},{cm}\n")
+            }
+            _ => format!("{l}\n"),
+        });
+    std::fs::write(dir.join("percent.csv"), percent.collect::<String>()).unwrap();
+    // A sweep reads no flap table without a stall column.
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    let side = side.split("flap ").next().unwrap();
+    std::fs::write(dir.join("wing.polars"), side).unwrap();
+    std::fs::write(
+        dir.join("percent.polars"),
+        side.replace("up.csv", "percent.csv"),
+    )
+    .unwrap();
+    let text = "[sweep]\nmodel = \"wing.avl\"\npolars = \"percent.polars\"\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n[output]\ncolumns = [\"CL\"]\n";
+    let said = |args: &[&str]| {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        let lines = said.lines().filter(|l| l.contains(": warning: "));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+    let rerun = [
+        "sweep",
+        "s.toml",
+        "--rerun-failed",
+        "f.csv",
+        "-o",
+        "g.csv",
+        "--force",
+    ];
+    for (name, args, command) in [
+        ("check-sweep", &["check", "s.toml"][..], "check"),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run"], "sweep"),
+        ("sweep-rerun", &rerun, "sweep"),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let json = [args, &["--json"]].concat();
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        said(&["sweep", "s.toml", "-o", "f.csv", "--force", "-q"]);
+        let v = volar(&dir, &json);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        let told = v["polar_warnings"].as_array().unwrap();
+        assert_eq!(told.len(), 1, "{name} {told:?}");
+        let told = told[0].as_str().unwrap();
+        assert!(
+            told.starts_with("percent.polars:1: percent.csv: cd is "),
+            "{told}"
+        );
+        assert!(
+            told.ends_with("is cd in percent? It has to be a coefficient"),
+            "{told}"
+        );
+        assert_eq!(
+            said(args),
+            [format!("volar {command}: warning: {told}")],
+            "{name}"
+        );
+        for wrong in [json!([]), json!([""]), json!([1]), json!(told), json!(null)] {
+            let mut m = v.clone();
+            m["polar_warnings"] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{name} {wrong}");
+        }
+        std::fs::write(dir.join("s.toml"), text.replace("percent.", "wing.")).unwrap();
+        let v = volar(&dir, &json);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert!(v.get("polar_warnings").is_none(), "{name}");
+        assert_eq!(said(args), [""; 0], "{name}");
+    }
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    assert_eq!(said(&["sweep", "s.toml"]).len(), 1);
+    assert_eq!(said(&["sweep", "s.toml", "-q"]), [""; 0]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3940: so does their `case_notes`, for a base run case with its center of
+/// gravity far outside the airplane; none for the sample's own.
+#[test]
+fn sweep_case_notes_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-notes-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"beta\"\nvalues = [0.1]\n",
+    )
+    .unwrap();
+    let whole = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
+    let far: String = whole
+        .lines()
+        .map(|l| {
+            if l.starts_with(" X_cg") {
+                " X_cg = 650"
+            } else {
+                l
+            }
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let rerun = ["sweep", "s.toml", "--rerun-failed", "old.csv", "--force"];
+    let commands = [
+        ("check-sweep", vec!["check", "s.toml", "--json"]),
+        (
+            "sweep-dry-run",
+            vec!["sweep", "s.toml", "--dry-run", "--json"],
+        ),
+        (
+            "sweep-rerun",
+            [&rerun[..], &["-o", "new.csv", "--json", "-q"]].concat(),
+        ),
+    ];
+    for (run, count) in [(&whole, 0), (&far, 1)] {
+        std::fs::write(dir.join("vanilla.run"), run).unwrap();
+        let csv = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "s.toml", "-q"])
+            .output()
+            .unwrap();
+        std::fs::write(dir.join("old.csv"), csv.stdout).unwrap();
+        for (name, args) in &commands {
+            let s = schema(&format!("{name}.schema.json"));
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            let notes = v
+                .get("case_notes")
+                .map_or(0, |n| n.as_array().unwrap().len());
+            assert_eq!(notes, count, "{name}");
+            if count == 0 {
+                assert!(v.get("case_notes").is_none(), "{name}");
+                continue;
+            }
+            let wrong = |change: &dyn Fn(&mut Value)| {
+                let mut m = v.clone();
+                change(&mut m["case_notes"]);
+                assert!(
+                    check_against(&m, &s).is_some(),
+                    "{name}: {}",
+                    m["case_notes"]
+                );
+            };
+            wrong(&|n| *n = json!([]));
+            wrong(&|n| *n = n[0].clone());
+            wrong(&|n| n[0]["line"] = json!(0));
+            wrong(&|n| n[0]["message"] = json!(""));
+            wrong(&|n| n[0]["other"] = json!(1));
+            for key in ["line", "message"] {
+                wrong(&|n| drop(n[0].as_object_mut().unwrap().remove(key)));
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// T3324: so does their `left_out`, for a base run case without its `X_cg`

@@ -140,6 +140,13 @@ $ volar solve bd.avl --trace --bodies
 $ volar solve b737.avl --listing fn --listing hm
 ```
 
+AVL's totals hold two lifts: `CLtot` from the forces on the vortices, `CLff` from
+the wake far behind. They differ a little, more at a high angle of attack:
+`b737.avl` at 8 degrees has 1.2617 and 1.2761, 1.1 % apart. Neither is wrong,
+and no command warns of it. Take `CLff` with the induced drag `CDff` and `e`,
+`CLtot` with the moments and the derivatives; what stands between the two is
+in the [table of stall.md](stall.md#reading-the-table).
+
 ## What AVL leaves out of the forces
 
 Three switches of OPER's `O` menu change which forces AVL counts: `T` adds those
@@ -2722,10 +2729,13 @@ sections, and `--induced-drag` adds `CDind`, that of the wake. For the test mode
 with its elevator at zero:
 
 ```console
-$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag -o glide.csv
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --refine -o glide.csv
 ```
 
-This script, saved as `glide.py`, adds the two drags and finds the largest `CL/CD`:
+The command itself names the largest `CL/CD`: 23.39 at -2 degrees of the angles
+given, and with `--refine` also in steps of 0.05 degrees between them:
+`the best glide CL/CD is 23.43 at -1.6500 deg`. That is a path 2.44 degrees
+down. For the whole curve this script, saved as `glide.py`, adds the two drags:
 
 ```python
 """python3 glide.py STALL.csv"""
@@ -2869,9 +2879,13 @@ design variable, such as `--cm-zero` or `--design`, it offers the names in the
 `.avl` file on the line. After `volar stl --skip` it offers that file's
 surfaces and bodies, and after `--case` the numbers of the run cases in the
 `.run` file on the line, or in the one beside the `.avl` file. After `--first`,
-`--best` and `--per` of `volar sweep --summary` it offers the columns of the
-`.csv` file on the line. Run the lines for your shell once, then start a new
-one. The script is read at every start, so it follows an update of `volar`.
+`--best`, `--per` and `--where` of `volar sweep --summary` it offers the
+columns of the `.csv` file on the line, and after `--sort` and `--columns` of
+`volar sweep --sensitivities` the outputs of the `.toml` file on it (after a
+comma those not in the list yet). After `--sensitivities` itself it offers the
+paths of that file's model, a step at each dot: `WING.`, then `WING.section2.`,
+then `WING.section2.chord`. Run the lines for your shell once, then start
+a new one. The script is read at every start, so it follows an update of `volar`.
 
 bash:
 

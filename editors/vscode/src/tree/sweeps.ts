@@ -185,6 +185,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     mach_warnings?: unknown;
     dropped_trims?: unknown;
     left_out?: { message?: unknown } | null;
+    case_notes?: unknown;
     used_lines?: unknown;
   };
   if (a.error !== null) {
@@ -218,7 +219,9 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   // T2363: the base case's trims the sweep drops (information only).
   const t = (Array.isArray(a.dropped_trims) ? a.dropped_trims : []) as { message?: unknown }[];
   // T3332: and what that case leaves out though the model gives it (T3329).
-  const notes = [...t, a.left_out].map((x) => x?.message).filter((x): x is string => typeof x === "string");
+  // T3940: and what is odd about it.
+  const odd = (Array.isArray(a.case_notes) ? a.case_notes : []) as { message?: unknown }[];
+  const notes = [...t, a.left_out, ...odd].map((x) => x?.message).filter((x): x is string => typeof x === "string");
   const trims = notes.length > 0 ? { trims: notes.join("\n") } : {};
   // T3096: null for a sweep that `volar check` refuses.
   const uses =

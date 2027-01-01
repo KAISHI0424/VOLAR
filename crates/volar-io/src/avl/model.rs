@@ -297,6 +297,24 @@ impl CdCl {
         lmin == lmax
     }
 
+    /// The points as AVL prints them while it loads the file it is started
+    /// with: [`CdCl::ordered`], and for a polar without an order (see
+    /// [`CdCl::is_unordered`]) its first point, zeros, and its first point again.
+    ///
+    /// The zeros are what stood behind AVL's arrays in each of 225 starts on
+    /// the 9 recorded files with such a polar (T3115). A file loaded later in
+    /// the session, after another command, finds an address of its memory there
+    /// in some runs: the drag bucket's `CDmin` is then `-0.00000`, or 0 without
+    /// the next section's "no polar".
+    // Ported from AVL 3.52 ainput.f: INPUT (CDCL keyword, LMID = 4)
+    pub fn as_printed(&self) -> [[f64; 2]; 3] {
+        if self.is_unordered() {
+            [self.points[0], [0.0; 2], self.points[0]]
+        } else {
+            self.ordered()
+        }
+    }
+
     /// AVL's `LMIN`, `LMAX` (from 0): the first smallest and the first
     /// largest CL, compared with strict `<` and `>` from the first point.
     // Ported from AVL 3.52 ainput.f: INPUT (CDCL keyword, LMIN/LMAX loop)

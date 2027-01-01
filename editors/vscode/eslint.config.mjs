@@ -40,6 +40,27 @@ export default tseslint.config(
       "no-console": "error",
     },
   },
+  // T3910: no text with a raw `undefined`, `true` or `[object Object]` in it: a value that can be
+  // absent has its own words. The tests' messages are for those who read the code.
+  {
+    files: ["src/**/*.ts"],
+    ignores: ["src/test*/**", "src/unit-test/**"],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      "@typescript-eslint/restrict-template-expressions": [
+        "error",
+        {
+          allowAny: false,
+          allowBoolean: false,
+          allowNever: false,
+          allowNullish: false,
+          allowNumber: true,
+          allowRegExp: false,
+        },
+      ],
+      "@typescript-eslint/restrict-plus-operands": ["error", { allowNumberAndString: true }],
+    },
+  },
   // The pages' scripts are not type-checked: a name declared twice, or by
   // nobody, stops the whole page (src/unit-test/media.test.ts, T2933).
   {

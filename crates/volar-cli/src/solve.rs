@@ -98,7 +98,8 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
 
 /// T3322: on stderr, `volar check`'s note (`<run>:<line>: note: ...`) for
 /// each run case of `case` in the file `run` that leaves out what the `.avl`
-/// file gives (T3319), less the parameters `given` by options; none when
+/// file gives (T3319), less the parameters `given` by options, and (T3939) for
+/// each whose center of gravity lies far outside the airplane; none when
 /// `quiet`.
 pub(crate) fn left_out_notes(
     run: &Path,
@@ -115,17 +116,22 @@ pub(crate) fn left_out_notes(
     }
     let controls = file.control_name_bytes();
     let names = RunNames::new(&controls);
-    let report = read_run_bytes(&bytes, &names, &mut RunTables::zeroed(controls.len()));
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &names, &mut tables);
+    let asked = |k: usize| match case {
+        CaseArg::One(one) => k == *one,
+        CaseArg::All => true,
+        CaseArg::List(ks) => ks.contains(&k),
+    };
     for mut c in volar_io::run::read::left_out(&bytes, &names, &report, &file.header) {
-        let asked = match case {
-            CaseArg::One(k) => c.case == *k,
-            CaseArg::All => true,
-            CaseArg::List(ks) => ks.contains(&c.case),
-        };
         c.parameters.retain(|(p, _)| !given.contains(p));
-        if asked && !c.parameters.is_empty() {
+        if asked(c.case) && !c.parameters.is_empty() {
             volar_cli::tell_line!("{}:{}: note: {}", run.display(), c.line, c.message());
         }
+    }
+    let far = volar_geom::far_center::FarCase::all(file, &bytes, &names, &report, &tables, given);
+    for c in far.iter().filter(|c| asked(c.case)) {
+        volar_cli::tell_line!("{}:{}: note: {}", run.display(), c.line, c.message);
     }
 }
 
@@ -397,12 +403,12 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     }
     // T1509-T1512: every command of this family (`volar check --solve`
     // has its own report, T1181) names the polars that roll and yaw a
-    // symmetric airplane once per run.
+    // symmetric airplane, or can't be a section's (T3932), once per run.
     if let (Some(p), Some(side), false) =
         (&model.polars, &model.listings.polars, model.listings.quiet)
         && model.command() != "volar check"
     {
-        warn_symmetry_plane(model.command(), side, &p.span, &file);
+        warn_polars(model.command(), side, p, &file);
     }
     // T2782: the listings have no line for them, as AVL's have none.
     if !model.listings.quiet {
@@ -861,18 +867,11 @@ pub struct Listings {
     pub forces: ForceOptions,
 }
 
-/// T1509: `command`'s stderr lines for the section polars `span` (read
-/// from `side`) that would roll and yaw the symmetric airplane `file`
-/// (`volar_aero::polar::symmetry_plane_warnings`), one per table and
-/// surface, as `volar check --polars` prints them (T1181).
-pub(crate) fn warn_symmetry_plane(
-    command: &str,
-    side: &Path,
-    span: &volar_aero::polar::SpanPolars,
-    file: &AvlFile,
-) {
-    for w in volar_aero::polar::symmetry_plane_warnings(span, file) {
-        volar_cli::tell_line!("{command}: warning: {}: {w}", side.display());
+/// `command`'s stderr lines for the section polars `polars` read from `side`
+/// for `file` ([`Polars::warnings`]).
+pub(crate) fn warn_polars(command: &str, side: &Path, polars: &Polars, file: &AvlFile) {
+    for w in polars.warnings(side, file) {
+        volar_cli::tell_line!("{command}: warning: {w}");
     }
 }
 

@@ -4,7 +4,7 @@
 // click that selects a root.
 
 import { nearest } from "./plot-frame.js";
-import { coresNote, massNote, zeroNotes } from "./numbers.js";
+import { coresNote, inertiaNotes, massNote, zeroNotes } from "./numbers.js";
 import { Notes } from "./plot-notes.js";
 import {
   answerShown,
@@ -386,6 +386,7 @@ function draw() {
     message?.stale === true ? "The file has unsaved changes: the roots are the saved file's." : "",
     massNote(message?.result),
     zeroNotes(message?.result?.cases ?? []),
+    inertiaNotes(message?.result?.cases ?? []),
     coresNote(null, message?.result?.moved_by_cores),
     overlay === null
       ? ""

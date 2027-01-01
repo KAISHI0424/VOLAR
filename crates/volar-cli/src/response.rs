@@ -207,7 +207,7 @@ pub fn run(
             Ok(p) => {
                 // T1511: the polars that roll and yaw a symmetric airplane.
                 if !quiet {
-                    crate::solve::warn_symmetry_plane(&command, side, &p.span, &loaded.file);
+                    crate::solve::warn_polars(&command, side, &p, &loaded.file);
                 }
                 let o = volar_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
@@ -239,6 +239,7 @@ pub fn run(
     let moved = told.then(|| moved_by_cores(&loaded, &outcomes, span));
     let moved = moved.flatten();
     let zero;
+    let inertia;
     let (system, vee, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
@@ -257,11 +258,12 @@ pub fn run(
             } else {
                 None
             };
-            if let (Some(note), false) = (cs.zero_note(), quiet) {
+            for note in cs.notes().into_iter().filter(|_| !quiet) {
                 volar_cli::tell_line!("{command}: run case {case} of {}: {note}", loaded.run_name);
             }
             let vee = cs.parval[ip::VEE];
             zero = cs.zero();
+            inertia = cs.inertia_note();
             (
                 cs.system,
                 vee,
@@ -435,6 +437,7 @@ pub fn run(
         }
         volar_cli::force_options::add_json(&mut v, forces);
         volar_cli::modes_json::add_zero_json(&mut v, &zero);
+        volar_cli::modes_json::add_inertia_json(&mut v, inertia);
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }

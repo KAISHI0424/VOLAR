@@ -172,9 +172,11 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T2771: the model does not read.
         "no_wake_lag": null,
         "left_out": null,
+        "case_notes": [],
         // T3682: no section polars.
         "extended_polars": null,
         "no_flap_table": null,
+        "polar_warnings": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -426,6 +428,52 @@ fn extend_fixes(text: &str, path: &std::path::Path) -> Vec<(u32, String)> {
         }
     }
     out
+}
+
+/// T3934: `polar_warnings` of the form's answer are what `volar sweep` warns of,
+/// with the side file as the sweep names it, by the text on the screen.
+#[test]
+fn the_form_tells_which_polar_cant_be() {
+    let data = volar_testdata::workspace_root().join("tests/data/flap-tables");
+    let dir = std::env::temp_dir().join(format!("volar-lsp-doubt-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in ["wing.avl", "wing.polars", "up.csv", "ten.csv", "twenty.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let row = |alpha: f64| format!("1e6,0,{alpha},{},80,0\n", 0.1 * alpha);
+    let counts = ["re,mach,alpha,cl,cd,cm\n".to_string(), row(-2.0), row(2.0)].concat();
+    std::fs::write(dir.join("counts.csv"), counts).unwrap();
+    let side = std::fs::read_to_string(dir.join("wing.polars")).unwrap();
+    std::fs::write(
+        dir.join("counts.polars"),
+        side.replacen("up.csv", "counts.csv", 1),
+    )
+    .unwrap();
+    let text = |up: &str, polars: &str| {
+        format!(
+            "[sweep]\nmodel = \"{up}wing.avl\"\npolars = \"{up}{polars}.polars\"\n\
+             [[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n"
+        )
+    };
+    for (up, path) in [
+        ("", dir.join("new.toml")),
+        ("../", dir.join("sub/new.toml")),
+    ] {
+        let form = volar_lsp::sweep::sweep_form_at(&text(up, "counts"), Some(&path));
+        let want = format!(
+            "{up}counts.polars:1: counts.csv: cd is 80 at its least at Re 1000000, Mach 0, a \
+             laminar flat plate's 0.00266: is cd in drag counts? It has to be a coefficient, \
+             0.0001 per count"
+        );
+        assert_eq!(form["polar_warnings"], json!([want]));
+        for polars in ["wing", "missing"] {
+            let form = volar_lsp::sweep::sweep_form_at(&text(up, polars), Some(&path));
+            assert_eq!(form["polar_warnings"], json!([]), "{polars}");
+        }
+    }
+    let form = volar_lsp::sweep::sweep_form_at(&text("", "counts"), None);
+    assert_eq!(form["polar_warnings"], json!([]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T3795: `no_flap_table` of the form's answer is what `volar sweep` finds in
@@ -5484,6 +5532,72 @@ fn what_the_base_case_leaves_out_is_noted() {
         volar_lsp::sweep::sweep_form_at(text, None)["left_out"],
         Value::Null
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3940: the form's `case_notes` and the marks at the same line name a base
+/// case's center of gravity far outside the airplane, less the coordinates that
+/// the sweep sets, and, with mode columns, inertias that no solid body has.
+#[test]
+fn the_base_case_says_what_is_odd_about_it() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-odd-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs.join("plane.run")).unwrap();
+    let odd: String = (run.lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 24.63\n".into(),
+            "Izz" => " Izz = 4\n".into(),
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    std::fs::write(dir.join("odd.run"), &odd).unwrap();
+    std::fs::write(dir.join("plane.run"), &run).unwrap();
+    let start = 1 + odd
+        .lines()
+        .position(|l| l.starts_with(" Run case"))
+        .unwrap();
+    let here = dir.join("s.sweep.toml");
+    let of = |run: &str, path: &str, column: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\nrun = \"{run}\"\n[[parameter]]\npath = \"{path}\"\n\
+             values = [0.1]\n[output]\ncolumns = [\"{column}\"]\n"
+        );
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
+        let notes: Vec<String> = (form["case_notes"].as_array().unwrap().iter())
+            .map(|n| {
+                assert_eq!(n["line"], start);
+                n["message"].as_str().unwrap().to_string()
+            })
+            .collect();
+        let marks: Vec<String> = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&here))
+            .into_iter()
+            .filter(|d| d.message.starts_with("run case 1: "))
+            .map(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                assert_eq!(d.range.start.line, 2, "the `run` line");
+                d.message
+            })
+            .collect();
+        assert_eq!(marks, notes);
+        notes
+    };
+    let far = "run case 1: X_cg 24.63 is far outside the airplane, which lies between x = -0.25 \
+               and 6.3: is it in other units than the .avl file's?";
+    let body = "run case 1: Izz 4 is over Ixx + Iyy = 2.1009, which no body's is: are two of them \
+                exchanged, or is one missing or in other units?";
+    for (run, path, column, want) in [
+        ("odd.run", "alpha", "roll.re", &[far, body][..]),
+        ("odd.run", "alpha", "CL", &[far]),
+        ("odd.run", "X_cg", "roll.re", &[body]),
+        ("odd.run", "X_cg", "CL", &[]),
+        ("plane.run", "alpha", "roll.re", &[]),
+    ] {
+        assert_eq!(of(run, path, column), want, "{run}, {path}, {column}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

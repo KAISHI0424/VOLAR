@@ -256,7 +256,21 @@ export function placeOf(plot) {
     tall: bottom - top,
     under: parts.filter((p) => p.clientHeight > 0 && p.getBoundingClientRect().top >= bottom).map((p) => p.id),
     more: Object.fromEntries([...document.querySelectorAll(".sideways")].map((b) => [b.id, moreSides(b)])),
+    first: Object.fromEntries([...document.querySelectorAll(".sideways")].map((b) => [b.id, firstAtFarRight(b)])),
   };
+}
+
+/** T2955, for the tests: how far the first column of the last table in `box` is from its left edge with the box at its far right. */
+function firstAtFarRight(box) {
+  const was = box.scrollLeft;
+  box.scrollLeft = box.scrollWidth;
+  moreSides(box);
+  const cell = [...box.querySelectorAll("tr")].at(-1)?.firstElementChild;
+  const left =
+    cell === undefined ? 0 : Math.round(cell.getBoundingClientRect().left - box.getBoundingClientRect().left);
+  box.scrollLeft = was;
+  moreSides(box);
+  return left;
 }
 
 /** Marks `marks` ({x, y}) on the plot, and nothing else, with dots of class `kind`: "mark" under the mouse, "chosen" by a click. */

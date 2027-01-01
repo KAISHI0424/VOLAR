@@ -602,14 +602,19 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
             None
         } else {
             beside_mass(path).map(|(mass_name, m)| {
-                serde_json::from_str(&crate::mass::json_report(
+                let mut v: serde_json::Value = serde_json::from_str(&crate::mass::json_report(
                     &mass_name,
                     &m,
                     Some(&name),
                     file.header.xyz_ref,
                     None,
                 ))
-                .expect("volar mass --json is JSON")
+                .expect("volar mass --json is JSON");
+                // T3938: what only the model tells of it.
+                if let Some(far) = volar_geom::far_center::far_mass_center(&file, &m) {
+                    v["far_center"] = far.into();
+                }
+                v
             })
         },
         limits: if lists.limits {
@@ -798,7 +803,7 @@ pub fn run(
                 && let Some((mass_name, m)) = beside_mass(path)
             {
                 use std::io::Write;
-                let text = mass_lines(&mass_name, &m);
+                let text = mass_lines(&mass_name, &m, &file);
                 let bytes = match volar_io::text::latin1_bytes(&text).filter(|_| m.latin1) {
                     Some(b) => b,
                     None => text.into_bytes(),
@@ -885,6 +890,9 @@ enum SideReport {
         /// The controls with a flap table and its deflections in degrees
         /// (T2727), in the side file's order.
         flaps: Vec<(String, Vec<f64>)>,
+        /// The polar files whose lift slope (T3899) or drag (T3931) can't be a
+        /// section's.
+        doubts: Vec<volar_aero::polar_doubt::SidePolarDoubt>,
     },
     /// It stops: every line that is refused (T3068), with its message.
     Stop(Vec<(usize, String)>),
@@ -906,6 +914,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             uncovered: uncovered_strips(&p, file),
             drag: drag_sources(&p, file),
             symmetry: volar_aero::polar::symmetry_plane_warnings(&p, file),
+            doubts: volar_aero::polar_doubt::side_polar_doubts(&text, file, dir),
             flaps: {
                 let names = file.control_names();
                 flaps
@@ -991,7 +1000,8 @@ fn strip_runs(strips: &[usize]) -> String {
 /// have no section polar, a note naming them (T1173) with where every
 /// strip's profile drag comes from (T2669), then one
 /// `FILE: warning: ...` line per polar that would roll and yaw a
-/// symmetric airplane (T1181). `Err` when the side file can't be read.
+/// symmetric airplane (T1181) and one `FILE:LINE: warning: ...` per polar
+/// file whose lift slope can't be a section's (T3899). `Err` when the side file can't be read.
 pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
     let name = side.display().to_string();
     Ok(match side_report(side, file)? {
@@ -1004,6 +1014,7 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             drag,
             symmetry,
             flaps,
+            doubts,
         } => {
             // T1438: a side file with the `swept` line says so.
             let swept = if std::fs::read(side)
@@ -1044,6 +1055,9 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             for w in &symmetry {
                 text.push_str(&format!("{name}: warning: {w}\n"));
             }
+            for s in &doubts {
+                text.push_str(&format!("{name}:{}: warning: {s}\n", s.line));
+            }
             (text, false)
         }
         SideReport::Stop(refused) => {
@@ -1064,7 +1078,8 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// `symmetry_plane_warnings` (T1181: surface, table from 1, cm, message)
 /// and whether it has the
 /// `swept` line (T1437), its `flaps` when it has flap tables (T2727:
-/// `control` and `deflections` in degrees), or its stop
+/// `control` and `deflections` in degrees) and its `slope_warnings` when a
+/// polar file has one (T3899), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`) with every refused line in `errors` (T3068). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
@@ -1080,6 +1095,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             drag,
             symmetry,
             flaps,
+            doubts,
         }) => {
             let mut report = json!({
                 "file": name,
@@ -1110,6 +1126,35 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                     .iter()
                     .map(|(control, at)| json!({"control": control, "deflections": at}))
                     .collect();
+            }
+            // T3899, T3931: only a side file with such a polar has the keys.
+            for d in &doubts {
+                use volar_aero::polar_doubt::PolarDoubt::{Drag, Slope};
+                let (key, reynolds, mach) = match d.doubt {
+                    Slope(s) => ("slope_warnings", s.reynolds, s.mach),
+                    Drag(c) => ("drag_warnings", c.reynolds, c.mach),
+                };
+                let mut warning = json!({
+                    "line": d.line,
+                    "file": d.name,
+                    "reynolds": reynolds,
+                    "mach": mach,
+                    "message": d.to_string(),
+                });
+                match d.doubt {
+                    Slope(s) => {
+                        warning["slope"] = s.slope.into();
+                        warning["thin_airfoil_slope"] = s.thin.into();
+                    }
+                    Drag(c) => {
+                        warning["least_cd"] = c.least.into();
+                        warning["flat_plate_cd"] = c.plate.into();
+                    }
+                }
+                match report[key].as_array_mut() {
+                    Some(told) => told.push(warning),
+                    None => report[key] = json!([warning]),
+                }
             }
             (report, false)
         }
@@ -1147,9 +1192,11 @@ pub fn beside_mass(path: &Path) -> Option<(String, volar_io::mass::MassFile)> {
 /// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
 /// <unit>, N items, W warnings` (the numbers in the named units, to six
 /// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
-/// so AVL gets no C.G. (N items, W warnings)`, then (T3858) a note for each
+/// so AVL gets no C.G. (N items, W warnings)`, then (T3938) a note when that
+/// C.G. lies far outside the airplane of `file`, (T3935) a note on the line of
+/// each row whose inertias no solid body has and (T3858) a note for each
 /// of `g` and `rho` that a file with named units doesn't set.
-pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
+pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile, file: &AvlFile) -> String {
     let mut out = String::new();
     for w in &m.warnings {
         out.push_str(&format!("{mass_name}:{}: warning: {}\n", w.line, w.message));
@@ -1192,6 +1239,13 @@ pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
         None => out.push_str(&format!(
             "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
         )),
+    }
+    if let Some(far) = volar_geom::far_center::far_mass_center(file, m) {
+        out.push_str(&format!("{mass_name}: note: {far}\n"));
+    }
+    // T3935: rows with the inertias of no body.
+    for (line, message) in m.odd_inertias() {
+        out.push_str(&format!("{mass_name}:{line}: note: {message}\n"));
     }
     for (_, message) in m.not_set() {
         out.push_str(&format!("{mass_name}: note: {message}\n"));
@@ -1278,6 +1332,10 @@ struct RunFile {
     left_out: Vec<volar_io::run::read::LeftOut>,
     /// T3842: the cases with a mass that lack another value of `volar modes`.
     not_for_modes: Vec<volar_io::run::read::NotForModes>,
+    /// T3938: the cases with a center of gravity far outside the airplane.
+    far_centers: Vec<volar_geom::far_center::FarCase>,
+    /// T3935: the cases whose inertias no solid body has.
+    odd_inertias: Vec<volar_io::run::mass::OddInertia>,
     /// T3855: the first case, when none has the mass file's masses.
     other_mass: Option<volar_io::run::mass::OtherMass>,
     /// The mass file beside the model, and its name.
@@ -1331,6 +1389,15 @@ impl RunFile {
                 0
             },
             left_out: volar_io::run::read::left_out(&bytes, &names, &report, &file.header),
+            far_centers: volar_geom::far_center::FarCase::all(
+                file,
+                &bytes,
+                &names,
+                &report,
+                &tables,
+                &[],
+            ),
+            odd_inertias: volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables),
             not_for_modes: volar_io::run::read::not_for_modes(&bytes, &names, &report),
             other_mass: mass.as_ref().and_then(|(_, m)| {
                 volar_io::run::mass::OtherMass::of(&bytes, &names, &report, &tables, m)
@@ -1407,6 +1474,12 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
             let message = c.message(run.mass());
             text.push_str(&format!("{name}:{}: note: {message}\n", c.line));
         }
+        for c in &run.far_centers {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message));
+        }
+        for c in &run.odd_inertias {
+            text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message));
+        }
         if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
             text.push_str(&format!("{name}:{}: note: {}\n", c.line, c.message(mass)));
         }
@@ -1418,7 +1491,9 @@ pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
 /// `warnings`, `left_out` (each case's `line`, `case`, `message` and
 /// `parameters`, the `.avl` file's values by name), an `error` when AVL
 /// reads no run case from it, and `not_for_modes` (each case's `line`, `case`,
-/// `message` and `parameters`, the names; T3842) when there is one, and
+/// `message` and `parameters`, the names; T3842) when there is one,
+/// `far_centers` (T3938) and `odd_inertias` (T3935; each case's `line`, `case`
+/// and `message`) likewise, and
 /// `other_mass` (T3855) when no case has the `.mass` file's masses.
 fn json_run(run: &RunFile) -> serde_json::Value {
     use serde_json::json;
@@ -1459,6 +1534,18 @@ fn json_run(run: &RunFile) -> serde_json::Value {
             })
         });
         v["not_for_modes"] = cases.collect::<Vec<_>>().into();
+    }
+    if !run.far_centers.is_empty() {
+        let cases = run.far_centers.iter();
+        v["far_centers"] = cases
+            .map(|c| json!({"line": c.line, "case": c.case, "message": c.message}))
+            .collect();
+    }
+    if !run.odd_inertias.is_empty() {
+        let cases = run.odd_inertias.iter();
+        v["odd_inertias"] = cases
+            .map(|c| json!({"line": c.line, "case": c.case, "message": c.message}))
+            .collect();
     }
     if let (Some(c), Some((mass, _))) = (&run.other_mass, run.mass()) {
         let values = |pick: fn(&(_, f64, f64)) -> f64| {

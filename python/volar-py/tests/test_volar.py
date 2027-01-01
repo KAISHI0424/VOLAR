@@ -9,6 +9,7 @@ python/volar-py; the `volar` program is taken from VOLAR_BIN or the
 workspace's target/release/volar.
 """
 
+import ast
 import csv
 import importlib.metadata
 import json
@@ -2658,6 +2659,29 @@ def test_check_reads_the_run_file(tmp_path, monkeypatch):
     assert run["error"]["message"].startswith("not a number: Mach = x; AVL 3.52 reads no run cases")
 
 
+def test_check_and_mass_doubt_inertias(tmp_path, monkeypatch):
+    """T3935: `odd_inertias` of `volar.mass` and of both files of `volar.check`:
+    moments of inertia that no solid body has, in the program's words."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(RUNS / "plane.avl", "plane.avl")
+    path = pathlib.Path("plane.run")
+    path.write_text((RUNS / "plane.run").read_text())
+    pathlib.Path("plane.mass").write_text((RUNS / "plane.mass").read_text())
+    got = volar.check("plane.avl")
+    assert "odd_inertias" not in got["run"] and "odd_inertias" not in volar.mass("plane.mass")
+    path.write_text(re.sub(r"(?m)^ Izz .*$", " Izz = 9 slug-ft^2", path.read_text(), count=1))
+    with open("plane.mass", "a") as f:
+        f.write("1 0 0 0 1 4 2\n")
+    why = ", which no body's is: are two of them exchanged, or is one missing or in other units?"
+    [row] = volar.mass("plane.mass")["odd_inertias"]
+    assert row["message"] == "Iyy 4 is over Ixx + Izz = 3" + why
+    assert row["line"] == len(pathlib.Path("plane.mass").read_text().splitlines())
+    got = volar.check("plane.avl")
+    assert got["mass"]["odd_inertias"] == [row]
+    [case] = got["run"]["odd_inertias"]
+    assert case["case"] == 1 and case["message"] == "run case 1: Izz 9 is over Ixx + Iyy = 2.1009" + why
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
@@ -2678,12 +2702,14 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
         (loaded["properties"]["run"]["properties"]["other_mass"], "_OtherMass"),
+        (loaded["properties"]["run"]["properties"]["odd_inertias"]["items"], "_OddInertia"),
+        (loaded["properties"]["run"]["properties"]["far_centers"]["items"], "_FarCase"),
     ]:
         req, opt = dicts[stub][:2]
         assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
-    some = {"error", "not_for_modes", "other_mass"}
+    some = {"error", "far_centers", "not_for_modes", "odd_inertias", "other_mass"}
     assert dicts["_CheckRun"][:2] == (set(run["required"]), some)
     assert set(run["properties"]) == set(run["required"]) | some
 
@@ -2804,6 +2830,7 @@ def test_mass_stubs_follow_the_schema():
     follows(loaded["warnings"]["items"], "_FileWarning")
     follows(loaded["inertia"], "_MassInertia")
     follows(loaded["not_set"]["items"], "_NotSet")
+    follows(loaded["odd_inertias"]["items"], "_FileWarning")
     for key, stub in [("units", "_MassUnits"), ("derived_units", "_MassDerivedUnits")]:
         for q in follows(loaded[key], stub).values():
             follows(q, "_MassQuantity")
@@ -2960,6 +2987,42 @@ def test_sweeps_say_which_polars_are_made_up(tmp_path):
     volar.sweep(path)  # a warning would be an error here
 
 
+def test_sweeps_warn_of_polars_that_cant_be(tmp_path):
+    """T3934: `polar_warnings` of `sweep_points` and `check_sweep` are the
+    CLI's, and `sweep` warns in the same words; nothing for the sample's."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        shutil.copy(f, tmp_path / f.name)
+    header, *rows = (tmp_path / "up.csv").read_text().splitlines()
+    cells = [row.split(",") for row in rows]
+    percent = [",".join([*c[:4], str(100 * float(c[4])), *c[5:]]) for c in cells]
+    (tmp_path / "percent.csv").write_text("\n".join([header, *percent]) + "\n")
+    # A sweep reads no flap table without a stall column.
+    side = (tmp_path / "wing.polars").read_text().split("flap ")[0]
+    (tmp_path / "wing.polars").write_text(side)
+    (tmp_path / "percent.polars").write_text(side.replace("up.csv", "percent.csv"))
+    path = tmp_path / "s.toml"
+    text = (
+        '[sweep]\nmodel = "wing.avl"\npolars = "percent.polars"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n[output]\ncolumns = ["CL"]\n'
+    )
+    path.write_text(text)
+    got, points = volar.check_sweep(path), volar.sweep_points(path)
+    out = subprocess.run([VOLAR, "check", "--json", str(path)], check=True, capture_output=True, text=True)
+    assert got == json.loads(out.stdout)
+    [told] = got["polar_warnings"]
+    assert points["polar_warnings"] == [told]
+    assert told.startswith(f"{tmp_path / 'percent.polars'}:1: percent.csv: cd is ") and "in percent?" in told
+    said = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
+    assert said == f"volar check: warning: {told}\n"
+    for run in [volar.sweep, volar.sweep_csv]:
+        with pytest.warns(UserWarning) as caught:
+            run(path)
+        assert [str(w.message) for w in caught] == [told]
+    path.write_text(text.replace("percent.polars", "wing.polars"))
+    assert "polar_warnings" not in volar.check_sweep(path) and "polar_warnings" not in volar.sweep_points(path)
+    volar.sweep(path)  # a warning would be an error here
+
+
 def test_sweeps_say_which_flap_has_no_table(tmp_path):
     """T3770: `no_flap_table` of `sweep_points` and `check_sweep` is the CLI's
     for a stall column and a flap without a flap table, and `sweep` warns in
@@ -3017,6 +3080,32 @@ def test_sweeps_say_what_the_base_case_leaves_out(tmp_path):
         assert note["message"] == "run case 1 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 0.5"
         text = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
         assert f"vanilla.run:{start}: note: {note['message']}\n" in text
+
+
+def test_sweeps_say_what_is_odd_about_the_base_case(tmp_path):
+    """T3940: `case_notes` of `sweep_points` and `check_sweep` are the CLI's: a far
+    center unless `X_cg` is swept, and, with modes, inertias of no solid body."""
+    for name in ["plane.avl", "plane.mass"]:
+        shutil.copy(RUNS / name, tmp_path / name)
+    odd = {"X_cg": " X_cg = 24.63", "Izz": " Izz = 4"}
+    lines = [odd.get(line.split("=")[0].strip(), line) for line in (RUNS / "plane.run").read_text().splitlines()]
+    (tmp_path / "plane.run").write_text("\n".join(lines) + "\n")
+    start = next(k for k, line in enumerate(lines, 1) if line.startswith(" Run case"))
+    path = tmp_path / "s.toml"
+    for name, column, count in [("alpha", "roll.re", 2), ("alpha", "CL", 1), ("X_cg", "roll.re", 1), ("X_cg", "CL", 0)]:
+        path.write_text(
+            f'[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "{name}"\nvalues = [0.1]\n'
+            f'[output]\ncolumns = ["{column}"]\n'
+        )
+        got, points = volar.check_sweep(path), volar.sweep_points(path)
+        for args, here in [(["check"], got), (["sweep", "--dry-run"], points)]:
+            out = subprocess.run([VOLAR, *args, str(path), "--json"], check=True, capture_output=True, text=True)
+            assert json.loads(out.stdout).get("case_notes") == here.get("case_notes")
+        notes = got.get("case_notes", [])
+        assert notes == points.get("case_notes", [])
+        assert ("case_notes" in got, [n["line"] for n in notes]) == (count > 0, [start] * count)
+        said = "\n".join(n["message"] for n in notes)
+        assert ("X_cg 24.63 is far outside" in said, "Izz 4 is over" in said) == (name == "alpha", column != "CL")
 
 
 def test_sweep_with_lag_pairs_equals_the_cli(tmp_path):
@@ -3084,7 +3173,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3112,7 +3201,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -4934,6 +5023,54 @@ def test_a_run_case_without_gravity(tmp_path):
     assert "zero" not in volar.modes(RUNS / "plane.avl")
 
 
+def test_a_run_case_with_the_inertias_of_no_body(tmp_path):
+    """T3936: modes of inertias that no solid body has come with a UserWarning
+    in the words of `volar modes`."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    text = re.sub(r"(?m)^ Izz .*$", " Izz = 9 slug-ft^2", (RUNS / "plane.run").read_text(), count=1)
+    (tmp_path / "plane.run").write_text(text)
+    cli = subprocess.run([VOLAR, "modes", str(path)], capture_output=True, text=True)
+    note = cli.stderr.strip().split(f"{tmp_path / 'plane.run'}: ")[1]
+    assert note.startswith("Izz 9 is over Ixx + Iyy = 2.1009, which no body's is")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.frequency_response(path, [1.0, 2.0], control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with pytest.warns(UserWarning) as said:
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    with pytest.warns(UserWarning):
+        assert volar.modes(path)["odd_inertia"] == note
+    assert "odd_inertia" not in volar.modes(RUNS / "plane.avl")
+
+
+def test_a_run_case_with_a_center_far_outside(tmp_path):
+    """T3939: a run case whose center of gravity lies far outside the airplane
+    gives modes with a UserWarning in the words of `volar check`, unless `cg=`
+    puts it elsewhere."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    (tmp_path / "plane.mass").write_bytes((RUNS / "plane.mass").read_bytes())
+    text = re.sub(r"(?m)^ X_cg .*$", " X_cg = 24.63", (RUNS / "plane.run").read_text(), count=1)
+    (tmp_path / "plane.run").write_text(text)
+    [far] = volar.check(path)["run"]["far_centers"]
+    note = far["message"].removeprefix("run case 1: ")
+    assert note.startswith("X_cg 24.63 is far outside the airplane")
+    for ask in [
+        lambda: volar.modes(path),
+        lambda: volar.response(path, step=1, control="elevator"),
+        lambda: volar.locus(path, speed=[20.0, 30.0]),
+    ]:
+        with pytest.warns(UserWarning) as said:
+            assert ask()
+        assert [str(w.message) for w in said] == [f"run case 1 of {path}: {note}"]
+    assert volar.modes(path, cg=0.1)  # a warning would be an error here
+
+
 def test_modes_of_one_name():
     """T3784: `same_name` is that of `volar modes --json` where two oscillations
     go by one name, as in vanilla's sideslips; no other case has it."""
@@ -5057,6 +5194,7 @@ def test_modes_stubs_follow_the_schema():
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
     own = {"matrices", "cg_margin", "margins", "designs", "force_options", "zero", "same_name", "closed_form_limits"}
+    own.add("odd_inertia")
     assert req == set(defs["case"]["required"]) and opt == own
     options = defs["case"]["properties"]["force_options"]
     assert dicts["_ForceOptions"][0] == set(options["required"]) == set(options["properties"])
@@ -5126,12 +5264,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "idle_fast", "extended_polars", "no_flap_table"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -5146,6 +5284,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "no_wake_lag", "_NoWakeLag"),
         (check, "left_out", "_SweepLeftOut"),
         (dry, "left_out", "_SweepLeftOut"),
+        (check, "case_notes", "_SweepLeftOut"),
+        (dry, "case_notes", "_SweepLeftOut"),
         (check, "uses", "_SweepUses"),
         (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),
@@ -7915,6 +8055,82 @@ def volar_json(*args, code=0):
     out = subprocess.run([VOLAR, *args, "--json", "-q"], capture_output=True, text=True)
     assert out.returncode == code, out.stderr
     return json.loads(out.stdout), out.stderr
+
+
+def test_every_function_warns_of_polars_that_cant_be(tmp_path):
+    """T3933: a fin whose drag is in percent and whose moments roll and yaw the
+    symmetric airplane is named by every function with `polars=`, once and in
+    the words that the program prints on stderr; the sample's own side file
+    has neither warning."""
+    stall_folder(tmp_path)
+    avl, good, bad = (tmp_path / f for f in ["test.avl", "stall.polars", "fin.polars"])
+    header, *rows = (tmp_path / "stall.csv").read_text().splitlines()
+    cells = [row.split(",") for row in rows]
+    fin = [",".join([*c[:4], str(100 * float(c[4])), "-0.05"]) for c in cells]
+    (tmp_path / "fin.csv").write_text("\n".join([header, *fin]) + "\n")
+    bad.write_text(good.read_text() + "V-stab, 1, fin.csv\nV-stab, 2, fin.csv\n")
+
+    def of_the_file(texts):
+        return [t for t in texts if "flat plate's" in t or "plane of symmetry" in t]
+
+    def said(command, *args):
+        out = subprocess.run([VOLAR, command, avl, f"--polars={bad}", *args], capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr
+        head = f"volar {command}: warning: "
+        return of_the_file([x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)])
+
+    want = said("solve")
+    assert [w.split(": ", 1)[0] for w in want] == [str(bad), f"{bad}:6"], want
+    assert "surface V-stab lies in the plane of symmetry" in want[0]
+    assert want[1].endswith("is cd in percent? It has to be a coefficient")
+    assert said("polars", "--alpha=0,2") == want
+    assert said("polars", "--alpha=0,2", "-q") == []
+    setup = volar.load(avl).prepare()
+    calls = {
+        "Prepared.derivatives": lambda side: setup.derivatives(0.05, polars=side),
+        "Prepared.derivatives_batch": lambda side: setup.derivatives_batch([{"alpha": 0.05}], polars=side),
+        "Prepared.evaluate": lambda side: setup.evaluate(0.05, polars=side),
+        "Prepared.evaluate_arrays": lambda side: setup.evaluate_arrays(0.05, polars=side),
+        "Prepared.evaluate_batch": lambda side: setup.evaluate_batch([{"alpha": 0.05}], polars=side),
+        "Prepared.stall": lambda side: setup.stall([0.0, 2.0], polars=side),
+        "Prepared.trim": lambda side: setup.trim(polars=side),
+        "derivatives": lambda side: volar.derivatives(avl, polars=side),
+        "frequency_response": lambda side: volar.frequency_response(avl, [1.0], gust="w", polars=side),
+        "frequency_summary": lambda side: volar.frequency_summary(avl, gust="w", polars=side),
+        "grid": lambda side: volar.grid(avl, vary={"alpha": [0.0, 1.0]}, polars=side),
+        "hinge_moments": lambda side: volar.hinge_moments(avl, polars=side),
+        "loads": lambda side: volar.loads(avl, polars=side),
+        "locus": lambda side: volar.locus(avl, speed=[15, 20], polars=side),
+        "locus, each trimmed": lambda side: volar.locus(avl, speed=[15, 20], trim_each=True, polars=side),
+        "locus, cg": lambda side: volar.locus(avl, cg=[0.0, 0.1], polars=side),
+        "loop_margins": lambda side: volar.loop_margins(avl, "elevator", "q", 0.1, polars=side),
+        "modes": lambda side: volar.modes(avl, polars=side),
+        "response": lambda side: volar.response(avl, gust="w", step=1, polars=side),
+        "shear": lambda side: volar.shear(avl, polars=side),
+        "solve": lambda side: volar.solve(avl, polars=side),
+        "solve, decamber": lambda side: volar.solve(avl, polars=side, decamber=True),
+        "solve_table": lambda side: volar.solve_table(avl, polars=side),
+        "stall_polar": lambda side: volar.stall_polar(avl, [0.0, 2.0], polars=side),
+        "stall_polar, controls": lambda side: volar.stall_polar(
+            avl, [0.0, 2.0], controls={"elevator": [0.0, 1.0]}, polars=side
+        ),
+        "strip_polars": lambda side: volar.strip_polars(avl, [0.0, 2.0], polars=side),
+    }
+    stub = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text(encoding="utf-8"))
+    with_polars = {
+        (f"{at.name}." if isinstance(at, ast.ClassDef) else "") + f.name
+        for at in [stub, *stub.body]
+        for f in getattr(at, "body", [])
+        if isinstance(f, ast.FunctionDef) and "polars" in [a.arg for a in f.args.args + f.args.kwonlyargs]
+    }
+    assert {name.split(",")[0] for name in calls} == with_polars - {"check"}
+    for name, call in calls.items():
+        for side, expected in [(bad, want), (good, [])]:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                call(side)
+            assert all(w.category is UserWarning for w in caught), name
+            assert of_the_file([str(w.message) for w in caught]) == expected, name
 
 
 @pytest.mark.parametrize("beta, flap, mach", [(0.0, 0.0, 0.0), (5.0, -3.0, 0.3)])

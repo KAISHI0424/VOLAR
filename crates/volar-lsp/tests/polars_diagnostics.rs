@@ -199,6 +199,85 @@ fn without_a_model_the_first_line_says_so() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3899: a polar file whose angles are in radians has a warning under its
+/// name, in the program's words, beside the line that is refused.
+#[test]
+fn a_polar_in_radians_is_marked() {
+    let dir = folder("slope");
+    std::fs::write(
+        dir.join("rad.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-0.1,-0.6,0.01,0\n1e6,0,0.1,0.6,0.01,0\n",
+    )
+    .unwrap();
+    let side = dir.join("test.polars");
+    let text = "Wing, 1, a.csv;  rad.csv\r\nWing, 9, a.csv\r\nWing, 2, rad.csv\r\n";
+    let model = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let avl = dir.join("test.avl");
+    let got = volar_lsp::side_file::side_diagnostics(text, &side, Some((&avl, &model)));
+    let [refused, slope] = &got[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!(refused.severity, Some(DiagnosticSeverity::ERROR));
+    assert_eq!(slope.severity, Some(DiagnosticSeverity::WARNING));
+    let (start, end) = (slope.range.start, slope.range.end);
+    assert_eq!(
+        (start.line, start.character, end.line, end.character),
+        (0, 17, 0, 24)
+    );
+    let file = parse_avl(&model).unwrap();
+    let doubt = volar_aero::polar_doubt::side_polar_doubts(text, &file, &dir);
+    assert_eq!(doubt.len(), 1);
+    assert_eq!(slope.message, doubt[0].doubt.to_string());
+    assert!(slope.message.contains("is alpha in radians?"), "{slope:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3931: one whose drag is in counts, and its angles in radians, has two.
+#[test]
+fn a_polar_in_counts_is_marked() {
+    let dir = folder("counts");
+    let row = |re: &str, alpha: f64| format!("{re},0,{alpha},{},80,0\n", 0.1 * alpha);
+    let table = |re: &str| {
+        [
+            "re,mach,alpha,cl,cd,cm\n".to_string(),
+            row(re, -2.0),
+            row(re, 2.0),
+        ]
+        .concat()
+    };
+    std::fs::write(dir.join("counts.csv"), table("1e6")).unwrap();
+    let both = "re,mach,alpha,cl,cd,cm\n1e6,0,-0.1,-0.6,80,0\n1e6,0,0.1,0.6,80,0\n";
+    std::fs::write(dir.join("both.csv"), both).unwrap();
+    let side = dir.join("test.polars");
+    let model = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let avl = dir.join("test.avl");
+    let text = "Wing, 1, counts.csv\nWing, 2, both.csv\n";
+    let got = volar_lsp::side_file::side_diagnostics(text, &side, Some((&avl, &model)));
+    let counts = "cd is 80 at its least at Re 1000000, Mach 0, a laminar flat plate's 0.00266: \
+                  is cd in drag counts? It has to be a coefficient, 0.0001 per count";
+    let radians = "cl changes by 6 a degree at Re 1000000, Mach 0, a thin airfoil's by 0.11: \
+                   is alpha in radians? It has to be in degrees";
+    let told: Vec<_> = got
+        .iter()
+        .map(|d| {
+            (
+                d.range.start.line,
+                d.range.end.character,
+                d.severity,
+                d.message.as_str(),
+            )
+        })
+        .collect();
+    let warning = Some(DiagnosticSeverity::WARNING);
+    let want = [
+        (0, 19, warning, counts),
+        (1, 17, warning, radians),
+        (1, 17, warning, counts),
+    ];
+    assert_eq!(told, want);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The tree's own side files have no marks.
 #[test]
 fn the_test_polars_are_clean() {

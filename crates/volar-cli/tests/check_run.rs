@@ -232,7 +232,165 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
             );
         }
     }
+    // T3938: only there when a case has one.
+    if let Some(cases) = run.get("far_centers") {
+        assert!(!cases.as_array().unwrap().is_empty());
+        for c in cases.as_array().unwrap() {
+            let message = c["message"].as_str().unwrap();
+            assert!(message.starts_with(&format!("run case {}: ", c["case"])));
+            out += &line(c, "note");
+        }
+    }
+    // T3935: only there when a case has one.
+    if let Some(cases) = run.get("odd_inertias") {
+        assert!(!cases.as_array().unwrap().is_empty());
+        for c in cases.as_array().unwrap() {
+            let message = c["message"].as_str().unwrap();
+            assert!(message.starts_with(&format!("run case {}: I", c["case"])));
+            out += &line(c, "note");
+        }
+    }
     out + &other.unwrap_or_default()
+}
+
+/// T3938: a run case, and a mass file, whose center of gravity lies farther
+/// outside the airplane than it is long gets a note, in the text and the JSON.
+#[test]
+fn a_center_far_outside_the_airplane_is_noted() {
+    let dir = std::env::temp_dir().join(format!("volar-run-far-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let read = |name: &str| -> String {
+        let text = std::fs::read_to_string(runs_dir().join(name)).unwrap();
+        text.replace("\r\n", "\n")
+    };
+    let said = || -> Vec<String> {
+        let got = text(&volar(&dir, &["check", "plane.avl"], None).stdout);
+        let lines = got.split_inclusive('\n');
+        let of_run: String = lines.filter(|l| l.starts_with("plane.run:")).collect();
+        assert_eq!(json_lines(&dir, "plane.avl", 0), of_run);
+        let far = got.lines().filter(|l| l.contains("far outside"));
+        far.map(str::to_string).collect()
+    };
+    assert_eq!(said(), [""; 0]);
+    let json = |at: &str| -> serde_json::Value {
+        let out = volar(&dir, &["check", "--json", "plane.avl"], None);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v.pointer(at).cloned().unwrap_or_default()
+    };
+    assert_eq!(json("/mass/far_center"), serde_json::Value::Null);
+    assert_eq!(json("/run/far_centers"), serde_json::Value::Null);
+    // The run case's place in mm, and the mass file's.
+    let run: String = (read("plane.run").lines())
+        .map(|l| match l.split('=').next().unwrap().trim() {
+            "X_cg" => " X_cg = 24.63\n".into(),
+            "Z_cg" => " Z_cg = 223.9\n".into(),
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    std::fs::write(dir.join("plane.run"), &run).unwrap();
+    let mass = read("plane.mass").replace("0.02463", "24.63");
+    assert_ne!(mass, read("plane.mass"));
+    std::fs::write(dir.join("plane.mass"), mass).unwrap();
+    let header = run.lines().position(|l| l.contains("Run case  1")).unwrap() + 1;
+    let got = said();
+    let [of_mass, of_run] = &got[..] else {
+        panic!("{got:?}")
+    };
+    let x = "which lies between x = -0.25 and 6.3";
+    let units = "in other units than the .avl file's?";
+    assert_eq!(
+        of_mass,
+        &format!(
+            "plane.mass: note: C.G. x 24.63 Lunit is far outside the airplane, {x}: is it {units}"
+        )
+    );
+    let message = format!(
+        "run case 1: X_cg 24.63 and Z_cg 223.9 are far outside the airplane, {x} and z = 0 and \
+         1.5: are they {units}"
+    );
+    assert_eq!(of_run, &format!("plane.run:{header}: note: {message}"));
+    assert_eq!(
+        json("/mass/far_center"),
+        of_mass["plane.mass: note: ".len()..]
+    );
+    assert_eq!(
+        json("/run/far_centers"),
+        serde_json::json!([{"line": header, "case": 1, "message": message}])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3935: a run case whose inertias no solid body has gets a note at its
+/// header, in the text and in the JSON's `run.odd_inertias`; one with a line
+/// too few, without a mass or at the limit does not.
+#[test]
+fn a_run_case_with_the_inertias_of_no_body_is_noted() {
+    let dir = std::env::temp_dir().join(format!("volar-run-odd-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    let run = run.replace("\r\n", "\n");
+    // Two cases, the second with the lines of `second` for its masses.
+    let of = |second: [&str; 4]| {
+        let names = ["mass", "Ixx", "Iyy", "Izz"];
+        let changed = run.lines().filter_map(|l| {
+            let name = l.split('=').next().unwrap().trim();
+            match names.iter().position(|n| *n == name) {
+                Some(k) if second[k].is_empty() => None,
+                Some(k) => Some(format!(" {name} = {}\n", second[k])),
+                None => Some(l.replace("Run case  1", "Run case  2") + "\n"),
+            }
+        });
+        let out = format!("{run}{}", changed.collect::<String>());
+        std::fs::write(dir.join("plane.run"), &out).unwrap();
+        let header = out.lines().position(|l| l.contains("Run case  2")).unwrap() + 1;
+        let got = text(&volar(&dir, &["check", "plane.avl"], None).stdout);
+        let lines = got.split_inclusive('\n');
+        let lines: String = lines.filter(|l| l.starts_with("plane.run:")).collect();
+        assert_eq!(json_lines(&dir, "plane.avl", 0), lines);
+        let notes = lines
+            .lines()
+            .filter(|l| l.contains(", which no body's is") || l.contains("no body has"));
+        let start = format!("plane.run:{header}: note: run case 2: ");
+        let notes: Vec<_> = notes
+            .map(|l| l.strip_prefix(&start).unwrap().to_string())
+            .collect();
+        notes
+    };
+    let why =
+        ", which no body's is: are two of them exchanged, or is one missing or in other units?";
+    let over = |what: &str| vec![format!("{what}{why}")];
+    assert_eq!(
+        of(["1", "1", "4", "2"]),
+        over("Iyy 4 is over Ixx + Izz = 3")
+    );
+    assert_eq!(
+        of(["1", "1", "2", "9"]),
+        over("Izz 9 is over Ixx + Iyy = 3")
+    );
+    assert_eq!(
+        of(["1", "0.5", "0", "0"]),
+        over("Ixx 0.5 is over Iyy + Izz = 0")
+    );
+    assert_eq!(
+        of(["1", "1", "2", "-3"]),
+        ["Izz is -3, but no body has a negative moment of inertia"]
+    );
+    for fine in [
+        ["1", "1", "2", "3"],
+        ["1", "1", "2", "3.14"],
+        ["1", "0", "0", "0"],
+        // Without a mass, or a line for one: 0 in AVL.
+        ["0", "1", "2", "9"],
+        ["", "1", "2", "9"],
+        ["1", "", "2", "9"],
+    ] {
+        assert_eq!(of(fine), [""; 0], "{fine:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn avl_with_run(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -304,7 +462,14 @@ fn run_lines_equal_runcases_report() {
                  run case's until `MSET 0`\n"
             ),
         };
-        assert_eq!(notes, left_out + &other, "{}", avl.display());
+        // T3935: a recorded session's own, for AVL's MODE at odd values.
+        let odd = match stem {
+            "zero" if avl.ends_with("modezero/zero.avl") => {
+                "zero.run:89: note: run case 3: Izz is -1, but no body has a negative moment of inertia\n"
+            }
+            _ => "",
+        };
+        assert_eq!(notes, left_out + odd + &other, "{}", avl.display());
         // T3566: the files whose cases (at these header lines) lack a
         // constraint; test data for the reader alone, no samples.
         let untrimmed: &[usize] = match stem {

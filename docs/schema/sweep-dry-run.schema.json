@@ -387,6 +387,15 @@
         "additionalProperties": false
       }
     },
+    "polar_warnings": {
+      "description": "T3934: only when the sweep has section polars that roll and yaw a symmetric airplane or whose lift or drag can't be a section's: the warnings the text output gives.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "no_flap_table": {
       "type": "object",
       "description": "T3770: only when the sweep has stall columns of flaps that the side file has no flap table for: their strips stall as the section as drawn does.",
@@ -453,6 +462,31 @@
       "type": "string",
       "minLength": 1,
       "description": "T3406: only when the sweep has fast = true and nothing to use it for (every point is trimmed or solved exactly, and there are no sensitivities): the note the text output gives."
+    },
+    "case_notes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "T3940: only when the base run case's center of gravity lies far outside the airplane, by the coordinates the sweep does not set, or when the sweep has mode columns and no solid body has its moments of inertia.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line of the run file where the case starts"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The note the text output gives."
+          }
+        },
+        "required": [
+          "line",
+          "message"
+        ],
+        "additionalProperties": false
+      }
     },
     "left_out": {
       "type": "object",

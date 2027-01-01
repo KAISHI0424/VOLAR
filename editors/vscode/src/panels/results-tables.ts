@@ -776,6 +776,11 @@ export function zeroNote(run: unknown, zero: unknown): string | null {
   return `run case ${String(run)}: its ${what} zero, so this is not how the airplane flies; see ${RUN_PAGE}`;
 }
 
+/** T3937: the note `volar modes` prints for a run case whose inertias no solid body has (`odd_inertia`), or null. */
+export function inertiaNote(run: unknown, odd: unknown): string | null {
+  return typeof odd === "string" && odd !== "" ? `run case ${String(run)}: ${odd}` : null;
+}
+
 /** The page on run files, as the program's messages name it. */
 const RUN_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
 
@@ -1147,11 +1152,13 @@ const BY_SURFACE = ["CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnr"] as c
  * own. T3276: and how far aft each part moves the neutral point.
  */
 function bySurfaceTable(d: Json, cref: number, num: (v: unknown, d: number) => string): Table {
-  const cell = (v: unknown, digits: number) => num(Math.abs(Number(v)) < 0.5 * 10 ** -digits ? 0 : v, digits);
+  const cell = (v: unknown, digits: number) =>
+    num(typeof v === "number" && Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v, digits);
   const row = (name: string, of: Json, moves: string) => [name, ...BY_SURFACE.map((k) => cell(of[k], 6)), moves];
   const parts = (d.by_surface as Json[]).map((p) => {
     const [whole, without] = [d.neutral_point, p.neutral_point_without];
-    const known = typeof whole === "number" && typeof without === "number";
+    // T3910: an answer without its reference lengths has no percent of the chord.
+    const known = typeof whole === "number" && typeof without === "number" && cref > 0;
     return row(String(p.name), obj(p.derivatives), known ? cell((100 * (whole - without)) / cref, 2) : "-");
   });
   return {
@@ -1860,6 +1867,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...sameNameNotes(m.same_name),
       noMassFile ? NO_APPARENT_MASS : null,
       zeroNote(m.case, m.zero),
+      inertiaNote(m.case, m.odd_inertia),
       coresNote(m.case, obj((a as unknown as Json).modes).moved_by_cores),
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"

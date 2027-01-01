@@ -2,13 +2,13 @@
 //! (`volar_geom::input::load_avl_text`).
 //!
 //! - `tests/data/startup/load-text.txt` holds what the reference AVL 3.52
-//!   printed from ` Reading file:` to the counts for the 402 scenario files
+//!   printed from ` Reading file:` to the counts for the 409 scenario files
 //!   of `tests/data` it loads (README there). Every one VOLAR has the whole
 //!   text of equals it byte for byte, GETCAM's messages and the cuts of
 //!   counts over AVL's arrays among them (T2787); the ones it says it has
 //!   not (writes past those arrays, a body built from an earlier file's
 //!   points, a line cut inside a character) are counted, and the three VOLAR refuses are named.
-//!   `docs/avl-limits.md` names each of the 21 under its kind (T3106).
+//!   `docs/avl-limits.md` names each of the 19 under its kind (T3106).
 //! - Every sample's own log (`reference/outputs`) holds its text.
 
 use std::collections::BTreeMap;
@@ -73,15 +73,10 @@ fn every_scenario_file_prints_avls_text() {
                 equal += 1;
             }
             Some(w) => {
-                let kind = [
-                    "keeps body",
-                    "can't be trusted",
-                    "past its arrays",
-                    "inside '",
-                ]
-                .into_iter()
-                .find(|k| w.message.contains(k))
-                .unwrap_or_else(|| panic!("{path}: {}", w.message));
+                let kind = ["keeps body", "can't be trusted", "inside '"]
+                    .into_iter()
+                    .find(|k| w.message.contains(k))
+                    .unwrap_or_else(|| panic!("{path}: {}", w.message));
                 *more.entry(kind).or_default() += 1;
                 // Not a guess: AVL's text is another one, unless AVL only
                 // wrote past its arrays, which these loads don't show.
@@ -91,7 +86,7 @@ fn every_scenario_file_prints_avls_text() {
             }
         }
     }
-    assert_eq!(records.len(), 402);
+    assert_eq!(records.len(), 409);
     assert_eq!(
         refused,
         [
@@ -104,13 +99,8 @@ fn every_scenario_file_prints_avls_text() {
     assert_eq!(
         (equal, counted),
         (
-            378,
-            vec![
-                ("can't be trusted", 14),
-                ("inside '", 1),
-                ("keeps body", 4),
-                ("past its arrays", 2),
-            ]
+            387,
+            vec![("can't be trusted", 14), ("inside '", 1), ("keeps body", 4),]
         )
     );
     assert_eq!(
@@ -126,7 +116,7 @@ fn page_files(partial: &BTreeMap<String, String>) -> Vec<String> {
     let (_, section) = page.split_once("## Files whose load text").unwrap();
     let mut listed = Vec::new();
     let kinds: Vec<&str> = section.split("\n- \"").skip(1).collect();
-    assert_eq!(kinds.len(), 4);
+    assert_eq!(kinds.len(), 3);
     for kind in kinds {
         let (words, rest) = kind.split_once("\" (").unwrap();
         let count: usize = rest.split(' ').next().unwrap().parse().unwrap();

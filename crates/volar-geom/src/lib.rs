@@ -7,6 +7,7 @@ pub mod bare_sections;
 pub mod blend;
 pub mod body;
 pub mod body_mesh;
+pub mod far_center;
 pub mod input;
 pub mod interp;
 #[cfg(feature = "json")]

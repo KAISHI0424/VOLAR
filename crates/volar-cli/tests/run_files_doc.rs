@@ -74,8 +74,8 @@ fn apart(a: &[(String, f64, f64)], b: &[(String, f64, f64)]) -> f64 {
 #[test]
 fn the_files_of_the_page_give_the_same_modes() {
     let blocks = doc_blocks(PAGE, "text");
-    let [run, keys, mass, _, _, _, _] = &blocks[..] else {
-        panic!("a run file, keystrokes, a mass file and three times what `volar check` says")
+    let [run, keys, mass, _, _, _, _, _] = &blocks[..] else {
+        panic!("a run file, keystrokes, a mass file and four times what `volar check` says")
     };
     let d = plane("same");
     std::fs::write(d.join("hand.run"), run).unwrap();
@@ -239,7 +239,7 @@ fn each_message_of_the_page_is_printed() {
     assert_eq!(notes, doc_blocks(PAGE, "text")[4]);
     // T3855: and of AVL's own sample whose mass file is newer.
     let (_, out, _) = volar(&volar_testdata::runs_dir(), &["check", "supra.avl"]);
-    assert!(out.ends_with(&format!(", 0 warnings\n{}", doc_blocks(PAGE, "text")[5])));
+    assert!(out.ends_with(&format!(", 0 warnings\n{}", doc_blocks(PAGE, "text")[6])));
     // Two variables that hold the same thing are the other ill-posed case.
     std::fs::write(d.join("plane.run"), twice).unwrap();
     let (code, out, err) = volar(&d, &["modes", "plane.avl", "--json"]);
@@ -300,6 +300,68 @@ fn a_run_case_without_density_or_gravity() {
             assert_eq!(quiet, (Some(0), out, String::new()), "{args:?}");
         }
     }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3936: each command that builds a run case's modes says when no solid body
+/// has its inertias, in the words of `volar check` and the page, once for the
+/// case and not with `-q`; also for another one in the same file.
+#[test]
+fn a_run_case_with_the_inertias_of_no_body() {
+    let d = plane("odd");
+    let fine = &doc_blocks(PAGE, "text")[0];
+    let blocks = doc_blocks(PAGE, "text");
+    let want = (blocks.iter())
+        .find(|b| b.contains("no body"))
+        .expect("the note");
+    let odd = fine
+        .replace(" Ixx       = 1.35", " Ixx       = 0.45")
+        .replace(" Iyy       = 0.7509", " Iyy       = 2.095")
+        .replace(" Izz       = 2.095", " Izz       = 0.75");
+    std::fs::write(d.join("plane.run"), &odd).unwrap();
+    let (_, out, _) = volar(&d, &["check", "plane.avl"]);
+    let notes: String = (out.split_inclusive('\n'))
+        // Not T3855's: these are not the mass file's.
+        .filter(|l| l.starts_with("plane.run:") && !l.contains("plane.mass's"))
+        .filter(|l| l.contains(": note: "))
+        .collect();
+    assert_eq!(&notes, want);
+    let note = want
+        .strip_prefix("plane.run:1: note: run case 1: ")
+        .unwrap();
+    let commands: [&[&str]; 5] = [
+        &["modes", "plane.avl"],
+        &["response", "plane.avl", "--control=elevator", "--step=1"],
+        &["bode", "plane.avl", "--control=elevator"],
+        &["locus", "plane.avl", "--speed=20:30:3"],
+        &["locus", "plane.avl", "--mass=0.1:0.3:3"],
+    ];
+    for args in commands {
+        std::fs::write(d.join("plane.run"), &odd).unwrap();
+        let (code, out, err) = volar(&d, args);
+        let said = format!("volar {}: run case 1 of plane.run: {note}", args[0]);
+        assert_eq!((code, err), (Some(0), said), "{args:?}");
+        let quiet = volar(&d, &[args, &["-q"]].concat());
+        assert_eq!(quiet, (Some(0), out, String::new()), "{args:?}");
+        // T3937: the same in the JSON, and no key with a body's inertias.
+        let key = || -> serde_json::Value {
+            let (_, json, _) = volar(&d, &[args, &["--json", "-q"]].concat());
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let of_case = v.get("odd_inertia").or(v["cases"][0].get("odd_inertia"));
+            of_case.cloned().unwrap_or_default()
+        };
+        assert_eq!(key(), note.trim_end(), "{args:?}");
+        std::fs::write(d.join("plane.run"), fine).unwrap();
+        assert_eq!(key(), serde_json::Value::Null, "{args:?}");
+        let (code, _, err) = volar(&d, args);
+        assert_eq!((code, err), (Some(0), String::new()), "{args:?}");
+    }
+    // Two cases, the second with the inertias of no body: its name only.
+    let second = odd.replace("Run case  1", "Run case  2");
+    std::fs::write(d.join("plane.run"), format!("{fine}\n{second}")).unwrap();
+    let (code, _, err) = volar(&d, &["modes", "plane.avl"]);
+    let said = format!("volar modes: run case 2 of plane.run: {note}");
+    assert_eq!((code, err), (Some(0), said));
     std::fs::remove_dir_all(&d).unwrap();
 }
 

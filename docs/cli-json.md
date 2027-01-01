@@ -36,7 +36,7 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `volar check` needs no `-q`). For a missing airfoil or body file also `likely`, the file that is likely meant (`foils/sd7037.dat`, T3529), as a name from the `.avl` file's folder, where there is one; so in the errors of a `.polars` file and of a sweep file |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
-| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above; since T3566 also, at its header, each run case that no command can trim, and why), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). `not_for_modes`, only when there is one: the cases that give a mass or an inertia but have no line for something else `volar modes` needs (T3842), each with its `line`, `case`, `message` and `parameters`, the names (`["density"]`). `other_mass`, only when a `.mass` file is beside the model and no run case has its mass and moments of inertia to 0.1 percent (T3855): the first case's `line`, `case`, `message`, `parameters` and `mass_file`, the values that differ by name (`{"mass": 1.2}`) in the run case and in the mass file. An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
+| `run` | object | Only with a run-case file beside the `.avl` file (T3321): its `file`, how many `cases` it has, its `warnings` (as above; since T3566 also, at its header, each run case that no command can trim, and why), and `left_out`, the cases without a line for a parameter that the `.avl` file gives (T3319), where AVL takes 0: each one's `line`, `case`, `message` (the text output's note) and `parameters`, the `.avl` file's values by name (`{"X_cg": 0.5}`). `not_for_modes`, only when there is one: the cases that give a mass or an inertia but have no line for something else `volar modes` needs (T3842), each with its `line`, `case`, `message` and `parameters`, the names (`["density"]`). `odd_inertias`, only when there is one: the cases with a mass whose `Ixx`, `Iyy` and `Izz` no solid body has (T3935), each with its `line`, `case` and `message`. `far_centers`, only when there is one: the cases whose center of gravity lies farther outside the airplane than it is long (T3938), with the same keys. `other_mass`, only when a `.mass` file is beside the model and no run case has its mass and moments of inertia to 0.1 percent (T3855): the first case's `line`, `case`, `message`, `parameters` and `mass_file`, the values that differ by name (`{"mass": 1.2}`) in the run case and in the mass file. An `error` (`line` and `message`), and 0 cases, when AVL reads no run case from it; when AVL stops on it with a Fortran error the exit code is 1 |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `idle_controls` | array | Only when a control is on surfaces without vortex elements alone while others have some (T3215): the names of all such controls, which move nothing (the text output's `note: control ... moves nothing` lines) |
@@ -151,6 +151,18 @@ A file that names its units and has no `g` or no `rho` line gets a note after
 that line (T3858), because AVL then takes 1 of those units, and `MSET` writes it
 into the run cases: an airplane in m and kg would fly at 1 m/s^2.
 
+A row of it with a mass whose moments of inertia no solid body has also gets a
+note, with its line, and so does such a case of the `.run` file (T3935): none of
+`Ixx`, `Iyy` and `Izz` is negative, and none is over the sum of the other two (up
+to 5 percent over, for rounded values, goes without a note). AVL takes them all
+and finds the modes of an airplane that can't be.
+
+A center of gravity farther outside the airplane than the airplane is long gets
+one as well, of the `.run` file's cases and of the mass file (in `Lunit`, as `MSET`
+writes it into them): mostly it is in other units than the `.avl` file (T3938). In
+the JSON the mass file's is `far_center`, a text that `volar mass --json` does not
+have, as only the check reads the surfaces.
+
 ## `volar check --json --polars <side file> <file.avl>` (T1161)
 
 With `--polars FILE`, a file that loads also gets a `polars` object: the
@@ -171,7 +183,13 @@ and its `deflections` in degrees (read by `volar stall` and
 `volar solve --decamber`), and (T1181)
 `symmetry_plane_warnings`: one object per polar on a surface in the plane
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
-`cm`, and the text's warning as `message`); or, when the side file stops, `error`
+`cm`, and the text's warning as `message`), and (T3899), only when there is
+one, `slope_warnings`: one object per polar file whose lift slope around zero
+lift can't be a section's (`line` and `file` in the side file, `reynolds`,
+`mach`, its `slope` and the `thin_airfoil_slope`, both per degree, and the
+text's warning as `message`), and likewise (T3931) `drag_warnings`, for the
+polar files whose least drag can't be one (with its `least_cd` and the
+`flat_plate_cd` of laminar flow); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read) and (T3068) `errors`, every refused line in the same form, `error`'s
 first (not for a file that can't be read), and exit code 1. Without `--polars`, a side file `<name>.polars`
@@ -224,9 +242,11 @@ takes. For the `tests/data/sweepfile` sweep:
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
+| `case_notes` | array of objects | Only when a sweep that passes has a base run case whose center of gravity lies far outside the airplane, by the coordinates that the sweep does not set, or whose moments of inertia no solid body has while the sweep has mode columns (T3940): a `line` and `message` each, as `left_out` has them |
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 | `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
 | `no_flap_table` | object | Only when a sweep that passes has a column `stall_margin`, `stalled_strips` or `made_up_strips` and turns strips with a polar by a degree or more with controls that the side file has no flap table for (T3770): `controls`, their names, and `note`, what the text output says of them, as `volar stall --json` has it |
+| `polar_warnings` | array of strings | Only when a sweep that passes has section polars that roll and yaw a symmetric airplane, or whose lift or drag can't be a section's (T3934): the text's warnings |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -245,6 +265,7 @@ beside `plane.avl`:
 | `avl` | string or `null` | The `.avl` file that gave the reference point: `--avl`, or `<name>.avl` beside the mass file; `null` when there is none (the reference point is then 0 0 0; the text output's note) |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 |
 | `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or text it drops, in file order (the text output's `file:n: warning: text` lines) |
+| `odd_inertias` | array | Only when there is one (T3935): one `{"line": n, "message": text}` per row with a mass whose `Ixx`, `Iyy` and `Izz` no solid body has, one of them negative or over the sum of the other two; `volar check` prints it as a note |
 | `not_set` | array | Only for a file that names its units and has no `g` or no `rho` line (T3858): each one's `name` and the `message` that `volar check` prints; AVL then takes 1 of the file's units |
 | `mass` | number | Total mass (`RMASS0`), in the named mass unit (`Munit` times the table's sum) |
 | `cg` | array | CG x, y, z (`XYZMASS0`), in the named length unit |
@@ -713,7 +734,8 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 
 A case whose density or gravity is zero, as it is without its line in the
 run file, also holds `zero`, an array with `"density"`, `"gravity"` or both
-(T3568): see [run-files.md](run-files.md).
+(T3568): see [run-files.md](run-files.md). One whose moments of inertia no solid
+body has holds `odd_inertia`, the text output's note (T3937).
 
 A case with two or more oscillations of one name, as a steady sideslip or a
 banked turn can have, also holds `same_name` (T3784), an array with an object per such name: `name`, their
@@ -854,7 +876,8 @@ its control, in the control's units (T3359).
 with `--approximate`): the system leaves out the air's apparent mass, as
 AVL's does (T3138). `moved_by_cores` is that of `volar modes --json`, for this case
 (T3759). `zero` names the run case's `"density"` or `"gravity"`
-that is zero, only where one is (T3568).
+that is zero, only where one is (T3568), and `odd_inertia` says why no solid body
+has its moments of inertia, only where none has (T3937).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
@@ -1341,11 +1364,13 @@ notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. `no_wake_lag` (T2766) is there only when
 `rate_terms = true` finds no wake lag in the model, as in `volar check
 --json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
-(T3324), for a base run case without what the `.avl` file gives,
+(T3324), for a base run case without what the `.avl` file gives, `case_notes`
+(T3940), for one with a center of gravity or inertias that can't be right,
 `idle_fast` (T3406), the text's note where `fast = true` changes nothing,
 `extended_polars` (T3679), the angles past which `extend_polars = true` makes
-the section polars up, and `no_flap_table` (T3770), the flaps that the stall
-columns know no polars of. A
+the section polars up, `no_flap_table` (T3770), the flaps that the stall
+columns know no polars of, and `polar_warnings` (T3934), the text's warnings
+about polars that can't be right. A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -1389,8 +1414,8 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766), `left_out` (T3324), `idle_fast`, `extended_polars`
-and `no_flap_table` (T3794) when there is one. `moved_by_cores` (T3794) is there
+run's `no_wake_lag` (T2766), `left_out` (T3324), `case_notes` (T3940), `idle_fast`, `extended_polars`,
+`no_flap_table` (T3794) and `polar_warnings` (T3934) when there is one. `moved_by_cores` (T3794) is there
 where `volar sweep` notes on stderr that the vortex cores of a wake move the
 neutral point under a column of the short period: the `point`, always 1, and the
 `case`, `pairs`, `neutral_point`, `without_cores` and `shift` of the same key of

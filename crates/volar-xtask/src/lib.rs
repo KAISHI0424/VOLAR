@@ -697,7 +697,10 @@ fn run_cases(subs: &[&clap::Command]) -> String {
          One case at a time is for {}: each works about the state of one case, \
          many angles, speeds or times to a case. For several, run them in turn, \
          such as `for n in 1 2 3; do volar stall wing.avl --case $n --alpha \
-         0:20:21 -o stall$n.csv; done`; one that can't be trimmed then leaves \
+         0:20:21 -o stall$n.csv; done` (in PowerShell `foreach ($n in 1..3) \
+         {{ volar stall wing.avl --case $n --alpha 0:20:21 -o \"stall$n.csv\" }}`, at \
+         Windows' Command Prompt `for %n in (1 2 3) do volar stall wing.avl \
+         --case %n --alpha 0:20:21 -o stall%n.csv`); one that can't be trimmed then leaves \
          the others alone too. {} compares every case that both files have, or \
          the one that `--case` names.\n\n\
          `volar run` and `volar check --solve` do every case of the file, a sweep \

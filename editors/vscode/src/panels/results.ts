@@ -86,6 +86,8 @@ export type ResultsReport =
   | { readonly type: "runFailed"; readonly uri: string }
   | {
       readonly type: "drawn";
+      /** T3930: which of the panel's drawings it is, from 1 (see `drawings`). */
+      readonly drawing: number;
       readonly heading: string;
       readonly tables: number;
       readonly differences: number;
@@ -587,6 +589,7 @@ export class ResultsPanel implements vscode.Disposable {
         type?: string;
         heading?: string;
         tables?: number;
+        drawing?: number;
         differences?: number;
         folded?: number;
         unfolded?: boolean;
@@ -661,6 +664,7 @@ export class ResultsPanel implements vscode.Disposable {
         } else if (m.type === "drawn") {
           this.reports.fire({
             type: "drawn",
+            drawing: Number(m.drawing ?? 0),
             heading: String(m.heading),
             tables: Number(m.tables),
             differences: Number(m.differences ?? 0),
@@ -1625,6 +1629,9 @@ export class ResultsPanel implements vscode.Disposable {
     return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
   }
 
+  /** T3930: how many drawings the page was sent, each of which it reports with its number. */
+  drawings = 0;
+
   /** Draws what is shown; T3504: `was`: the file's name until now, whose place in the page it keeps. */
   private post(was?: string): void {
     const c = this.comparedRun();
@@ -1634,8 +1641,10 @@ export class ResultsPanel implements vscode.Disposable {
       this.compares.fire(c);
     }
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
+      this.drawings += 1;
       void this.panel.webview.postMessage({
         type: "results",
+        drawing: this.drawings,
         // T2836: with the file, so that another file's results start at the top.
         results: {
           ...this.shown,

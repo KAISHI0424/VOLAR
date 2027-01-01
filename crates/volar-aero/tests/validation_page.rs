@@ -46,8 +46,9 @@ fn the_elliptic_wing_is_inside_its_bands() {
     assert!(e.avl_mode < 1.0 && e.avl_mode > 0.995);
 }
 
-/// T1599: the Warren-12 wing agrees with the report to its own digits: CLa
-/// 2.748 for 2.74, Xnp 0.751 for 0.751 (recorded 2026-12-28).
+/// T1599: the Warren-12 wing agrees with the report to its own digits: Xnp
+/// 0.751 for 0.751; and T3434 with the four digits of a second source: CLa
+/// 2.7466 for 2.743 and Cma -3.093 for -3.10.
 #[test]
 fn the_warren_wing_is_inside_its_bands() {
     let file = workspace_root().join("reference/theory/validation/warren-12.toml");
@@ -57,7 +58,7 @@ fn the_warren_wing_is_inside_its_bands() {
         .collect();
     assert_eq!(off.len(), 4);
     for (q, d) in off {
-        assert!(d < 0.005, "{q}: {d}");
+        assert!(d < 0.0025, "{q}: {d}");
     }
 }
 

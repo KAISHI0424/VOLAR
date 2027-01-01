@@ -285,6 +285,11 @@
           },
           "description": "Only for a run case whose density or gravity is zero, as it is without its line in the run file (T3568): which of them. Its motion is not that of flight."
         },
+        "odd_inertia": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only for a run case whose Ixx, Iyy and Izz no solid body has, one of them negative or over the sum of the other two (T3937): the command's note on stderr. Its modes are no airplane's."
+        },
         "same_name": {
           "type": "array",
           "minItems": 1,

@@ -5357,6 +5357,37 @@ pub fn doubled_sensitivities(
     case_sensitivities(path, paths, tol, axes, fast, true)
 }
 
+/// The model paths that [`ALL_PATHS`] stands for in [`base_sensitivities`]
+/// of the sweep file at `path`, each of which it takes by itself too (T3923).
+/// Nothing is solved.
+///
+/// # Errors
+/// As [`run_sweep_file`] for a sweep file, a model or a run file that can't
+/// be read.
+pub fn base_sensitivity_paths(path: &std::path::Path) -> Result<Vec<String>, RunSweepError> {
+    let (sweep, model, mass, run) = checked_sweep_file(path)?;
+    let (case, _) = load_model(&model, &mass, &run)?;
+    Ok(all_paths(&case, sweep.case.unwrap_or(1)))
+}
+
+/// Every model path of `case` but those that its run case `ir` holds.
+fn all_paths(case: &volar_io::case::Case, ir: usize) -> Vec<String> {
+    let mut every = volar_io::avl::model_paths(&case.avl);
+    every.retain(|p| held_path(case, ir, p).is_none());
+    every
+}
+
+/// Why there is no sensitivity to the model path `p`: run case `ir` holds its
+/// own value of it (T3244).
+fn held_path(case: &volar_io::case::Case, ir: usize, p: &str) -> Option<String> {
+    match &case.run {
+        volar_io::case::RunFile::Read { tables, .. } if ir <= tables.nrun => {
+            volar_io::sweep::held_sensitivity(p, ir, &case.run_path)
+        }
+        _ => None,
+    }
+}
+
 /// [`base_sensitivities`], or with `doubled` [`doubled_sensitivities`].
 fn case_sensitivities(
     path: &std::path::Path,
@@ -5406,19 +5437,12 @@ fn case_sensitivities(
         let at = sweep.sensitivities.iter().position(|s| s == p)?;
         control.steps.get(at).copied()
     };
-    let held = |p: &String| match &case.run {
-        volar_io::case::RunFile::Read { tables, .. } if ir <= tables.nrun => {
-            volar_io::sweep::held_sensitivity(p, ir, &case.run_path)
-        }
-        _ => None,
-    };
-    if let Some(message) = paths.iter().find_map(held) {
+    if let Some(message) = paths.iter().find_map(|p| held_path(&case, ir, p)) {
         return Err(RunSweepError::Sensitivity(message));
     }
-    let mut every;
+    let every;
     let paths = if paths == [ALL_PATHS] {
-        every = volar_io::avl::model_paths(&case.avl);
-        every.retain(|p| held(p).is_none());
+        every = all_paths(&case, ir);
         &every
     } else if paths == [SHAPE_PATHS] {
         every = volar_io::avl::shape_paths(&case.avl);
@@ -5789,6 +5813,53 @@ fn run_edited(
     )
     .map_err(RunSweepError::Sweep)?;
     Ok((sweep, text))
+}
+
+/// T3940: what is odd about the base run case of a sweep (its `case`, default
+/// 1, of the run file `run` read with the model `model`), as the header's line
+/// and the note `volar check` has for it: a center of gravity far outside the
+/// airplane ([`volar_geom::far_center::FarCase`]), by the coordinates that no
+/// parameter of the sweep sets, and, with mode columns, moments of inertia that
+/// no solid body has ([`volar_io::run::mass::OddInertia`]).
+#[must_use]
+pub fn base_case_notes(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+    run: &std::path::Path,
+) -> Vec<(usize, String)> {
+    use volar_io::run::read::{RunTables, read_run_bytes};
+    use volar_io::run::tables::Parameter;
+    let (Ok(avl), Ok(bytes)) = (std::fs::read(model), std::fs::read(run)) else {
+        return Vec::new();
+    };
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let Ok(file) = volar_geom::input::load_avl_bytes(&avl, dir) else {
+        return Vec::new();
+    };
+    let controls = file.control_name_bytes();
+    let names = volar_io::run::names::RunNames::new(&controls);
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &names, &mut tables);
+    let replaced: Vec<Parameter> = [Parameter::XCg, Parameter::YCg, Parameter::ZCg]
+        .into_iter()
+        .filter(|p| {
+            let name = p.name();
+            (sweep.parameters.iter()).any(|s| s.path.as_bytes() == name.trim_ascii_end())
+        })
+        .collect();
+    let base = sweep.case.unwrap_or(1);
+    let far =
+        volar_geom::far_center::FarCase::all(&file, &bytes, &names, &report, &tables, &replaced);
+    let mut out: Vec<(usize, String)> = (far.into_iter())
+        .filter(|c| c.case == base)
+        .map(|c| (c.line, c.message))
+        .collect();
+    let modes = |c: &String| MODE_COLUMNS.contains(&c.as_str());
+    if sweep.columns.iter().any(modes) {
+        let odd = volar_io::run::mass::OddInertia::all(&bytes, &names, &report, &tables);
+        out.extend((odd.into_iter().filter(|c| c.case == base)).map(|c| (c.line, c.message)));
+    }
+    out
 }
 
 #[cfg(test)]

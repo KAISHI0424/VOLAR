@@ -99,7 +99,7 @@ fn every_file_gets_its_limits_after_the_report() {
             }
         }
     }
-    assert_eq!((loaded, refused), (452, 202));
+    assert_eq!((loaded, refused), (459, 202));
 }
 
 /// The exact block for the given counts (in `limit_uses` order).

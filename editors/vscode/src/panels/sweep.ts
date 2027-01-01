@@ -70,7 +70,14 @@ type RowModel = { readonly path: string; readonly text: string | null } | { read
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   /** T3112: `reads`: the line under the model files. */
-  | { readonly type: "drawn"; readonly uri: string; readonly fields: number; readonly reads: string | null }
+  // T3930: `version`: the text's (`TextDocument.version`) that the form is of.
+  | {
+      readonly type: "drawn";
+      readonly uri: string;
+      readonly fields: number;
+      readonly reads: string | null;
+      readonly version: number;
+    }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
   /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels); T3699: and the sides with hidden columns and their shade at its start, on the way and there. */
@@ -303,6 +310,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (!ready) {
         return;
       }
+      const { version } = document;
       const answer = await this.client.sendRequest<unknown>("volar/sweep", { textDocument: { uri } });
       if (document.uri.scheme === "file") {
         named.follow(namedFolders(answer, path.dirname(document.uri.fsPath)));
@@ -319,7 +327,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       }
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
-      post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
+      post({ type: "form", answer, trusted: vscode.workspace.isTrusted, name, version });
       read = document.uri.scheme === "file" ? readFiles(answer, path.dirname(document.uri.fsPath)) : [];
       await sendTimes();
     };
@@ -658,6 +666,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             uri,
             fields: Number(m.fields),
             reads: (m.reads ?? null) as string | null,
+            version: Number(m.version),
           });
         } else if (m.type === "shownError") {
           this.reports.fire({ type: "shownError", uri, message: String(m.message) });
@@ -1160,7 +1169,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .pick input { flex: 1; }
   .pick button { margin: 0; padding: 2px 8px; }
   .row .hint { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
-  .row .info { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  .row .info { grid-column: 2; white-space: pre-line; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
   section > .hint { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
   .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }

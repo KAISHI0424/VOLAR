@@ -43,6 +43,9 @@ pub struct Polars {
     /// The side file's flap tables (T1594), for the stall model; empty from
     /// [`read_polars`], which refuses them.
     pub flaps: Vec<SideFlap>,
+    /// The polar files whose lift or drag can't be a section's (T3932), which
+    /// the commands name as `volar check` does.
+    pub doubts: Vec<volar_aero::polar_doubt::SidePolarDoubt>,
 }
 
 impl Polars {
@@ -54,6 +57,17 @@ impl Polars {
             self.span = self.span.swept(mesh);
         }
         self
+    }
+
+    /// The warnings about these polars, read for `file` from `side`, in the
+    /// words of `volar check --polars`: T1509: those that would roll and yaw a
+    /// symmetric airplane (`volar_aero::polar::symmetry_plane_warnings`), one
+    /// per table and surface; T3932: the files that can't be a section's, at
+    /// the side file's lines.
+    #[must_use]
+    pub fn warnings(&self, side: &Path, file: &AvlFile) -> Vec<String> {
+        let side = side.display().to_string();
+        volar_aero::polar_doubt::polar_warnings(&side, &self.span, &self.doubts, file)
     }
 
     /// These polars, read for `file`, on another `mesh` of the same surfaces
@@ -100,7 +114,7 @@ impl Polars {
 /// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
 /// the message.
 pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
-    read_with(side, avl_path, |text, dir| {
+    read_with(side, file, avl_path, |text, dir| {
         read_side_file(text, file, dir).map(|span| (span, Vec::new()))
     })
 }
@@ -114,14 +128,36 @@ pub fn read_polars_with_flaps(
     file: &AvlFile,
     avl_path: &Path,
 ) -> Result<Polars, String> {
-    read_with(side, avl_path, |text, dir| {
+    read_with(side, file, avl_path, |text, dir| {
         read_side_file_with_flaps(text, file, dir)
     })
+}
+
+/// [`Polars::warnings`] of the side file `side` for the configuration at
+/// `avl_path` (T3933), for what answers without its polars; none for files
+/// that can't be read.
+#[must_use]
+pub fn side_file_warnings(avl_path: &Path, side: &Path) -> Vec<String> {
+    volar_aero::polar_doubt::side_file_warnings(avl_path, side, &side.display().to_string())
+}
+
+/// [`side_file_warnings`] of the section polars of the sweep file at `path`
+/// with the model `model` (T3934); none without polars.
+#[must_use]
+pub fn sweep_file_warnings(
+    path: &Path,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &Path,
+) -> Vec<String> {
+    let side = sweep.polars.as_ref().map(|p| path.with_file_name(&p.file));
+    side.map(|side| side_file_warnings(model, &side))
+        .unwrap_or_default()
 }
 
 /// [`read_polars`] with `read` for the side file's text and folder.
 fn read_with(
     side: &Path,
+    file: &AvlFile,
     avl_path: &Path,
     read: impl Fn(&str, &Path) -> Result<(SpanPolars, Vec<SideFlap>), SideFileError>,
 ) -> Result<Polars, String> {
@@ -130,6 +166,7 @@ fn read_with(
         volar_io::text::read_polar_text(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let (span, flaps) = read(&text, dir).map_err(|e| format!("{shown}: {e}"))?;
+    let doubts = volar_aero::polar_doubt::side_polar_doubts(&text, file, dir);
     // T1456: the `swept` line switches on simple sweep theory
     // (`Polars::with_mesh` applies it).
     let swept = volar_aero::polar::side_file_swept(&text);
@@ -142,6 +179,7 @@ fn read_with(
         scales,
         swept,
         flaps,
+        doubts,
     })
 }
 

@@ -624,6 +624,66 @@ fn hinge_shear_loads_and_grid_name_the_symmetry_plane_warnings() {
     symmetry_plane_warnings_of("grid", "b737.avl", &["--vary", "alpha=0:2:2"], None);
 }
 
+/// T3932: every command that solves with `--polars` names a polar file whose
+/// drag can't be a section's as `volar check` does, once; not with `-q`, nor
+/// any of the worked example's.
+#[test]
+fn the_commands_name_the_polars_in_doubt() {
+    let d = b737_side_files("doubt");
+    let percent = "re,mach,alpha,cl,cd,cm\n1e6,0,-8,-0.8,1.05,0\n1e6,0,0,0,0.62,0\n\
+                   1e6,0,8,0.8,1.05,0\n";
+    std::fs::write(d.join("percent.csv"), percent).unwrap();
+    let side = std::fs::read_to_string(d.join("example.polars")).unwrap();
+    let fin = side.lines().position(|l| l.starts_with("Fin, 1,")).unwrap();
+    let side = side.replace("Fin, 1, symmetric.csv", "Fin, 1, percent.csv");
+    let side = side.replace("Fin, 2, symmetric.csv", "Fin, 2, percent.csv");
+    std::fs::write(d.join("percent.polars"), side).unwrap();
+    let (code, checked) = check(&d, &["check", "b737.avl", "--polars", "percent.polars"]);
+    assert_eq!(code, Some(0));
+    let told = format!(
+        "percent.polars:{}: warning: percent.csv: cd is 0.62 at its least at Re 1000000, Mach 0, \
+         a laminar flat plate's 0.00266: is cd in percent? It has to be a coefficient",
+        fin + 1
+    );
+    assert_eq!(checked.matches(&told).count(), 1, "{checked}");
+    let want = told.replacen("warning: ", "", 1);
+    for (command, file, extra) in [
+        ("solve", "b737.avl", &[][..]),
+        ("trim", "b737.avl", &[]),
+        ("modes", "b737.avl", &[]),
+        ("derivs", "b737.avl", &[]),
+        ("run", "b737.run", &[]),
+        (
+            "response",
+            "b737.avl",
+            &["--control", "elevator", "--step", "1"],
+        ),
+        ("bode", "b737.avl", &["--control", "elevator"]),
+        ("locus", "b737.avl", &["--speed", "200:240:2"]),
+        ("hinge", "b737.avl", &[]),
+        ("shear", "b737.avl", &[]),
+        ("loads", "b737.avl", &[]),
+        ("grid", "b737.avl", &["--vary", "alpha=0:2:2"]),
+        ("stall", "b737.avl", &["--alpha=0:2:2"]),
+    ] {
+        let run = |polars: &str, quiet: &[&str]| {
+            let out = volar(
+                &d,
+                &[&[command, file, "--polars", polars][..], extra, quiet].concat(),
+            );
+            let said = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(0), "{command}: {said}");
+            let lines = said.lines().filter(|l| l.contains("flat plate"));
+            lines.map(String::from).collect::<Vec<_>>()
+        };
+        let line = format!("volar {command}: warning: {want}");
+        assert_eq!(run("percent.polars", &[]), [line]);
+        assert_eq!(run("percent.polars", &["-q"]), [""; 0], "{command} -q");
+        assert_eq!(run("example.polars", &[]), [""; 0], "{command}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// `--case all`.
 const ALL: &[&str] = &["--case", "all"];
 

@@ -38,11 +38,28 @@ fn without_values(script: &str) -> String {
 /// T2623: what PowerShell itself offers after `line`, with the script loaded.
 /// `None` where there is no PowerShell; GitHub's Linux and Windows have it.
 fn power_shell_offers(line: &str) -> Option<Vec<String>> {
+    let script = volar(&["completions", "powershell"]).stdout;
+    power_shell_completes(&String::from_utf8(script).unwrap(), line)
+}
+
+/// What PowerShell gives a completer after `line`: the word being typed and the
+/// command's parts, for a test's message.
+const POWER_SHELL_GIVES: &str = "\
+Register-ArgumentCompleter -Native -CommandName 'volar' -ScriptBlock {
+    param($word, $ast, $cursor)
+    $parts = $ast.CommandElements | ForEach-Object { '{' + $_.Extent.Text + '}' }
+    $text = \"[$word] $parts\"
+    [System.Management.Automation.CompletionResult]::new($text, $text, 'ParameterValue', $text)
+}";
+
+/// What PowerShell offers after `line` with the completer of `script`.
+fn power_shell_completes(script: &str, line: &str) -> Option<Vec<String>> {
     let dir = models();
     let file = dir.join("complete.ps1");
-    let script = String::from_utf8(volar(&["completions", "powershell"]).stdout).unwrap();
+    // A quote inside a quoted string is written twice.
+    let typed = line.replace('\'', "''");
     let ask = format!(
-        "{script}\n$line = '{line}'\n\
+        "{script}\n$line = '{typed}'\n\
          $got = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n\
          $got.CompletionMatches | Where-Object {{ $_.ResultType -like 'Parameter*' }} | \
          ForEach-Object {{ $_.CompletionText }}\n"
@@ -92,10 +109,16 @@ fn power_shell_offers_values() {
     }
     // The script puts what it offers in order.
     assert_eq!(offers("volar st"), ["stall", "stl"]);
-    // T3629: the model's own controls and design variables.
+    // T3629: the model's own controls and design variables. All of them are
+    // tried before the test says which are wrong: only GitHub has PowerShell.
+    let mut wrong = Vec::new();
     for (line, want) in [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
+        // A quote that is still open.
+        ("trim plane.avl --cm-zero 'ele", "elevator"),
+        ("stl plane.avl --format 'o", "obj"),
+        ("stl bd.avl --skip \"Horizontal t", "'Horizontal tail'"),
         (
             "trim supra.avl --control ",
             "flap= aileron= elevator= rudder=",
@@ -170,6 +193,26 @@ fn power_shell_offers_values() {
         ),
         ("sweep --summary none.csv --best ", ""),
         ("sweep --summary nofile.csv --best ", ""),
+        // T3716.
+        ("sweep --summary=swept.csv --where ro", "row="),
+        ("sweep few.toml --sensitivities all --sort ", OUTPUTS),
+        (
+            "sweep few.toml --sensitivities all --columns 'CL,Cn",
+            "'CL,Cn' 'CL,Cnr'",
+        ),
+        ("sweep none.toml --sensitivities all --sort ", ""),
+        // T3923.
+        ("sweep few.toml --sensitivities ", STEPS),
+        (
+            "sweep few.toml --sensitivities WING.section1.c",
+            "WING.section1.chord",
+        ),
+        ("sweep few.toml --sensitivities 'Sref,F", "Sref`,FIN."),
+        ("sweep blanks.toml --sensitivities V", "Vertical` tail."),
+        (
+            "sweep blanks.toml --sensitivities Vertical` tail.section2.ai",
+            "'Vertical tail.section2.ainc'",
+        ),
         ("trim nofile.avl --cm-zero ", ""),
         ("trim notes.avl --cm-zero ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
@@ -177,8 +220,16 @@ fn power_shell_offers_values() {
         ("stl plane.avl -o a.stl --form", "--format"),
         ("trim --cm-z", "--cm-zero"),
     ] {
-        assert_eq!(offers(&format!("volar {line}")).join(" "), want, "{line}");
+        let line = format!("volar {line}");
+        let got = offers(&line).join(" ");
+        if got != want {
+            let gives = power_shell_completes(POWER_SHELL_GIVES, &line);
+            wrong.push(format!(
+                "{line}: {got}, not {want}; PowerShell gives {gives:?}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// T3418: Elvish's script without the lines after clap_complete's own.
@@ -255,6 +306,10 @@ fn elvish_offers_values() {
          offers response supra.avl --damper ''\noffers response supra.avl --damper rudder:p\n\
          offers sweep --summary swept.csv --first ''\noffers sweep --summary=swept.csv --best ''\n\
          offers sweep --summary swept.csv --best CL --per ''\noffers sweep --summary none.csv --per ''\n\
+         offers sweep --summary=swept.csv --where ''\noffers sweep few.toml --sensitivities all --sort ''\n\
+         offers sweep few.toml --sensitivities all --columns CD,Cm,\noffers sweep none.toml --sort ''\n\
+         offers sweep few.toml --sensitivities ''\noffers sweep blanks.toml --sensitivities Sref,Cref,V\n\
+         offers sweep none.toml --sensitivities ''\n\
          offers trim --cm-zero ''\noffers trim plane.avl --cm-z\noffers stl plane.avl -o a.stl --f\n"
     );
     std::fs::write(&file, ask).unwrap();
@@ -315,6 +370,19 @@ fn elvish_offers_values() {
             "CL trim(flap) d(CL)/d(Wing: tip[1].chord)",
             "alpha Wing: tip[1].chord",
             "",
+            // T3716.
+            "alpha= Wing: tip[1].chord= CL= trim(flap)= d(CL)/d(Wing: tip[1].chord)= row=",
+            OUTPUTS,
+            &(OUTPUTS.split(' '))
+                .filter(|n| !["CD", "Cm"].contains(n))
+                .map(|n| format!("CD,Cm,{n}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            "",
+            // T3923.
+            STEPS,
+            "Sref,Cref,Mach Sref,Cref,Bref Sref,Cref,Xref Sref,Cref,Yref Sref,Cref,Zref Sref,Cref,CDp Sref,Cref,WING. Sref,Cref,Horizontal tail. Sref,Cref,Vertical tail. Sref,Cref,Fuse pod.",
+            "",
         ]
     );
     assert!(no_model.contains(" --help "), "{no_model}");
@@ -366,6 +434,10 @@ fn without_zsh_names(script: &str) -> String {
         "column=",
         "column",
         "parameter",
+        "where=",
+        "output",
+        "outputs",
+        "paths",
     ] {
         out = out.replace(&format!(":_volar_names {kind}' \\\n"), ":_default' \\\n");
     }
@@ -409,12 +481,30 @@ fn models() -> std::path::PathBuf {
     let rows = b"0,1,0.5,0.1,2,\n\xff\xfe\n";
     std::fs::write(dir.join("swept.csv"), [SWEPT.as_bytes(), rows].concat()).unwrap();
     std::fs::write(dir.join("none.csv"), "no,sweep\n").unwrap();
+    // T3716: a sweep file without outputs of its own, and one that is none.
+    std::fs::write(dir.join("few.toml"), FEW).unwrap();
+    std::fs::write(dir.join("blanks.toml"), BLANKS).unwrap();
+    std::fs::write(dir.join("none.toml"), "[package]\n").unwrap();
     dir
 }
 
 /// T3700: the header of a sweep's CSV with a blank, colons, brackets and
 /// parentheses in its columns' names.
 const SWEPT: &str = "alpha,Wing: tip[1].chord,CL,trim(flap),d(CL)/d(Wing: tip[1].chord),error\n";
+
+/// T3716: a sweep file of plane.avl, whose run case trims nothing.
+const FEW: &str =
+    "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+
+/// T3716: the columns of its sensitivities.
+const OUTPUTS: &str = "CL CD CY Cl Cm Cn CLff CDff CYff e CLa CYb Clp Cmq Cnr Cma";
+
+/// T3923: the first steps of its model's paths.
+const STEPS: &str = "all shape Mach Sref Cref Bref Xref Yref Zref WING. STAB. FIN.";
+
+/// T3923: a sweep file of bd.avl, whose surfaces have blanks in their names.
+const BLANKS: &str =
+    "[sweep]\nmodel = \"bd.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
 
 /// The `PATH` of the shells that the tests start, with the program on it.
 fn path_with_volar() -> std::ffi::OsString {
@@ -452,7 +542,7 @@ fn shell_answers(shell: &str, args: &[&str], ask: &str) -> Option<Vec<String>> {
 #[cfg(unix)]
 #[test]
 fn bash_offers_a_models_names() {
-    let cases: [(&str, &str); 60] = [
+    let cases: [(&str, &str); 77] = [
         ("trim plane.avl --cm-zero ''", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero = ''", "aileron elevator rudder"),
@@ -563,6 +653,48 @@ fn bash_offers_a_models_names() {
         ),
         ("sweep --summary none.csv --best ''", ""),
         ("sweep --summary nofile.csv --first ''", ""),
+        // T3716: what a condition on its rows can name, and the outputs of a
+        // sweep file's sensitivities, for --columns after a comma too.
+        (
+            "sweep --summary swept.csv --where ''",
+            r"alpha= Wing:\ tip\[1\].chord= CL= trim\(flap\)= d\(CL\)/d\(Wing:\ tip\[1\].chord\)= row=",
+        ),
+        ("sweep --summary = swept.csv --where = r", "row="),
+        ("sweep few.toml --sensitivities all --sort ''", OUTPUTS),
+        ("sweep few.toml --sensitivities all --sort = CDf", "CDff"),
+        ("sweep few.toml --sensitivities all --columns ''", OUTPUTS),
+        (
+            "sweep few.toml --sensitivities all --columns CL,CY,C",
+            r"CL\,CY\,CD CL\,CY\,Cl CL\,CY\,Cm CL\,CY\,Cn CL\,CY\,CLff CL\,CY\,CDff CL\,CY\,CYff CL\,CY\,CLa CL\,CY\,CYb CL\,CY\,Clp CL\,CY\,Cmq CL\,CY\,Cnr CL\,CY\,Cma",
+        ),
+        (
+            "sweep few.toml --sensitivities all --columns = 'CL\\,e'",
+            r"CL\,e",
+        ),
+        ("sweep none.toml --sensitivities all --sort ''", ""),
+        // T3923: the paths of a sweep file's model, a step at each dot.
+        ("sweep few.toml --sensitivities ''", STEPS),
+        ("sweep few.toml --sensitivities = W", "WING."),
+        (
+            "sweep few.toml --sensitivities WING.section1.",
+            "WING.section1.xle WING.section1.yle WING.section1.zle WING.section1.chord WING.section1.ainc WING.section1.aileron.",
+        ),
+        (
+            "sweep few.toml --sensitivities Sref,STAB.section2.elevator.g",
+            r"Sref\,STAB.section2.elevator.gain",
+        ),
+        // The list's own path and the words for many are not offered again.
+        (
+            "sweep few.toml --sensitivities Cref,",
+            r"Cref\,Mach Cref\,Sref Cref\,Bref Cref\,Xref Cref\,Yref Cref\,Zref Cref\,WING. Cref\,STAB. Cref\,FIN.",
+        ),
+        ("sweep blanks.toml --sensitivities V", r"Vertical\ tail."),
+        (
+            r"sweep blanks.toml --sensitivities Vertical\\\ tail.section2.ai",
+            r"Vertical\ tail.section2.ainc",
+        ),
+        ("sweep few.toml --sensitivities TAIL.", ""),
+        ("sweep none.toml --sensitivities ''", ""),
         ("sweep --summary swept.csv --first CL=0 --bes", "--best"),
         // A model's option asks for a model, whatever else is on the line.
         ("trim plane.avl swept.csv --cm-zero e", "elevator"),
@@ -595,7 +727,7 @@ fn bash_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn fish_offers_a_models_names() {
-    let cases: [(&str, &str); 27] = [
+    let cases: [(&str, &str); 35] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero=e", "--cm-zero=elevator"),
         (
@@ -655,6 +787,25 @@ fn fish_offers_a_models_names() {
             "sweep --summary swept.csv --best CL --per ",
             "alpha Wing: tip[1].chord",
         ),
+        // T3716.
+        ("sweep --summary=swept.csv --where ro", "row="),
+        ("sweep few.toml --sensitivities all --sort Cm", "Cm Cma Cmq"),
+        (
+            "sweep few.toml --sensitivities all --columns CL,Cn",
+            "CL,Cn CL,Cnr",
+        ),
+        ("sweep none.toml --sensitivities all --sort ", ""),
+        // T3923. fish itself leaves no space after a dot.
+        (
+            "sweep few.toml --sensitivities ",
+            "all Bref Cref FIN. Mach shape Sref STAB. WING. Xref Yref Zref",
+        ),
+        (
+            "sweep few.toml --sensitivities=Sref,WING.section1.c",
+            "--sensitivities=Sref,WING.section1.chord",
+        ),
+        ("sweep blanks.toml --sensitivities V", "Vertical tail."),
+        ("sweep none.toml --sensitivities ", ""),
         ("sweep --summary none.csv --best ", ""),
         ("trim plane.avl --cm-z", "--cm-zero"),
         ("stl plane.avl --format ", "obj stl vtk"),
@@ -680,7 +831,7 @@ fn fish_offers_a_models_names() {
 #[cfg(unix)]
 #[test]
 fn zsh_offers_a_models_names() {
-    let cases: [(&str, &str); 38] = [
+    let cases: [(&str, &str); 48] = [
         ("trim plane.avl --cm-zero ", "aileron elevator rudder"),
         ("trim plane.avl --cm-zero ele", "elevator"),
         ("trim plane.avl --cm-zero=r", "rudder"),
@@ -745,6 +896,30 @@ fn zsh_offers_a_models_names() {
         ),
         ("sweep --summary none.csv --best ", ""),
         ("sweep --summary nofile.csv --best ", ""),
+        // T3716.
+        ("sweep --summary=swept.csv --where ro", "row="),
+        ("sweep few.toml --sensitivities all --sort Cm", "Cm Cmq Cma"),
+        (
+            "sweep few.toml --sensitivities all --columns=CL,Cn",
+            "CL,Cn CL,Cnr",
+        ),
+        ("sweep none.toml --sensitivities all --sort ", ""),
+        // T3923: first those after which more is to follow.
+        (
+            "sweep few.toml --sensitivities ",
+            "WING. STAB. FIN. all shape Mach Sref Cref Bref Xref Yref Zref",
+        ),
+        (
+            "sweep few.toml --sensitivities=WING.section1.c",
+            "WING.section1.chord",
+        ),
+        ("sweep few.toml --sensitivities Sref,F", "Sref,FIN."),
+        ("sweep blanks.toml --sensitivities V", r"Vertical\ tail."),
+        (
+            r"sweep blanks.toml --sensitivities Vertical\ tail.section2.ai",
+            r"Vertical\ tail.section2.ainc",
+        ),
+        ("sweep none.toml --sensitivities ", ""),
         // Files for a value whose name holds colons, and no error.
         ("locus supra.avl --speed not", "notes.avl"),
         // Nothing for a missing file, or one that is no model.
@@ -763,6 +938,57 @@ fn zsh_offers_a_models_names() {
         return;
     };
     assert_eq!(got, cases.map(|(_, want)| want));
+}
+
+/// T3923: a step of a path that more is to follow goes in without a space
+/// after it, and the last one with one, in bash and zsh.
+#[cfg(unix)]
+#[test]
+fn a_space_follows_the_last_step_of_a_path_alone() {
+    let lines = [
+        ("sweep few.toml --sensitivities W", "WING."),
+        ("sweep few.toml --sensitivities WING.section1.a", "a"),
+        (
+            "sweep few.toml --sensitivities WING.section1.ch",
+            "WING.section1.chord ",
+        ),
+        ("sweep few.toml --sensitivities Sr", "Sref "),
+        ("sweep few.toml --sensitivities all --sort CLf", "CLff "),
+        ("trim supra.avl --control fl", "flap="),
+    ];
+    let mut ask = String::from(
+        "compopt() { end=''; }\noffers() {\n  COMP_WORDS=(volar \"$@\"); COMP_CWORD=$#; \
+         COMPREPLY=(); end=' '\n  _volar_names volar \"${COMP_WORDS[COMP_CWORD]}\"\n  \
+         echo \"${COMPREPLY[*]}$end|\"\n}\n",
+    );
+    for (line, _) in lines {
+        ask.push_str(&format!("offers {line}\n"));
+    }
+    let got = shell_answers("bash", &["--norc", "--noprofile"], &ask).expect("bash");
+    for ((line, want), got) in lines.iter().zip(&got) {
+        // Of several, each to be typed on, bash puts in none.
+        if *want != "a" {
+            assert_eq!(*got, format!("{want}|"), "{line}");
+        }
+    }
+    let mut ask = ZSH_ASK.replace("<<<$got>>>", "<<<$BUFFER|>>>");
+    assert_ne!(ask, ZSH_ASK);
+    for (line, _) in lines {
+        ask.push_str(&format!("offers {}\n", line_quoted(line)));
+    }
+    let Some(got) = shell_answers("zsh", &["-f", "-c", ZSH_FIRST], &ask) else {
+        return;
+    };
+    for ((line, want), got) in lines.iter().zip(&got) {
+        let typed = line.rfind(' ').unwrap() + 1;
+        // What the two have in common: `ainc` and `aileron.`.
+        let want = if *want == "a" {
+            "WING.section1.ai"
+        } else {
+            want
+        };
+        assert_eq!(*got, format!("volar {}{want}|", &line[..typed]), "{line}");
+    }
 }
 
 /// T3635: the lines of docs/cli-recipes.md that install the script, run in a home
@@ -920,13 +1146,18 @@ fn every_option_with_a_models_names_asks_for_them() {
                 ("first", "COLUMN=VALUE") => "column=",
                 ("best", "COLUMN") => "column",
                 ("per", "PARAMETER") => "parameter",
+                ("where", "CONDITION") => "where=",
+                ("sort", "NAME") => "output",
+                ("columns", "NAME,...") => "outputs",
+                ("sensitivities", "PATH,...") => "paths",
                 // The files of `volar compare` are no models.
                 ("case", _) if sub.get_name() == "compare" => continue,
                 ("case", "N|all") => "cases",
                 ("case", "N") => "case",
                 ("design" | "control" | "case" | "skip" | "vary" | "loop" | "damper", _)
-                | ("first" | "best" | "per", _)
-                | (_, "COLUMN" | "COLUMN=VALUE" | "PARAMETER") => {
+                | ("first" | "best" | "per" | "where" | "sort" | "columns" | "sensitivities", _)
+                // `volar compare`, which has none of these, takes no column.
+                | (_, "COLUMN" | "COLUMN=VALUE" | "PARAMETER" | "CONDITION" | "NAME" | "NAME,..." | "PATH,...") => {
                     panic!("{} --{long} {value}", sub.get_name())
                 }
                 _ => continue,
@@ -1114,12 +1345,138 @@ fn names_of_a_model() {
             }
         }
     }
+    // T3716: the same for a condition, `row` among them, each of which one takes.
+    let conditions = format!(
+        "alpha=\nWing: tip[1].chord=\n{}row=\n",
+        outputs.replace('\n', "=\n")
+    );
+    assert_eq!(ask(&["__names", "where=", &swept]), said(&conditions));
+    for column in conditions.lines() {
+        let fits = column.replace('=', ">=-9");
+        let given = ["sweep", "--summary", &whole, "--best", "CL", "--where"];
+        let (code, text) = ask(&[&given[..], &[&fits]].concat());
+        assert_eq!((code, text.lines().count()), (0, 2), "{column}");
+    }
+    // A sweep file's outputs: the columns that the sensitivities themselves
+    // print, also of a case that trims, and as a list without those it has.
+    let few = file("few.toml");
+    let lines = |text: &str| text.replace(' ', "\n") + "\n";
+    for kind in ["output", "outputs"] {
+        assert_eq!(ask(&["__names", kind, &few]), said(&lines(OUTPUTS)));
+    }
+    let more = lines(OUTPUTS).replace("CL\n", "").replace("CY\n", "");
+    let more: String = more.lines().map(|n| format!("CY,CL,{n}\n")).collect();
+    for typed in ["CY,CL,", "CY,CL,Cm", "CY,CL,CL"] {
+        assert_eq!(ask(&["__names", "outputs", &few, typed]), said(&more));
+    }
+    let trimmed = format!("{runs}/supra.avl");
+    std::fs::write(
+        dir.join("trims.toml"),
+        FEW.replace("plane.avl", &trimmed.replace('\\', "/")),
+    )
+    .unwrap();
+    for name in ["few.toml", "trims.toml"] {
+        let path = file(name);
+        let (_, offered) = ask(&["__names", "output", &path]);
+        let (code, csv) = ask(&["sweep", &path, "-q", "--sensitivities", "Sref"]);
+        assert_eq!(code, 0, "{name}");
+        let header = csv.lines().next().unwrap();
+        let printed = header
+            .split(',')
+            .filter_map(|c| c.strip_prefix("d(")?.strip_suffix(')'));
+        assert_eq!(
+            printed.collect::<Vec<_>>(),
+            offered.lines().collect::<Vec<_>>(),
+            "{name}"
+        );
+        assert!(
+            (name == "few.toml") == (offered == lines(OUTPUTS)),
+            "{offered}"
+        );
+        let sort = offered.lines().last().unwrap();
+        let (code, _) = ask(&[
+            "sweep",
+            &path,
+            "-q",
+            "--sensitivities",
+            "Sref",
+            "--columns",
+            "CY,CL,Cm",
+            "--sort",
+            sort,
+        ]);
+        assert_eq!(code, 0, "{name}");
+    }
+    // T3923: the steps lead to every path that `all` stands for, each once, and
+    // the command takes them all by their names; a run case holds some of its
+    // own. One list for each model: with blanks, with a run case, with neither.
+    for (name, paths, held) in [
+        ("few.toml", 99, ""),
+        ("blanks.toml", 0, ""),
+        ("trims.toml", 0, "Mach"),
+    ] {
+        let path = file(name);
+        let steps = |typed: &str| -> Vec<String> {
+            let (code, text) = ask(&["__names", "paths", &path, typed]);
+            assert_eq!(code, 0, "{name} {typed}");
+            text.lines().map(str::to_string).collect()
+        };
+        assert_eq!(steps("")[..2], ["all", "shape"]);
+        let (mut open, mut found) = (steps("")[2..].to_vec(), Vec::new());
+        while let Some(step) = open.pop() {
+            if step.ends_with('.') {
+                let next = steps(&step);
+                assert!(next.iter().all(|n| n.starts_with(&step)), "{step}");
+                assert!(!next.is_empty() && !next.contains(&step), "{step}");
+                open.extend(next);
+            } else {
+                found.push(step);
+            }
+        }
+        let first = |paths: &str| -> Vec<String> {
+            let quick = ["--tol", "1", "--columns", "CL"];
+            let (_, csv) = ask(&[
+                &["sweep", &path, "-q", "--sensitivities", paths],
+                &quick[..],
+            ]
+            .concat());
+            let rows = csv.lines().skip(1);
+            rows.map(|l| l.split(',').next().unwrap().to_string())
+                .collect()
+        };
+        let mut all = first("all");
+        assert!(paths == 0 || all.len() == paths, "{name}: {}", all.len());
+        assert!(all.len() > 90, "{name}: {}", all.len());
+        assert_eq!(first(&found.join(",")), found, "{name}");
+        assert!(held.is_empty() || !steps("").contains(&held.to_string()));
+        all.sort();
+        found.sort();
+        assert_eq!(found, all, "{name}");
+    }
+    // A path that the list has is not offered again, nor the words for many.
+    let bref: String = ([
+        "Mach", "Bref", "Xref", "Yref", "Zref", "WING.", "STAB.", "FIN.",
+    ]
+    .iter())
+    .map(|n| format!("Cref,Sref,{n}\n"))
+    .collect();
+    assert_eq!(ask(&["__names", "paths", &few, "Cref,Sref,"]), said(&bref));
+    assert_eq!(ask(&["__names", "paths", &few, "WING.section9."]), said(""));
     for words in [
         ["case", &plane],
         ["column", &plane],
         ["column=", &file("none.csv")],
         ["parameter", &file("nofile.csv")],
         ["parameter=", &swept],
+        ["where", &swept],
+        ["where=", &file("none.csv")],
+        ["output", &file("none.toml")],
+        ["output", &plane],
+        ["output=", &few],
+        ["paths=", &few],
+        ["paths", &plane],
+        ["path", &few],
+        ["outputs", &file("nofile.toml")],
         ["control", &swept],
         ["case", &file("nofile.run")],
         ["case=", &supra],

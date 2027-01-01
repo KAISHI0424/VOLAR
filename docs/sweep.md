@@ -483,6 +483,12 @@ line and the message:
 bd.run:20: note: run case 3 has no X_cg line; AVL 3.52 takes 0 there, not the .avl file's 3.4
 ```
 
+They also say when that case's center of gravity lies far outside the airplane,
+as one in other units than the geometry does, by the coordinates that the sweep
+does not set, and, for a sweep with mode columns, when no solid body has the
+case's moments of inertia (T3940; `case_notes` of the JSON and of Python, a list).
+Tests: `crates/volar-cli/tests/left_out_notes.rs` and `json_schema.rs`.
+
 `fast = true` (or `--fast`) changes nothing where every point goes through
 AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
 over geometries (T3609, "Mesh errors" below). The trim loop is used when the
@@ -594,6 +600,8 @@ case turns strips with a polar by a degree or more with a control that has no fl
 table, those strips stall as the section as drawn does ([stall.md](stall.md#without-a-flap-table)),
 and `volar sweep` and the checks say so (T3770; `no_flap_table` of their JSON). A
 control that the base case trims is not named, as only the solve knows its value.
+Both also warn of a polar whose lift or drag can't be a section's, and of polars
+that roll and yaw a symmetric airplane (T3934; `polar_warnings`).
 Test: `crates/volar-cli/tests/sweep_stall.rs`.
 
 ### Strips past their critical Mach number

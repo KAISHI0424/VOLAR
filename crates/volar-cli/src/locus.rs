@@ -165,7 +165,7 @@ pub fn run(
             Ok(p) => {
                 // T1511: the polars that roll and yaw a symmetric airplane.
                 if !quiet {
-                    crate::solve::warn_symmetry_plane("volar locus", side, &p.span, &loaded.file);
+                    crate::solve::warn_polars("volar locus", side, &p, &loaded.file);
                 }
                 let o = volar_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
@@ -229,7 +229,7 @@ pub fn run(
     if no_apparent_mass && !quiet {
         volar_cli::tell_line!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
-    if let (Some(note), false) = (cs.zero_note(), quiet) {
+    for note in cs.notes().into_iter().filter(|_| !quiet) {
         volar_cli::tell_line!(
             "volar locus: run case {case} of {}: {note}",
             loaded.run_name
@@ -341,6 +341,7 @@ pub fn run(
         }
         volar_cli::force_options::add_json(&mut v, forces);
         volar_cli::modes_json::add_zero_json(&mut v, &cs.zero());
+        volar_cli::modes_json::add_inertia_json(&mut v, cs.inertia_note());
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
