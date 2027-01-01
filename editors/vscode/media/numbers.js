@@ -6,6 +6,9 @@ export function fixed(v, decimals) {
   return Number(text) === 0 ? (0).toFixed(decimals) : text;
 }
 
+/** T2869: how every hover of a plot and of the 3D view writes a number: five significant digits at most (a label's may be fewer), and no `-0`. */
+export const hoverNumber = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
+
 /**
  * T3076: a copied cell a spreadsheet would take for a formula (it begins with `=`, `+`, `-` or `@` and is no
  * number, such as a run case's title `=1+1`) begins with an apostrophe, which marks it as text there. Numbers,

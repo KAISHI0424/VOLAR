@@ -2,6 +2,7 @@
 // the editor's colours, for the size of the panel, with the places of its
 // points for the mouse. Free of the DOM, for the unit tests.
 
+import { hoverNumber } from "./numbers.js";
 import { axesSvg, escape, leftMargin, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { ticksInside } from "./plot-zoom.js";
 import {
@@ -214,8 +215,6 @@ export function trefftzSvg(data, view, shown, size, options = {}) {
   };
 }
 
-const short = (v) => String(Number(v.toPrecision(5)) + 0);
-
 /** The hover text of a strip: its surface and number (from 1, over the surface), its place and its values. */
 export function stripLines(data, surface, strip) {
   const s = data.surfaces[surface];
@@ -225,8 +224,8 @@ export function stripLines(data, surface, strip) {
   }
   return [
     `${s.name}, strip ${strip + 1}`,
-    `y ${short(t.y)}, z ${short(t.z)}`,
-    ...CURVES.map((c) => `${c.name} ${short(t[c.key])}${c.key === "ai" ? " rad" : ""}`),
+    `y ${hoverNumber(t.y)}, z ${hoverNumber(t.z)}`,
+    ...CURVES.map((c) => `${c.name} ${hoverNumber(t[c.key])}${c.key === "ai" ? " rad" : ""}`),
   ];
 }
 

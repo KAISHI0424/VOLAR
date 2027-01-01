@@ -3,6 +3,7 @@
 // unit tests.
 
 import { BODE_STATES, COLOURS, lagWords } from "./bode.js";
+import { hoverNumber } from "./numbers.js";
 import { axesSvg, leftMargin, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
 import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
@@ -97,13 +98,13 @@ export function damperText({ damper, time }) {
   if (damper === undefined) {
     return "";
   }
-  const loop = `${damper.control} by minus ${short(damper.gain)} times ${damper.state}${lagWords(damper)}`;
+  const loop = `${damper.control} by minus ${hoverNumber(damper.gain)} times ${damper.state}${lagWords(damper)}`;
   if (damper.still) {
     return `${loop}: this input does not move ${damper.state}, so the damper does nothing`;
   }
   const sizes = damper.moved.map((v) => Math.abs(v ?? 0));
   const most = Math.max(...sizes);
-  return `${loop}: at most ${short(most)} degrees, at ${short(time[sizes.indexOf(most)])} s; the thin lines are without it`;
+  return `${loop}: at most ${hoverNumber(most)} degrees, at ${hoverNumber(time[sizes.indexOf(most)])} s; the thin lines are without it`;
 }
 
 /**
@@ -280,18 +281,16 @@ export function responseSvg(data, picked, size, input, zoom = null) {
   };
 }
 
-const short = (v) => String(Number(v.toPrecision(5)) + 0);
-
 /** The hover text of a point (responseSvg) of `data`. */
 export function responseLines(data, { state, k }) {
   const s = data.states[state];
   const unit = unitOf(s);
   const still = s.still ? ["the input does not move it"] : [];
-  const said = (v) => `${v === null ? "none" : short(v)}${unit === "" ? "" : ` ${unit}`}`;
+  const said = (v) => `${v === null ? "none" : hoverNumber(v)}${unit === "" ? "" : ` ${unit}`}`;
   return [
     `${s.name} ${said((s.damped ?? s.values)[k])}`,
     ...(s.damped === undefined || s.still ? [] : [`without the damper ${said(s.values[k])}`]),
-    `at ${short(data.time[k])} s`,
+    `at ${hoverNumber(data.time[k])} s`,
     ...still,
   ];
 }

@@ -2,6 +2,7 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
+import { hoverNumber } from "./numbers.js";
 import { NARROW, TICK_LETTER, axesSvg, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutLine } from "./plot-zoom.js";
 import {
@@ -81,12 +82,13 @@ export function levelLines(curves) {
   if (given === null) {
     return [];
   }
-  const place = ({ from, to }) => (from === to ? `at ${short(from)}` : `from ${short(from)} to ${short(to)}`);
+  const place = ({ from, to }) =>
+    from === to ? `at ${hoverNumber(from)}` : `from ${hoverNumber(from)} to ${hoverNumber(to)}`;
   return [
     `MIL-F-8785C levels over ${curves.name}, category ${given.category}, class ${given.class.replace(/^II(?=[LC]$)/, "II-")} (marked: square level 2, triangle level 3, cross worse)`,
     ...levelSpans(curves).map(([name, spans]) => {
       // T3339: the values between the dots at which it changes them.
-      const at = curves.changes.filter((c) => c.name === name).map((c) => short(c.value));
+      const at = curves.changes.filter((c) => c.name === name).map((c) => hoverNumber(c.value));
       const found = at.length === 0 ? "" : `; it changes at ${at.join(", ")}`;
       return `the ${modeName({ name })}: ${spans.map((s) => `${LEVELS[s.level][1]} ${place(s)}`).join(", ")}${found}`;
     }),
@@ -310,10 +312,8 @@ export function parameterText(v) {
   return v === null ? "-" : String(Number(v.toPrecision(4)));
 }
 
-const short = (v) => String(Number(v.toPrecision(5)) + 0);
-
 /** T3672: omega with its cycles, which a narrow plot has no axis for. */
-const omegaText = (im) => `${short(im)} rad/s${im > 1e-4 ? ` (${short(im / TPI)} cycles/s)` : ""}`;
+const omegaText = (im) => `${hoverNumber(im)} rad/s${im > 1e-4 ? ` (${hoverNumber(im / TPI)} cycles/s)` : ""}`;
 
 /**
  * T3372: the hover line of a short period or Dutch roll of two real roots, as
@@ -322,7 +322,7 @@ const omegaText = (im) => `${short(im)} rad/s${im > 1e-4 ? ` (${short(im / TPI)}
  */
 const oneMotion = (w, zeta) =>
   [w, zeta].every((v) => typeof v === "number" && Number.isFinite(v))
-    ? [`its two real roots as one motion: ${short(w)} rad/s, damping ratio ${short(zeta)}`]
+    ? [`its two real roots as one motion: ${hoverNumber(w)} rad/s, damping ratio ${hoverNumber(zeta)}`]
     : [];
 
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
@@ -337,10 +337,10 @@ export function rootLines(n, r, apart = "") {
   ];
   return [
     `Case ${n}${apart === "" ? "" : ` (${apart})`}, ${name}`,
-    `sigma ${short(r.re)} 1/s, omega ${omegaText(r.im)}`,
+    `sigma ${hoverNumber(r.re)} 1/s, omega ${omegaText(r.im)}`,
     ...numbers
       .filter(([, v]) => typeof v === "number")
-      .map(([label, v, unit]) => `${label} ${short(v)}${unit === "" ? "" : ` ${unit}`}`),
+      .map(([label, v, unit]) => `${label} ${hoverNumber(v)}${unit === "" ? "" : ` ${unit}`}`),
     ...oneMotion(r.pair_frequency, r.pair_damping_ratio),
   ];
 }
@@ -350,10 +350,10 @@ export function curveLines(curves, p) {
   const frequency = Math.hypot(p.re, p.im);
   const pair = pairOf(curves.dots ?? [], p);
   return [
-    `Case ${curves.case}, ${curves.name} ${short(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
-    `sigma ${short(p.re)} 1/s, omega ${omegaText(p.im)}`,
+    `Case ${curves.case}, ${curves.name} ${hoverNumber(p.value)}${typeof p.name === "string" ? `: ${modeName(p)}` : ""}`,
+    `sigma ${hoverNumber(p.re)} 1/s, omega ${omegaText(p.im)}`,
     ...(p.im > 1e-4
-      ? [`natural frequency ${short(frequency)} rad/s`, `damping ratio ${short(-p.re / frequency)}`]
+      ? [`natural frequency ${hoverNumber(frequency)} rad/s`, `damping ratio ${hoverNumber(-p.re / frequency)}`]
       : oneMotion(pair?.frequency, pair?.damping)),
     ...(p.level === null || p.level === undefined ? [] : [LEVELS[p.level][1]]),
   ];
@@ -369,13 +369,13 @@ export function curveText(curves) {
     typeof curves.trims !== "boolean" ? "" : curves.trims ? ", trimmed at each speed" : ", at the run case's trim";
   // T3294: where along it a mode turns unstable or stable again.
   const turns = curves.crossings.map(
-    (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${short(c.value)}`,
+    (c, k) => `${k === 0 ? "The" : "the"} ${modeName(c)} turns ${c.turns} at ${hoverNumber(c.value)}`,
   );
   const crossed = turns.length === 0 ? "" : `. ${turns.join(", ")}`;
   // T3774: and where it parts into two real modes, or two join.
   const met = curves.meetings.map((m, k) => {
     const one = `${k === 0 ? "The" : "the"} ${modeName({ name: m.oscillation })}`;
-    return `${one} ${m.does === "parts" ? "parts into" : "forms from"} two real modes at ${short(m.value)}`;
+    return `${one} ${m.does === "parts" ? "parts into" : "forms from"} two real modes at ${hoverNumber(m.value)}`;
   });
   const joined = met.length === 0 ? "" : `. ${met.join(", ")}`;
   const own = [
@@ -383,7 +383,7 @@ export function curveText(curves) {
     ["servo", "the servo's own mode"],
   ].filter(([name]) => curves.dots.some((p) => p.name === name));
   const open = own.length === 0 ? "" : `; open circles: ${own.map(([, words]) => words).join(" and ")}`;
-  return `. Curves: case ${curves.case}, ${curves.name} from ${short(curves.from)} to ${short(curves.to)} (large dots${open})${state}${crossed}${joined}`;
+  return `. Curves: case ${curves.case}, ${curves.name} from ${hoverNumber(curves.from)} to ${hoverNumber(curves.to)} (large dots${open})${state}${crossed}${joined}`;
 }
 
 /** Whether the dot `p` of a sweep's curve is of a mode that is not the airplane's: a washout filter's or a servo's (T3365). */

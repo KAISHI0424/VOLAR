@@ -505,7 +505,8 @@ and plot option of AVL, and where it is here.
 **Trefftz plane** button) draws AVL's own plot of the run: the span loading
 c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
 over z, or the wake seen from behind with each strip's loading as an arrow
-(**Rear view**). The scales and the numbers above it are AVL's. A hover shows a
+(**Rear view**). The scales and the numbers above it are AVL's, and so is the sign of `ai`,
+the opposite of the strip tables' (AVL's FS listing). A hover shows a
 strip's values and outlines the strip in the results and in the 3D view (a
 strip under the mouse there is marked here too), a click goes to it there, the strip clicked in any of the
 three stays marked here until Escape, and the curves' buttons hide them. A note says when the file has changed since the

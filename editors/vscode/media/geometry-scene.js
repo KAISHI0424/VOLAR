@@ -9,6 +9,7 @@
 
 import { AVL_SCALES, ITEMS, partKey, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
+import { hoverNumber } from "./numbers.js";
 
 /** The `volar/geometry` shape this panel reads. */
 export const SCHEMA = 1;
@@ -968,12 +969,11 @@ export function panelLabel(geometry, result, coloured, index, panel, other = nul
   if (!Number.isFinite(v)) {
     return `${where}: ${QUANTITIES[quantity] ?? quantity}: ${noValue(quantity)}`;
   }
-  const text = (x) => String(Number(x.toPrecision(5)));
   const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
-  const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";
-  const margin = quantity === "stall" ? `, stall margin ${text(strip.stall_margin)} deg` : "";
+  const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${hoverNumber(d)} from ${other.label})` : "";
+  const margin = quantity === "stall" ? `, stall margin ${hoverNumber(strip.stall_margin)} deg` : "";
   const madeUp = quantity === "stall" && strip?.made_up === true ? ", on a made-up polar" : "";
-  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}${margin}${madeUp}`;
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${hoverNumber(v)}${change}${margin}${madeUp}`;
 }
 
 /**

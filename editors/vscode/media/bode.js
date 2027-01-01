@@ -2,6 +2,7 @@
 // state's gain, on a log scale, over its phase, both over the frequency on a
 // log scale. Free of the DOM, for the unit tests.
 
+import { hoverNumber } from "./numbers.js";
 import { NARROW, axesSvg, escape, leftMargin, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { cutCurve, heightsIn, ticksInside } from "./plot-zoom.js";
 import { ticksOf } from "./trefftz.js";
@@ -306,22 +307,22 @@ export function bodeSvg(data, picked, size, zoom = null) {
   };
 }
 
-const short = (v) => String(Number(v.toPrecision(5)) + 0);
-
 /** The hover text of a point (bodeSvg) of `data`, the answer to `input` ("elevator", "gust w"). */
 export function bodeLines(data, { state, k }, input) {
   const s = data.states[state];
   const [f, gain] = [data.frequency[k], s.gain[k]];
   return [
-    `${s.name} to ${input} at ${short(f)} rad/s (${short(f / (2 * Math.PI))} cycles/s)`,
-    `gain ${short(gain)} (${short(20 * Math.log10(gain))} dB)`,
-    `phase ${short(s.phase[k])} degrees`,
+    `${s.name} to ${input} at ${hoverNumber(f)} rad/s (${hoverNumber(f / (2 * Math.PI))} cycles/s)`,
+    `gain ${hoverNumber(gain)} (${hoverNumber(20 * Math.log10(gain))} dB)`,
+    `phase ${hoverNumber(s.phase[k])} degrees`,
   ];
 }
 
 /** What a damper's `loop` has in it besides its gain, in words after a comma: a washout filter, a servo's lag (T3365). */
 export const lagWords = (loop) =>
-  ["washout", "servo"].map((key) => (typeof loop[key] === "number" ? `, ${key} ${short(loop[key])} s` : "")).join("");
+  ["washout", "servo"]
+    .map((key) => (typeof loop[key] === "number" ? `, ${key} ${hoverNumber(loop[key])} s` : ""))
+    .join("");
 
 /**
  * T3351: the margins of a damper's loop in `result` (`volar bode --loop
@@ -332,20 +333,22 @@ export const lagWords = (loop) =>
 export function marginLines({ loop, closed_loop: closed, gain_margins, phase_margins, frequencies }, input) {
   const degrees = loop.state.endsWith("_deg");
   const state = degrees ? loop.state.slice(0, -4) : loop.state;
-  const mode = `${short(closed.re)} 1/s${closed.im === 0 ? "" : `, ${short(Math.abs(closed.im))} rad/s`}`;
-  const between = `between ${short(frequencies[0])} and ${short(frequencies[1])} rad/s`;
+  const mode = `${hoverNumber(closed.re)} 1/s${closed.im === 0 ? "" : `, ${hoverNumber(Math.abs(closed.im))} rad/s`}`;
+  const between = `between ${hoverNumber(frequencies[0])} and ${hoverNumber(frequencies[1])} rad/s`;
   return [
-    `${input} by minus ${short(loop.gain)} times ${state}${lagWords(loop)}: ` +
+    `${input} by minus ${hoverNumber(loop.gain)} times ${state}${lagWords(loop)}: ` +
       `${closed.stable ? "stable" : "unstable"}, the least damped mode it moves at ${mode}`,
     ...(gain_margins.length === 0
       ? [`no gain margin: the loop's phase does not pass -180 degrees ${between}`]
       : gain_margins.map(
           (m) =>
-            `gain margin: ${short(m.factor)} times the gain (${short(20 * Math.log10(m.factor))} dB) at ${short(m.frequency)} rad/s`,
+            `gain margin: ${hoverNumber(m.factor)} times the gain (${hoverNumber(20 * Math.log10(m.factor))} dB) at ${hoverNumber(m.frequency)} rad/s`,
         )),
     ...(phase_margins.length === 0
       ? [`no phase margin: the loop's gain does not pass one ${between}`]
-      : phase_margins.map((m) => `phase margin: ${short(m.degrees)} degrees at ${short(m.frequency)} rad/s`)),
+      : phase_margins.map(
+          (m) => `phase margin: ${hoverNumber(m.degrees)} degrees at ${hoverNumber(m.frequency)} rad/s`,
+        )),
   ];
 }
 
