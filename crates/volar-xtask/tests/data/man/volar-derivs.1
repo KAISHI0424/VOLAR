@@ -4,7 +4,7 @@
 .SH NAME
 volar\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-load\-factor\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-by\-surface\fR] [\fB\-\-wake\-cores\fR] [\fB\-\-trefftz\-slopes\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-static\-margin\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-load\-factor\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-by\-surface\fR] [\fB\-\-wake\-cores\fR] [\fB\-\-trefftz\-slopes\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -41,6 +41,9 @@ Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-\-state\-from\fR \fI<FILE>\fR
 Run at the state that `volar trim \-\-json` wrote to this file for the \-\-case (one case): its alpha, beta, nonzero rates p\*(Aqb/2V, qc/2V, r\*(Aqb/2V and every control deflection, as the options of those names set them; \- reads it from standard input
+.TP
+\fB\-\-static\-margin\fR \fI<PERCENT>\fR
+Put the center of gravity where the trim has this static margin, in percent of Cref ahead of its neutral point (negative: behind it); each run case gets its own place
 .TP
 \fB\-\-cl\fR \fI<X>\fR
 Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint

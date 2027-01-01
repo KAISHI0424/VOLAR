@@ -12,11 +12,11 @@ export const MOST_TRIES = 5;
 const WAIT = 200;
 
 /**
- * The tags of a page's script at `src`, a module, and before it one that
- * tells the extension when the module, or one that it imports, did not load:
- * the module has not asked for VS Code's API then, which a page gets once.
+ * The tag of a script that tells the extension when a page's module, or one
+ * that it imports, did not load: the module has not asked for VS Code's API
+ * then, which a page gets once.
  */
-export function pageScript(nonce: string, src: string): string {
+export function scriptGuard(nonce: string): string {
   return `<script nonce="${nonce}">
   let scriptFailed = false;
   addEventListener("error", (e) => {
@@ -25,7 +25,12 @@ export function pageScript(nonce: string, src: string): string {
       acquireVsCodeApi().postMessage({ type: "${SCRIPT_FAILED}" });
     }
   }, true);
-</script>
+</script>`;
+}
+
+/** The tags of a page's script at `src`, a module, behind {@link scriptGuard}'s. */
+export function pageScript(nonce: string, src: string): string {
+  return `${scriptGuard(nonce)}
 <script type="module" nonce="${nonce}" src="${src}"></script>`;
 }
 

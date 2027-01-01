@@ -658,3 +658,53 @@ fn a_trim_with_flap_tables_is_refused() {
     );
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T3715: docs/stall.md's dropped wing: the lines and every number of its
+/// table are the program's, in steps of 2, 1 and 0.1 deg.
+#[test]
+fn the_page_shows_what_the_ailerons_do() {
+    let page = volar_testdata::doc_text("docs/stall.md");
+    let part = page.split("### A wing drops").nth(1).unwrap();
+    let block = part.split("```text\n").nth(1).unwrap();
+    let block = block.split("```").next().unwrap();
+    let rows: Vec<Vec<&str>> = part
+        .lines()
+        .skip_while(|l| !l.starts_with("|----"))
+        .skip(1)
+        .take_while(|l| l.starts_with('|'))
+        .map(|l| l.trim_matches('|').split('|').map(str::trim).collect())
+        .collect();
+    assert_eq!(rows.len(), 5);
+    let dir = volar_testdata::workspace_root().join("tests/data/dropped-wing");
+    let sweep = |alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        let (code, out, err) = volar(&dir, &["stall", "wing.avl", &alphas, "--damping"]);
+        assert_eq!(code, Some(0), "{err}");
+        (out, err)
+    };
+    let sweeps = [("2", "0:18:10"), ("1", "0:18:19"), ("0.1", "0:18:181")]
+        .map(|(step, alphas)| (step, sweep(alphas)));
+    let told = sweeps[0].1.1.lines().skip(2);
+    let told: Vec<&str> = told
+        .map(|l| l.strip_prefix("volar stall: ").unwrap())
+        .collect();
+    assert_eq!(block.lines().collect::<Vec<_>>(), told);
+    for row in rows {
+        let (_, (out, _)) = sweeps.iter().find(|(step, _)| *step == row[1]).unwrap();
+        let mut lines = out.lines().map(|l| l.split(',').collect::<Vec<_>>());
+        let head = lines.next().unwrap();
+        let at: f64 = row[0].parse().unwrap();
+        let state = lines
+            .find(|l| (l[0].parse::<f64>().unwrap() - at).abs() < 1e-9)
+            .unwrap();
+        for (name, shown) in ["Clp", "Cl_d(aileron)", "Cn_d(aileron)"]
+            .iter()
+            .zip(&row[2..])
+        {
+            let k = head.iter().position(|h| h == name).unwrap();
+            let decimals = shown.split('.').nth(1).unwrap().len();
+            let value: f64 = state[k].parse().unwrap();
+            assert_eq!(format!("{value:.decimals$}"), *shown, "{row:?} {name}");
+        }
+    }
+}

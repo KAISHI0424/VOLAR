@@ -51,7 +51,10 @@ fn a_refused_state_stops_the_sweep() {
             missing: vec![Missing::Mass]
         }
     );
-    assert_eq!(e.to_string(), "state 6: SYSMAT refused it ([Mass])");
+    assert_eq!(
+        e.to_string(),
+        "state 6: SYSMAT refused it: the mass must be above 0"
+    );
 }
 
 #[test]
@@ -66,7 +69,7 @@ fn a_nan_derivative_gives_the_eigen_error() {
     );
     assert!(
         e.to_string()
-            .starts_with("state 2: eigenvectors did not converge"),
+            .starts_with("state 2: the eigenvectors did not converge"),
         "{e}"
     );
 }

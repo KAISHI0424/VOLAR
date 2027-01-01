@@ -334,7 +334,10 @@ name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
 `cg=0.2` puts the center of gravity at that x (in the `.avl` file's lengths)
 and trims there, with those targets or the run case's own.
-They go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
+In `solve` and `derivatives`, `static_margin=10` finds the place where the
+trimmed case has that margin, in percent of Cref, and trims there:
+`volar.solve("plane.avl", static_margin=10)["reference"]["xyz"][0]`.
+The others go with `solve`, `solve_table`, `derivatives`, `hinge_moments`, `shear`,
 `loads`, `survey`, `pressures` and `grid`, whose states start from the trimmed
 case.
 `polars="test.polars"` solves with a side file's section polars in

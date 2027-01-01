@@ -460,7 +460,7 @@ fn polar_systems_of(
     let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
     let n = mesh.n_controls;
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e}"))?;
     let mut out = Vec::new();
     for &k in wanted {
         let skip = |why: String| (k, Outcome::Skipped(vec![why]));

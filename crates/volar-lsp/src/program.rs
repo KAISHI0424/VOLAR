@@ -209,7 +209,7 @@ impl Drop for Jobs {
 /// Whether the answer to `method` waits for the program.
 #[must_use]
 pub fn runs_it(method: &str) -> bool {
-    use crate::{run, stl, sweep};
+    use crate::{mass_table, run, stl, sweep};
     [
         run::METHOD,
         run::ROOTS_METHOD,
@@ -219,6 +219,7 @@ pub fn runs_it(method: &str) -> bool {
         run::STALL_METHOD,
         run::SURVEY_METHOD,
         stl::METHOD,
+        mass_table::METHOD,
         sweep::RERUN_METHOD,
         sweep::FIRST_METHOD,
         sweep::BEST_METHOD,

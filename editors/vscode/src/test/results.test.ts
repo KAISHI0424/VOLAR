@@ -2118,28 +2118,37 @@ suite("results panel", () => {
       results.show({ uri, case: n, answer: answers[n - 1] });
       assert.ok(await results.saveJson(file(n)));
     }
+    // The page reports what was shown before, too, and on a slow machine only
+    // after the next comparison: wait for the tables with the line `line`.
+    const drawn = (line: string) =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve, reject) => {
+        const others: string[] = [];
+        const timer = setTimeout(() => {
+          d.dispose();
+          reject(new Error(`timed out waiting for the tables with "${line}"; drawn: ${JSON.stringify(others)}`));
+        }, 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === line) {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r);
+          } else if (r.type === "drawn") {
+            others.push(r.comparedText);
+          }
+        });
+      });
+    let next = drawn("Differences from run case 2");
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, answers[1]), true);
     const shown = () => results.current?.tables.map((t) => [t.title, t.columns, t.rows, t.diffs]);
     const want = shown();
     assert.ok(want !== undefined && want.some(([, , , diffs]) => diffs !== undefined));
-    const drawn = () =>
-      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("timed out waiting for the tables")), 60_000);
-        const d = results.onDidReport((r) => {
-          if (r.type === "drawn") {
-            clearTimeout(timer);
-            d.dispose();
-            resolve(r);
-          }
-        });
-      });
+    await next;
     const compare = (...uris: vscode.Uri[]) =>
       vscode.commands.executeCommand<boolean>("volar.compareSaved", uris[0], uris);
-    let next = drawn();
+    next = drawn("Differences from run case 2 of bd-case-2.volar-solve.json");
     assert.strictEqual(await compare(file(1), file(2)), true);
     const page = await next;
     assert.deepStrictEqual(shown(), want);
-    assert.strictEqual(page.comparedText, "Differences from run case 2 of bd-case-2.volar-solve.json");
     assert.ok(results.current?.heading.endsWith(" (bd-case-1.volar-solve.json)"), results.current?.heading);
     // Nothing that needs a run: no Pin, Compare... or Trefftz plane.
     assert.deepStrictEqual(page.buttons, [
@@ -2167,7 +2176,7 @@ suite("results panel", () => {
     assert.deepStrictEqual(said, ["VOLAR: x.volar-solve.json is not a `volar solve --json` file"]);
     assert.deepStrictEqual(shown(), want);
     // Clear leaves the saved result alone, not the run shown before it.
-    next = drawn();
+    next = drawn("");
     assert.strictEqual(results.clearDifferences(), true);
     await next;
     assert.strictEqual(results.current?.compared, undefined);

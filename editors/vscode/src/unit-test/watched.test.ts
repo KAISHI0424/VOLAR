@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   FOLDER_FILES,
   FolderWatches,
+  MARK_FILES,
   TREE_WATCH_GLOB,
   WATCHED_FILES,
   namedFolders,
@@ -37,6 +38,29 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
   assert.strictEqual(w.close("/b"), true);
   assert.deepStrictEqual(w.folders(), []);
   assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run,dat,polars}"); // T2391: .dat too
+});
+
+test("T3904: the watchers outside the workspace look at what the client's own does", () => {
+  const ends = (glob: string) => glob.replace(/^.*\{|\}$/g, "").split(",");
+  // Sweep files are marked when they are open alone.
+  assert.deepStrictEqual([...ends(MARK_FILES), "sweep.toml"], ends(WATCHED_FILES));
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "sweep-watch.ts"), "utf8");
+  assert.ok(src.includes("vscode.Uri.file(folder), MARK_FILES)"));
+});
+
+test("T3232: a sweep file's folders change with the files it names", () => {
+  const w = new FolderWatches();
+  assert.deepStrictEqual(w.change([], ["/a"]), { start: ["/a"], end: [] }, "opened");
+  assert.deepStrictEqual(w.change(["/a"], ["/a", "/m"]), { start: ["/m"], end: [] }, "a model in /m");
+  // A second file beside the first, with the same model.
+  assert.deepStrictEqual(w.change([], ["/a", "/m"]), { start: [], end: [] });
+  assert.deepStrictEqual(w.change(["/a", "/m"], ["/a", "/n"]), { start: ["/n"], end: [] }, "/m has the other one");
+  assert.deepStrictEqual(w.folders(), ["/a", "/m", "/n"]);
+  assert.deepStrictEqual(w.change(["/a", "/m"], ["/a"]), { start: [], end: ["/m"] });
+  assert.deepStrictEqual(w.change(["/a"], ["/a"]), { start: [], end: [] }, "nothing new");
+  assert.deepStrictEqual(w.change(["/a", "/n"], []), { start: [], end: ["/n"] }, "closed");
+  assert.deepStrictEqual(w.change(["/a"], []), { start: [], end: ["/a"] });
+  assert.deepStrictEqual(w.folders(), []);
 });
 
 test("T2387: the model tree rebuilds on model, mass and run changes too", () => {

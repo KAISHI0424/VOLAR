@@ -105,6 +105,15 @@ impl ModeSolver for OperSolver {
         out: &mut String,
     ) -> Result<Vec<Mode>, String> {
         let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
+        // T3906: EISPACK's loop has no end on a NaN.
+        let w = point.wrot;
+        let flight = [point.alpha, point.beta, w.x, w.y, w.z];
+        if flight.iter().chain(&point.delcon).any(|x| x.is_nan()) {
+            return Err(format!(
+                "the state of run case {ir} is NaN, which an earlier trim left: AVL's \
+                 eigenvalue solver never ends on it (OPER's I command clears the state)"
+            ));
+        }
         let system = self.listed_system(system, &inp, &point, out)?;
         // T1018: in EISPACK RG's order, as AVL's N lists them.
         eigenmodes_rg_order(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
@@ -174,7 +183,7 @@ fn trimmed_system(
             let p = e.point().expect("a failed trim carries its state");
             let solution = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
                 .map(|f| f.with_force_options(s.session.force_options()))
-                .map_err(|e| format!("{e:?}"))
+                .map_err(|e| e.to_string())
                 .and_then(|f| solve_as_last(s, &f, p))?;
             (p.clone(), solution)
         }

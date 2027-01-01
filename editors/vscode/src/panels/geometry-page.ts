@@ -2,26 +2,23 @@
 // scripts/geometry-page.mjs builds the page for a plain browser from it too.
 
 import { NOTE_STYLE } from "./note-style";
-import { pageScript } from "./page-load";
 
-/** Where a page's scripts are, as its host names them. */
+/** What a page's host gives it. */
 export interface PageFrom {
-  /** What marks the page's own inline scripts. */
-  readonly nonce: string;
-  /** The content security policy's source for the files below. */
+  /** The content security policy's source for the host's own files. */
   readonly source: string;
-  /** three.js's address. */
-  readonly three: string;
-  /** media/geometry.js's address. */
-  readonly main: string;
+  /** The content security policy's line for the scripts below. */
+  readonly scriptSources: string;
+  /** The tags that run media/geometry.js, for which `three` is three.js. */
+  readonly scripts: string;
 }
 
-/** The page: its layout, its styles and the two scripts' addresses. */
+/** The page: its layout, its styles and its scripts. */
 export function geometryPage(from: PageFrom): string {
   const csp = [
     "default-src 'none'",
     `style-src ${from.source} 'unsafe-inline'`,
-    `script-src 'nonce-${from.nonce}' ${from.source}`,
+    from.scriptSources,
     `img-src ${from.source} data:`,
   ].join("; ");
   return `<!DOCTYPE html>
@@ -84,7 +81,6 @@ ${NOTE_STYLE}
   #player div { display: flex; align-items: center; gap: 4px; }
   #player button + span { min-width: 3.2em; text-align: center; }
 </style>
-<script type="importmap" nonce="${from.nonce}">{"imports": {"three": "${from.three}"}}</script>
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
@@ -99,7 +95,7 @@ ${NOTE_STYLE}
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
-${pageScript(from.nonce, from.main)}
+${from.scripts}
 </body>
 </html>`;
 }

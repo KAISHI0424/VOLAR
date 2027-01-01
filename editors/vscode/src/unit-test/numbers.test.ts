@@ -3,10 +3,13 @@
 // number that shows keeps its own.
 
 import * as assert from "node:assert";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import type { RunAnswer } from "../commands/report";
 import { avlNumber, spreadsheetCell } from "../numbers";
+import { MODES_TABLE, resultTables } from "../panels/results-tables";
 import { resultNodes } from "../tree/nodes";
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -74,6 +77,101 @@ test("the root locus: a root's hover and the parameters", async () => {
   assert.deepStrictEqual(TINY.map(view.parameterText), ["0", "-1e-9", "1e-9"]);
 });
 
+/** The smallest step of a number as written: 0.0001 of `0.5123`, 1e-7 of `1.234e-4`. */
+function stepOf(text: string): number {
+  const [digits, power = "0"] = text.toLowerCase().split("e");
+  return 10 ** (Number(power) - (digits.split(".")[1] ?? "").length);
+}
+
+// T2869: the hovers write a number in one way, five significant digits at
+// most, whatever `volar.numberFormat` says, and the results panel's tables
+// say the same number in both formats, as far as both go.
+test("T2869: the hovers' numbers are those of the results panel's tables", async () => {
+  const plots = path.resolve(ROOT, "../../tests/data/plots");
+  const read = (...names: string[]) => JSON.parse(fs.readFileSync(path.join(plots, ...names), "utf8"));
+  const scene = await load<{ panelLabel(g: unknown, r: unknown, q: string, s: number, p: number): string }>(
+    "geometry-scene",
+  );
+  const trefftz = await load<{ trefftzData(g: unknown, c: unknown): { surfaces: { strips: unknown[] }[] } }>("trefftz");
+  const plane = await load<{ stripLines(data: unknown, surface: number, strip: number): string[] }>("trefftz-view");
+  const same = (hover: string, cell: string, what: string) => {
+    assert.ok(hover.replace(/e.*$/, "").replace(/[-.]/g, "").replace(/^0+/, "").length <= 5, `${what}: ${hover}`);
+    const apart = Math.abs(Number(hover) - Number(cell));
+    const most = 0.5 * (stepOf(cell) + Math.max(stepOf(hover), 1e-5 * Math.abs(Number(hover))));
+    assert.ok(apart <= most * (1 + 1e-9), `${what}: ${hover} in the hover, ${cell} in the table`);
+  };
+  const last = (text: string) => text.slice(text.lastIndexOf(" ") + 1);
+  let checked = 0;
+  for (const format of ["avl", "significant"] as const) {
+    for (const sample of ["vanilla", "bd"]) {
+      const { geometry, case: solved } = read(sample, "case-1.json");
+      const result = { cases: [solved] };
+      const answer = { schema: 1, ok: true, error: null, stale: false, result } as unknown as RunAnswer;
+      const tables = resultTables(answer, 1, format).tables.filter((t) => t.columns.includes("cl norm"));
+      const data = trefftz.trefftzData(geometry, solved);
+      assert.strictEqual(tables.length, data.surfaces.length, sample);
+      tables.forEach((table, i) => {
+        const at = (name: string) => table.columns.indexOf(name);
+        assert.strictEqual(table.rows.length, data.surfaces[i].strips.length);
+        table.rows.forEach((row, k) => {
+          const where = `${format} ${sample} ${i} ${k}`;
+          const panel = k * geometry.surfaces[i].chordwise;
+          for (const [quantity, column] of [
+            ["cl", "cl"],
+            ["cl_norm", "cl norm"],
+          ]) {
+            same(last(scene.panelLabel(geometry, result, quantity, i, panel)), row[at(column)], `${where} ${quantity}`);
+            checked++;
+          }
+          const lines = plane.stripLines(data, i, k);
+          for (const [line, column] of [
+            ["cl ", "cl"],
+            ["cl normal ", "cl norm"],
+            ["ai ", "ai"],
+          ]) {
+            const said = last((lines.find((l) => l.startsWith(line)) ?? "").replace(/ rad$/, ""));
+            // AVL's Trefftz plot has the other sign of its FS listing's ai.
+            const hover = column === "ai" ? String(-Number(said)) : said;
+            same(hover, row[at(column)], `${where} ${line}`);
+            checked++;
+          }
+        });
+      });
+    }
+  }
+  // And the root locus' hovers over the modes of bd's seven cases.
+  const { rootLines } = await load<{ rootLines(n: number, r: unknown): string[] }>("roots-view");
+  const roots = read("bd", "roots.json");
+  for (const format of ["avl", "significant"] as const) {
+    for (const c of roots.cases) {
+      const answer = { schema: 1, ok: true, result: null, modes: { cases: [c] } } as unknown as RunAnswer;
+      const table = resultTables(answer, c.case, format).tables.find((t) => t.title === MODES_TABLE);
+      assert.ok(table);
+      table.rows.forEach((row, k) => {
+        const said = rootLines(c.case, c.modes[k]).join("; ");
+        for (const [words, column] of [
+          ["sigma", "real"],
+          ["omega", "imag"],
+          ["natural frequency", "freq rad/s"],
+          ["damping ratio", "damping"],
+          ["period", "period s"],
+          ["time to half", "t half s"],
+          ["time to double", "t double s"],
+        ]) {
+          const hover = new RegExp(`(?:^|; |, )${words} (\\S+?)(?=[ ;]|$)`).exec(said)?.[1];
+          const cell: string = row[table.columns.indexOf(column)];
+          assert.strictEqual(hover === undefined, cell === "-", `${words}: ${said}`);
+          if (hover !== undefined) {
+            same(hover, cell, `${format} bd case ${c.case} root ${k + 1} ${words}`);
+            checked++;
+          }
+        }
+      });
+    }
+  }
+  assert.ok(checked > 1500, String(checked));
+});
+
 test("the sweep editor's table and the tree", async () => {
   const sweep = await load<{ cellText(cell: string): string }>("sweep-results");
   assert.deepStrictEqual(["-0", "-0.0", "-1e-9", "1e-9"].map(sweep.cellText), ["0", "0", "-1e-9", "1e-9"]);
@@ -116,4 +214,13 @@ test("T3076: a copied cell is no formula in a spreadsheet, and every number stay
       }
     }
   }
+});
+
+test("T2869: no plot or panel has a rule of its own for a hover's numbers", () => {
+  const media = path.join(ROOT, "media");
+  const own = fs
+    .readdirSync(media)
+    .filter((f) => f.endsWith(".js") && f !== "numbers.js")
+    .filter((f) => /toPrecision\((5|digits)\)/.test(fs.readFileSync(path.join(media, f), "utf8")));
+  assert.deepStrictEqual(own, []);
 });

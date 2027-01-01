@@ -814,7 +814,7 @@ export function registerCommands(
       const r = loadFactorTarget(typed);
       lift = "loadFactor" in r ? { trimLoadFactor: r.loadFactor } : {};
     } else if (kind.target === "cg") {
-      // T3318: a static margin counts from the last run's neutral point.
+      // T3318: a static margin, with about where it is from the last run.
       const cref = (await modelOf(uri))?.header?.cref;
       const place = (t: string) => placeTarget(t, marginReference(runner.lastAnswer(uri, n), cref));
       // T3316: the box starts with the run case's own place.
@@ -831,14 +831,15 @@ export function registerCommands(
             return r.error;
           }
           const severity = vscode.InputBoxValidationSeverity.Info;
-          return r.note === undefined ? undefined : { message: r.note, severity };
+          return "note" in r ? { message: r.note, severity } : undefined;
         },
       });
       if (typed === undefined) {
         return undefined;
       }
       const r = place(typed);
-      lift = "cg" in r ? { trimCg: r.cg } : {};
+      lift =
+        "trimStaticMargin" in r ? { trimStaticMargin: r.trimStaticMargin } : "trimCg" in r ? { trimCg: r.trimCg } : {};
     }
     const controls = ((await modelOf(uri))?.controls ?? []).map((c) => c.name);
     let opts = lift;
@@ -892,7 +893,7 @@ export function registerCommands(
     // or Cn, and (T1673) whether to add the trimmed modes. A third argument
     // skips the questions: a CL, null for the run case's own constraints,
     // or the run options themselves ({trimCl, trimVelocity, trimLoadFactor,
-    // trimCg, zeroMoments, modes}).
+    // trimCg, trimStaticMargin, zeroMoments, modes}).
     vscode.commands.registerCommand(COMMANDS.trim, (arg?: unknown, n?: number, targets?: number | null | RunOptions) =>
       // T1821: during Run All Cases, in its turn, as Run Case.
       inTurn(

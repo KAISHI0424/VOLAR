@@ -45,10 +45,7 @@ impl std::fmt::Display for BodyLayoutError {
                 write!(f, "{shapes} body shapes for {bodies} bodies")
             }
             BodyLayoutError::Thread { name, error, .. } => {
-                write!(
-                    f,
-                    "body '{name}': no thread line from its BFILE ({error:?})"
-                )
+                write!(f, "body '{name}': no thread line from its BFILE ({error})")
             }
         }
     }
@@ -358,7 +355,7 @@ pub fn load_avl_text(
         // Not reached: load_printing refuses such a file.
         line: 0,
         column: 1,
-        message: format!("{e:?}"),
+        message: e.to_string(),
     })?;
     let mut text = b"\n Reading file: ".to_vec();
     text.extend(volar_io::text::text_bytes(name.trim_matches(' ')));
@@ -1102,6 +1099,18 @@ pub struct NoConstraint {
     pub variable: usize,
     pub icon: usize,
 }
+
+impl std::fmt::Display for NoConstraint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "variable {} of the run case is on constraint {}, which the model does not have",
+            self.variable, self.icon
+        )
+    }
+}
+
+impl std::error::Error for NoConstraint {}
 
 /// CONLST's table for one run case: each variable (`VARKEY`, the five
 /// flight variables then the controls), the constraint it is driven by

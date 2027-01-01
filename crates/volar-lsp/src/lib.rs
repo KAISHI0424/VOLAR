@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimLoadFactor is a finite number, not with trimCl or modes; trimCg is a finite number; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; fresh is true or false, true only with modes true; forces, downwash and pressures are true or false, none true without elements; trimCl is a finite number and trimVelocity a positive one, not both; trimLoadFactor is a finite number, not with trimCl or modes; trimCg and trimStaticMargin are finite numbers, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; eig is a file name, only with modes true; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; decamber is true or false, true only with sectionPolars true; forceOptions holds trailing-legs, no-profile-drag or body-velocity, each once; casesOf is the URI of a file; shear, convergence and wholeAngles are true or false)";
 
 pub mod airfoil;
 pub mod bare_sections;
@@ -29,6 +29,7 @@ pub mod hover;
 pub mod layout;
 pub mod links;
 pub mod mass;
+pub mod mass_table;
 pub mod model;
 pub mod new_mass;
 pub mod outline;
@@ -1474,6 +1475,12 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
             };
+            // T3914: `trimStaticMargin`, a finite number, puts it at that
+            // static margin, in percent of Cref.
+            let trim_static_margin = match r.params.get("trimStaticMargin") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
+            };
             let zero_moments = match r.params.get("zeroMoments") {
                 None => Some(run::ZeroMoments::default()),
                 Some(v) => zero_moments(v),
@@ -1556,6 +1563,7 @@ impl Server {
                 Some(trim_velocity),
                 Some(trim_load_factor),
                 Some(trim_cg),
+                Some(trim_static_margin),
                 Some(zero_moments),
                 Some(levels),
                 Some(conditions),
@@ -1583,6 +1591,7 @@ impl Server {
                 trim_velocity,
                 trim_load_factor,
                 trim_cg,
+                trim_static_margin,
                 zero_moments,
                 levels,
                 conditions,
@@ -1613,6 +1622,7 @@ impl Server {
                 trim_velocity,
                 trim_load_factor,
                 trim_cg,
+                trim_static_margin,
                 zero_moments,
                 levels,
                 conditions,
@@ -1634,6 +1644,7 @@ impl Server {
             };
             if trim_cl.is_some() && (trim_velocity.is_some() || trim_load_factor.is_some())
                 || trim_load_factor.is_some() && modes
+                || trim_cg.is_some() && trim_static_margin.is_some()
                 || (forces || downwash || pressures) && !elements
                 || (opts.eig.is_some() || fresh) && !modes
                 || technology_factor.is_some() && !critical_mach
@@ -2230,6 +2241,28 @@ impl Server {
                     let run = self.text_at(&volar_io::case::companion_path(&path, "run"));
                     let unit = r.params.get("unit").and_then(|u| u.as_str());
                     new_mass::mass_file(&path, doc.text(), run.as_deref(), unit.unwrap_or("m"))
+                }
+                _ => serde_json::Value::Null,
+            };
+            return Response::new_ok(r.id, answer);
+        }
+        // T3240: a mass file's table with the air's apparent mass.
+        if r.method == mass_table::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/massTable parameters".to_string(),
+                );
+            };
+            let answer = match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == MASS_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let model =
+                        |m: &std::path::Path| self.open_text(m, AVL_LANGUAGE).map(str::to_owned);
+                    mass_table::mass_table(cli.as_deref(), &path, doc.text(), model)
                 }
                 _ => serde_json::Value::Null,
             };

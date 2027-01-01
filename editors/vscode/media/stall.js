@@ -4,6 +4,7 @@
 // or a control's rolling moment of `--damping`, (T3060) the pitching moment, or
 // (T3401) the roll rate a dropped wing settles at, as SVG markup for the size of the panel. Free of the DOM, for the unit tests.
 
+import { hoverNumber } from "./numbers.js";
 import { axesSvg, escape, leftMargin, pictureFile, tickLabel } from "./plot-frame.js";
 import { axisAdjust, ticksOf } from "./trefftz.js";
 
@@ -19,7 +20,6 @@ const KEY_ROW = 16;
 const LETTER = 6.2;
 
 const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
 
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
@@ -264,7 +264,7 @@ export function stallCurve(result, trimmed = null, turned = null) {
           at:
             at.at === null || typeof at.at !== "object"
               ? ""
-              : `strip ${at.at.strip} (${at.at.surface}, y ${short(at.at.y, 4)})`,
+              : `strip ${at.at.strip} (${at.at.surface}, y ${hoverNumber(at.at.y, 4)})`,
           // T3559: stalled from the first state on, or no state nearer its start solved.
           ...(number(at.below) !== null || at.below === undefined ? {} : { kind: at.message ? "before" : "first" }),
         };
@@ -327,9 +327,9 @@ export function stallAxes({ points, held, flaps = [], fine = null, fineLeast = n
 }
 
 /** The label of the largest lift, of the start of stall, and (T3430) of the angle from which a dropped wing keeps rolling. */
-export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
+export const peakText = (peak) => `largest CL ${hoverNumber(peak.CL, 4)} at ${hoverNumber(peak.alpha, 4)} deg`;
 export const onsetText = (onset, upsideDown = "") => {
-  const [alpha, way] = [short(onset.alpha, 4), upsideDown === "" ? "" : ` ${upsideDown}`];
+  const [alpha, way] = [hoverNumber(onset.alpha, 4), upsideDown === "" ? "" : ` ${upsideDown}`];
   if (onset.kind === "first") {
     return `stalled${way} from the first state on, ${alpha} deg${onset.at === "" ? "" : `, most on ${onset.at}`}`;
   }
@@ -337,7 +337,7 @@ export const onsetText = (onset, upsideDown = "") => {
   return `stall${way} starts ${where} ${alpha} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
 };
 /** T3473: the peak at the stall of a lift that climbs past it again. */
-export const firstText = (peak) => `first peak ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
+export const firstText = (peak) => `first peak ${hoverNumber(peak.CL, 4)} at ${hoverNumber(peak.alpha, 4)} deg`;
 /** T3451: the largest lift that the airplane can hold. */
 export const heldText = (peak) => `held: ${peakText(peak)}`;
 /** T3481: the largest lift that it can hold with the control between its stops. */
@@ -345,13 +345,13 @@ export const stopsText = (peak) => `within the stops: ${peakText(peak)}`;
 /** T3557: where strips start to stall upside down. */
 export const downText = (onset) => onsetText(onset, "upside down");
 /** T3551: the least lift of a wing that stalls upside down, and the angle from which on down it rolls. */
-export const leastText = (least) => `least CL ${short(least.CL, 4)} at ${short(least.alpha, 4)} deg`;
-export const rollsDownText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg down`;
-export const rollsText = (alpha) => `keeps rolling from ${short(alpha, 4)} deg`;
+export const leastText = (least) => `least CL ${hoverNumber(least.CL, 4)} at ${hoverNumber(least.alpha, 4)} deg`;
+export const rollsDownText = (alpha) => `keeps rolling from ${hoverNumber(alpha, 4)} deg down`;
+export const rollsText = (alpha) => `keeps rolling from ${hoverNumber(alpha, 4)} deg`;
 /** T3710: from which angle a control rolls the other way than below stall. */
-export const turnedText = (alpha) => `rolls the other way from ${short(alpha, 4)} deg`;
+export const turnedText = (alpha) => `rolls the other way from ${hoverNumber(alpha, 4)} deg`;
 /** T3713: the same going down, for a wing that stalls upside down. */
-export const turnedDownText = (alpha) => `rolls the other way from ${short(alpha, 4)} deg down`;
+export const turnedDownText = (alpha) => `rolls the other way from ${hoverNumber(alpha, 4)} deg down`;
 /** The angle of each control in `side`, one of the answer's two `roll_reversals`, by the name of its rolling moment. */
 const turnedIn = (side) =>
   Object.fromEntries(Object.entries(side?.Cl_d ?? {}).map(([name, r]) => [`Cl_d(${name})`, number(r?.alpha)]));
@@ -359,7 +359,7 @@ const turnedIn = (side) =>
 export const carriedText = (at, holds = false) => {
   const more = [["CDvis", at.CDvis], ["CDind", at.CDind], ...(holds ? [] : [["Cm", at.Cm]])]
     .filter(([, v]) => v !== null)
-    .map(([name, v]) => `${name} ${short(v, 3)}`);
+    .map(([name, v]) => `${name} ${hoverNumber(v, 3)}`);
   return `${SHORT.peak(at)}${more.length === 0 ? "" : `: ${more.join(", ")}`}`;
 };
 /**
@@ -368,7 +368,7 @@ export const carriedText = (at, holds = false) => {
  */
 export const carriedTexts = (states, holds = false) => {
   const flown = states[0].speed !== undefined;
-  const all = (key) => states.map((at) => short(at[key], 4)).join(", ");
+  const all = (key) => states.map((at) => hoverNumber(at[key], 4)).join(", ");
   const angles = `${all("alpha")} deg`;
   const texts =
     states.length === 1
@@ -379,21 +379,21 @@ export const carriedTexts = (states, holds = false) => {
   return holds ? texts.map((words) => `held: ${words}`) : texts;
 };
 /** T3733: the best glide, and its angle. */
-export const glideText = (best) => `best glide ${short(best.glide, 4)} at ${short(best.alpha, 4)} deg`;
+export const glideText = (best) => `best glide ${hoverNumber(best.glide, 4)} at ${hoverNumber(best.alpha, 4)} deg`;
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
-  peak: (peak) => `CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`,
+  peak: (peak) => `CL ${hoverNumber(peak.CL, 4)} at ${hoverNumber(peak.alpha, 4)} deg`,
   held: (peak) => `held: ${SHORT.peak(peak)}`,
-  glide: (best) => `${short(best.glide, 4)} at ${short(best.alpha, 4)} deg`,
+  glide: (best) => `${hoverNumber(best.glide, 4)} at ${hoverNumber(best.alpha, 4)} deg`,
   stops: (peak) => `stops: ${SHORT.peak(peak)}`,
   onset: (onset) =>
-    `${{ first: "stalled from", before: "stall before" }[onset.kind] ?? "stall at"} ${short(onset.alpha, 4)} deg`,
+    `${{ first: "stalled from", before: "stall before" }[onset.kind] ?? "stall at"} ${hoverNumber(onset.alpha, 4)} deg`,
   down: (onset) =>
-    `upside down ${{ first: "from", before: "before" }[onset.kind] ?? "at"} ${short(onset.alpha, 4)} deg`,
-  rolls: (alpha) => `rolls from ${short(alpha, 4)} deg`,
-  turned: (alpha) => `other way from ${short(alpha, 4)} deg`,
-  turnedDown: (alpha) => `other way from ${short(alpha, 4)} deg down`,
-  rollsDown: (alpha) => `rolls from ${short(alpha, 4)} deg down`,
+    `upside down ${{ first: "from", before: "before" }[onset.kind] ?? "at"} ${hoverNumber(onset.alpha, 4)} deg`,
+  rolls: (alpha) => `rolls from ${hoverNumber(alpha, 4)} deg`,
+  turned: (alpha) => `other way from ${hoverNumber(alpha, 4)} deg`,
+  turnedDown: (alpha) => `other way from ${hoverNumber(alpha, 4)} deg down`,
+  rollsDown: (alpha) => `rolls from ${hoverNumber(alpha, 4)} deg down`,
 };
 
 /**
@@ -416,7 +416,7 @@ export function keyRows(items, width) {
 }
 
 /** T3058: the number at the end of a deflection's line. */
-export const flapText = ({ deg }) => `${short(deg, 4)}\u00b0`;
+export const flapText = ({ deg }) => `${hoverNumber(deg, 4)}\u00b0`;
 
 /**
  * T3058: the lines of the labels right of `ends` (`{x, y, width}`, a line's
@@ -560,7 +560,9 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ...(pushed ? [{ cls: "faster", words: "after a harder push", room: 160 }] : []),
       ...(stops === null
         ? []
-        : [{ cls: "stop", words: `its stops at ${short(stops.min)} and ${short(stops.max)} deg`, room: 0 }]),
+        : [
+            { cls: "stop", words: `its stops at ${hoverNumber(stops.min)} and ${hoverNumber(stops.max)} deg`, room: 0 },
+          ]),
     ],
     box.right - box.left,
   );
@@ -962,10 +964,10 @@ function spinLines(p, name) {
   const turns = rate === null || yaw === null || yaw === 0 ? [] : [yaw * rate * p.CL > 0 ? "towards" : "away from"];
   return [
     ...(rate === null ? ["no steady roll found"] : []),
-    ...turns.map((way) => `Cn ${short(yaw)} there: turns the nose ${way} the dropped wing`),
-    from === 0 ? "the smallest roll drives itself" : `driven from a p'b/2V of ${short(from, 2)}`,
+    ...turns.map((way) => `Cn ${hoverNumber(yaw)} there: turns the nose ${way} the dropped wing`),
+    from === 0 ? "the smallest roll drives itself" : `driven from a p'b/2V of ${hoverNumber(from, 2)}`,
     // T3512: what takes the wing past it, and to which rate.
-    ...p.faster[name].map((a) => `a push past ${short(a.from, 2)}: settles at ${short(a.rate)}`),
+    ...p.faster[name].map((a) => `a push past ${hoverNumber(a.from, 2)}: settles at ${hoverNumber(a.rate)}`),
   ];
 }
 
@@ -974,10 +976,10 @@ const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "
 
 /** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
-  const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
+  const of = (label, v) => (v === null ? [] : [`${label} ${hoverNumber(v)}`]);
   return [
-    `alpha ${short(p.alpha)} deg`,
-    ...(p.at === undefined ? [] : [`${p.at.control} ${short(p.at.deg)} deg`]),
+    `alpha ${hoverNumber(p.alpha)} deg`,
+    ...(p.at === undefined ? [] : [`${p.at.control} ${hoverNumber(p.at.deg)} deg`]),
     ...of("CL", p.CL),
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
@@ -986,7 +988,7 @@ export function stallLines(p, roll = null) {
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
       : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
-    ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${short(p.trim.deg)} deg holds Cm at 0`]),
+    ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${hoverNumber(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown
       ? [p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`]

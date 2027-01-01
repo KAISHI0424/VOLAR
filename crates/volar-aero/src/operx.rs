@@ -22,6 +22,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::VortexCore;
 use volar_io::case::{Case, RunFile};
 use volar_io::run::read::{RunGetReport, RunTables};
+use volar_io::run::tables::{ICTOT, IVTOT};
 
 /// What `X` solves with: the configuration (a copy whose run cases and
 /// reference quantities follow the OPER session), its mesh, and the
@@ -296,7 +297,7 @@ pub fn execute_all(
     refs: Option<&References>,
     out: &mut Vec<u8>,
 ) -> Result<(), TrimError> {
-    let nv = volar_io::run::tables::IVTOT + s.mesh.n_controls;
+    let nv = IVTOT + s.mesh.n_controls;
     for ir in 1..=tables.nrun {
         let icon = &tables.icon[ir - 1];
         if !volar_geom::input::shared_constraints(&icon[..nv.min(icon.len())]).is_empty() {
@@ -400,6 +401,59 @@ pub fn exec_with_text(
         );
     }
     Ok(t)
+}
+
+/// [`exec_with_text`] on a run case with variables that have no constraint
+/// (`ICON` 0, as `+` leaves them after a `CASE` file AVL could not read,
+/// T3220): AVL says so for each of them before each step and goes on with a row
+/// of zeros in its Newton system, which makes every step NaN. What a NaN as
+/// every variable's own target gives is the same.
+///
+/// AVL divides a residual that it never set by zero for the last such variable:
+/// that column of a first step can be an infinity instead, by what the memory
+/// held.
+// Ported from AVL 3.52 aoper.f: EXEC (Illegal constraint index)
+fn exec_without_constraint(
+    s: &mut OperSolver,
+    run: &crate::exec::RunConstraints,
+    axes: AxisOptions,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    let own = |iv: usize| {
+        if iv < IVTOT {
+            iv + 1
+        } else {
+            iv + 1 - IVTOT + ICTOT
+        }
+    };
+    let nan = crate::exec::RunConstraints {
+        icon: (0..run.icon.len()).map(own).collect(),
+        conval: vec![f64::NAN; run.conval.len()],
+        ..run.clone()
+    };
+    let said: Vec<u8> = (run.icon.iter())
+        .filter(|&&ic| ic == 0)
+        .flat_map(|ic| format!(" ? Illegal constraint index: {ic:12}\n").into_bytes())
+        .collect();
+    let mut text = Vec::new();
+    let r = exec_with_text(s, &nan, TRIM_ITERATIONS, axes, &mut text);
+    // The blank line and the header of the steps, after what SETUP said.
+    let header = b"\n iter ";
+    let Some(at) = text.windows(header.len()).position(|w| w == header) else {
+        out.extend(text);
+        return r;
+    };
+    out.extend_from_slice(&text[..at]);
+    out.extend_from_slice(&said);
+    let steps = r.as_ref().map_or_else(|e| e.steps(), |t| &t.steps).len();
+    // The blank line, the header and a first step, then a line per step.
+    for (k, line) in text[at..].split_inclusive(|&b| b == b'\n').enumerate() {
+        if (3..steps + 2).contains(&k) {
+            out.extend_from_slice(&said);
+        }
+        out.extend_from_slice(line);
+    }
+    r
 }
 
 /// With the `PO` switch on (T1120) the section polars for run case `ir`, from
@@ -539,7 +593,7 @@ pub(crate) fn solve_as_last(
 ) -> Result<crate::exec::Solution, String> {
     let (file, mesh, deldes) = (&s.case.avl, &s.mesh, &s.deldes);
     match &s.sections {
-        None => (setup.solve(file, mesh, point, deldes)).map_err(|e| format!("{e:?}")),
+        None => (setup.solve(file, mesh, point, deldes)).map_err(|e| e.to_string()),
         Some(p) => (p.solve(setup, file, mesh, point, deldes)).map_err(|e| e.to_string()),
     }
 }
@@ -568,7 +622,11 @@ fn execute_case(
     }
     .map_err(TrimError::Constraint)?;
     take_sections(s, irun, out);
-    let t = exec_with_text(s, &run, TRIM_ITERATIONS, axes, out)?;
+    let t = if run.icon.contains(&0) {
+        exec_without_constraint(s, &run, axes, out)?
+    } else {
+        exec_with_text(s, &run, TRIM_ITERATIONS, axes, out)?
+    };
     let r = references(&s.case.avl.header);
     store_converged(&t, &r, &mut tables.parval[irun - 1]);
     follow(s, tables, refs);

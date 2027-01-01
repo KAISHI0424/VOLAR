@@ -1733,8 +1733,8 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
         }
-        "casecmd/plane-norun" => {
-            // T3219: bad.run leaves no run case.
+        "casecmd/plane-norun" | "casecmd/plane-unset" => {
+            // T3219, T3220: bad.run leaves no run case.
             for f in [
                 "plane.avl",
                 "plane.mass",
@@ -2025,7 +2025,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (206, 174));
+        assert_eq!((sessions.len(), without_avl), (207, 175));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2034,6 +2034,103 @@ fn every_recorded_session_matches_or_is_known() {
             assert!(f.contains(&n), "{n} matches off glibc");
         }
     }
+}
+
+/// T3908: each way that keystrokes stop a menu is told in a sentence.
+#[test]
+fn every_stop_is_a_sentence() {
+    let dir = scratch("sentences");
+    let crash =
+        " ---------------------------------------------\n Run case  1:  a\n\n alpha -> CL =\n";
+    std::fs::write(dir.join("crash.run"), crash).unwrap();
+    let plane = runs_dir().join("plane.avl");
+    let singular = workspace_root().join("tests/data/trimsing/plane-g0.avl");
+    let mach = "AVL never ends after an MN line with a Mach number outside its range (MN alone asks \
+                for it again)";
+    let cut = "line 4 of the run case file ends before its number, where AVL ends with \"Fortran \
+               runtime error: End of file\"";
+    for (model, keys, menu, says) in [
+        (&plane, "oper\nm\nmn 5\n", "OPER", mach),
+        (&plane, "mode\nm\nmn 5\n", "MODE", mach),
+        (&plane, "oper\nf\ncrash.run\n", "OPER", cut),
+        (&plane, "case crash.run\n", "CASE", cut),
+        (
+            &singular,
+            "oper\na c 0.5\nd1 rm 0\nx\n",
+            "OPER",
+            "the trim can't be solved (matrix is singular: zero pivot in column 6), where AVL goes \
+             on with NaN",
+        ),
+        (
+            &singular,
+            "oper\na c 0.5\nd1 rm 0\nxx\n",
+            "OPER",
+            "the trim can't be solved (matrix is singular: zero pivot in column 6), where AVL goes \
+             on with NaN",
+        ),
+    ] {
+        std::fs::write(dir.join("t.keys"), keys).unwrap();
+        let out = replay(&dir, model, Path::new("t.keys"));
+        assert_eq!(out.status.code(), Some(1), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let want = format!("volar replay: t.keys: {menu} stopped: {says}");
+        assert_eq!(err.lines().last(), Some(want.as_str()), "{keys:?}");
+    }
+}
+
+/// T3909: so is a run case file that stops AVL as it starts.
+#[test]
+fn a_start_up_that_stops_is_a_sentence() {
+    let dir = scratch("start-stop");
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    let crash =
+        " ---------------------------------------------\n Run case  1:  a\n\n alpha -> CL =\n";
+    std::fs::write(dir.join("plane.run"), crash).unwrap();
+    std::fs::write(dir.join("t.keys"), "quit\n").unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", "plane.avl", "t.keys", "--start-up"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(
+        err.lines().last(),
+        Some(
+            "volar replay: plane.avl: plane.run: line 4: a blank value or run-case index; AVL \
+             3.52 stops with \"Fortran runtime error: End of file\""
+        ),
+        "{err}"
+    );
+}
+
+/// T3906: a NaN state that OPER left ends MODE's `N`, where AVL's eigenvalue
+/// solver never ends; after OPER's `I` it goes on.
+#[test]
+fn mode_stops_at_a_nan_state() {
+    let dir = scratch("mode-nan");
+    let run = |clear: &str, command: &str| {
+        let keys = format!("oper\na a nan\nx\na a 2\n{clear}\nmode\n{command}\n\nquit\n");
+        std::fs::write(dir.join("t.keys"), keys).unwrap();
+        let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("t.keys"));
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    let (code, out, err) = run("", "n");
+    assert_eq!(code, Some(1));
+    assert!(out.ends_with(" Trim convergence failed\n"), "{out}");
+    assert_eq!(
+        err.lines().last(),
+        Some(
+            "volar replay: t.keys: MODE stopped: the state of run case 1 is NaN, which an \
+             earlier trim left: AVL's eigenvalue solver never ends on it (OPER's I command \
+             clears the state)"
+        )
+    );
+    let (code, out, err) = run("i\n", "n");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("  mode 1:"), "{out}");
 }
 
 /// T2791: the files `OB` reads and writes (points, and `OUTOB`'s listings),

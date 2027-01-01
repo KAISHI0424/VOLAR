@@ -174,6 +174,21 @@ What the table shows:
   (T3609, `convergence::Doubled::into_moved_fast`, `doubled_moved_fast.rs`):
   eight tail angles in 18 s instead of 25 s, eight wing chords in 22 s instead
   of 26 s, 1.3 GB either way.
+- **Design sweeps** (T1280, T3238, T3239): a sweep over a design variable has
+  one setup for all its points at one Mach number and reference point, as AVL's
+  design changes are linear. What `volar sweep` takes for a twist of the wing,
+  from its start to the written file (4 cores, 2027-01-01; b737 has 1505
+  vortices, supra 604), and what each further point adds:
+
+  | Points | b737 | b737 trimmed | b737 `fast` | supra | supra trimmed | supra `fast` |
+  |---|---|---|---|---|---|---|
+  | 1 | 177 ms | 213 ms | 174 ms | 36 ms | 47 ms | 35 ms |
+  | 41 | 398 ms | 1031 ms | 204 ms | 77 ms | 191 ms | 44 ms |
+  | each further one | 5.5 ms | 20 ms | 0.7 ms | 1.0 ms | 3.6 ms | 0.2 ms |
+
+  So nearly all of a short sweep is its setup. With one for each point it would
+  take as long as a sweep over Mach numbers: eight of those take 5 to 8 times one,
+  eight twists 1.0 to 1.7 times (`eight_designs_*_vs_one` in the budget).
 - **Memory** (T1062, `Prepared::memory`): b737's setup holds 145 MB, 64
   bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
   and 18 MB of LU factors (L and U in one matrix since T3399). A setup

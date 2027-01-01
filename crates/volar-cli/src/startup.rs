@@ -110,7 +110,7 @@ pub fn text(
     let latin1 = volar_io::text::decode(&bytes).latin1;
     let (text, read) =
         volar_aero::oper::start_up_run_file(&file, latin1, &shown(&run_path), &run_path)
-            .map_err(|e| format!("{}: {e:?}", shown(&run_path)))?;
+            .map_err(|e| format!("{}: {e}", shown(&run_path)))?;
     out.extend(text);
     if !read {
         out.extend_from_slice(b" Internal run case defaults used\n\n Initializing run cases...\n");

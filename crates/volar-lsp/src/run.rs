@@ -141,6 +141,11 @@ pub struct RunOptions {
     /// instead of the run case's (`volar trim --cg X`), with or without the
     /// targets above; the derivatives, modes and shear curves are there too.
     pub trim_cg: Option<f64>,
+    /// T3914: the static margin in percent of Cref to put the center of
+    /// gravity at instead (`volar trim --static-margin PERCENT`); all else
+    /// the run is asked for takes the place that trim found. Not with
+    /// `trim_cg`.
+    pub trim_static_margin: Option<f64>,
     /// T1907: a MIL-F-8785C category and class such as `A,IIL` (see
     /// [`levels_ok`]), passed to `volar modes` as `--levels`, so each mode
     /// has its `level` and the short period its `cap`.
@@ -260,6 +265,7 @@ impl RunOptions {
             }
         }
         args.extend(self.cg_arg());
+        args.extend((self.trim_static_margin).map(|m| format!("--static-margin={m}")));
         (!args.is_empty()).then_some(args)
     }
 }
@@ -279,9 +285,9 @@ pub fn run_case_opts(
     avl: &Path,
     case: usize,
     text: &str,
-    opts: RunOptions,
+    mut opts: RunOptions,
 ) -> Value {
-    let trim = opts.trim_args();
+    let mut trim = opts.trim_args();
     let mut errors = Vec::new();
     // T1639: an unsaved `.run` editor, read from a temporary copy (T1671:
     // and an unsaved `.mass` editor the same way).
@@ -323,24 +329,6 @@ pub fn run_case_opts(
     let decamber = opts.decamber && polars.is_some();
     run_args.extend(polars);
     run_args.extend(force_args(&opts.force_options));
-    // T3245, T3618: the whole angles take the polars and the force options.
-    let mut whole_args = run_args.clone();
-    whole_args.extend(trim.clone().unwrap_or_default());
-    whole_args.push("--whole-angles".to_string());
-    // T3201: the curves of the trimmed state, from the trim's targets.
-    let mut shear_args = run_args.clone();
-    shear_args.extend(trim.clone().unwrap_or_default());
-    shear_args.push("--torsion".to_string());
-    // T3643: the same state with its strips on their polars.
-    let mut decamber_args = run_args.clone();
-    decamber_args.extend(trim.clone().unwrap_or_default());
-    decamber_args.push("--decamber".to_string());
-    // T3205: and the mesh error at that state.
-    let mesh_command = if trim.is_some() { "trim" } else { "solve" };
-    mesh_args.extend(trim.clone().unwrap_or_default());
-    mesh_args.push("--convergence".to_string());
-    // T3791: and what the targets move, trimmed again on the finer mesh.
-    let again_args = [&mesh_args[..], &["--trim-convergence".to_string()]].concat();
     let mut solve_args = run_args.clone();
     if opts.elements {
         let names: Vec<&str> = [
@@ -366,6 +354,31 @@ pub fn run_case_opts(
     } else {
         failure(std::mem::take(&mut errors).join("\n"), false)
     };
+    // T3914: the rest at the place the trim put the center of gravity at.
+    let found = answer["result"]["cases"][0]["reference"]["xyz"][0].as_f64();
+    if let (Some(_), Some(x)) = (opts.trim_static_margin, found) {
+        opts.trim_cg = Some(x);
+        opts.trim_static_margin = None;
+        trim = opts.trim_args();
+    }
+    // T3245, T3618: the whole angles take the polars and the force options.
+    let mut whole_args = run_args.clone();
+    whole_args.extend(trim.clone().unwrap_or_default());
+    whole_args.push("--whole-angles".to_string());
+    // T3201: the curves of the trimmed state, from the trim's targets.
+    let mut shear_args = run_args.clone();
+    shear_args.extend(trim.clone().unwrap_or_default());
+    shear_args.push("--torsion".to_string());
+    // T3643: the same state with its strips on their polars.
+    let mut decamber_args = run_args.clone();
+    decamber_args.extend(trim.clone().unwrap_or_default());
+    decamber_args.push("--decamber".to_string());
+    // T3205: and the mesh error at that state.
+    let mesh_command = if trim.is_some() { "trim" } else { "solve" };
+    mesh_args.extend(trim.clone().unwrap_or_default());
+    mesh_args.push("--convergence".to_string());
+    // T3791: and what the targets move, trimmed again on the finer mesh.
+    let again_args = [&mesh_args[..], &["--trim-convergence".to_string()]].concat();
     if opts.pressures {
         leave_out_pressure_notes(&mut answer);
     }

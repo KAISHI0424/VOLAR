@@ -120,3 +120,110 @@ fn it_follows_the_model() {
     assert_eq!(tip(&mut s, &mass), named);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3240: `volar/massTable` is `volar mass --apparent --by-surface`, byte for
+/// byte, of the files and of the editors' unsaved texts; a file without a
+/// model, an unread one and a missing program say why.
+#[test]
+fn the_table_is_the_programs() {
+    let dir = std::env::temp_dir().join(format!("volar-mass-table-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(dir.join("alone")).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for f in ["plane.avl", "plane.mass", "supra.avl", "supra.mass"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    for e in std::fs::read_dir(&runs).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().into_string().unwrap();
+        if name.starts_with("ag4") || name == "fuseSupra.dat" {
+            std::fs::copy(e.path(), dir.join(name)).unwrap();
+        }
+    }
+    let volar = env!("CARGO_BIN_EXE_volar");
+    let program = |mass: &str, avl: &str| {
+        let args = ["mass", mass, "--avl", avl, "--apparent", "--by-surface"];
+        let out = std::process::Command::new(volar)
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let ask = |s: &mut Server, file: &Path| -> Value {
+        let uri = path_to_uri(file).unwrap();
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::mass_table::METHOD.to_owned(),
+            json!({"textDocument": {"uri": uri.as_str()}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(volar.into()));
+    for name in ["plane", "supra"] {
+        let (mass, avl) = (format!("{name}.mass"), format!("{name}.avl"));
+        let file = dir.join(&mass);
+        assert_eq!(ask(&mut s, &file), Value::Null, "not open");
+        open(&mut s, &file, "avl-mass", &read(&mass));
+        let want = program(&mass, &avl);
+        assert!(want.contains(" all, over the airplane's own"), "{want}");
+        assert_eq!(ask(&mut s, &file), json!({"text": want, "error": null}));
+    }
+
+    // The editors' texts: twice the weight, then a fin of twice the height too.
+    let mass = read("plane.mass");
+    let heavy = mass.replacen(" 0.1773 ", " 0.3546 ", 1);
+    let avl = read("plane.avl");
+    let tall = avl.replacen("-0.075  0.     1.0 ", "-0.075  0.     2.0 ", 1);
+    std::fs::write(dir.join("heavy.mass"), &heavy).unwrap();
+    std::fs::write(dir.join("tall.avl"), &tall).unwrap();
+    let file = dir.join("plane.mass");
+    let model = dir.join("plane.avl");
+    let mut s = Server::new();
+    s.set_cli(Some(volar.into()));
+    open(&mut s, &file, "avl-mass", &heavy);
+    let mut before = program("plane.mass", "plane.avl");
+    for (avl, text) in [("plane.avl", &avl), ("tall.avl", &tall)] {
+        open(&mut s, &model, "avl", text);
+        let want = program("heavy.mass", avl);
+        assert_ne!(want, before);
+        assert_eq!(ask(&mut s, &file), json!({"text": want, "error": null}));
+        before = want;
+    }
+    // Their copies are gone.
+    let copies = std::fs::read_dir(&dir).unwrap();
+    let copies = copies.filter(|e| {
+        let name = e.as_ref().unwrap().file_name();
+        name.to_string_lossy().contains("unsaved")
+    });
+    assert_eq!(copies.count(), 0);
+
+    let error = |s: &mut Server, file: &Path| {
+        let answer = ask(s, file);
+        assert_eq!(answer["text"], Value::Null, "{answer}");
+        answer["error"].as_str().unwrap().to_owned()
+    };
+    let lone = dir.join("alone").join("lone.mass");
+    std::fs::write(&lone, &mass).unwrap();
+    open(&mut s, &lone, "avl-mass", &mass);
+    assert_eq!(
+        error(&mut s, &lone),
+        "the air's apparent mass needs the model: there is no lone.avl beside lone.mass"
+    );
+    // The program's own words, about the file and not its copy.
+    open(&mut s, &model, "avl", "Plane\n0.0\n0 0 zero\n");
+    let why = error(&mut s, &file);
+    assert!(
+        why.starts_with("volar mass: ") && why.contains("plane.avl"),
+        "{why}"
+    );
+    assert!(!why.contains("unsaved"), "{why}");
+    let mut s = Server::new();
+    s.set_cli(Some(dir.join("no-such-volar")));
+    open(&mut s, &file, "avl-mass", &mass);
+    assert!(error(&mut s, &file).starts_with("can't run "));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -111,7 +111,10 @@ fn listing_units_and_titles() {
         "{text}"
     );
     assert_eq!(text.lines().count(), 1 + 3 + 10);
-    let level = trim_listing(TrimKind::Level, 1, 1, None, &p, &units);
-    assert_eq!(level.lines().count(), 1 + 3 + 11);
-    assert!(level.contains(&format!("run case 1/1:  {}\n", " ".repeat(40))));
+    // An empty title is blanks, one that nothing set AVL's NUL bytes (T3220).
+    for (title, printed) in [(Some(""), " "), (None, "\0")] {
+        let level = trim_listing(TrimKind::Level, 1, 1, title, &p, &units);
+        assert_eq!(level.lines().count(), 1 + 3 + 11);
+        assert!(level.contains(&format!("run case 1/1:  {}\n", printed.repeat(40))));
+    }
 }

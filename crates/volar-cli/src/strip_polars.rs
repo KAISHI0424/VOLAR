@@ -316,7 +316,7 @@ pub fn exec_with_side_polars(
     (span, reynolds): (&SpanPolars, &[f64]),
 ) -> Result<Trimmed, PolarTrimError> {
     let weights = strip_weights(file)
-        .map_err(|e| PolarTrimError::Spacing(format!("spanwise spacing: {e:?}")))?;
+        .map_err(|e| PolarTrimError::Spacing(format!("spanwise spacing: {e}")))?;
     let drag = polar_drag(span, &weights, reynolds, start.mach);
     let moment = polar_moment(span, &weights, reynolds, start.mach);
     exec_with_polars(

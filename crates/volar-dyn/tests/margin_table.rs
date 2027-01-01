@@ -129,5 +129,8 @@ fn refusals_pass_through() {
     inp.parval[ip::VEE] = 0.0;
     let e = margin_table(&inp, &[1.0, 2.0]).unwrap_err();
     assert!(matches!(e, MarginError::State(_)), "{e:?}");
-    assert_eq!(e.to_string(), "state 1: SYSMAT refused it ([Velocity])");
+    assert_eq!(
+        e.to_string(),
+        "state 1: SYSMAT refused it: the velocity must be above 0"
+    );
 }

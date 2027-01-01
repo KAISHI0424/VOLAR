@@ -147,7 +147,7 @@ fn execute(s: &mut OperSolver, out: &mut Vec<u8>) -> Result<bool, OperStop> {
         let m = s.survey.matrices.as_ref().expect("just built");
         s.survey.velocities = setup
             .off_body_velocities(&s.mesh, &t.point, &s.deldes, m)
-            .map_err(|e| OperStop::Trim(format!("{e:?}")))?;
+            .map_err(|e| OperStop::Trim(e.to_string()))?;
         s.survey.summed = true;
     }
     Ok(true)

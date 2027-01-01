@@ -354,6 +354,20 @@ suite("commands", () => {
       const moved = margins[1] - margins[0];
       assert.ok(moved > 10 && moved < 12, margins.join(" "));
     }
+    // T3914: Trim with the center of gravity at a static margin: 10 % is what the results panel's table says.
+    const sub7 = a.runner?.onDidRun((e) => ran.push(e));
+    const ten = { trimStaticMargin: 10 };
+    const at10 = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, ten)) as RunAnswer | null;
+    sub7?.dispose();
+    assert.ok(at10 !== null && at10 !== undefined && at10.schema === 1, JSON.stringify(at10));
+    const { apart, ...e10 } = ran[ran.length - 1];
+    assert.strictEqual(apart, "beta 0");
+    assert.deepStrictEqual(e10, { uri: vanilla.toString(), case: 1, answer: at10, ...ten });
+    if (solved(at10)) {
+      const table = resultTables(at10, 1).tables.find((t) => t.title === "Stability");
+      const row = table?.rows.find((r) => r[0].startsWith("Static margin"));
+      assert.ok(Math.abs(Number(row?.[1]) - 10) < 1e-3, row?.join(" "));
+    }
     // T3895: Trim with a load factor: the lift at 2 g is twice that at 1 g.
     const sub6 = a.runner?.onDidRun((e) => ran.push(e));
     const lifts: number[] = [];

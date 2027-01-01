@@ -9,7 +9,7 @@
 
 use volar_io::fortran_fmt::fortran_g;
 use volar_io::run::lines::NRMAX;
-use volar_io::run::read::RunTables;
+use volar_io::run::read::{RunTables, title_or_nul};
 use volar_io::run::tables::{IPTOT, Parameter, UnitNames};
 use volar_io::userio::{self, askc_split, getflt_fields, getint_fields};
 
@@ -54,7 +54,7 @@ fn unit(name: &str) -> &str {
 /// A run-case title in its 40-byte field (`RTITLE`); a title that
 /// was never set prints as blanks.
 fn title40(title: Option<&str>) -> String {
-    volar_io::text::byte_field(title.unwrap_or(""), 40)
+    volar_io::text::byte_field(title_or_nul(title), 40)
 }
 
 /// `PARMOD`'s list of run case `ir` (of `nrun`): the header with the
@@ -110,6 +110,21 @@ pub enum ParmodStop {
     /// message once and stops.
     MachLoop,
 }
+
+/// The stop in a sentence, after "OPER stopped: " or "MODE stopped: " (T3908).
+impl std::fmt::Display for ParmodStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InputEnded => "the keystrokes end inside the menu (a blank line leaves it)",
+            Self::MachLoop => {
+                "AVL never ends after an MN line with a Mach number outside its range (MN alone \
+                 asks for it again)"
+            }
+        })
+    }
+}
+
+impl std::error::Error for ParmodStop {}
 
 /// The run-case state `PARMOD` works on: the tables, and MODE's and OPER's
 /// current run cases (`IRUNE`, `IRUN`), which `-` keeps in range.

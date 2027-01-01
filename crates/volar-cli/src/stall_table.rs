@@ -636,7 +636,7 @@ pub fn stall_table(
         follow: true,
         ..DecamberOptions::default()
     };
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e}"))?;
     // T3184: a polar is of its section as drawn, so a deflected control adds
     // the lattice's own moment, but for one whose flap table the strips read;
     // a strip without a polar keeps its camber's too.

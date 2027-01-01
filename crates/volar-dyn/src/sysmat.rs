@@ -279,6 +279,27 @@ impl Missing {
     }
 }
 
+/// The parameters of `missing` in a sentence: "the mass, Ixx and Iyy must be
+/// above 0".
+pub(crate) fn not_positive(missing: &[Missing]) -> String {
+    let names: Vec<&str> = missing
+        .iter()
+        .map(|m| match m {
+            Missing::Velocity => "velocity",
+            Missing::Mass => "mass",
+            Missing::Ixx => "Ixx",
+            Missing::Iyy => "Iyy",
+            Missing::Izz => "Izz",
+        })
+        .collect();
+    match names.split_last() {
+        Some((last, first)) if !first.is_empty() => {
+            format!("the {} and {last} must be above 0", first.join(", "))
+        }
+        _ => format!("the {} must be above 0", names.concat()),
+    }
+}
+
 /// What `SYSMAT` and `APPMAT` print when they refuse run case `ir` (from
 /// 1): a blank line and the message of each missing parameter, then a
 /// blank line and "Eigenmodes not computed for run case" with the number

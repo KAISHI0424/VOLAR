@@ -49,6 +49,45 @@ fn sample_copy() -> PathBuf {
     d
 }
 
+/// T3248: the numbers of the three checks are those of the recipes that each
+/// row names, and the lines those that the listings end with.
+fn three_checks(page: &str, ran: &Ran) {
+    let part = page.split("## Three checks before").nth(1).unwrap();
+    let part = part.split("\n## ").next().unwrap();
+    let listing = |line: &str| String::from_utf8(ran[line].stdout.clone()).unwrap();
+    let row = |start: &str| part.lines().find(|l| l.starts_with(start)).unwrap();
+    for (start, file, command, name) in [
+        (
+            "| Is the mesh",
+            "bd.avl: `CDind` is off by ",
+            "volar solve bd.avl --convergence",
+            "  CDind ",
+        ),
+        (
+            "| Is my flap",
+            "b737.avl with 10 degrees of flap: `CLtot` is off by ",
+            "volar solve b737.avl --alpha 4 --control flap=10 --whole-angles",
+            "  CLtot ",
+        ),
+    ] {
+        let text = listing(command);
+        let block = text.split("VOLAR's own)").nth(1).unwrap();
+        let line = block.lines().find(|l| l.starts_with(name)).unwrap();
+        let percent = line.split(['(', ')']).nth(1).unwrap();
+        assert!(row(start).contains(&format!("{file}{percent} |")), "{line}");
+    }
+    let shown = part.split("```text\n").nth(1).unwrap();
+    let shown: Vec<&str> = shown.split("```").next().unwrap().lines().collect();
+    let commands: Vec<&str> = part.lines().filter_map(|l| l.strip_prefix("$ ")).collect();
+    assert_eq!((shown.len(), commands.len()), (4, 4));
+    for (command, want) in commands.iter().zip(&shown) {
+        let text = listing(command);
+        assert_eq!(text.trim_end().lines().last(), Some(*want), "{command}");
+    }
+    let (past, _) = shown[0].trim().split_once(" past ").unwrap();
+    assert!(row("| Is there a shock").contains(&format!("{past} are past it")));
+}
+
 /// T2667: the beam recipes' files. One `strip` row per strip, the body rows
 /// after them with no moment, the nodes at 40 % of the chord, and the
 /// section moments in the strips' only with `--couples`.
@@ -361,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 210);
+    assert_eq!(list.len(), 216);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -604,6 +643,7 @@ fn every_recipe_runs() {
     // Alpha rises and the elevator goes trailing edge up with lift, steadily.
     assert!(column(5).windows(2).all(|w| w[1] > w[0]));
     assert!(column(7).windows(2).all(|w| w[1] < w[0]));
+    three_checks(&page, &ran);
     flap_polars(&page, &dir);
     drag_dimensions(&page, &dir);
     strongest_dimension(&page, &dir);

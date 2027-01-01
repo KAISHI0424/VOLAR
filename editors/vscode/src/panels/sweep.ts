@@ -16,7 +16,8 @@ import { COMMANDS } from "../commands/messages";
 import { differencesFileName, plotFileName } from "./file-names";
 import { scriptMissing } from "./kept-tab";
 import { NOTE_STYLE, SIDEWAYS_STYLE } from "./note-style";
-import { loadPage, pageScript } from "./page-load";
+import { loadPage } from "./page-load";
+import { pageModules, pageScripts, scriptSources } from "./page-modules";
 import { type NoteAct, type PlotNote } from "./plot";
 import { saveFile } from "../save-file";
 import { unsavedText } from "../unsaved";
@@ -289,9 +290,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   ) {}
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
-    const media = vscode.Uri.joinPath(this.extensionUri, "media");
-    panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
-    loadPage(panel, () => this.html(panel.webview, media), scriptMissing);
+    panel.webview.options = { enableScripts: true, localResourceRoots: [] };
+    loadPage(panel, () => this.html(panel.webview), scriptMissing);
     // T2956: apart from the text's own tab.
     panel.title = `VOLAR Sweep: ${document.uri.path.split("/").pop() ?? ""}`;
     let ready = false;
@@ -1132,13 +1132,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
   }
 
-  private html(webview: vscode.Webview, media: vscode.Uri): string {
+  private html(webview: vscode.Webview): string {
     const nonce = crypto.randomBytes(16).toString("base64");
-    const main = webview.asWebviewUri(vscode.Uri.joinPath(media, "sweep.js"));
+    const script = "sweep.js";
+    const modules = pageModules(vscode.Uri.joinPath(this.extensionUri, "media").fsPath, script);
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      scriptSources(nonce),
       // T2883: a saved plot's picture is drawn from its SVG text.
       "img-src data:",
     ].join("; ");
@@ -1221,7 +1222,7 @@ ${LINE_COLOURS.map((c, k) => `  .plot g.theirs.line-${k} path { stroke: ${c}; } 
 <body>
 <div id="banner" hidden></div>
 <div id="form">Loading…</div>
-${pageScript(nonce, main.toString())}
+${pageScripts(nonce, modules, script)}
 </body>
 </html>`;
   }

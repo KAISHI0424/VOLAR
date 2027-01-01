@@ -179,4 +179,97 @@ suite("column hints", () => {
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await removeFolder(dir);
   });
+  test("T3904: marks of files outside the workspace follow the files beside them", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-marks-outside-"));
+    const at = (name: string) => path.join(dir, name);
+    fs.copyFileSync(path.join(data, "sweepfile", "sub.avl"), at("sub.avl"));
+    fs.copyFileSync(path.join(data, "flap-tables", "wing.avl"), at("wing.avl"));
+    fs.writeFileSync(at("wing.polars"), "Wing, 1, up.csv\n");
+    // Each open file, the file that its one mark names, and where that one comes from.
+    for (const [open, missing, from] of [
+      ["sub.avl", "sub.dat", path.join(data, "sweepfile", "sub.dat")],
+      ["wing.polars", "up.csv", path.join(data, "flap-tables", "up.csv")],
+    ]) {
+      const uri = vscode.Uri.file(at(open));
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+      const marks = () =>
+        vscode.languages
+          .getDiagnostics(uri)
+          .map((d) => d.message)
+          .filter((m) => m.includes(missing));
+      const until = async (marked: boolean, what: string, again?: () => void) => {
+        const end = Date.now() + 20000;
+        for (let k = 1; marks().length > 0 !== marked && Date.now() < end; k++) {
+          await new Promise((r) => setTimeout(r, 100));
+          if (k % 20 === 0) {
+            again?.();
+          }
+        }
+        assert.strictEqual(marks().length, marked ? 1 : 0, `${open}, ${what}: ${marks().join("; ")}`);
+      };
+      await until(true, "not there");
+      // Written again when nothing was heard: a folder's watcher takes a moment to start.
+      const write = () => fs.copyFileSync(from, at(missing));
+      write();
+      await until(false, "written", write);
+      fs.rmSync(at(missing));
+      await until(true, "deleted");
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    }
+    await removeFolder(dir);
+  });
+  test("T3232: a sweep file's marks follow a model in another folder", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-marks-beside-"));
+    for (const folder of ["models", "others"]) {
+      fs.mkdirSync(path.join(dir, folder));
+      fs.copyFileSync(path.join(data, "sub.dat"), path.join(dir, folder, "sub.dat"));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = "models/x.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 3]\n');
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(doc);
+    // The marks of the line that names the model.
+    const marks = () =>
+      vscode.languages
+        .getDiagnostics(uri)
+        .filter((d) => d.range.start.line === 1)
+        .map((d) => d.message);
+    const until = async (marked: boolean, what: string, again?: () => void) => {
+      const end = Date.now() + 20000;
+      for (let k = 1; marks().length > 0 !== marked && Date.now() < end; k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (k % 20 === 0) {
+          again?.();
+        }
+      }
+      assert.strictEqual(marks().length, marked ? 1 : 0, `${what}: ${marks().join("; ")}`);
+    };
+    await until(true, "no model yet");
+    assert.ok(marks()[0].includes("x.avl"), marks()[0]);
+    for (const folder of ["models", "others"]) {
+      if (folder === "others") {
+        // The file names another folder now, unsaved: that one is followed.
+        const line = doc.lineAt(1).range;
+        assert.ok(await editor.edit((b) => b.replace(line, 'model = "others/x.avl"')));
+        await until(true, "no model there");
+      }
+      const model = path.join(dir, folder, "x.avl");
+      // Written again when nothing was heard: a folder's watcher takes a moment to start.
+      const write = () => fs.copyFileSync(path.join(data, "sub.avl"), model);
+      write();
+      await until(false, `${folder}: written`, write);
+      fs.rmSync(model);
+      await until(true, `${folder}: deleted`);
+    }
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await removeFolder(dir);
+  });
 });

@@ -26,4 +26,14 @@ blank answer reads `machs.run` again; OPER and out, `quit`.
 finds none to delete, `MODE` has none for `N`, and `LOAD` sets up the default
 case instead of saying that the existing ones are used.
 
+`plane-unset` (T3220): `+` after `CASE bad.run` makes a case 2/1 of zeros: no
+variable has a constraint and its title is 40 NUL bytes. `X` says "Illegal
+constraint index" for each variable before each of its 20 steps, which are all
+NaN, also when only some have none; with every constraint set and `I` for the
+NaN state it solves, and `XX` goes over the cases. Two things of AVL are left
+out: with a state that is not NaN and one variable without a constraint, that
+one's first step is an infinity or NaN by what the memory held, and `MODE`'s `N`
+with the NaN state never ends (T3906; the case of zeros itself is skipped as
+ill-posed).
+
 `crates/volar-cli/tests/replay.rs` replays them byte for byte.

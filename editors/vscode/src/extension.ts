@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { serverPathSetting } from "./trust";
-import { watchSweepFolders } from "./sweep-watch";
+import { watchOutsideFolders } from "./sweep-watch";
 import {
   GeometryPanel,
   SHOW_GEOMETRY_COMMAND,
@@ -50,6 +50,7 @@ import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { COMPARE_SAVED_COMMAND, compareSaved } from "./commands/compare-saved";
 import { DUPLICATE_COMMAND, duplicateModel } from "./commands/duplicate";
 import { NEW_MASS_COMMAND, newMassFile } from "./commands/mass";
+import { MASS_TABLE_COMMAND, MassTables } from "./commands/mass-table";
 import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { writeNew } from "./save-file";
 import { SAVE_UTF8_COMMAND, saveAsUtf8 } from "./commands/save-utf8";
@@ -161,8 +162,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
   if (client !== undefined) {
-    // T2385: sweep files outside the workspace follow their files too.
-    context.subscriptions.push(watchSweepFolders(client));
+    // T2385, T3904: files outside the workspace follow the files they read too.
+    context.subscriptions.push(watchOutsideFolders(client));
     const r = new CaseRunner(client, () => settings());
     runner = r;
     const rp = new ResultsPanel(
@@ -290,11 +291,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }),
     );
     // T3271: the modes of the run shown as AVL's eigenvalue file, with its trim's targets.
-    rp.modesFile = ({ uri, case: n, fresh, trimCl, trimVelocity, trimCg, zeroMoments }, eig) =>
+    rp.modesFile = ({ uri, case: n, fresh, trimCl, trimVelocity, trimCg, trimStaticMargin, zeroMoments }, eig) =>
       r.answer(
         vscode.Uri.parse(uri),
         n,
-        { modes: true, fresh, trimCl, trimVelocity, trimCg, zeroMoments, eig },
+        { modes: true, fresh, trimCl, trimVelocity, trimCg, trimStaticMargin, zeroMoments, eig },
         " for its eigenvalue file",
       );
     // T1733: the All cases table's Columns... button picks its quantities.
@@ -644,6 +645,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return newAirfoilFile(client, avl);
     }),
   );
+  const massTables = new MassTables();
   context.subscriptions.push(
     // T3156: from the Explorer the file and all that are selected.
     vscode.commands.registerCommand(COMPARE_SAVED_COMMAND, async (file?: vscode.Uri, selected?: vscode.Uri[]) => {
@@ -687,6 +689,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return undefined;
       }
       return newMassFile(client, avl, typeof unit === "string" ? unit : undefined);
+    }),
+    massTables,
+    vscode.commands.registerCommand(MASS_TABLE_COMMAND, async (uri?: vscode.Uri) => {
+      const mass = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (mass === undefined || mass.scheme !== "file" || !/\.mass$/i.test(mass.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open a .mass file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return (await massTables.show(client, mass))?.document.uri;
     }),
   );
   context.subscriptions.push(
@@ -902,6 +917,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
         trimVelocity: last.trimVelocity,
         trimLoadFactor: last.trimLoadFactor,
         trimCg: last.trimCg,
+        trimStaticMargin: last.trimStaticMargin,
         zeroMoments: last.zeroMoments,
       });
     }

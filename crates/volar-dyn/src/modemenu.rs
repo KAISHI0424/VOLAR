@@ -398,6 +398,29 @@ pub enum ModeStop {
     WriteFailed(String),
 }
 
+/// The stop in a sentence, after "MODE stopped: " (T3908).
+impl std::fmt::Display for ModeStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InputEnded => ParmodStop::InputEnded.fmt(f),
+            Self::Parmod(stop) => stop.fmt(f),
+            Self::Unsupported(command) => {
+                write!(
+                    f,
+                    "VOLAR does not replay the command {:?}",
+                    command.trim_end()
+                )
+            }
+            Self::Solver(why) => f.write_str(why),
+            Self::WriteFailed(why) => {
+                write!(f, "can't write {why} (AVL ends there with an error too)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ModeStop {}
+
 /// What [`mode_session`] works on besides its own state.
 #[derive(Debug)]
 pub struct ModeContext<'a> {

@@ -1,6 +1,7 @@
 // T514: error checks for .mass files in a real VS Code.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -609,5 +610,55 @@ suite("new mass file", () => {
     await opened;
     assert.match(fs.readFileSync(mass, "utf8"), /first run case of vanilla\.run/);
     assert.deepStrictEqual(await modes(), { button: false, note: false });
+  });
+
+  test("T3240: a mass file's table with the air's apparent mass is the program's", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { serverPath } = await ext.activate();
+    assert.ok(serverPath !== undefined);
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    for (const name of ["plane.avl", "plane.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, name), path.join(dir, name));
+    }
+    const program = path.join(path.dirname(serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+    const printed = (name: string) => {
+      const args = ["mass", name, "--avl", "plane.avl", "--apparent", "--by-surface"];
+      return execFileSync(program, args, { cwd: dir, encoding: "utf8" }).replace(/\r\n/g, "\n");
+    };
+    const mass = vscode.Uri.file(path.join(dir, "plane.mass"));
+    const editor = await vscode.window.showTextDocument(mass);
+    // The first line's lens gives the command with the file.
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", mass);
+    const lens = lenses.find((l) => l.command?.command === "volar.showApparentMass");
+    assert.ok(lens?.command);
+    assert.strictEqual(lens.range.start.line, 0);
+    const show = async (...args: unknown[]) => {
+      const uri = await vscode.commands.executeCommand<vscode.Uri | undefined>("volar.showApparentMass", ...args);
+      const shown = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri?.toString());
+      return { uri, shown, text: () => shown?.document.getText().replace(/\r\n/g, "\n") };
+    };
+    const first = await show(...(lens.command.arguments ?? []));
+    assert.strictEqual(first.text(), printed("plane.mass"));
+    assert.ok(first.shown !== undefined && first.shown.viewColumn !== editor.viewColumn);
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.toString(), mass.toString());
+    // The editor's unsaved text, in the same editor beside it.
+    const heavy = editor.document.getText().replace(" 0.1773 ", " 0.3546 ");
+    fs.writeFileSync(path.join(dir, "heavy.mass"), heavy);
+    const all = new vscode.Range(0, 0, editor.document.lineCount, 0);
+    assert.ok(await editor.edit((e) => e.replace(all, heavy)));
+    const [before, want] = [first.text(), printed("heavy.mass")];
+    assert.notStrictEqual(want, before);
+    const second = await show();
+    assert.strictEqual(second.uri?.toString(), first.uri?.toString());
+    for (let k = 0; k < 100 && second.text() !== want; k++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.strictEqual(second.text(), want);
+    // Without its model, and not a mass file.
+    const lone = vscode.Uri.file(path.join(dir, "lone.mass"));
+    fs.copyFileSync(mass.fsPath, lone.fsPath);
+    assert.strictEqual((await show(lone)).uri, undefined);
+    assert.strictEqual((await show(vscode.Uri.file(path.join(dir, "plane.avl")))).uri, undefined);
   });
 });

@@ -65,6 +65,8 @@ New options:
   `volar.pressures` and `volar.grid`.
 - `cg=` in the functions of the line above and in `volar.modes`: the center of
   gravity somewhere else, trimmed again there, without editing the `.run` file.
+- `volar.solve` and `volar.derivatives`: `static_margin=10` puts the center of
+  gravity where the trimmed case has that static margin, in percent of Cref.
 - `trailing_legs=`, `profile_drag=` and `body_velocity=`: the force options of
   AVL's OPER menu, in `Model.prepare`, in the functions of the line above and
   in `volar.modes`, `volar.response`, `volar.frequency_response`,

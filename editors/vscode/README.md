@@ -128,7 +128,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - The last row of a `.mass` file's table shows the total mass and the CG
   in the file's units, as AVL sums them, with the inertia about the CG on
   its tooltip, and with the `.avl` file beside it the apparent mass and
-  inertia of the air around the model.
+  inertia of the air around the model. **VOLAR: Show Apparent Mass**, also
+  above the file's first line, opens the whole table beside the file, with
+  each surface's share of the air, as `volar mass --apparent --by-surface`
+  prints it.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
 - A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
@@ -502,7 +505,8 @@ and plot option of AVL, and where it is here.
 **Trefftz plane** button) draws AVL's own plot of the run: the span loading
 c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
 over z, or the wake seen from behind with each strip's loading as an arrow
-(**Rear view**). The scales and the numbers above it are AVL's. A hover shows a
+(**Rear view**). The scales and the numbers above it are AVL's, and so is the sign of `ai`,
+the opposite of the strip tables' (AVL's FS listing). A hover shows a
 strip's values and outlines the strip in the results and in the 3D view (a
 strip under the mouse there is marked here too), a click goes to it there, the strip clicked in any of the
 three stays marked here until Escape, and the curves' buttons hide them. A note says when the file has changed since the
@@ -965,9 +969,10 @@ parameters that change and the outputs to write.
   count the mass items and run cases of the file they name, and the `[output]`
   `csv` line the rows of a written file.
 - Hints and error marks follow changes to the model, mass and run files on disk,
-  also for a sweep file outside the workspace; so do the sweep editor form and
-  the VOLAR Model tree's Sweeps node. Error marks in `.avl` files follow their
-  airfoil and body files (`.dat`) on disk the same way.
+  also for a sweep file or its model outside the workspace; so do the sweep
+  editor form and the VOLAR Model tree's Sweeps node. Error marks in `.avl`
+  files follow their airfoil and body files (`.dat`) on disk the same way, and
+  those in `.polars` files their polar tables.
 
 ## Sweep editor
 
@@ -1153,7 +1158,7 @@ The line under each field while it has no note (T1981):
   velocity for level flight, a load factor for a pull-up such as 2 g at the
   run case's speed, or the run case's own constraints, which it can fly with
   the center of gravity at another place: an x, or a static margin such as
-  `10 %`, counted from the neutral point of the case's last run), then which
+  `10 %`, which the trim finds the place for), then which
   controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
   modes (a pull-up has none: it is no steady flight). It shows the trimmed
   answer, its derivatives and (when asked) its modes table in the results
@@ -1276,6 +1281,7 @@ of a `.volar-solve.json` file.
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Mass File** | yes | yes |  |  |
+| **VOLAR: Show Apparent Mass** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |

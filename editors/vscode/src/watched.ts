@@ -15,6 +15,12 @@ export const WATCHED_FILES = "**/*.{avl,mass,run,dat,polars,csv,pol,txt,sweep.to
 export const FOLDER_FILES = "*.{avl,mass,run,dat,polars}";
 
 /**
+ * T3904: what the watchers outside the workspace look at: also the polar
+ * tables that a section polar side file names.
+ */
+export const MARK_FILES = "*.{avl,mass,run,dat,polars,csv,pol,txt}";
+
+/**
  * T3231: the folders, apart from the sweep file's own `dir`, of the model,
  * mass, run and polar side files that a `volar/sweep` answer names, sorted:
  * the files beside a model in another folder are read from there.
@@ -67,6 +73,17 @@ export class FolderWatches {
     }
     this.counts.set(folder, n - 1);
     return false;
+  }
+
+  /**
+   * T3232: one document's folders are now `now` (none: it is closed) instead
+   * of `before`: the folders whose watcher starts, and those whose watcher goes.
+   */
+  change(before: string[], now: string[]): { start: string[]; end: string[] } {
+    return {
+      start: now.filter((f) => !before.includes(f)).filter((f) => this.open(f)),
+      end: before.filter((f) => !now.includes(f)).filter((f) => this.close(f)),
+    };
   }
 
   /** The folders being watched, sorted. */

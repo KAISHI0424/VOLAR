@@ -4,7 +4,7 @@
 // a line may name other `axes` ({x, y}: a shear curve along the span). Free
 // of the DOM, so the unit tests check its numbers.
 
-import { spreadsheetCell } from "./numbers.js";
+import { hoverNumber, spreadsheetCell } from "./numbers.js";
 import { pictureFile } from "./plot-frame.js";
 
 /** T2671: the axes of a line that names none. */
@@ -177,7 +177,7 @@ export function pathOn(points, r, size = CHART, flip = false, gap = undefined) {
 
 /** T1703: a dot's hover text: "Wing strip 3: x/c 0.199, Delta Cp 1.5375" (no label: from "x/c"). */
 export function dotTitle(label, [x, y], axes = DELTA_CP) {
-  const text = `${axes.x} ${x.toFixed(3)}, ${axes.y} ${Number(y.toPrecision(5))}`;
+  const text = `${axes.x} ${x.toFixed(3)}, ${axes.y} ${hoverNumber(y)}`;
   return label === "" || label === undefined ? text : `${label}: ${text}`;
 }
 

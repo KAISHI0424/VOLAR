@@ -1951,6 +1951,17 @@ test("a trimmed run's heading names its targets", () => {
     assert.strictEqual(t.heading, want, JSON.stringify(opts));
     assert.deepStrictEqual({ ...t, heading: h }, r, JSON.stringify(opts));
   }
+  // T3914: a static margin with the place the trim found for it, as far as the answer names one.
+  const b737 = load("b737");
+  for (const [answer, place] of [
+    [b737, "x 65.2686, "],
+    [null, ""],
+    [{ ...b737, result: null }, ""],
+    [{ ...b737, result: { cases: [] } }, ""],
+  ] as const) {
+    const t = withTargets(r, { trimStaticMargin: 10, answer } as Parameters<typeof withTargets>[1]);
+    assert.strictEqual(t.heading, `${h} (trimmed with the center of gravity at ${place}a static margin of 10 %)`);
+  }
   // The Markdown report of a trimmed run with modes: the heading line
   // names the targets, the tables (the modes table last) are the same.
   const t = withTargets(r, { trimCl: 0.5, modes: true });
