@@ -45,7 +45,8 @@ New options:
 - `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
   drag of the strips' lift, `CDind`. `Prepared.stall` then also says at which
   angle the glide is best, `best_glide`, and with `refine=True` where it is
-  between the angles given (`refined` in it).
+  between the angles given (`refined` in it). Its `other_drag=CD` counts the drag of
+  what has no strips, such as a fuselage.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of
   lifts gives a list. `volar.stall_polar(..., at_speed=30)` does so for the lift

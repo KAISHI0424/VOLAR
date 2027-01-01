@@ -972,7 +972,9 @@ impl Prepared {
     /// given, else None), or None where no angle lifts; with `refine=True` it
     /// has `refined` too, between the angles given: the best `CL/CD` in steps
     /// of 0.05 degrees, its `alpha`, `from`, `to`, `trim` and `from_stalled` as
-    /// in the dict of the same name.
+    /// in the dict of the same name. `other_drag=CD` counts the drag coefficient
+    /// of what has no strips, such as a fuselage, in these `CL/CD` too, and
+    /// stands in the dict (`volar stall --other-drag`).
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -1042,7 +1044,7 @@ impl Prepared {
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
     /// and `message` says why. For a list of lifts it is a list of such
     /// dicts.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, other_drag = None, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1055,6 +1057,7 @@ impl Prepared {
         karman_tsien: bool,
         kappa: Option<f64>,
         induced_drag: bool,
+        other_drag: Option<f64>,
         damping: bool,
         autorotation: Rolls,
         cm_zero: Option<Held>,
@@ -1067,6 +1070,16 @@ impl Prepared {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
         let at_cl = lifts(at_cl)?;
+        if let Some(cd) = other_drag {
+            if !induced_drag {
+                return Err(PyValueError::new_err("other_drag needs induced_drag=True"));
+            }
+            if !(cd.is_finite() && cd >= 0.0) {
+                return Err(PyValueError::new_err(
+                    "other_drag must be a finite number of zero or more",
+                ));
+            }
+        }
         let one = xyz_ref.is_none() && deflections.is_none();
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
@@ -1089,7 +1102,7 @@ impl Prepared {
         let (cm_zero, stops) = held_control(&m.case.avl, &name, cm_zero)?;
         let wanted = StallWanted {
             induced: induced_drag,
-            other_drag: None,
+            other_drag,
             damping,
             autorotation: autorotation != Rolls::None,
             faster_rolls: autorotation == Rolls::All,
@@ -2352,6 +2365,9 @@ fn stall_dict<'py>(
             d.set_item("CL/CD", glide)?;
             d.set_item("alpha", points[k].alpha)?;
             d.set_item("at_end", end)?;
+            if let Some(cd) = table.other_drag {
+                d.set_item("other_drag", cd)?;
+            }
             if let Some(r) = &table.refined_glide {
                 let fine = PyDict::new(py);
                 fine.set_item("CL/CD", r.best.0)?;

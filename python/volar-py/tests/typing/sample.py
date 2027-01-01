@@ -45,6 +45,8 @@ def main(folder: pathlib.Path) -> None:
     print(deep["CL"].max(), prepared.stall(0.5, polars="deep.polars", extend_polars=True)["CLmax"])
     glide = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, refine=True)["best_glide"]
     print(glide["refined"]["CL/CD"] if glide is not None and "refined" in glide else None)
+    whole = prepared.stall([-0.1, 0.0, 0.1], polars="stall.polars", induced_drag=True, other_drag=0.02)["best_glide"]
+    print(whole["CL/CD"] / whole["other_drag"] if whole is not None and "other_drag" in whole else None)
     lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
     flown = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_speed=[30.0, 40.0])["at_speed"]
     if isinstance(flown, list):

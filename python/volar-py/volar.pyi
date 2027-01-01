@@ -1387,6 +1387,7 @@ class _FineGlide(_FineGlideAt, total=False):
 # With refine=True, and at no end of the angles.
 class _BestGlide(_BestGlideAt, total=False):
     refined: _FineGlide
+    other_drag: float
 
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]
@@ -1641,6 +1642,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: Literal[False] = False,
+        other_drag: None = None,
         damping: Literal[False] = False,
         autorotation: Literal[False] = False,
         cm_zero: None = None,
@@ -1662,6 +1664,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
         damping: bool,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1683,6 +1686,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool,
+        other_drag: Optional[float] = None,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1704,6 +1708,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
         damping: bool = False,
         autorotation: _Rolls,
         cm_zero: Optional[_Held] = None,
@@ -1725,6 +1730,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: _Held,
@@ -1747,6 +1753,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1769,6 +1776,7 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,

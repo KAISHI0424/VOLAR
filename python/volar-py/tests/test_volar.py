@@ -9287,6 +9287,39 @@ def test_induced_drag_past_stall(monkeypatch):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
 
 
+def test_the_best_glide_with_other_drag(monkeypatch):
+    """T3979: `other_drag=CD` of `Prepared.stall` is `volar stall --other-drag=CD`:
+    its best glide, bit for bit, and nothing else changed; its refusals."""
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    degrees = [-5.0, 0.0, 5.0, 10.0, 15.0, 20.0]
+    given = {"polars": "wing.polars", "induced_drag": True, "refine": True}
+    args = ["stall", "wing.avl", "--alpha=" + ",".join(map(str, degrees)), "--induced-drag", "--refine", "--json", "-q"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        plain = setup.stall(radians, **given)
+        for cd in [0.0, 0.03, 0.3]:
+            printed = json.loads(subprocess.check_output([VOLAR, *args, f"--other-drag={cd}"], text=True))["best_glide"]
+            whole = setup.stall(radians, other_drag=cd, **given)
+            mine = whole.pop("best_glide")
+            assert mine["other_drag"] == printed["other_drag"] == cd
+            assert mine["CL/CD"] == printed["CL/CD"] and mine["at_end"] == printed["at_end"]
+            assert math.degrees(mine["alpha"]) == pytest.approx(printed["alpha"], rel=1e-13)
+            assert ("refined" in mine) == ("refined" in printed)
+            if "refined" in mine:
+                assert mine["refined"]["CL/CD"] == pytest.approx(printed["refined"]["CL/CD"], rel=1e-13)
+                assert math.degrees(mine["refined"]["alpha"]) == pytest.approx(printed["refined"]["alpha"], rel=1e-13)
+            assert (mine["CL/CD"] < plain["best_glide"]["CL/CD"]) == (cd > 0)
+            assert list(whole) == [k for k in plain if k != "best_glide"]
+            assert (whole["CDvis"] == plain["CDvis"]).all() and (whole["CDind"] == plain["CDind"]).all()
+    with pytest.raises(ValueError, match="^other_drag needs induced_drag=True$"):
+        setup.stall([0.0], polars="wing.polars", other_drag=0.02)
+    for bad in [-0.01, math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^other_drag must be a finite number of zero or more$"):
+            setup.stall([0.0], polars="wing.polars", induced_drag=True, other_drag=bad)
+
+
 def test_the_path_of_the_best_glide():
     """T3925: the README's expression gives its angle, which docs/stall.md
     and the recipe name for the same ratio too."""

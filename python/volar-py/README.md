@@ -107,7 +107,8 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `best_glide`, the largest `CL / (CDvis + CDind)` with its angle (and between the
 angles given, `refined`, with `refine=True`; the path down is
-`math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `at_cl=0.8` adds `at_CL`, the
+`math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `other_drag=0.02` counts the drag of a fuselage or a landing
+gear in that glide too, `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
