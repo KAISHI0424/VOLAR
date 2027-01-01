@@ -1310,7 +1310,7 @@ pub fn stall(
         }
         Some(cd) => {
             let what = "a number of zero or more, or CDo for the run case's";
-            return failure(format!("The other drag must be {what}, not {cd}."), stale);
+            return failure(format!("The other drag must be {what}, not {cd:?}."), stale);
         }
         None => None,
     };
