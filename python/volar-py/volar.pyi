@@ -934,6 +934,11 @@ class _SplitWing(TypedDict):
     components: list[int]
     component: int
 
+# Surfaces that meet with strips of very different width, the narrow ones first.
+class _UnevenJoint(TypedDict):
+    surfaces: list[str]
+    widths: list[float]
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -959,6 +964,7 @@ class _Check(_CheckBase, total=False):
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
     split_wings: list[_SplitWing]
+    uneven_joints: list[_UnevenJoint]
 
 class _MassQuantity(TypedDict):
     name: str

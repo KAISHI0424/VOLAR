@@ -89,6 +89,12 @@ impl std::fmt::Display for SplitWing {
     }
 }
 
+/// Strips that differ by more than this in width where two surfaces meet are
+/// told of (T3968): cosine spacing, the closest to even of AVL's that narrow the
+/// strips towards an end, already has neighbours three times as wide as each
+/// other.
+const UNEVEN: f64 = 3.0 * (1.0 + 1e-9);
+
 /// An end of a surface.
 struct End {
     /// Its leading edge.
@@ -117,6 +123,56 @@ impl End {
     }
 }
 
+/// An end of a surface: the surface's place in a list and which end, 0 or 1.
+type Place = (usize, usize);
+
+/// The pairs of `own` that meet, each by the two ends where they do.
+fn joints(own: &[(usize, [End; 2])]) -> Vec<(Place, Place)> {
+    let mut out = Vec::new();
+    for (i, (_, a)) in own.iter().enumerate() {
+        for (j, (_, b)) in own.iter().enumerate().skip(i + 1) {
+            let at = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .into_iter()
+                .find(|&(p, q)| {
+                    let most = if (p, q) == (0, 0) { -0.5 } else { 0.5 };
+                    a[p].touches(&b[q]) && a[p].cosine(&b[q]) < most
+                });
+            out.extend(at.map(|(p, q)| ((i, p), (j, q))));
+        }
+    }
+    out
+}
+
+/// Two surfaces that meet at their ends with strips of very different width
+/// there ([`Mesh::uneven_joints`], T3968).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnevenJoint {
+    /// Their places among the mesh's surfaces, the one with the narrow strips
+    /// first.
+    pub surfaces: [usize; 2],
+    /// Their names.
+    pub names: [String; 2],
+    /// The width of the strip of each at the joint.
+    pub widths: [f64; 2],
+}
+
+impl std::fmt::Display for UnevenJoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [fine, wide] = &self.names;
+        let [a, b] = self.widths;
+        let digits = volar_io::text::six_digits;
+        write!(
+            f,
+            "the strips of {wide} are {:.1} times as wide as those of {fine} where the two meet \
+             ({} and {}), which puts the load beside the joint off; more strips on {wide}, or a \
+             spacing that narrows them there, evens them",
+            b / a,
+            digits(b),
+            digits(a)
+        )
+    }
+}
+
 impl Mesh {
     /// The groups of the file's own surfaces that meet at their ends and have
     /// different components, where the core factors `core` are not zero: a tip
@@ -129,43 +185,15 @@ impl Mesh {
         if core.chord_factor <= 0.0 && core.width_factor <= 0.0 {
             return Vec::new();
         }
-        let ends = |k: usize| {
-            let strips = &self.strips[self.surface_strips(k)];
-            let (a, b) = (&strips[0], &strips[strips.len() - 1]);
-            let end = |edge: Vec3, chord: f64, width: f64, other: Vec3| {
-                let inward = [(other.y - edge.y) / width, (other.z - edge.z) / width];
-                End {
-                    edge,
-                    chord,
-                    width,
-                    inward,
-                }
-            };
-            [
-                end(a.le_left, a.chord_left, a.width, a.le_right),
-                end(b.le_right, b.chord_right, b.width, b.le_left),
-            ]
-        };
-        let own: Vec<(usize, [End; 2])> = (0..self.surfaces.len())
-            .filter(|&k| !self.surfaces[k].reflected && !self.surface_strips(k).is_empty())
-            .map(|k| (k, ends(k)))
-            .collect();
+        let own = self.own_ends();
         // Which group each belongs to, by the first surface of it.
         let mut group: Vec<usize> = (0..own.len()).collect();
-        for (i, (_, a)) in own.iter().enumerate() {
-            for (j, (_, b)) in own.iter().enumerate().skip(i + 1) {
-                let joined = [(0, 0), (0, 1), (1, 0), (1, 1)].iter().any(|&(p, q)| {
-                    let most = if (p, q) == (0, 0) { -0.5 } else { 0.5 };
-                    a[p].touches(&b[q]) && a[p].cosine(&b[q]) < most
-                });
-                let (to, from) = (group[i].min(group[j]), group[i].max(group[j]));
-                if joined {
-                    group
-                        .iter_mut()
-                        .filter(|g| **g == from)
-                        .for_each(|g| *g = to);
-                }
-            }
+        for ((i, _), (j, _)) in joints(&own) {
+            let (to, from) = (group[i].min(group[j]), group[i].max(group[j]));
+            group
+                .iter_mut()
+                .filter(|g| **g == from)
+                .for_each(|g| *g = to);
         }
         let of = |first: usize| {
             let surfaces: Vec<usize> = (own.iter().zip(&group))
@@ -189,5 +217,51 @@ impl Mesh {
             .filter(|&i| group[i] == i)
             .filter_map(of)
             .collect()
+    }
+
+    /// The two ends of each of the file's own surfaces that has strips.
+    fn own_ends(&self) -> Vec<(usize, [End; 2])> {
+        let ends = |k: usize| {
+            let strips = &self.strips[self.surface_strips(k)];
+            let (a, b) = (&strips[0], &strips[strips.len() - 1]);
+            let end = |edge: Vec3, chord: f64, width: f64, other: Vec3| {
+                let inward = [(other.y - edge.y) / width, (other.z - edge.z) / width];
+                End {
+                    edge,
+                    chord,
+                    width,
+                    inward,
+                }
+            };
+            [
+                end(a.le_left, a.chord_left, a.width, a.le_right),
+                end(b.le_right, b.chord_right, b.width, b.le_left),
+            ]
+        };
+        (0..self.surfaces.len())
+            .filter(|&k| !self.surfaces[k].reflected && !self.surface_strips(k).is_empty())
+            .map(|k| (k, ends(k)))
+            .collect()
+    }
+
+    /// Each pair of the file's own surfaces that meet at their ends, as
+    /// [`Self::split_wings`] takes them whatever their components are, whose
+    /// strips there differ in width by more than three times.
+    #[must_use]
+    pub fn uneven_joints(&self) -> Vec<UnevenJoint> {
+        let own = self.own_ends();
+        let of = |((i, p), (j, q)): (Place, Place)| {
+            let (a, b) = (own[i].1[p].width, own[j].1[q].width);
+            let (fine, wide) = if a <= b { (i, j) } else { (j, i) };
+            (a.max(b) > UNEVEN * a.min(b)).then(|| UnevenJoint {
+                surfaces: [own[fine].0, own[wide].0],
+                names: [fine, wide].map(|k| {
+                    let name = &self.surfaces[own[k].0].name;
+                    name.trim_end_matches(' ').to_string()
+                }),
+                widths: [a.min(b), a.max(b)],
+            })
+        };
+        joints(&own).into_iter().filter_map(of).collect()
     }
 }

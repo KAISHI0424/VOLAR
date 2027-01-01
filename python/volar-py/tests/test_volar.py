@@ -2538,11 +2538,13 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
     assert "wake_cores" not in volar.check("core.avl")
     # T3964: a wing's two halves, each a COMPONENT of its own.
     half = "SURFACE\n{}\n4 1 6 0\nSECTION\n0 {} 0 1 0\nSECTION\n0 {} 0 1 0\n"
-    halves = half.format("Left", -3, 0) + half.format("Right", 0, 3)
+    halves = half.format("Left", -3, 0) + half.format("Right", 0, 3).replace("4 1 6", "4 1 1")
     pathlib.Path("halves.avl").write_text("M\n0\n0 0 0\n6 1 6\n0 0 0\n" + halves)
     got = volar.check("halves.avl")
     assert got == json.loads(subprocess.run([VOLAR, "check", "--json", "halves.avl"], capture_output=True).stdout)
     assert got["split_wings"] == [{"surfaces": ["Left", "Right"], "components": [1, 2], "component": 1}]
+    [uneven] = got["uneven_joints"]
+    assert uneven == {"surfaces": ["Left", "Right"], "widths": pytest.approx([0.5, 3.0], rel=1e-12)}
     side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
     pathlib.Path("other.polars").write_text(side)
     pathlib.Path("wrong.polars").write_text("nonsense")
@@ -2791,6 +2793,7 @@ def test_check_stub_follows_the_schema():
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["split_wings"]["items"], "_SplitWing"),
+        (loaded["properties"]["uneven_joints"]["items"], "_UnevenJoint"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),

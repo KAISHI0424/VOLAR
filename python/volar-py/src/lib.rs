@@ -4471,7 +4471,9 @@ fn left_out_item(
 /// COMPONENT), `wake_cores` (a list of the tails that lie inside the
 /// vortex cores of a wing's wake, so that the downwash there depends on the
 /// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
-/// `core`, the CORE numbers that keep them apart) and `split_wings` (a list
+/// `core`, the CORE numbers that keep them apart), `uneven_joints` (a list of the
+/// surfaces that meet with strips more than three times apart in width:
+/// `surfaces` and `widths`, the narrow ones first) and `split_wings` (a list
 /// of the surfaces that meet at their ends but stand in different components,
 /// so that AVL weakens what they do to each other: `surfaces`, `components`
 /// and `component`, the number that joins them).

@@ -448,6 +448,12 @@ it feels from the next one is smoothed away. `volar check` names such panels, an
 a winglet or the parts of a T-tail likewise; the same `COMPONENT` number in each
 joins them, and the commands that solve say so on stderr. A wing of aspect ratio 10 in three panels has 26 % less lift without it.
 
+Give such panels strips of much the same width where they meet, too. With strips
+five times as wide on a winglet as on the wing, the wing's last strip carries 8 %
+less than with even ones; with strips as wide on a wing's flapped outer panel, the
+wing has 5 % more lift. `volar check` notes strips that differ by more than three
+times, as on the fuselage under the fin of `d81.avl`.
+
 ## Is a large deflection still a straight line?
 
 AVL takes each deflection as a straight-line change and leaves out part of it

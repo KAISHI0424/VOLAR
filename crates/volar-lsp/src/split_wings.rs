@@ -1,6 +1,7 @@
 //! T3964: `volar check`'s note on surfaces that meet at their ends but stand
 //! in different components, in the editor: a mark on the name of each surface
 //! that the note would move, and a quick fix that gives them one `COMPONENT`.
+//! T3968: and its note on those that meet with strips of very different width.
 
 use std::path::Path;
 
@@ -8,7 +9,7 @@ use lsp_types::{
     CodeAction, CodeActionKind, Diagnostic, DiagnosticSeverity, TextEdit, Uri, WorkspaceEdit,
 };
 use volar_geom::mesh::Mesh;
-use volar_geom::split_wings::SplitWing;
+use volar_geom::split_wings::{SplitWing, UnevenJoint};
 use volar_geom::strips::avl_surfaces;
 use volar_io::avl::{AvlFile, Surface};
 
@@ -31,16 +32,31 @@ pub(crate) fn split_hints(text: &str, file: &AvlFile, splits: &[SplitWing]) -> V
     if splits.is_empty() {
         return Vec::new();
     }
+    let of = |split| (moved(file, split).into_iter()).map(move |(k, _)| (k, split.to_string()));
+    on_names(text, splits.iter().flat_map(of))
+}
+
+/// T3968: the notes on surfaces that meet with strips of very different width,
+/// each on the name of the one with the wide strips.
+pub(crate) fn uneven_hints(text: &str, file: &AvlFile, uneven: &[UnevenJoint]) -> Vec<Diagnostic> {
+    if uneven.is_empty() {
+        return Vec::new();
+    }
+    let all = avl_surfaces(file);
+    let of = |j: &UnevenJoint| (all[j.surfaces[1]].surface, j.to_string());
+    on_names(text, uneven.iter().map(of))
+}
+
+/// Each note on the name of the surface with that place in the file.
+fn on_names(text: &str, notes: impl Iterator<Item = (usize, String)>) -> Vec<Diagnostic> {
     let rows = roles(text);
-    let on = |split: &SplitWing, k: usize| {
-        let named = |w: &&[crate::layout::LineRole<'_>]| w[0].role == Role::Keyword("SURF");
+    let named = |w: &&[crate::layout::LineRole<'_>]| w[0].role == Role::Keyword("SURF");
+    let on = |(k, note): (usize, String)| {
         let row = &rows.windows(2).filter(named).nth(k)?[1].line;
         let severity = DiagnosticSeverity::INFORMATION;
-        let note = split.to_string();
         Some(diagnostic(text, row.number, row.column, severity, &note))
     };
-    let of = |split| (moved(file, split).into_iter()).filter_map(move |(k, _)| on(split, k));
-    splits.iter().flat_map(of).collect()
+    notes.filter_map(on).collect()
 }
 
 /// A quick fix for each such note on lines `first..=last` (from 0) of the

@@ -144,3 +144,38 @@ fn none_on_avls_samples() {
     }
     assert_eq!(files, 55);
 }
+
+/// T3968: surfaces that meet with strips of very different width: the note of
+/// `volar check` on the name of the one with the wide strips.
+#[test]
+fn uneven_strips_at_a_joint_are_marked_on_the_wide_ones() {
+    let of = |strips: [u32; 2]| {
+        let panel = |k: usize| {
+            format!(
+                "SURFACE\nP{k}\n4 1.0 {} 0\nCOMPONENT\n1\nSECTION\n0 {k} 0 1 0\nSECTION\n0 {} 0 1 0\n",
+                strips[k],
+                k + 1
+            )
+        };
+        let text = format!("M\n0\n0 0 0\n8 1 8\n0 0 0\n{}{}", panel(0), panel(1));
+        let mut all = avl_diagnostics(&text, Some(&here()));
+        all.retain(|d| d.message.contains(" times as wide as "));
+        let lines: Vec<&str> = text.lines().collect();
+        (all.iter())
+            .map(|d| {
+                assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+                let note = d.message.split(", which ").next().unwrap().to_string();
+                (lines[d.range.start.line as usize].to_string(), note)
+            })
+            .collect::<Vec<_>>()
+    };
+    let note = |wide: &str, fine: &str| {
+        let note = format!(
+            "the strips of {wide} are 5.0 times as wide as those of {fine} where the two meet (1 and 0.2)"
+        );
+        vec![(wide.to_string(), note)]
+    };
+    assert_eq!(of([5, 1]), note("P1", "P0"));
+    assert_eq!(of([1, 5]), note("P0", "P1"));
+    assert_eq!(of([5, 5]), []);
+}

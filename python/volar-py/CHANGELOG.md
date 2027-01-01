@@ -249,6 +249,8 @@ Messages:
   wing's panels, but have different `COMPONENT` numbers, which costs lift at the joint.
   `volar.load` and the functions that load a path warn of it, and so do `volar.sweep`
   and `sweep_csv`; `check_sweep` and `sweep_points` have the same item for a sweep's model.
+- `volar.check`: `uneven_joints` names surfaces that meet with strips of very
+  different width, which puts the load beside the joint off.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

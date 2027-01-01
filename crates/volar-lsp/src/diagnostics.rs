@@ -80,7 +80,11 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 // T3964: surfaces that meet but have different components.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let splits = m.split_wings(file.header.core_used());
-                    crate::split_wings::split_hints(text, &file, &splits)
+                    let mut all = crate::split_wings::split_hints(text, &file, &splits);
+                    // T3968: and those whose strips differ much in width there.
+                    let uneven = m.uneven_joints();
+                    all.extend(crate::split_wings::uneven_hints(text, &file, &uneven));
+                    all
                 }))
                 .collect()
         }

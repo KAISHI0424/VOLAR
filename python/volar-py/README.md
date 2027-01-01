@@ -534,7 +534,8 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `split_wings` names surfaces that meet at their ends, such
 as a wing's panels, but have different `COMPONENT` numbers, which costs lift at the
-joint, and the number that joins them (`component`). `run` tells of the `.run` file beside the model,
+joint, and the number that joins them (`component`), and `uneven_joints` those whose
+strips differ by more than three times in width there (`widths`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
 or one with a mass but without the air's density, which the modes need too, or
 without a mass although there is a `.mass` file (`not_for_modes`), or whose

@@ -157,6 +157,8 @@ pub struct WakeNotes {
     cores: Vec<volar_geom::wake_cores::WakeCore>,
     /// The surfaces that meet but have different components (T3964).
     splits: Vec<volar_geom::split_wings::SplitWing>,
+    /// Those that meet with strips of very different width (T3968).
+    uneven: Vec<volar_geom::split_wings::UnevenJoint>,
 }
 
 /// `file`'s [`WakeNotes`]; none for a model that can't be meshed.
@@ -168,6 +170,7 @@ pub fn wake_notes(file: &AvlFile, dir: &Path, latin1: bool) -> WakeNotes {
         lag: mesh.no_wake_lag(),
         cores: mesh.wake_cores(file.header.core_used()),
         splits: mesh.split_wings(file.header.core_used()),
+        uneven: mesh.uneven_joints(),
     }
 }
 
@@ -526,6 +529,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if !wakes.splits.is_empty() {
                 v["split_wings"] = crate::wake_cores::splits_json(&wakes.splits);
             }
+            if !wakes.uneven.is_empty() {
+                let of = |j: &volar_geom::split_wings::UnevenJoint| json!({"surfaces": j.names, "widths": j.widths});
+                v["uneven_joints"] = wakes.uneven.iter().map(of).collect();
+            }
             if let Some(p) = polars {
                 v["polars"] = p.clone();
             }
@@ -797,7 +804,10 @@ pub fn run(
             let cores = wakes.cores.iter().map(ToString::to_string);
             // T3964: surfaces that meet but have different components.
             let splits = wakes.splits.iter().map(ToString::to_string);
-            for note in empty.chain(planes).chain(lag).chain(cores).chain(splits) {
+            // T3968: and those whose strips differ much in width there.
+            let uneven = wakes.uneven.iter().map(ToString::to_string);
+            let joints = splits.chain(uneven);
+            for note in empty.chain(planes).chain(lag).chain(cores).chain(joints) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = crate::output::out();

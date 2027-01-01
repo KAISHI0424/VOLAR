@@ -361,6 +361,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "limits",
             "wake_cores",
             "split_wings",
+            "uneven_joints",
             "trefftz_slopes",
             "uses",
             "apparent",
@@ -449,8 +450,10 @@ fn check_outputs() {
     let dir =
         std::env::temp_dir().join(format!("volar-schema-split-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
+    // T3968: and with strips of very different width, one against 1/8.
     let panel = |a: u8, b: u8| {
-        format!("SURFACE\nP{a}\n2 1 2 1\nSECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n")
+        let strips = 1 + 7 * a;
+        format!("SURFACE\nP{a}\n2 1 {strips} 0\nSECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n")
     };
     let text = format!("M\n0\n0 0 0\n8 1 8\n0 0 0\n{}{}", panel(0, 1), panel(1, 2));
     std::fs::write(dir.join("split.avl"), text).unwrap();
@@ -462,6 +465,12 @@ fn check_outputs() {
         ("/split_wings/0/surfaces", json!(["P0"])),
         ("/split_wings/0/components/1", json!(1.5)),
         ("/split_wings/0/component", json!("1")),
+        ("/uneven_joints", json!([])),
+        ("/uneven_joints/0/surfaces", json!(["P0"])),
+        ("/uneven_joints/0/surfaces", json!(["P0", "P1", "P2"])),
+        ("/uneven_joints/0/widths", json!([0.1])),
+        ("/uneven_joints/0/widths/0", json!(0)),
+        ("/uneven_joints/0/widths/1", json!("1")),
     ] {
         let mut m = v.clone();
         *m.pointer_mut(at).unwrap() = wrong;

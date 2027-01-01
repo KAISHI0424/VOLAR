@@ -196,3 +196,85 @@ proptest! {
         prop_assert_eq!(&found[0].components, &numbers);
     }
 }
+
+/// T3968: two panels of a wing with `strips` strips each, by spacing.
+fn two_panels(strips: [(u32, f64); 2], lines: &str) -> String {
+    let panel = |name: &str, (n, space): (u32, f64), a: f64, b: f64| {
+        format!(
+            "SURFACE\n{name}\n4 1. {n} {space}\n{lines}SECTION\n0 {a} 0 1 0\nSECTION\n0 {b} 0 1 0\n"
+        )
+    };
+    let panels = [
+        panel("In", strips[0], 0., 3.),
+        panel("Out", strips[1], 3., 5.),
+    ]
+    .concat();
+    format!("M\n0.0\n0 0 0.0\n8. 1. 8.\n0. 0. 0.\n{panels}")
+}
+
+fn uneven(text: &str) -> Vec<volar_geom::split_wings::UnevenJoint> {
+    let avl = parse_avl(text).unwrap();
+    let mesh = Mesh::from_avl(&avl, Path::new(""), false).unwrap();
+    mesh.uneven_joints()
+}
+
+#[test]
+fn strips_of_very_different_width_where_two_surfaces_meet() {
+    // Even strips of 0.1 and 0.5, in one component or not, with an image or not.
+    for lines in ["", "COMPONENT\n1\n", YDUP] {
+        let found = uneven(&two_panels([(30, 0.), (4, 0.)], lines));
+        let [j] = &found[..] else {
+            panic!("{lines:?}: {found:?}");
+        };
+        let wide = if lines == YDUP { 2 } else { 1 };
+        assert_eq!(
+            (j.surfaces, &j.names),
+            ([0, wide], &["In".into(), "Out".into()])
+        );
+        assert!((j.widths[0] - 0.1).abs() < 1e-12 && (j.widths[1] - 0.5).abs() < 1e-12);
+        assert_eq!(
+            j.to_string(),
+            "the strips of Out are 5.0 times as wide as those of In where the two meet (0.5 and \
+             0.1), which puts the load beside the joint off; more strips on Out, or a spacing \
+             that narrows them there, evens them"
+        );
+    }
+    // The other way round: the narrow ones come first.
+    let found = uneven(&two_panels([(6, 0.), (20, 0.)], ""));
+    assert_eq!((found[0].surfaces, found.len()), ([1, 0], 1));
+    // Three times is the most that is said nothing of: 0.1 and 0.3, 0.1 and 2/6.
+    let count = |strips| uneven(&two_panels(strips, "")).len();
+    assert_eq!(count([(10, 0.), (20, 0.)]), 0);
+    assert_eq!(count([(30, 0.), (7, 0.)]), 0);
+    assert_eq!(count([(30, 0.), (6, 0.)]), 1);
+    // By the strips at the joint, not by how many there are: cosine spacing
+    // narrows them at both ends.
+    assert_eq!(count([(30, 0.), (4, 1.)]), 0);
+    assert_eq!(count([(30, 1.), (20, 0.)]), 1);
+}
+
+#[test]
+fn two_samples_have_uneven_strips_at_a_joint_and_a_gap_has_no_joint() {
+    let (mut files, mut found) = (0, Vec::new());
+    for entry in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|x| x == "avl") {
+            let bytes = std::fs::read(&path).unwrap();
+            let file = volar_geom::input::load_avl_bytes(&bytes, &runs_dir()).unwrap();
+            let mesh = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            for j in mesh.uneven_joints() {
+                assert_eq!(j.names, ["Fin", "Fuselage"], "{name}");
+                assert!((j.widths[1] - 1.11).abs() < 1e-12, "{name}");
+                found.push(name.to_string());
+            }
+            files += 1;
+        }
+    }
+    assert_eq!(files, 55);
+    found.sort();
+    assert_eq!(found, ["d81.avl", "d81t.avl"]);
+    let apart = two_panels([(30, 0.), (4, 0.)], "")
+        .replace("0 3 0 1 0\nSECTION\n0 5", "0 3.2 0 1 0\nSECTION\n0 5");
+    assert_eq!(uneven(&apart), []);
+}

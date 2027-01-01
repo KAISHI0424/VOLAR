@@ -351,6 +351,13 @@ fn every_sample_loads_with_avls_counts() {
             usize::from(["d81", "d81t", "h"].contains(&&*case)),
             "{name}"
         );
+        // T3968: the fin's strips on a fuselage of wide ones.
+        let uneven = format!("{name}: note: the strips of ");
+        assert_eq!(
+            stdout.lines().filter(|l| l.starts_with(&uneven)).count(),
+            usize::from(["d81", "d81t"].contains(&&*case)),
+            "{name}"
+        );
         let wake = format!("{name}: note: the wake of ");
         assert_eq!(
             stdout.lines().filter(|l| l.starts_with(&wake)).count(),
@@ -365,6 +372,7 @@ fn every_sample_loads_with_avls_counts() {
                     && !l.starts_with(&head)
                     && !l.starts_with(&planes)
                     && !l.starts_with(&wake)
+                    && !l.starts_with(&uneven)
                     && !l.starts_with(&bare)
             })
             .unwrap();
