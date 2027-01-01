@@ -865,7 +865,11 @@ suite("sweep editor", () => {
     );
     const open = vscode.window.terminals.length;
     assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
-    await done;
+    // T3995: what there is when they never come.
+    await done.catch((e: unknown) => {
+      const csv = path.join(dir, "out.csv");
+      throw new Error(`${String(e)}; out.csv: ${fs.existsSync(csv) ? fs.readFileSync(csv, "utf8") : "not written"}`);
+    });
     // 100 kg at 10 m/s^2 and 30.8633 m/s in 0.2 kg/m^3 on 9 m^2, and no moment.
     const want = (2.5 * 100 * 10) / (0.5 * 0.2 * 30.8633 ** 2 * 9);
     const rows = fs.readFileSync(path.join(dir, "out.csv"), "utf8").trimEnd().split(/\r?\n/).slice(1);
@@ -879,6 +883,55 @@ suite("sweep editor", () => {
     const ran = vscode.window.terminals.slice(open);
     assert.strictEqual(ran.length, 1);
     ran[0].dispose();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await removeFolder(dir);
+  });
+
+  test("T3995: a CSV written without a word from the watchers shows all the same", async function () {
+    this.timeout(60_000);
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-deaf-")));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncolumns = ["CL"]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const shown = (caption: string) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "results-shown" && r.uri === uri && r.caption === caption,
+        20_000,
+        caption,
+      );
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const csv = path.join(dir, "out.csv");
+    const real = vscode.workspace.createFileSystemWatcher;
+    let deaf = 0;
+    vscode.workspace.createFileSystemWatcher = (glob, ...more) => {
+      const of = typeof glob !== "string" && glob.pattern === "out.csv";
+      deaf += Number(of);
+      return real(of ? new vscode.RelativePattern(vscode.Uri.file(dir), "no-such-file") : glob, ...more);
+    };
+    try {
+      const none = shown("No results: out.csv is not written yet: run the sweep");
+      assert.strictEqual(await editor.showResults(doc), true);
+      await none;
+      const written = shown("out.csv: 2 rows, 0 failed");
+      fs.writeFileSync(csv, "alpha,CL,error\n0,0.1,\n2,0.3,\n");
+      await written;
+      const again = shown("out.csv: 3 rows, 0 failed");
+      fs.writeFileSync(csv, "alpha,CL,error\n0,0.1,\n2,0.3,\n4,0.5,\n");
+      await again;
+      const gone = shown("No results: out.csv is not written yet: run the sweep");
+      fs.rmSync(csv);
+      await gone;
+    } finally {
+      vscode.workspace.createFileSystemWatcher = real;
+    }
+    assert.strictEqual(deaf, 1, "the results' watcher was the deaf one");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await removeFolder(dir);
   });
