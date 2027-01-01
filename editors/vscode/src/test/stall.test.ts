@@ -178,6 +178,24 @@ suite("Stall curve panel", () => {
       assert.ok(CD > 0 && Math.abs(lifts[k][1] / CD - glides[k][1]) < 1e-9 * Math.abs(glides[k][1]) + 1e-12);
     }
 
+    // T3980: the drag of a fuselage in both, as typed, kept for the glide, then none.
+    const fuselage = drawn("the drag with another", (d) => d.otherDrag === "0.02" && d.rolls[0]?.[1] !== drags[0][1]);
+    panel.type("otherDrag", "0.02");
+    for (const [k, [, CD]] of (await fuselage).rolls.entries()) {
+      assert.ok(Math.abs(CD - drags[k][1] - 0.02) < 1e-15, `${CD}`);
+    }
+    const slower = drawn("the glide with it", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
+    panel.type("lower", "CL/CD");
+    for (const [k, [, glide]] of (await slower).rolls.entries()) {
+      assert.ok(Math.abs(lifts[k][1] / (drags[k][1] + 0.02) - glide) < 1e-9 * Math.abs(glide) + 1e-12);
+    }
+    const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
+    panel.type("otherDrag", "much");
+    assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);
+    const ownDrag = drawn("the glide without it", (d) => d.otherDrag === "" && d.rolls.length > 0);
+    panel.type("otherDrag", "");
+    assert.deepStrictEqual((await ownDrag).rolls, glides);
+
     // T3020: the damping under it, solved with `--damping`, then a control's
     // roll from the same numbers, and the lift alone again.
     const damped = drawn("the damping", (d) => d.roll === "Clp" && d.rolls.length > 0);

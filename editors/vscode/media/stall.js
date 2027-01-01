@@ -27,18 +27,18 @@ export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 /** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`. */
 export const DRAGS = { drag: "CD", glide: "CL/CD" };
 
-/** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. */
-const dragOf = (p) => {
+/** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. T3980: `other` is the drag of what has no strips. */
+const dragOf = (p, other) => {
   if (p.CDind === undefined) {
     return {};
   }
   const [CL, sections, wake] = [number(p.CL), number(p.CDvis), number(p.CDind)];
-  const drag = sections === null || wake === null ? null : sections + wake;
+  const drag = sections === null || wake === null ? null : sections + wake + other;
   return { [DRAGS.drag]: drag, [DRAGS.glide]: CL === null || drag === null || drag <= 0 ? null : CL / drag };
 };
 
 /** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, (T3060) `Cm`, and (T3727) those of {@link DRAGS}. */
-const rollOf = (p) => ({
+const rollOf = (p, other = 0) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
   ...(p.Cnp === undefined ? {} : { Cnp: number(p.Cnp) }),
@@ -48,7 +48,7 @@ const rollOf = (p) => ({
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
   ...(p.Cm === undefined ? {} : { Cm: number(p.Cm) }),
-  ...dragOf(p),
+  ...dragOf(p, other),
 });
 
 /** T3401: the p'b/2V from which a roll drives itself, by the names of {@link SPINS}; null where every roll dies out. */
@@ -228,6 +228,8 @@ export function stallCurve(result, trimmed = null, turned = null) {
           stops:
             number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null ? null : stops(trimmed.stops),
         };
+  // T3980: none where no angle lifts, which has no best glide.
+  const otherDrag = number(result?.best_glide?.other_drag);
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
     held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
@@ -246,7 +248,8 @@ export function stallCurve(result, trimmed = null, turned = null) {
             madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
             message: typeof p.message === "string" ? p.message : "",
-            roll: { ...rollOf(p), ...trimAt(k) },
+            ...(otherDrag === null ? {} : { otherDrag }),
+            roll: { ...rollOf(p, otherDrag ?? 0), ...trimAt(k) },
             from: drivenFrom(p),
             yaw: yawOf(p),
             faster: fasterOf(p),
@@ -988,6 +991,7 @@ export function stallLines(p, roll = null) {
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
     ...of("CDind", p.CDind ?? null),
+    ...of("other drag", p.otherDrag ?? null),
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []

@@ -1125,6 +1125,34 @@ test("T3727: the lower plot has the drag of the sections and the wake, and the g
   assert.ok(!(s.stallLines(s.stallCurve(older).points[2]) as string[]).some((l) => l.startsWith("CDind")));
 });
 
+test("T3980: the lower plot's drag and glide count the drag of what has no strips", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDvis: number; CDind: number })[] };
+  const r = read("stall-drag.json") as Dragged;
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const best = { "CL/CD": 14, alpha: 5, at_end: null };
+  const [plain, whole] = [best, { ...best, other_drag: 0.02 }].map((b) => s.stallCurve({ ...r, best_glide: b }));
+  for (const [k, p] of r.points.entries()) {
+    assert.ok(p.CL !== null);
+    assert.strictEqual(whole.points[k].roll[drag], p.CDvis + p.CDind + 0.02);
+    assert.strictEqual(whole.points[k].roll[glide], p.CL / (p.CDvis + p.CDind + 0.02));
+    assert.strictEqual(plain.points[k].roll[drag], p.CDvis + p.CDind);
+  }
+  // The words of a state have it between the two drags and their sum's.
+  const named = (curve: typeof whole, roll: string) =>
+    (s.stallLines(curve.points[2], roll) as string[]).filter((l) => /^(CDvis|CDind|other drag|CD|CL\/CD) /.test(l));
+  for (const name of [drag, glide]) {
+    const [with_, without] = [named(whole, name), named(plain, name)];
+    assert.strictEqual(with_[2], "other drag 0.02");
+    assert.deepStrictEqual(
+      [...with_.slice(0, 2), ...with_.slice(3)].map((l) => l.split(" ")[0]),
+      without.map((l) => l.split(" ")[0]),
+    );
+    assert.deepStrictEqual(with_.slice(0, 2), without.slice(0, 2));
+    assert.notStrictEqual(with_[3], without[2]);
+  }
+});
+
 test("T3733: the best glide has a ring and a label in the lower plot, but none at the first or last angle", async () => {
   const s = await media("stall.js");
   type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };

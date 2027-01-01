@@ -1901,8 +1901,10 @@ impl Server {
                 let given = r.params.get(key);
                 given.map_or(Some(None), |text| text.as_str().map(Some))
             };
-            let texts = match ["cmZero", "cg", "control", "atCl", "atSpeed"].map(text) {
-                [Some(a), Some(b), Some(c), Some(d), Some(e)] => Some([a, b, c, d, e]),
+            // T3980: and `--other-drag`'s.
+            let texts = ["cmZero", "cg", "control", "atCl", "atSpeed", "otherDrag"].map(text);
+            let texts = match texts {
+                [Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)] => Some([a, b, c, d, e, f]),
                 _ => None,
             };
             let (
