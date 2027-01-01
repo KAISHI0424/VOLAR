@@ -1103,6 +1103,18 @@ pub struct NoConstraint {
     pub icon: usize,
 }
 
+impl std::fmt::Display for NoConstraint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "variable {} of the run case is on constraint {}, which the model does not have",
+            self.variable, self.icon
+        )
+    }
+}
+
+impl std::error::Error for NoConstraint {}
+
 /// CONLST's table for one run case: each variable (`VARKEY`, the five
 /// flight variables then the controls), the constraint it is driven by
 /// (`CONNAM(ICON)`), that constraint's value `CONVAL` in G12.4, and `**`

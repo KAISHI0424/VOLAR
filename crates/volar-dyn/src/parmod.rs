@@ -111,6 +111,21 @@ pub enum ParmodStop {
     MachLoop,
 }
 
+/// The stop in a sentence, after "OPER stopped: " or "MODE stopped: " (T3908).
+impl std::fmt::Display for ParmodStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InputEnded => "the keystrokes end inside the menu (a blank line leaves it)",
+            Self::MachLoop => {
+                "AVL never ends after an MN line with a Mach number outside its range (MN alone \
+                 asks for it again)"
+            }
+        })
+    }
+}
+
+impl std::error::Error for ParmodStop {}
+
 /// The run-case state `PARMOD` works on: the tables, and MODE's and OPER's
 /// current run cases (`IRUNE`, `IRUN`), which `-` keeps in range.
 #[derive(Debug)]

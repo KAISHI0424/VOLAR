@@ -2036,6 +2036,48 @@ fn every_recorded_session_matches_or_is_known() {
     }
 }
 
+/// T3908: each way that keystrokes stop a menu is told in a sentence.
+#[test]
+fn every_stop_is_a_sentence() {
+    let dir = scratch("sentences");
+    let crash =
+        " ---------------------------------------------\n Run case  1:  a\n\n alpha -> CL =\n";
+    std::fs::write(dir.join("crash.run"), crash).unwrap();
+    let plane = runs_dir().join("plane.avl");
+    let singular = workspace_root().join("tests/data/trimsing/plane-g0.avl");
+    let mach = "AVL never ends after an MN line with a Mach number outside its range (MN alone asks \
+                for it again)";
+    let cut = "line 4 of the run case file ends before its number, where AVL ends with \"Fortran \
+               runtime error: End of file\"";
+    for (model, keys, menu, says) in [
+        (&plane, "oper\nm\nmn 5\n", "OPER", mach),
+        (&plane, "mode\nm\nmn 5\n", "MODE", mach),
+        (&plane, "oper\nf\ncrash.run\n", "OPER", cut),
+        (&plane, "case crash.run\n", "CASE", cut),
+        (
+            &singular,
+            "oper\na c 0.5\nd1 rm 0\nx\n",
+            "OPER",
+            "the trim can't be solved (matrix is singular: zero pivot in column 6), where AVL goes \
+             on with NaN",
+        ),
+        (
+            &singular,
+            "oper\na c 0.5\nd1 rm 0\nxx\n",
+            "OPER",
+            "the trim can't be solved (matrix is singular: zero pivot in column 6), where AVL goes \
+             on with NaN",
+        ),
+    ] {
+        std::fs::write(dir.join("t.keys"), keys).unwrap();
+        let out = replay(&dir, model, Path::new("t.keys"));
+        assert_eq!(out.status.code(), Some(1), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        let want = format!("volar replay: t.keys: {menu} stopped: {says}");
+        assert_eq!(err.lines().last(), Some(want.as_str()), "{keys:?}");
+    }
+}
+
 /// T3906: a NaN state that OPER left ends MODE's `N`, where AVL's eigenvalue
 /// solver never ends; after OPER's `I` it goes on.
 #[test]

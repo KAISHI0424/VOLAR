@@ -24,6 +24,7 @@ use volar_aero::refmenu::References;
 use volar_dyn::modemenu::{
     EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
 };
+use volar_dyn::parmod::ParmodStop;
 use volar_geom::mesh::Mesh;
 use volar_io::case::RunFile;
 use volar_io::run::mass::MassValues;
@@ -67,7 +68,7 @@ fn mset_asks(arg: &str) -> bool {
 const TOP_MENU: &str = "\n ==========================================================\n   Quit    Exit program\n\n  .OPER    Compute operating-point run cases\n  .MODE    Eigenvalue analysis of run cases\n  .TIME    Time-domain calculations\n\n   LOAD f  Read configuration input file\n   MASS f  Read mass distribution file\n   MSHO    Show mass distribution\n   CASE f  Read run case file\n\n   CINI    Clear and initialize run cases\n   MSET i  Apply mass file data to stored run case(s)\n\n  .PLOP    Plotting options\n   NAME s  Specify new configuration name\n";
 
 /// The message when the keystrokes end inside a menu.
-const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
+const ENDED: ParmodStop = ParmodStop::InputEnded;
 
 /// Why a replay stopped before `quit`: the message after `volar replay: `
 /// and the exit code (2 for a command VOLAR does not replay, 1 otherwise).
@@ -85,12 +86,6 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
         ),
         None => (format!("{keys}: {menu} stopped: {other}"), 1),
     }
-}
-
-/// Why a file of a menu's command stops the replay (T3593), as it ends AVL:
-/// the file and the error.
-fn not_whole(why: &str) -> String {
-    format!("can't write {why} (AVL ends there with an error too)")
 }
 
 /// T3211: why the keystroke file or log `name` is refused.
@@ -378,11 +373,7 @@ pub fn run(
                 }
                 segments.push(text);
                 if let Err(e) = end {
-                    let why = match &e {
-                        OperStop::InputEnded => ENDED.to_string(),
-                        e => format!("{e:?}"),
-                    };
-                    stop = Some(stop_message(&keys_name, "CASE", None, why));
+                    stop = Some(stop_message(&keys_name, "CASE", None, e.to_string()));
                     break;
                 }
                 // VARINI: ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
@@ -625,12 +616,7 @@ pub fn run(
                         OperStop::Unsupported(c) => Some(c.as_str()),
                         _ => None,
                     };
-                    let why = match &e {
-                        OperStop::InputEnded => ENDED.to_string(),
-                        OperStop::WriteFailed(why) => not_whole(why),
-                        e => format!("{e:?}"),
-                    };
-                    stop = Some(stop_message(&keys_name, "OPER", unsupported, why));
+                    stop = Some(stop_message(&keys_name, "OPER", unsupported, e.to_string()));
                     break;
                 }
             }
@@ -674,13 +660,7 @@ pub fn run(
                         ModeStop::Unsupported(c) => Some(c.as_str()),
                         _ => None,
                     };
-                    let why = match &e {
-                        ModeStop::InputEnded => ENDED.to_string(),
-                        ModeStop::WriteFailed(why) => not_whole(why),
-                        ModeStop::Solver(why) => why.clone(),
-                        e => format!("{e:?}"),
-                    };
-                    stop = Some(stop_message(&keys_name, "MODE", unsupported, why));
+                    stop = Some(stop_message(&keys_name, "MODE", unsupported, e.to_string()));
                     break;
                 }
             }

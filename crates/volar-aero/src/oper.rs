@@ -205,6 +205,46 @@ pub enum OperStop {
     Trim(String),
 }
 
+/// The stop in a sentence, after "OPER stopped: " (T3908).
+impl std::fmt::Display for OperStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InputEnded => ParmodStop::InputEnded.fmt(f),
+            Self::MachLoop => ParmodStop::MachLoop.fmt(f),
+            Self::Unsupported(command) => {
+                write!(
+                    f,
+                    "VOLAR does not replay the command {:?}",
+                    command.trim_end()
+                )
+            }
+            Self::NoConstraint(e) => e.fmt(f),
+            Self::RunCrash { line } => write!(
+                f,
+                "line {line} of the run case file ends before its number, where AVL ends with \
+                 \"Fortran runtime error: End of file\""
+            ),
+            Self::WriteFailed(why) => {
+                write!(f, "can't write {why} (AVL ends there with an error too)")
+            }
+            Self::Trim(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for OperStop {}
+
+/// What a trim error that ends the replay says: of a singular system also what
+/// AVL does.
+fn trim_stop(e: &TrimError) -> OperStop {
+    OperStop::Trim(match e {
+        TrimError::Singular { .. } => {
+            format!("the trim can't be solved ({e}), where AVL goes on with NaN")
+        }
+        e => e.to_string(),
+    })
+}
+
 /// OPER's commands this replay does not port (it stops with
 /// [`OperStop::Unsupported`] there), and those it handles only with their
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
@@ -427,7 +467,7 @@ fn run<'i>(
                     Err(TrimError::TooLarge { .. } | TrimError::NotConverged { .. }) => {
                         menu = false;
                     }
-                    Err(e) => return Err(OperStop::Trim(format!("{e:?}"))),
+                    Err(e) => return Err(trim_stop(&e)),
                 }
             }
             "XX  " if cx.solver.is_some() => {
@@ -440,7 +480,7 @@ fn run<'i>(
                     cx.references.as_deref(),
                     out,
                 )
-                .map_err(|e: TrimError| OperStop::Trim(format!("{e:?}")))?;
+                .map_err(|e: TrimError| trim_stop(&e))?;
             }
             "RE  " if cx.references.is_some() => {
                 let r = cx.references.as_deref_mut().expect("checked");

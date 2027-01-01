@@ -134,7 +134,7 @@ fn listing_prints_blank_units_and_titles() {
         inertia: String::new(),
         latin1: false,
     };
-    let text = parameter_listing(3, 12, None, &pv, &blank);
+    let text = parameter_listing(3, 12, Some(""), &pv, &blank);
     // AVL's own default names (no mass file).
     let named = parameter_listing(3, 12, None, &pv, &UnitNames::default());
     assert!(
@@ -146,6 +146,12 @@ fn listing_prints_blank_units_and_titles() {
     assert_eq!(
         lines[1],
         format!("     Parameters of run case 3/12:  {}", " ".repeat(40))
+    );
+    // A title that nothing set is AVL's NUL bytes (T3220,
+    // tests/data/casecmd/plane-unset.log shows OPER's).
+    assert_eq!(
+        named.lines().nth(1).unwrap(),
+        format!("     Parameters of run case 3/12:  {}", "\0".repeat(40))
     );
     assert_eq!(lines[5], "      V  velocity  =  0.000       ");
     assert_eq!(lines[8], "      M  mass      =  1.500       ");
