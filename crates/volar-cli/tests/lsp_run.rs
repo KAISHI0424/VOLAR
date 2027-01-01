@@ -371,7 +371,7 @@ fn derivatives_are_volar_derivs_json_and_the_panel_fixtures() {
         );
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["derivs", "--by-surface"])
+            .args(["derivs", "--by-surface", "--per-g"])
             .arg(served_path(name))
             .args(["--case", &case.to_string(), "--json", "--quiet"])
             .output()
@@ -764,12 +764,40 @@ fn a_cl_target_is_volar_trim_cl_and_derivs_at_its_state() {
             "{name}"
         );
         let mut derivs = common("derivs");
-        derivs.push("--by-surface".to_string());
+        derivs.extend(["--by-surface", "--per-g"].map(String::from));
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
         assert_eq!(got["derivatives"], volar(&derivs), "{name}");
         // At another state than the run case's own: other derivatives.
-        let own = volar(&[common("derivs"), vec!["--by-surface".to_string()]].concat());
+        let own = volar(
+            &[
+                common("derivs"),
+                ["--by-surface", "--per-g"].map(String::from).to_vec(),
+            ]
+            .concat(),
+        );
         assert_ne!(got["derivatives"], own, "{name}");
+    }
+}
+
+/// T3945: test.run has no speed, so its derivatives come without `per_g`, and
+/// with nothing said; b737's own have it.
+#[test]
+fn derivatives_without_a_speed_have_no_pull_up() {
+    for (name, speed) in [("test", false), ("b737", true)] {
+        let (mut s, uri) = server_with(name);
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                volar_lsp::run::METHOD.to_string(),
+                json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true}),
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], true, "{name}: {}", got["error"]);
+        assert!(got["error"].is_null(), "{name}: {}", got["error"]);
+        let case = &got["derivatives"]["cases"][0];
+        assert!(case["neutral_point"].is_number(), "{name}");
+        assert_eq!(case.get("per_g").is_some(), speed, "{name}");
     }
 }
 
@@ -895,6 +923,9 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
         assert_eq!(got["result"], volar(&trim), "{params}");
         let mut derivs = common("derivs");
         derivs.push("--by-surface".to_string());
+        // T3946: the state file of a trim for a speed doesn't hold it.
+        let speed = params["trimVelocity"].as_f64();
+        derivs.push(speed.map_or("--per-g".to_string(), |v| format!("--per-g={v}")));
         derivs.extend(volar_lsp::run::trimmed_state(&got["result"]));
         // T3316: about the place asked for, with the static margin there.
         if let Some(x) = params["trimCg"].as_f64() {
@@ -952,6 +983,7 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
     let mut derivs: Vec<String> = [
         "derivs",
         "--by-surface",
+        "--per-g=7",
         &bd_file,
         "--case",
         "2",
@@ -965,6 +997,7 @@ fn velocity_and_zero_moment_targets_are_volar_trim() {
     let mut own: Vec<String> = [
         "derivs",
         "--by-surface",
+        "--per-g",
         &bd_file,
         "--case",
         "2",
@@ -1247,6 +1280,7 @@ fn an_unsaved_run_editor_runs() {
             .args((command == "modes").then_some("--cg-margin"))
             .args((command == "modes").then_some("--closed-forms"))
             .args((command == "derivs").then_some("--by-surface"))
+            .args((command == "derivs").then_some("--per-g"))
             .args((command == "shear").then_some("--torsion"))
             .output()
             .unwrap();
@@ -1371,6 +1405,7 @@ fn an_unsaved_mass_editor_runs() {
             .args((command == "modes").then_some("--cg-margin"))
             .args((command == "modes").then_some("--closed-forms"))
             .args((command == "derivs").then_some("--by-surface"))
+            .args((command == "derivs").then_some("--per-g=10"))
             .args(extra);
         if let Some(m) = mass {
             c.arg("--mass").arg(m);
@@ -2601,7 +2636,10 @@ fn section_polars_go_to_every_command() {
     let (got, plain) = (ask(with.clone()), ask(all.clone()));
     assert_eq!(got["result"], cli(&["solve", side]));
     assert_eq!(got["result"]["polars"], json!("test.polars"));
-    assert_eq!(got["derivatives"], cli(&["derivs", "--by-surface", side]));
+    assert_eq!(
+        got["derivatives"],
+        cli(&["derivs", "--by-surface", "--per-g", side])
+    );
     assert_eq!(
         got["modes"],
         cli(&["modes", side, "--cg-margin", "--closed-forms"])
@@ -2646,6 +2684,7 @@ fn section_polars_go_to_every_command() {
         cli(&[
             "derivs",
             "--by-surface",
+            "--per-g",
             side,
             "--state-from",
             state.to_str().unwrap()
@@ -2809,7 +2848,7 @@ fn force_options_go_to_the_commands_that_take_them() {
     );
     assert_eq!(
         got["derivatives"],
-        cli(&["derivs", "--by-surface", "--case=1"], &every)
+        cli(&["derivs", "--by-surface", "--per-g", "--case=1"], &every)
     );
     assert_ne!(got["derivatives"], without["derivatives"]);
     assert_eq!(
@@ -2841,7 +2880,10 @@ fn force_options_go_to_the_commands_that_take_them() {
     let from = format!("--state-from={}", state.display());
     assert_eq!(
         got["derivatives"],
-        cli(&["derivs", "--by-surface", "--case=1", &from], &every)
+        cli(
+            &["derivs", "--by-surface", "--per-g", "--case=1", &from],
+            &every
+        )
     );
     let got = ask(roots, json!({ "forceOptions": every }));
     assert_eq!(got["result"], cli(&["modes"], &every));

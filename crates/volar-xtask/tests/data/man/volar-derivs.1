@@ -4,7 +4,7 @@
 .SH NAME
 volar\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-static\-margin\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-load\-factor\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-by\-surface\fR] [\fB\-\-wake\-cores\fR] [\fB\-\-trefftz\-slopes\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-static\-margin\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-load\-factor\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-cg\fR] [\fB\-\-trailing\-legs\fR] [\fB\-\-no\-profile\-drag\fR] [\fB\-\-body\-velocity\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-by\-surface\fR] [\fB\-\-per\-g\fR] [\fB\-\-wake\-cores\fR] [\fB\-\-trefftz\-slopes\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -86,6 +86,9 @@ Print the stability\-axis forces with body\-axis moments (AVL\*(Aqs SM listing) 
 .TP
 \fB\-\-by\-surface\fR
 Also print what each surface (with its mirror image) and each body adds to every derivative, a table per coefficient, and how far it moves the neutral point (VOLAR\*(Aqs own; with \-\-json, each case\*(Aqs by_surface list)
+.TP
+\fB\-\-per\-g\fR[=\fI<V>\fR]
+Also print how many degrees each control turns for one g more in a pull\-up, and the maneuver point, the place of the center of gravity where it needs no turn, from this state\*(Aqs derivatives and the run case\*(Aqs mass and speed, or at the speed V, with a trim for another speed that \-\-state\-from reads (VOLAR\*(Aqs own; with \-\-json, each case\*(Aqs per_g object)
 .TP
 \fB\-\-wake\-cores\fR
 Where the vortex cores of a surface\*(Aqs wake reach another surface (the note of volar check), also solve each case without cores, as with a `CORE` line of 0 0, and print its neutral point and static margin beside the listing\*(Aqs: how far a finer mesh can still move them (VOLAR\*(Aqs own; with \-\-json, each case\*(Aqs wake_cores object)

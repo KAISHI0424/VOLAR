@@ -11,6 +11,15 @@ interface Legend {
   cssColour(map: string, t: number): string;
   ticks(min: number, max: number, count?: number): { value: number; label: string }[];
   endLabel(v: number, scale?: number): string;
+  flatLegendSvg(o: {
+    title: string;
+    min: number;
+    max: number;
+    map?: string;
+    notes?: string[];
+    room?: number;
+    width: number;
+  }): string;
   legendSvg(o: {
     title: string;
     min: number;
@@ -189,6 +198,76 @@ test("the legend fits the room it has", async () => {
   }
   // Too little even for the words: they stay.
   assert.deepStrictEqual([shown(20).lines, shown(20).height], [first, 46]);
+});
+
+// T3942: the scale of a panel too narrow for one at its side.
+test("the flat legend", async () => {
+  const l = await legend();
+  const notes = ["Run case 2: a<b", "The file has changed since this run"];
+  const shown = (o: { min: number; max: number; notes?: string[]; room?: number; width: number; title?: string }) => {
+    const svg = l.flatLegendSvg({ title: "Strip cl", ...o });
+    const texts = [...svg.matchAll(/<text x="([\d.]+)" y="(\d+)"([^>]*)>([^<]*)</g)];
+    return {
+      svg,
+      size: [...(/ width="(\d+)" height="(\d+)" font-size/.exec(svg) ?? [])].slice(1).map(Number),
+      lines: texts.filter((t) => t[1] === "4").map((t) => [Number(t[2]), t[4]]),
+      max: texts.filter((t) => t[3].includes("end")).map((t) => [Number(t[1]), t[4]]),
+      ticks: texts.filter((t) => t[3].includes("middle")).map((t) => [Number(t[1]), t[4]]),
+    };
+  };
+  const s = shown({ min: 0, max: 0.8, notes, width: 364 });
+  assert.deepStrictEqual(s.size, [364, 78]);
+  assert.deepStrictEqual(s.lines, [
+    [14, "Strip cl"],
+    [43, "min 0"],
+    [61, "Run case 2: a&lt;b"],
+    [75, "The file has changed since this run"],
+  ]);
+  assert.deepStrictEqual(s.max, [[360, "max 0.8"]]);
+  // At their places on the bar, 356 pixels from 4 on.
+  assert.deepStrictEqual(s.ticks, [
+    [93, "0.2"],
+    [182, "0.4"],
+    [271, "0.6"],
+  ]);
+  // The minimum's colour at the left, the maximum's at the right, side by side.
+  const fills = [...s.svg.matchAll(/<rect x="([\d.]+)" y="20" width="([\d.]+)" height="10" fill="(#[0-9a-f]{6})"/g)];
+  assert.strictEqual(fills.length, 32);
+  assert.deepStrictEqual([fills[0][1], fills[0][3]], ["4.00", l.cssColour("rainbow", 0.5 / 32)]);
+  assert.strictEqual(fills[31][3], l.cssColour("rainbow", 1 - 0.5 / 32));
+  fills.slice(1).forEach((f, k) => {
+    const end = Number(fills[k][1]) + Number(fills[k][2]);
+    assert.ok(end >= Number(f[1]) && end < Number(f[1]) + 1, `colour ${k}`);
+  });
+  for (const t of s.svg.match(/<text [^>]*>/g) ?? []) {
+    assert.match(t, /fill="currentColor"/, t);
+  }
+  // In less room the notes lose their last lines; the title, the bar and its ends stay.
+  const high = (room: number) => shown({ min: 0, max: 0.8, notes, width: 364, room }).size[1];
+  assert.deepStrictEqual([78, 77, 64, 63, 20].map(high), [78, 64, 64, 46, 46]);
+  // Nothing lies over another at any width, with long numbers too.
+  for (let width = 180; width <= 400; width++) {
+    for (const [min, max] of [
+      [0, 0.8],
+      [-0.09181, 11.323],
+      [-0.0001791, 0.0001791],
+      [-2000, 1e6],
+    ]) {
+      const at = shown({ min, max, width, notes });
+      const long = (text: unknown) => String(text).length * 6.25;
+      const middle = at.ticks.map(([x, text]) => [Number(x) - long(text) / 2, Number(x) + long(text) / 2]);
+      const spans = [[4, 4 + long(at.lines[1][1])], ...middle, [width - 4 - long(at.max[0][1]), width - 4]];
+      spans.slice(1).forEach(([from], k) => assert.ok(from > spans[k][1], `${width}: ${JSON.stringify(spans)}`));
+      assert.ok(
+        at.lines.every(([, text]) => long(text) <= width - 8 || String(text).includes("&lt;")),
+        String(width),
+      );
+    }
+  }
+  // A title cut to the width, and one value alone.
+  const cut = shown({ min: 1, max: 1, width: 100, title: "Change: strip cl of the wing" });
+  assert.deepStrictEqual(cut.lines[0], [14, "Change: strip…"]);
+  assert.deepStrictEqual([cut.lines[1][1], cut.max[0][1], cut.ticks], ["min 1", "max 1", [[50, "1"]]]);
 });
 
 test("text wrapped at spaces, at most so many lines", async () => {

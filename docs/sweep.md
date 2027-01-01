@@ -188,7 +188,9 @@ the system's own message, which differs between systems.
 After these all three (the check since T2780, the dry run since T2781,
 neither of which solves anything) load the model and refuse, with their
 lines, an
-output column it does not know, a mode column without a mass file, a
+output column it does not know, a mode column without a mass file or a run
+case with a speed, a mass and inertias, a column about a pull-up without the
+run case's speed and weight, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
@@ -678,6 +680,21 @@ of a table ([cli.md](cli.md)), `--first static_margin=0.1 --between` finds
 where the center of gravity must be for a margin of 10 % of the chord. Tests:
 `crates/volar-cli/tests/sweep_balance_columns.rs`.
 
+### One g more in a pull-up
+
+The `[output]` columns `per_g(CONTROL)`, `maneuver_point` and `maneuver_margin`
+(T3944) hold what `volar derivs --per-g` gives at each point: how many degrees
+the control turns for one g more in a pull-up, such as `per_g(elevator)`, the x
+of the center of gravity at which that is zero, and how far the point's own is
+ahead of it, over `Cref`. They take the speed, mass, gravity and density of the
+base run case (the last three from the mass file where the run case has none)
+with the `Sref` and `Cref` of the point's geometry. A run case without a speed,
+and a model without a run file, are refused on the column's line before any
+point is solved; `volar check` and the editor say the same. `per_g` is NaN for a
+control that turns next to no pitching moment (a margin of one `Cref` would take
+more than 1000 degrees of it), the other two without a lift slope. None
+of them has sensitivity columns. Tests: `crates/volar-cli/tests/sweep_per_g.rs`.
+
 ### One surface's part of a derivative
 
 The `[output]` column `DERIVATIVE(SURFACE)` (T3277), such as `Cma(Stab)` or
@@ -845,8 +862,11 @@ part, and are `NaN` when the point has no mode of that name. The mode
 columns follow the `iterations` and `trim(...)` columns, in the order
 asked. A sweep without a mass file is refused with the column's line
 ("mode column `roll.re` needs a mass file (the system's mass and
-inertia)"), and a point whose system can't be built (a zero velocity,
-mass or inertia) gets `modes: ` and AVL's message in `error`. A point
+inertia)"), and so is one whose run case has no velocity, mass, `Ixx`, `Iyy`
+or `Izz` above zero (T3941), since no path of a sweep sets one of them and every
+point would fail: "mode column `roll.re`: run case 1 of plane.run has no mass
+above zero; plane.mass gives mass, which AVL's `MSET 0` writes into the run
+cases". `volar check` and the editor say the same. A point
 that fails (its trim, solve or system) leaves its mode cells empty, like
 its other value cells, with the reason in `error` (T1897): `NaN` only
 means the point solved and has no mode of that name. An eigenvalue of zero,

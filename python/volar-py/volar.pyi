@@ -192,7 +192,23 @@ class _TrefftzSlopes(TypedDict):
 class _WithTrefftzSlopes(TypedDict, total=False):
     trefftz_slopes: _TrefftzSlopes
 
-class _StabilityDerivatives(_PolarKeys, _BySurface, _WithoutCores, _WithTrefftzSlopes):
+class _Turn(TypedDict):
+    name: str
+    deflection: Optional[float]
+    alpha: Optional[float]
+
+class _PerG(TypedDict):
+    CL: float
+    pitch_rate: float
+    controls: list[_Turn]
+    maneuver_point: Optional[float]
+    maneuver_margin: Optional[float]
+
+# Only with `per_g=True`.
+class _WithPerG(TypedDict, total=False):
+    per_g: _PerG
+
+class _StabilityDerivatives(_PolarKeys, _BySurface, _WithPerG, _WithoutCores, _WithTrefftzSlopes):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -1782,6 +1798,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    per_g: Union[bool, float] = False,
     wake_cores: bool = False,
     trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
@@ -1790,6 +1807,7 @@ def derivatives(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1811,6 +1829,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    per_g: Literal[False] = False,
     wake_cores: Literal[False] = False,
     trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
@@ -1819,6 +1838,7 @@ def derivatives(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1840,6 +1860,7 @@ def derivatives(
     *,
     axes: Literal["stability", "mixed"] = "stability",
     by_surface: bool = False,
+    per_g: Union[bool, float] = False,
     wake_cores: bool = False,
     trefftz_slopes: bool = False,
     alpha: Optional[float] = None,
@@ -1848,6 +1869,7 @@ def derivatives(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1870,6 +1892,7 @@ def derivatives(
     *,
     axes: Literal["body"],
     by_surface: Literal[False] = False,
+    per_g: Literal[False] = False,
     wake_cores: Literal[False] = False,
     trefftz_slopes: Literal[False] = False,
     alpha: Optional[float] = None,
@@ -1878,6 +1901,7 @@ def derivatives(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1905,6 +1929,7 @@ def solve(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1938,6 +1963,7 @@ def solve(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -1985,6 +2011,7 @@ def solve_table(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2014,6 +2041,7 @@ def grid(
     wave_drag: Optional[float] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2035,6 +2063,7 @@ def hinge_moments(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2059,6 +2088,7 @@ def hinge_moments(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2085,6 +2115,7 @@ def survey(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2106,6 +2137,7 @@ def survey(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2127,6 +2159,7 @@ def pressures(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2147,6 +2180,7 @@ def pressures(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2168,6 +2202,7 @@ def shear(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2193,6 +2228,7 @@ def shear(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2219,6 +2255,7 @@ def shear(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2245,6 +2282,7 @@ def shear(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2273,6 +2311,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2297,6 +2336,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2322,6 +2362,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2349,6 +2390,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2377,6 +2419,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2402,6 +2445,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2428,6 +2472,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
@@ -2456,6 +2501,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     cl: Optional[float] = None,
     velocity: Optional[float] = None,
+    load_factor: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,

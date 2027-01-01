@@ -643,6 +643,14 @@ pub enum Command {
         /// by_surface list)
         #[arg(long = "by-surface", conflicts_with = "body")]
         by_surface: bool,
+        /// Also print how many degrees each control turns for one g more in a
+        /// pull-up, and the maneuver point, the place of the center of gravity
+        /// where it needs no turn, from this state's derivatives and the run
+        /// case's mass and speed, or at the speed V, with a trim for another
+        /// speed that --state-from reads (VOLAR's own; with --json, each case's
+        /// per_g object)
+        #[arg(long = "per-g", value_name = "V", num_args = 0..=1, require_equals = true, value_parser = positive, conflicts_with = "body")]
+        per_g: Option<Option<f64>>,
         /// Where the vortex cores of a surface's wake reach another surface
         /// (the note of volar check), also solve each case without cores, as
         /// with a `CORE` line of 0 0, and print its neutral point and static

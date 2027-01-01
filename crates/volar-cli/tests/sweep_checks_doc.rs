@@ -30,8 +30,16 @@ fn listed() -> Vec<String> {
         .collect()
 }
 
+/// Gives the run cases of `dir`'s sub.run a speed, which the modes take (T3941).
+fn with_speed(dir: &std::path::Path) {
+    let run = std::fs::read_to_string(dir.join("sub.run")).unwrap();
+    let fast = run.replace("velocity  =    0.00000", "velocity  =   20.00000");
+    assert_ne!(fast, run);
+    std::fs::write(dir.join("sub.run"), fast).unwrap();
+}
+
 /// A dry run's stderr for BASE changed by `edit`, in a fresh copy of the
-/// sample folder (`mass` copies plane.mass beside it as sub.mass).
+/// sample folder (`mass` copies plane.mass beside it as sub.mass, [`with_speed`]).
 fn refusal(tag: &str, text: &str, mass: bool) -> String {
     let dir: PathBuf = std::env::temp_dir().join(format!(
         "volar-checks-doc-{}-{tag}",
@@ -52,6 +60,7 @@ fn refusal(tag: &str, text: &str, mass: bool) -> String {
             dir.join("sub.mass"),
         )
         .unwrap();
+        with_speed(&dir);
     }
     std::fs::write(dir.join("s.toml"), text).unwrap();
     let out = Command::cargo_bin("volar")
@@ -93,6 +102,7 @@ fn check_refusal(tag: &str, text: &str, mass: bool) -> String {
             dir.join("sub.mass"),
         )
         .unwrap();
+        with_speed(&dir);
     }
     std::fs::write(dir.join("s.toml"), text).unwrap();
     let out = Command::cargo_bin("volar")

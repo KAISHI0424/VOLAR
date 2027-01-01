@@ -294,7 +294,10 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["static_margin"]` (the way
 from the center of gravity to it, over Cref), `["spiral"]` and a dict per
 control. `by_surface=True` adds what each surface and body gives of them, as
-`volar derivs --by-surface` does. `wake_cores=True` adds the neutral point without
+`volar derivs --by-surface` does. `per_g=True` adds how many degrees each control turns
+for one g more in a pull-up, and the maneuver point: `["per_g"]["maneuver_point"]`
+(`per_g=30` does so at the speed 30 instead of the run case's).
+`wake_cores=True` adds the neutral point without
 the vortex cores of a wing's wake where they reach the tail: how far a finer mesh can
 still move it. `trefftz_slopes=True`, for a half wing above the ground, adds the right
 slopes of `CDff` and `e`, which AVL's listing has wrong there. `axes="body"` gives AVL's body axis listing (SB) and
@@ -329,8 +332,8 @@ set those directly instead of the run case's values, in
 in `survey`, `pressures` and `grid` as well.
 `cl=0.6` finds the angle of attack for that lift coefficient,
 `velocity=40` trims the case for level flight at that speed (in the .mass
-file's units) and `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a
-name or a list) finds the deflection with no pitching moment, as `volar
+file's units), `load_factor=2` for a pull-up at 2 g and `cm_zero="elevator"`
+(also `roll_zero` and `yaw_zero`, a name or a list) finds the deflection with no pitching moment, as `volar
 trim`'s options do: `volar.solve("plane.avl", cl=0.6, cm_zero="elevator")`.
 `cg=0.2` puts the center of gravity at that x (in the `.avl` file's lengths)
 and trims there, with those targets or the run case's own.
@@ -524,11 +527,11 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
-or one with a mass but without the air's density, which the modes need too
-(`not_for_modes`), or whose moments of inertia no solid body has
-(`odd_inertias`), or whose center of gravity lies far outside the airplane
-(`far_centers`), or whose masses are no longer the `.mass` file's
-(`other_mass`).
+or one with a mass but without the air's density, which the modes need too, or
+without a mass although there is a `.mass` file (`not_for_modes`), or whose
+moments of inertia no solid body has (`odd_inertias`), or whose center of gravity
+lies far outside the airplane (`far_centers`), or whose masses are no longer the
+`.mass` file's (`other_mass`).
 A warning about a missing airfoil or body file has `likely` where the file is there
 in another folder: its name from the model's folder, such as `foils/sd7037.dat`.
 

@@ -216,10 +216,13 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A run case without a line for its center of gravity, Mach number or `CDo`
   that the `.avl` file gives gets an information mark on its header: AVL
   takes 0 there, not the `.avl` file's value. The mark's quick fix writes the
-  missing lines with those values.
+  missing lines with those values, and where several cases lack some a second one
+  does so in all of them.
 - A run case with a mass or an inertia that has no line for something else
-  that its modes need, such as the air's density or gravity, gets one too. Its
-  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does.
+  that its modes need, such as the air's density or gravity, gets one too, and
+  so does one without any beside a `.mass` file with masses. Its
+  quick fix writes those that the `.mass` file gives, as AVL's `MSET` does; where
+  several cases lack some, a second one fills them all at once.
 - A run file of which no case has the `.mass` file's mass and inertias, as
   after an edit of that file, gets one too: AVL goes on with the old ones.
 - NUL bytes that AVL left after a value (`vanilla.run` has some) are not
@@ -354,7 +357,9 @@ keeps all of these together:
   FT listing prints them and the stability, control and design variable
   derivatives as its ST listing does. Derivatives by surface says what each
   surface and body adds to the main ones: how much of the fin's work the
-  fuselage takes, for example.
+  fuselage takes, for example. Where the run case has a speed, Stability also
+  says how far each control turns for one g more in a pull-up, and where the
+  maneuver point is.
   Where `CLtot` is more than 1 % off `CLff`, hover either for why.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
@@ -807,7 +812,8 @@ colour scale as a picture, twice the size it has on the screen; **Copy
 picture** beside it puts the same picture on the clipboard, to paste into a
 slide or a message (the plots have it too). Under the
 colour scale stands the run case the colours are from, and a note when the
-file has changed since that run.
+file has changed since that run. The airplane is fitted into the room beside the
+scale; in a panel narrower than about 415 pixels the scale lies under it instead.
 
 **Off-body flow:** ticked in the Show menu after a run, it draws the flow's
 velocity at points off the model, as the `P` of AVL's `OB` menu does; hovering
@@ -1203,7 +1209,7 @@ The line under each field while it has no note (T1981):
 - The results panel shows an "All cases" table, filled in as the cases run,
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
-  static margin, spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
+  static and maneuver margins, the elevator for one g more, spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure. A last row, "range", gives the lowest
   and highest of each number over the solved cases; a hover on one names the
   cases they come from, and a click marks their rows (▼ at the lowest

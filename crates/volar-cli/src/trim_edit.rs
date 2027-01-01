@@ -5,6 +5,7 @@
 
 use volar_aero::exec::{OperatingPoint, RunConstraints};
 use volar_io::run::mass::MassValues;
+use volar_io::run::pull_up::PullUp;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
 
@@ -196,16 +197,12 @@ pub fn load_factor_lacks(
     velocity: Option<f64>,
     mass: &MassValues,
 ) -> Option<&'static str> {
-    let of = |p: Parameter| tables.parval[case - 1][p as usize];
-    let or = |p: Parameter, file: f64| if of(p) > 0.0 { of(p) } else { file };
-    [
-        ("velocity", velocity.unwrap_or(of(Parameter::Velocity))),
-        ("mass", or(Parameter::Mass, mass.mass)),
-        ("gravity", or(Parameter::Gravity, mass.gravity)),
-        ("density", or(Parameter::Density, mass.density)),
-    ]
-    .into_iter()
-    .find_map(|(what, value)| (value <= 0.0 || value.is_nan()).then_some(what))
+    let own = PullUp::of(tables, case, mass);
+    PullUp {
+        velocity: velocity.unwrap_or(own.velocity),
+        ..own
+    }
+    .lacks()
 }
 
 /// Edits the `wanted` run cases (from 1) of the configuration `loaded` from

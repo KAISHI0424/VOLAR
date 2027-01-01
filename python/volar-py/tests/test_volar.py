@@ -3522,9 +3522,77 @@ def test_a_place_of_the_weight_equals_the_programs(sample, places, tmp_path):
 
 
 @pytest.mark.parametrize(
+    "sample, kwargs, options",
+    [
+        ("plane", dict(load_factor=2), ["--load-factor=2"]),
+        ("plane", dict(load_factor=-0.5, velocity=90.0), ["--load-factor=-0.5", "--velocity=90"]),
+        ("b737", dict(load_factor=2.5, cm_zero="elevator", cg=66.0), ["--load-factor=2.5", "--cm-zero=elevator", "--cg=66"]),
+        ("test", dict(load_factor=1.5, velocity=20), ["--load-factor=1.5", "--velocity=20"]),
+    ],
+)
+def test_a_load_factor_equals_the_programs(sample, kwargs, options):
+    """T3952: `load_factor` gives `--load-factor`'s answers bit for bit in each
+    function that trims, and N times the lift of level flight."""
+    avl = RUNS / f"{sample}.avl"
+
+    def program(command, *more):
+        return derivs_json(avl, *options, *more, command=command)
+
+    points, line = [[3.0, 1.0, 0.5], [3.0, 3.0, 0.5]], "3,1,0.5:3,3,0.5:2"
+    solved = volar.solve(avl, **kwargs)
+    assert json.dumps(solved) == json.dumps(program("trim")["cases"][0])
+    derivs = volar.derivatives(avl, per_g=True, **kwargs)
+    assert json.dumps(derivs) == json.dumps(program("derivs", "--per-g")["cases"][0])
+    assert json.dumps(volar.hinge_moments(avl, **kwargs)) == json.dumps(program("hinge")["cases"][0])
+    assert volar.loads(avl, **kwargs)["force"].tolist() == [f["force"] for f in program("loads")["loads"]]
+    flow = volar.survey(avl, points, **kwargs)
+    assert flow["velocity"].tolist() == [f["velocity"] for f in program("survey", f"--line={line}")["points"]]
+    alpha, lift = solved["state"]["alpha"], solved["totals"]["CL"]
+    assert volar.shear(avl, **kwargs)["CL"] == lift == volar.solve_table(avl, 1, **kwargs)["CL"][0]
+    assert volar.pressures(avl, **kwargs)["state"]["alpha"] == flow["state"]["alpha"]
+    assert math.isclose(flow["state"]["alpha"], alpha, rel_tol=4e-16)
+    table = volar.grid(avl, {"beta": [0.0]}, **kwargs)
+    assert math.isclose(math.degrees(table["alpha"][0]), alpha, rel_tol=4e-16)
+    level = volar.solve(avl, **{**kwargs, "load_factor": 1})
+    assert math.isclose(lift, kwargs["load_factor"] * level["totals"]["CL"], rel_tol=1e-9)
+    # The trim's Newton steps leave a rate of 1e-26 where it is held at zero.
+    assert abs(level["state"]["qc/2V"]) < 1e-20 < abs(solved["state"]["qc/2V"])
+
+
+def test_a_load_factor_that_is_refused(tmp_path):
+    """T3952: a second target for the lift, no number, and a case without a
+    speed or a run file, in the program's words where it says them."""
+    plane = RUNS / "plane.avl"
+    for kwargs, message in [
+        (dict(load_factor=2, cl=0.5), "give either load_factor or cl"),
+        (dict(load_factor=2, alpha=1), "give either alpha or load_factor"),
+        (dict(load_factor=2, velocity=60, alpha=1), "give either alpha or velocity"),
+        (dict(load_factor=2, velocity=0), "velocity must be a finite number above zero"),
+        (dict(load_factor=math.nan), "load_factor must be finite"),
+        (dict(load_factor=-math.inf), "load_factor must be finite"),
+    ]:
+        for function in [volar.solve, volar.loads, volar.solve_table, volar.derivatives, volar.pressures]:
+            with pytest.raises(ValueError) as e:
+                function(plane, **kwargs)
+            assert str(e.value) == message, kwargs
+    with pytest.raises(ValueError, match="^per_g=30 gives a speed .* with load_factor per_g=True takes"):
+        volar.derivatives(plane, load_factor=2, per_g=30)
+    alone = tmp_path / "alone.avl"
+    shutil.copy(plane, alone)
+    for avl, lacks in [(alone, "changes a run case of a .run file"), (RUNS / "test.avl", "no velocity above zero")]:
+        said = derivs_json(avl, "--load-factor=2", code=1, command="trim")
+        words = said.replace("--load-factor", "load_factor").replace("--velocity", "velocity")
+        for function in [volar.solve, volar.shear]:
+            with pytest.raises(ValueError) as e:
+                function(avl, load_factor=2)
+            assert lacks in str(e.value) and words.strip().endswith(str(e.value)), words
+
+
+@pytest.mark.parametrize(
     "sample, percent, kwargs, options",
     [
         ("b737", 10, {}, []),
+        ("plane", 12, dict(load_factor=2), ["--load-factor=2"]),
         ("b737", -7.5, dict(cl=0.4, cm_zero="elevator"), ["--cl=0.4", "--cm-zero=elevator"]),
         ("bd", 10, dict(profile_drag=False), ["--no-profile-drag"]),
         ("plane", 0, dict(alpha=2), ["--alpha=2"]),
@@ -4497,6 +4565,78 @@ def test_derivatives_by_surface():
     assert "by_surface" not in volar.derivatives(RUNS / "bd.avl")
     with pytest.raises(ValueError, match="^by_surface can't go with axes=\"body\"$"):
         volar.derivatives(RUNS / "bd.avl", axes="body", by_surface=True)
+
+
+def test_derivatives_per_g(tmp_path):
+    """T3945: `per_g=True` is `volar derivs --per-g --json`, bit for bit; the
+    maneuver point is where the elevator per g is zero."""
+    for name, args, given in [
+        ("bd.avl", ["--case=all"], {"case": None}),
+        ("b737.avl", ["--mixed", "--cg=66"], {"axes": "mixed", "cg": 66.0}),
+        ("plane.avl", ["--velocity=50", "--static-margin=12"], {"velocity": 50.0, "static_margin": 12.0}),
+        ("test.avl", ["--velocity=20"], {"velocity": 20.0}),
+    ]:
+        want = derivs_json(RUNS / name, "--per-g", *args)["cases"]
+        got = volar.derivatives(RUNS / name, per_g=True, **given)
+        assert (got if isinstance(got, list) else [got]) == want, name
+        assert all(len(c["per_g"]["controls"]) == len(c["controls"]) for c in want)
+    b737 = volar.derivatives(RUNS / "b737.avl", per_g=True, cg=66.0)["per_g"]
+    turns = {turn["name"]: turn["deflection"] for turn in b737["controls"]}
+    assert turns["elevator"] < 0 and turns["rudder"] is None
+    there = volar.derivatives(RUNS / "b737.avl", per_g=True, cg=b737["maneuver_point"])["per_g"]
+    still = {turn["name"]: turn["deflection"] for turn in there["controls"]}["elevator"]
+    assert abs(still) < 0.02 * abs(turns["elevator"]) and abs(there["maneuver_margin"]) < 0.01
+    assert "per_g" not in volar.derivatives(RUNS / "b737.avl")
+
+    with pytest.raises(ValueError, match="^per_g can't go with axes=\"body\"$"):
+        volar.derivatives(RUNS / "bd.avl", axes="body", per_g=True)
+    # Neither a speed nor a run file, in the program's words.
+    for avl, lacks in [(RUNS / "test.avl", "no velocity above zero"), (RUNS / "allegro.avl", "can't be read")]:
+        said = derivs_json(avl, "--per-g", code=1)
+        for case in (1, [1]):
+            with pytest.raises(ValueError) as e:
+                volar.derivatives(avl, case, per_g=True, skip=True)
+            words = said.replace("--per-g", "per_g").replace("--velocity", "velocity")
+            assert lacks in str(e.value) and words.strip().endswith(str(e.value))
+
+
+def test_derivatives_per_g_at_a_speed():
+    """T3950: `per_g=V` is `volar derivs --per-g=V --json`, bit for bit, for a
+    state given by hand too, and refused as there."""
+    # The case's own speed given as a number changes nothing; twice the speed
+    # needs a quarter of the lift more, of the same derivatives.
+    path = RUNS / "b737.avl"
+    own, same, fast = (volar.derivatives(path, per_g=v) for v in (True, 250, 500.0))
+    assert own == same
+    assert fast["derivatives"] == own["derivatives"]
+    assert abs(own["per_g"]["CL"] / fast["per_g"]["CL"] - 4.0) < 1e-12
+    # test.run's case has no speed of its own.
+    for name, v, args, given in [
+        ("b737.avl", 500.0, [], {}),
+        ("bd.avl", 12.5, ["--case=all", "--mixed"], {"case": None, "axes": "mixed"}),
+        ("plane.avl", 50, ["--alpha=3", "--control=elevator=-2"], {"alpha": 3.0, "controls": {"elevator": -2.0}}),
+        ("test.avl", 20.0, ["--alpha=1"], {"alpha": 1.0}),
+    ]:
+        want = derivs_json(RUNS / name, f"--per-g={v}", *args)["cases"]
+        got = volar.derivatives(RUNS / name, per_g=v, **given)
+        assert (got if isinstance(got, list) else [got]) == want, name
+
+    said = derivs_json(path, "--per-g=30", "--velocity=40", code=1)
+    assert "--per-g=30 gives a speed" in said and "with --velocity --per-g takes the speed of the trim" in said
+    for per_g, given, error, words in [
+        (30.0, {"velocity": 40.0}, ValueError, "^per_g=30 gives a speed for a state given by hand; with velocity per_g=True takes the speed of the trim$"),
+        (30, {"axes": "body"}, ValueError, "^per_g can't go with axes=\"body\"$"),
+        (0, {}, ValueError, "^per_g must be True, False or a speed: a finite number above zero$"),
+        (-3.0, {}, ValueError, "^per_g must be"),
+        (math.nan, {}, ValueError, "^per_g must be"),
+        (math.inf, {}, ValueError, "^per_g must be"),
+        ("fast", {}, TypeError, "expected True, False or a speed, not 'fast'"),
+    ]:
+        with pytest.raises(error, match=words):
+            volar.derivatives(path, per_g=per_g, **given)
+    # The weight is still asked of the run case's file.
+    with pytest.raises(ValueError, match="^per_g takes the speed and the weight of a run case"):
+        volar.derivatives(RUNS / "allegro.avl", per_g=30)
 
 
 def test_dynamics_docs_point_to_the_wake_cores():

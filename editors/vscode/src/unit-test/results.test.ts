@@ -2592,6 +2592,82 @@ test("T3311: the static margin in the Stability table and the All cases table", 
   assert.deepStrictEqual(cases(NaN), [[label, "none"], ""]);
 });
 
+test("T3945: the control of one g more in a pull-up", () => {
+  type Turns = { name: string; deflection: number | null; alpha: number | null }[];
+  type Pull = { maneuver_point: number | null; maneuver_margin: number | null; controls: Turns };
+  const rows = (change: (d: { per_g?: Pull }) => void) => {
+    const bd = load("bd");
+    change((bd as unknown as { derivatives: { cases: { per_g?: Pull }[] } }).derivatives.cases[0]);
+    const stability = resultTables(bd, 1).tables.find((t) => t.title === "Stability");
+    return (stability?.rows ?? []).slice(3);
+  };
+  const point = "Maneuver point (there a pull-up needs no control)";
+  const margin = "Maneuver margin % of Cref";
+  // bd's rudder turns next to no pitching moment, so it has no row.
+  const elevator = ["elevator for one g more (deg)", "-20.8405"];
+  assert.deepStrictEqual(
+    rows((d) =>
+      assert.deepStrictEqual(
+        d.per_g?.controls.map((c) => c.name),
+        ["elevator", "rudder"],
+      ),
+    ),
+    [[point, "11.014177"], [margin, "76.142"], elevator],
+  );
+  // No maneuver point where the lift doesn't change with the angle of attack.
+  const flat = (d: { per_g?: Pull }) => Object.assign(d.per_g ?? {}, { maneuver_point: null, maneuver_margin: null });
+  assert.deepStrictEqual(rows(flat), [[point, "none"], [margin, "none"], elevator]);
+  // A run case without a speed: no rows.
+  assert.deepStrictEqual(
+    rows((d) => delete d.per_g),
+    [],
+  );
+});
+
+test("T3947: the maneuver margin and the elevator per g of each case", () => {
+  type Pull = { maneuver_margin: number | null; controls: { name: string; deflection: number | null }[] };
+  const perG = (answer: RunAnswer) =>
+    (answer as unknown as { derivatives: { cases: { per_g?: Pull }[] } }).derivatives.cases[0];
+  const cells = (answers: RunAnswer[]) =>
+    allCasesTables(
+      answers.map((answer, k) => ({ n: k + 1, answer })),
+      "avl",
+      undefined,
+      [],
+      ["maneuver %", "elevator/g"],
+    ).tables[0];
+  const all = cells([load("bd"), load("bd-2")]);
+  assert.deepStrictEqual(all.columns, ["case", "title", "maneuver %", "elevator/g"]);
+  // The numbers of each case's own Stability table.
+  for (const [k, name] of ["bd", "bd-2"].entries()) {
+    const own = resultTables(load(name), k + 1).tables.find((t) => t.title === "Stability")?.rows ?? [];
+    const of = (label: string) => Number(own.find(([l]) => l === label)?.[1]);
+    const [margin, turn] = all.rows[k].slice(2).map(Number);
+    assert.ok(Math.abs(margin - of("Maneuver margin % of Cref")) <= 0.000501, name);
+    assert.ok(Math.abs(turn - of("elevator for one g more (deg)")) <= 0.000051, name);
+  }
+  assert.deepStrictEqual(all.rows[0].slice(2), ["76.14177", "-20.84053"]);
+  // Blank without a speed, a lift slope, or a control of that name that turns the airplane.
+  const [still, flat, other, idle] = [load("bd"), load("bd"), load("bd"), load("bd")];
+  delete perG(still).per_g;
+  const [f, o, i] = [flat, other, idle].map((a) => perG(a).per_g);
+  assert.ok(f && o && i);
+  f.maneuver_margin = null;
+  o.controls[0].name = "stab";
+  i.controls[0].deflection = null;
+  const blank = cells([still, flat, other, idle]).rows.map((r) => r.slice(2));
+  const [margin, turn] = all.rows[0].slice(2);
+  assert.deepStrictEqual(blank, [
+    ["", ""],
+    ["", turn],
+    [margin, ""],
+    [margin, ""],
+  ]);
+  // Whatever capitals it has.
+  o.controls[0].name = "Elevator";
+  assert.strictEqual(cells([other]).rows[0][3], turn);
+});
+
 test("T1798: the failed cases' errors as text", () => {
   const bd = load("bd");
   const failed = (error: string): RunAnswer => ({ schema: 1, ok: false, result: null, error, stale: false });

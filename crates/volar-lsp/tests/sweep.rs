@@ -1589,13 +1589,11 @@ fn a_missing_mass_file_offers_the_mass_files_beside() {
         std::env::temp_dir().join(format!("volar-lsp-fix-mass-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(
-        volar_testdata::runs_dir().join("plane.avl"),
-        dir.join("plane.avl"),
-    )
-    .unwrap();
+    for f in ["plane.avl", "plane.run"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
     let here = dir.join("s.toml");
-    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0]\n\n\
                 [output]\ncolumns = [\"CL\", \"roll.re\"]\n";
     let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
     // No .mass file at all: nothing to offer.
@@ -1944,7 +1942,9 @@ fn the_column_names_are_the_clis() {
 
 /// T3280: a column that is no mode column needs no mass file: `Cl_std`,
 /// `past_mcr` and the mesh errors were marked as if they did. (The stall
-/// columns need section polars, `stall_columns_without_polars_get_their_line`.)
+/// columns need section polars, `stall_columns_without_polars_get_their_line`,
+/// and those about a pull-up a run case's speed, which sub doesn't have either:
+/// `part_columns_follow_the_models_surfaces`.)
 #[test]
 fn only_the_mode_columns_need_a_mass_file() {
     use volar_aero::sweep::{MODE_COLUMNS, STALL_COLUMNS};
@@ -1952,7 +1952,7 @@ fn only_the_mode_columns_need_a_mass_file() {
     let beside = volar_testdata::runs_dir().join("bare.sweep.toml");
     assert!(!beside.with_file_name("sub.mass").exists());
     let marked: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
-        .filter(|c| !STALL_COLUMNS.contains(&c.as_str()))
+        .filter(|c| !STALL_COLUMNS.contains(&c.as_str()) && !volar_io::sweep::is_pull_up(c))
         .filter(|c| {
             let text = format!(
                 "[sweep]\nmodel = \"sub.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
@@ -1966,6 +1966,19 @@ fn only_the_mode_columns_need_a_mass_file() {
         })
         .collect();
     assert_eq!(marked, MODE_COLUMNS);
+    // T3941: the same columns take the run case's speed, mass and inertias.
+    let of_modes: Vec<String> = (volar_lsp::sweep::column_names().into_iter())
+        .filter(|c| volar_io::sweep::takes_modes(c))
+        .collect();
+    assert_eq!(of_modes, MODE_COLUMNS);
+    for (column, takes) in [
+        ("margin(Cm_q)", true),
+        ("CLa(roll)", false),
+        ("roll", false),
+        ("Wing.re", false),
+    ] {
+        assert_eq!(volar_io::sweep::takes_modes(column), takes, "{column}");
+    }
 }
 
 /// T1758: the mass and run files volar sweep reads (named, or the model's
@@ -5269,6 +5282,8 @@ fn part_columns_follow_the_models_surfaces() {
     for name in ["elevator", "rudder"] {
         every.extend(volar_io::sweep::CONTROL_DERIVATIVES.map(|d| format!("{d}({name})")));
     }
+    // T3944: and what each turns for one g more.
+    every.extend(["elevator", "rudder"].map(|name| format!("per_g({name})")));
     // T3155: and the margins of the modes' system.
     every.extend(volar_io::sweep::MARGIN_DERIVATIVES.map(|d| format!("margin({d})")));
     let good = text("\"downwash(Horizontal tail)\", \"CL\"");
@@ -5301,6 +5316,35 @@ fn part_columns_follow_the_models_surfaces() {
         ),
     ];
     assert_eq!(errors(&wrong, Some(&beside)), marks);
+    // T3944: bd's run case has a speed, and allegro has no run file.
+    let pull = text("\"CL\",\n  \"maneuver_point\"");
+    assert_eq!(errors(&pull, Some(&beside)), []);
+    let why = "column `maneuver_point` takes the speed and the weight of a run case of a .run \
+               file, and allegro.avl has none (";
+    let [(9, told)] = &errors(&pull.replace("bd.avl", "allegro.avl"), Some(&beside))[..] else {
+        panic!("one error on the column's line");
+    };
+    assert!(
+        told.starts_with(why) && told.ends_with("allegro.run can't be read)"),
+        "{told}"
+    );
+
+    // T3941: and no mode without a run case; bd's has all that one takes.
+    let modes = text("\"CL\",\n  \"roll.re\", \"spiral.re\"");
+    assert_eq!(errors(&modes, Some(&beside)), []);
+    let dir = std::env::temp_dir().join(format!("volar-lsp-modes-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (from, to) in [("allegro.avl", "bd.avl"), ("bd.mass", "bd.mass")] {
+        std::fs::copy(volar_testdata::runs_dir().join(from), dir.join(to)).unwrap();
+    }
+    let told = errors(&modes, Some(&dir.join("sweep.toml")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let why = "mode column `roll.re` takes the speed, the mass and the inertias of a run case of \
+               a .run file, and bd.avl has none (";
+    assert!(
+        told.iter().any(|(k, m)| *k == 9 && m.starts_with(why)),
+        "{told:?}"
+    );
 
     // As you type, each with its meaning.
     let line = "columns = [\"CL\", \"downwash(Ho";
@@ -5328,6 +5372,11 @@ fn part_columns_follow_the_models_surfaces() {
         (
             "Cnd(rudder)",
             "dCn/drudder, per degree of its deflection at a gain of 1",
+        ),
+        (
+            "per_g(rudder)",
+            "how many degrees rudder turns for one g more in a pull-up, at the run case's speed \
+             and weight (volar derivs --per-g); NaN where it turns next to no pitching moment",
         ),
         (
             "margin(Cm_q)",

@@ -1404,6 +1404,29 @@ const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
 /** T3311: the row of the static margin in the Stability table. */
 const STATIC_MARGIN = "Static margin % of Cref (negative: unstable in pitch)";
 
+/**
+ * T3945: the Stability table's rows of one g more in a pull-up (`per_g` of `volar
+ * derivs --per-g`): the maneuver point, the way from the center of gravity to it,
+ * and each control that turns the airplane in pitch; none for a run case without
+ * a speed.
+ */
+function pullUpRows(d: Json, num: (v: unknown, digits: number) => string): string[][] {
+  const pull = obj(d.per_g);
+  if (!Array.isArray(pull.controls)) {
+    return [];
+  }
+  const margin = pull.maneuver_margin;
+  const turns = (pull.controls as Json[]).filter((c) => typeof c.deflection === "number");
+  return [
+    [
+      "Maneuver point (there a pull-up needs no control)",
+      typeof margin === "number" ? num(pull.maneuver_point, 6) : "none",
+    ],
+    ["Maneuver margin % of Cref", typeof margin === "number" ? num(100 * margin, 3) : "none"],
+    ...turns.map((c) => [`${String(c.name)} for one g more (deg)`, num(c.deflection, 4)]),
+  ];
+}
+
 /** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
 const PAST_MCR = "past Mcr";
 
@@ -1428,7 +1451,8 @@ function marginPercent(d: Json): number | null {
 
 /**
  * T1732: quantity `name` of a run: from its flight state, its totals, or
- * its derivatives (Xnp: the neutral point; T3311: margin %; spiral); T2943: or from its
+ * its derivatives (Xnp: the neutral point; T3311: margin %; T3947:
+ * maneuver % and elevator/g, none without a speed; spiral); T2943: or from its
  * strips (none at Mach 0).
  */
 function quantityOf(c: Json, d: Json, name: string): unknown {
@@ -1445,6 +1469,14 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
   }
   if (name === "margin %") {
     return marginPercent(d);
+  }
+  const pull = obj(d.per_g);
+  if (name === "maneuver %") {
+    return typeof pull.maneuver_margin === "number" ? 100 * pull.maneuver_margin : undefined;
+  }
+  if (name === "elevator/g") {
+    const turns = (Array.isArray(pull.controls) ? pull.controls : []) as Json[];
+    return turns.find((c) => String(c.name).toLowerCase() === "elevator")?.deflection;
   }
   return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
 }
@@ -1836,6 +1868,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ["Neutral point Xnp", d.neutral_point === null ? "none" : num(d.neutral_point, 6)],
         [STATIC_MARGIN, marginPercent(d) === null ? "none" : num(marginPercent(d), 3)],
         ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
+        ...pullUpRows(d, num),
       ],
     });
     if (Array.isArray(d.by_surface)) {

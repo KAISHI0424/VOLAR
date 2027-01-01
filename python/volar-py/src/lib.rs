@@ -1897,6 +1897,43 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Rolls {
     }
 }
 
+/// `per_g` of `derivatives`: False, True or (T3950) a speed, any number: the
+/// function refuses one that is none.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum PullUps {
+    #[default]
+    No,
+    AtOwnSpeed,
+    At(f64),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for PullUps {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(on) = ob.extract::<bool>() {
+            return Ok(if on { PullUps::AtOwnSpeed } else { PullUps::No });
+        }
+        match ob.extract::<f64>() {
+            Ok(v) => Ok(PullUps::At(v)),
+            Err(_) => Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "argument 'per_g': expected True, False or a speed, not {}",
+                ob.repr()?
+            ))),
+        }
+    }
+}
+
+impl PullUps {
+    /// The speed given by hand.
+    fn speed(self) -> Option<f64> {
+        match self {
+            PullUps::At(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
 /// `cm_zero` of the stall functions: a control's name, or that with its stops
 /// (T3482).
 enum Held {
@@ -4400,8 +4437,8 @@ fn left_out_item(
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or
 /// the Mach number the model gives, where AVL takes 0, `not_for_modes`, only
 /// when a case with a mass or an inertia lacks another value that `volar
-/// modes` needs, `far_centers`, only when a case's center of gravity lies far
-/// outside the airplane, `odd_inertias`, only when no solid body has a case's Ixx, Iyy
+/// modes` needs, or a case beside a .mass file with masses gives neither,
+/// `far_centers`, only when a case's center of gravity lies far outside the airplane, `odd_inertias`, only when no solid body has a case's Ixx, Iyy
 /// and Izz, `other_mass`, only when no run case has the .mass file's mass
 /// and inertias, and `error` when AVL reads no case from it), `polars` (the side file `polars`, or the one of
 /// the model's name beside it), `no_wake_lag` (the surfaces share one
@@ -6101,6 +6138,8 @@ struct Overrides {
     /// `--roll-zero` and `--yaw-zero`.
     cl: Option<f64>,
     velocity: Option<f64>,
+    /// T3952: `--load-factor`.
+    load_factor: Option<f64>,
     zero_moments: Vec<(Constraint, String, &'static str)>,
     /// T3315: `--cg`.
     cg: Option<f64>,
@@ -6110,6 +6149,9 @@ struct Overrides {
     /// T2641: `--polars`, a side file of section polars.
     side: SideArgs,
     forces: ForceOptions,
+    /// T3945: whether the cases need a speed and a weight, for `--per-g`, and
+    /// (T3950) the speed if it isn't theirs.
+    per_g: PullUps,
 }
 
 impl Overrides {
@@ -6132,13 +6174,28 @@ impl Overrides {
     /// at `cg` and the controls trimmed to zero pitching, rolling and yawing moment.
     fn with_trim(
         self,
-        (cl, velocity, cg): (Option<f64>, Option<f64>, Option<f64>),
+        (cl, velocity, load_factor, cg): (Option<f64>, Option<f64>, Option<f64>, Option<f64>),
         zero: [Option<Names>; 3],
     ) -> PyResult<Self> {
         check_trim(self.alpha, (cl, velocity))?;
+        if let Some(n) = load_factor {
+            let other = if cl.is_some() {
+                "give either load_factor or cl"
+            } else if self.alpha.is_some() {
+                "give either alpha or load_factor"
+            } else if n.is_finite() {
+                ""
+            } else {
+                "load_factor must be finite"
+            };
+            if !other.is_empty() {
+                return Err(PyValueError::new_err(other));
+            }
+        }
         Ok(Self {
             cl,
             velocity,
+            load_factor,
             cg,
             zero_moments: zero_moments(zero),
             ..self
@@ -6262,12 +6319,21 @@ impl Overrides {
                 PyValueError::new_err(e.replace("--control already", "controls already"))
             })?;
         if let Some(option) = (self.velocity.map(|_| "velocity"))
+            .or(self.load_factor.map(|_| "load_factor"))
             .or(self.zero_moments.first().map(|z| z.2))
             .filter(|_| !matches!(loaded.case.run, RunFile::Read { .. }))
         {
             let run = volar_io::case::companion_path(path, "run");
             return Err(PyValueError::new_err(format!(
                 "{option} changes a run case of a .run file, and {name} has none ({} can't be read)",
+                run.display()
+            )));
+        }
+        let per_g = self.per_g != PullUps::No;
+        if per_g && !matches!(loaded.case.run, RunFile::Read { .. }) {
+            let run = volar_io::case::companion_path(path, "run");
+            return Err(PyValueError::new_err(format!(
+                "per_g takes the speed and the weight of a run case of a .run file, and {name} has none ({} can't be read)",
                 run.display()
             )));
         }
@@ -6279,6 +6345,7 @@ impl Overrides {
             controls,
             moment_zero,
             velocity: self.velocity,
+            load_factor: self.load_factor,
             x_cg: self.cg,
             ..TrimTargets::default()
         };
@@ -6290,18 +6357,49 @@ impl Overrides {
             cref: r.cref,
             bref: r.bref,
         };
-        // Only a velocity target reads the masses.
-        let mass_file = self.velocity.and_then(|_| {
-            volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok()
-        });
+        // Only a velocity target and a pull-up read the masses.
+        let pulls_up = match self.load_factor {
+            Some(n) => Some(format!("load_factor {n}")),
+            None => per_g.then(|| "per_g".to_string()),
+        };
+        let mass_file = (self.velocity.is_some() || pulls_up.is_some())
+            .then(|| volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok())
+            .flatten();
         let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
         if let RunFile::Read { tables, .. } = &mut loaded.case.run {
             for &case in cases.iter().filter(|c| **c > 0) {
                 edit_case(tables, case, &targets, refs, &mass);
+                if let Some(option) = &pulls_up
+                    && case <= tables.nrun
+                    && let Some(what) = pull_up_of(tables, case, &mass, self.per_g).lacks()
+                {
+                    let give = match what {
+                        "velocity" => "; give one with velocity",
+                        _ => "",
+                    };
+                    let run = volar_io::case::companion_path(path, "run");
+                    return Err(PyValueError::new_err(format!(
+                        "{option}: run case {case} of {} has no {what} above zero{give}",
+                        run.display()
+                    )));
+                }
             }
         }
         Ok(targets)
     }
+}
+
+/// T3945: the speed and the weight of run case `case` in a pull-up, the speed
+/// that of `per_g` if it gives one.
+fn pull_up_of(
+    tables: &volar_io::run::read::RunTables,
+    case: usize,
+    mass: &volar_io::run::mass::MassValues,
+    per_g: PullUps,
+) -> volar_io::run::pull_up::PullUp {
+    let mut of = volar_io::run::pull_up::PullUp::of(tables, case, mass);
+    of.velocity = per_g.speed().unwrap_or(of.velocity);
+    of
 }
 
 /// The UserWarnings of a run case solved with section polars: the lookups
@@ -6485,10 +6583,13 @@ impl ElementsArg {
 /// `cl` trims the angle of attack of each case to that lift coefficient
 /// (not with `alpha`), and `velocity` the case to level flight at that speed
 /// in the .mass file's units, with the lift from the run case's mass, gravity
-/// and density and the rates zero (not with `alpha` or `cl`). `cm_zero`,
+/// and density and the rates zero (not with `alpha` or `cl`). `load_factor=N` trims
+/// it for a pull-up from level flight with the lift at N times the weight (below 1 a
+/// push-over) at the speed of `velocity` or the run case's own, wings level, as
+/// `volar trim --load-factor` does (not with `alpha` or `cl`). `cm_zero`,
 /// `roll_zero` and `yaw_zero`, a control's name or a list of them, trim
 /// those controls to zero pitching, rolling or yawing moment. They are
-/// `volar trim`'s options, and its answer; `velocity` and the moments need a
+/// `volar trim`'s options, and its answer; `velocity`, `load_factor` and the moments need a
 /// `.run` file. `cg` puts the center of gravity at that x, in the `.avl`
 /// file's lengths, as the run case's `X_cg` does, and trims there.
 /// `static_margin=10` instead puts it where the trimmed case has that margin,
@@ -6563,7 +6664,7 @@ impl ElementsArg {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, decamber = false, extend_polars = false, convergence = false, trim_convergence = false, whole_angles = false, whole_angle_trim = false, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve<'py>(
     py: Python<'py>,
@@ -6576,6 +6677,7 @@ fn solve<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -6628,7 +6730,10 @@ fn solve<'py>(
     let kappa = side.kappa;
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_margin(static_margin)?
         .with_designs(designs)
         .with_side(side)
@@ -6905,13 +7010,13 @@ fn compare_tables<'py>(
 /// polars' drag, and let the bound legs see the bodies' velocity.
 /// `progress` is that of `sweep_csv`, called with the states done so far
 /// and their total.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim the run
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim the run
 /// case the states start from, as in `volar.solve`: what `vary` or `states`
 /// does not set stays as trimmed. A UserWarning says so when `vary` names a
 /// control or a design variable but not `alpha`, which the case trims: `CL`
 /// and the moments then change from state to state. `cg` moves its center of gravity first.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -6929,6 +7034,7 @@ fn grid<'py>(
     wave_drag: Option<f64>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -6981,7 +7087,10 @@ fn grid<'py>(
     let targets = Overrides {
         forces,
         ..Overrides::default()
-            .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+            .with_trim(
+                (cl, velocity, load_factor, cg),
+                [cm_zero, roll_zero, yaw_zero],
+            )?
             .with_designs(designs)
     }
     .apply(&mut model, &path, &[case])?;
@@ -7091,9 +7200,9 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar solve`'s options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `polars` names a side file of section polars: each case is solved (or
@@ -7110,7 +7219,7 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn solve_table<'py>(
     py: Python<'py>,
@@ -7122,6 +7231,7 @@ fn solve_table<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7140,7 +7250,10 @@ fn solve_table<'py>(
     let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
     let side = SideArgs::new(polars, karman_tsien, (None, wave_drag), None)?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
@@ -7197,9 +7310,9 @@ fn solve_table<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar hinge`'s options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `polars` names a side file of section polars: each case is solved (or
@@ -7222,7 +7335,7 @@ fn solve_table<'py>(
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn hinge_moments<'py>(
     py: Python<'py>,
@@ -7234,6 +7347,7 @@ fn hinge_moments<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7252,7 +7366,10 @@ fn hinge_moments<'py>(
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
@@ -7283,9 +7400,9 @@ fn hinge_moments<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar shear`'s options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `polars` names a side file of section polars: each case is solved (or
@@ -7308,7 +7425,7 @@ fn hinge_moments<'py>(
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -7320,6 +7437,7 @@ fn shear<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7344,7 +7462,10 @@ fn shear<'py>(
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
@@ -7394,9 +7515,9 @@ fn shear<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar loads`' options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `polars` names a side file of section polars: the case is solved (or
@@ -7425,7 +7546,7 @@ fn shear<'py>(
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn loads<'py>(
     py: Python<'py>,
@@ -7438,6 +7559,7 @@ fn loads<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7469,7 +7591,10 @@ fn loads<'py>(
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
@@ -7602,9 +7727,9 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar derivs`'s options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `static_margin=10` instead puts it where the case's own trim has that
 /// margin, in percent of Cref ahead of its neutral point, as `volar derivs
 /// --static-margin` does; each run case gets its own place.
@@ -7616,6 +7741,17 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `designs`, and `neutral_point_without`, the neutral point that is left
 /// without its lift and moment slopes, as `volar derivs --by-surface` does
 /// (not with `axes="body"`).
+/// `per_g=True` adds `per_g`, a dict of what one g more in a pull-up asks for at the
+/// run case's speed and weight: `CL` and `pitch_rate` (`qc/2V`), how much more of
+/// each, `controls`, a dict per control of its `name` and the `deflection` and
+/// `alpha` in degrees that give it (None for one that turns next to no pitching
+/// moment), and `maneuver_point`, the x of the center of gravity where a pull-up
+/// needs no deflection, with `maneuver_margin`, how far the case's own is ahead
+/// of it, over Cref, as `volar derivs --per-g` does (not with `axes="body"`). A
+/// case without a speed or a weight, and a model without a run file, raise
+/// ValueError. `per_g=V`, a number, takes the speed V instead of the run case's, for
+/// a state given by hand (`volar derivs --per-g=V`); it can't go with `velocity` or
+/// `load_factor`, whose speed `per_g=True` takes.
 /// `wake_cores=True` adds `wake_cores`, a dict: `pairs`, a list of the surfaces
 /// that the vortex cores of another one's wake reach (`upstream`,
 /// `downstream`, `height`, `radius`), and the `neutral_point` and
@@ -7647,7 +7783,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", by_surface = false, per_g = PullUps::No, wake_cores = false, trefftz_slopes = false, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, static_margin = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -7655,6 +7791,7 @@ fn derivatives<'py>(
     case: Option<Cases>,
     axes: &str,
     by_surface: bool,
+    per_g: PullUps,
     wake_cores: bool,
     trefftz_slopes: bool,
     alpha: Option<f64>,
@@ -7663,6 +7800,7 @@ fn derivatives<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7682,6 +7820,7 @@ fn derivatives<'py>(
     let kind = derivative_axes(axes)?;
     for (name, given) in [
         ("by_surface", by_surface),
+        ("per_g", per_g != PullUps::No),
         ("wake_cores", wake_cores),
         ("trefftz_slopes", trefftz_slopes),
     ] {
@@ -7690,14 +7829,30 @@ fn derivatives<'py>(
             return Err(PyValueError::new_err(text));
         }
     }
+    if per_g.speed().is_some_and(|v| !v.is_finite() || v <= 0.0) {
+        return Err(PyValueError::new_err(
+            "per_g must be True, False or a speed: a finite number above zero",
+        ));
+    }
+    let level = (velocity.map(|_| "velocity")).or(load_factor.map(|_| "load_factor"));
+    if let (Some(v), Some(option)) = (per_g.speed(), level) {
+        return Err(PyValueError::new_err(format!(
+            "per_g={v} gives a speed for a state given by hand; with {option} per_g=True takes the \
+             speed of the trim"
+        )));
+    }
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
     let kappa = side.kappa;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_margin(static_margin)?
         .with_designs(designs)
         .with_side(side)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
+    let overrides = Overrides { per_g, ..overrides };
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let file = &m.case.avl;
@@ -7706,6 +7861,16 @@ fn derivatives<'py>(
             use volar_cli::by_surface::{json, parts};
             let parts = parts(file, &m.mesh, kind, &t.point, &t.solution);
             value["by_surface"] = json(file, &parts);
+        }
+        if per_g != PullUps::No
+            && let RunFile::Read { tables, .. } = &m.case.run
+        {
+            use volar_aero::pull_up::Pull;
+            let mass = volar_io::run::mass::MassValues::from_file(m.case.mass.as_ref());
+            let own = pull_up_of(tables, case, &mass, per_g);
+            let pull = Pull::new(&own, &file.header);
+            let found = volar_aero::pull_up::per_g(&file.header, &t.point, &t.solution, pull);
+            value["per_g"] = volar_cli::per_g::json(file, &found);
         }
         if wake_cores {
             value["wake_cores"] = r.wake_cores(py, &path, m, case)?;
@@ -7747,9 +7912,9 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar survey`'s options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
@@ -7758,7 +7923,7 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn survey<'py>(
     py: Python<'py>,
@@ -7771,6 +7936,7 @@ fn survey<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7800,7 +7966,10 @@ fn survey<'py>(
         .map(|p| Vec3::new(p[0], p[1], p[2]))
         .collect();
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
@@ -7854,9 +8023,9 @@ fn survey<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar pressures`' options of those names.
-/// `cl`, `velocity`, `cm_zero`, `roll_zero` and `yaw_zero` trim each case to
-/// a lift coefficient, to level flight at a speed and controls to zero
-/// moment, as in `volar.solve`. `cg` moves the center of gravity first.
+/// `cl`, `velocity`, `load_factor`, `cm_zero`, `roll_zero` and `yaw_zero` trim
+/// each case to a lift coefficient, to level flight at a speed, to a pull-up and
+/// controls to zero moment, as in `volar.solve`. `cg` moves the center of gravity first.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
 /// `trailing_legs=True`, `profile_drag=False` and `body_velocity=True` are
@@ -7866,7 +8035,7 @@ fn survey<'py>(
 /// `skip=True` leaves out of a list each case that can't be trimmed, with a
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, cl = None, velocity = None, load_factor = None, cm_zero = None, roll_zero = None, yaw_zero = None, cg = None, designs = None, trailing_legs = false, profile_drag = true, body_velocity = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn pressures<'py>(
     py: Python<'py>,
@@ -7878,6 +8047,7 @@ fn pressures<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     cl: Option<f64>,
     velocity: Option<f64>,
+    load_factor: Option<f64>,
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
@@ -7890,7 +8060,10 @@ fn pressures<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     let overrides = Overrides::new(alpha, beta, mach, controls)
-        .with_trim((cl, velocity, cg), [cm_zero, roll_zero, yaw_zero])?
+        .with_trim(
+            (cl, velocity, load_factor, cg),
+            [cm_zero, roll_zero, yaw_zero],
+        )?
         .with_designs(designs)
         .with_forces((trailing_legs, profile_drag, body_velocity))?;
     of_cases(py, &path, case, (&overrides, skip), |m, case, r| {

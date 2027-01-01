@@ -41,6 +41,10 @@ export function geometryPage(from: PageFrom): string {
   #toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   #toolbar button, #show-menu button, #more-menu button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
+  #legend svg { display: block; }
+  /* T3942: in a narrow panel it lies under the drawing, and what stands at the lower edge goes above it. */
+  .flat #legend { top: auto; bottom: 8px; }
+  .flat #triad, .flat #player { bottom: calc(var(--under, 0px) + 8px); }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #change[aria-pressed="false"] { opacity: 0.65; }
@@ -51,7 +55,7 @@ export function geometryPage(from: PageFrom): string {
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   /* T2837: beside the colour scale (150 pixels wide), not over it. */
-  .scaled #keys-help { right: 166px; max-width: min(26em, calc(100% - 174px)); }
+  .scaled:not(.flat) #keys-help { right: 166px; max-width: min(26em, calc(100% - 174px)); }
   #labels text { paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 2.5px; stroke-linejoin: round; }
   #show-menu { position: absolute; top: calc(var(--head, 28px) + 4px); left: 8px; padding: 6px 10px; font-size: 12px; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); z-index: 2; }
   #show-menu label { display: block; padding: 2px 0; cursor: pointer; }

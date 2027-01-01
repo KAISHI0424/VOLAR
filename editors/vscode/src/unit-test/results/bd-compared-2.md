@@ -79,6 +79,9 @@ Differences from run case 2.
 | Neutral point Xnp | 4.992967 | -0.006526 |
 | Static margin % of Cref (negative: unstable in pitch) | 15.930 | -0.065 |
 | Clb Cnr / Clr Cnb | 1.528462 | -0.002931 |
+| Maneuver point (there a pull-up needs no control) | 11.014177 | +0.005653 |
+| Maneuver margin % of Cref | 76.142 | +0.057 |
+| elevator for one g more (deg) | -20.8405 | -0.2492 |
 
 ### Derivatives by surface
 

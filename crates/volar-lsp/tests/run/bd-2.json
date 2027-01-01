@@ -296,6 +296,24 @@
         "designs": [],
         "listing": "ST",
         "neutral_point": 4.999492743676899,
+        "per_g": {
+          "CL": 0.7046928073869843,
+          "controls": [
+            {
+              "alpha": 5.99327458214218,
+              "deflection": -20.59128644378744,
+              "name": "elevator"
+            },
+            {
+              "alpha": null,
+              "deflection": null,
+              "name": "rudder"
+            }
+          ],
+          "maneuver_margin": 0.7608523569080863,
+          "maneuver_point": 11.008523569080863,
+          "pitch_rate": 0.038461423369665515
+        },
         "spiral": 1.5313933349743156,
         "static_margin": 0.15994927436768988
       }

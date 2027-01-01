@@ -17,4 +17,4 @@ path = "qc2V"
 values = [0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4, 0, 2.631e-4]
 
 [output]
-columns = ["Cma", "Cmd(elevator)"]
+columns = ["Cma", "Cmd(elevator)", "per_g(elevator)", "maneuver_margin"]

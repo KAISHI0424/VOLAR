@@ -778,7 +778,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 92); // the three stall columns (T3667, T3694), 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312)
+  assert.strictEqual(columns.length, 94); // the three stall columns (T3667, T3694), 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 2 mesh errors (T2828), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750), the joined roll and spiral's six (T3162), 24 more derivatives (T3280), the neutral point and static margin (T3312), the two of a pull-up (T3944)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -2334,9 +2334,9 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
   // Every column the server knows: the 40 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 92);
+  assert.strictEqual(full.columns.length, 94);
   for (const [k, name] of full.columns.entries()) {
-    assert.deepStrictEqual(fields(["CL", name], null), k < 52 ? [] : none, name);
+    assert.deepStrictEqual(fields(["CL", name], null), k < 54 ? [] : none, name);
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
@@ -2798,6 +2798,9 @@ test("T2643: the sensitivities sorted by an output, and the parameter each becom
     "past_mcr",
     "neutral_point",
     "static_margin",
+    "maneuver_point",
+    "maneuver_margin",
+    "per_g(elevator)",
     "CL_mesh_error",
     "CDind_mesh_error",
     "stall_margin",

@@ -221,8 +221,16 @@ fn json_lines(dir: &Path, name: &str, code: i32) -> String {
                 .iter()
                 .map(|p| p.as_str().unwrap())
                 .collect();
+            let message = c["message"].as_str().unwrap();
+            // T3949: one without any, beside a mass file.
+            if names.ends_with(&["mass", "Ixx", "Iyy", "Izz"]) {
+                let start = format!("run case {} has no ", c["case"]);
+                assert!(message.starts_with(&start) && v.get("mass").is_some());
+                assert!(names.iter().all(|n| message.contains(n)));
+                continue;
+            }
             assert_eq!(
-                c["message"].as_str().unwrap(),
+                message,
                 format!(
                     "run case {} has a mass or an inertia, but no {} line, which `volar modes` \
                      needs too; AVL 3.52 takes 0 there",
@@ -445,6 +453,25 @@ fn run_lines_equal_runcases_report() {
                 )
             })
             .collect();
+        // T3949: the three without masses beside a mass file, by what each
+        // case lacks besides; the mass file gives all but the speed.
+        let lacks: &[&str] = match stem {
+            "note" | "title" => &["grav.acc."],
+            "odd" => &["density, grav.acc.", "velocity, density, grav.acc."],
+            _ => &[],
+        };
+        let bare: String = (1..)
+            .zip(cases.iter().zip(lacks))
+            .map(|(case, (line, lacks))| {
+                let gives = lacks.trim_start_matches("velocity, ");
+                format!(
+                    "{run}:{line}: note: run case {case} has no {lacks}, mass, Ixx, Iyy and Izz \
+                     lines, which `volar modes` needs; AVL 3.52 takes 0 there; {stem}.mass gives \
+                     {gives}, mass, Ixx, Iyy and Izz, which AVL's `MSET 0` writes into the run \
+                     cases\n"
+                )
+            })
+            .collect();
         // T3855: the samples saved before their mass file's last change, and
         // the cases of tests/data/mset, whose run file is another model's.
         let vanilla = "mass 100, Ixx 400, Iyy 200 and Izz 600";
@@ -469,7 +496,7 @@ fn run_lines_equal_runcases_report() {
             }
             _ => "",
         };
-        assert_eq!(notes, left_out + odd + &other, "{}", avl.display());
+        assert_eq!(notes, left_out + &bare + odd + &other, "{}", avl.display());
         // T3566: the files whose cases (at these header lines) lack a
         // constraint; test data for the reader alone, no samples.
         let untrimmed: &[usize] = match stem {
@@ -700,6 +727,60 @@ fn a_case_without_its_center_of_gravity_has_a_note() {
         format!("{before}vanilla.run: 5 run cases, 0 warnings\n{notes}")
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3949: run cases without a mass or an inertia have a note only beside a
+/// `.mass` file that has masses, in the text and in the JSON.
+#[test]
+fn a_case_without_masses_is_noted_beside_a_mass_file() {
+    let dir = vanilla_scratch("nomasses");
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // Without its second case's mass and inertias.
+    let mut case = 0;
+    let kept: String = run
+        .split_inclusive('\n')
+        .filter(|l| {
+            case += usize::from(l.starts_with(" Run case"));
+            case != 2
+                || ![" mass", " Ixx", " Iyy", " Izz"]
+                    .iter()
+                    .any(|n| l.starts_with(n))
+        })
+        .collect();
+    assert_eq!(kept.lines().count() + 4, run.lines().count());
+    std::fs::write(dir.join("vanilla.run"), &kept).unwrap();
+    let row = kept
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with(" Run case"));
+    let row = 1 + row.map(|(i, _)| i).nth(1).unwrap();
+    let summary = "vanilla.run: 5 run cases, 0 warnings\n";
+    let all_of_it = format!(
+        "{summary}vanilla.run:{row}: note: run case 2 has no mass, Ixx, Iyy and Izz lines, which \
+         `volar modes` needs; AVL 3.52 takes 0 there; vanilla.mass gives mass, Ixx, Iyy and Izz, \
+         which AVL's `MSET 0` writes into the run cases\n"
+    );
+    let check = || {
+        let out = volar(&dir, &["check", "vanilla.avl"], None);
+        assert_eq!(out.status.code(), Some(0));
+        let all = text(&out.stdout);
+        all[all.find(summary).unwrap()..].to_string()
+    };
+    assert_eq!(check(), summary);
+    assert_eq!(json_lines(&dir, "vanilla.avl", 0), summary);
+    for (mass, note) in [
+        ("g = 10\nrho = 0.2\n", false),
+        // The other cases' values, 100 kg with 400, 200 and 600.
+        ("g = 10\nrho = 0.2\n100 0.5 0 0 400 200 600\n", true),
+    ] {
+        std::fs::write(dir.join("vanilla.mass"), mass).unwrap();
+        let want = if note { &all_of_it } else { summary };
+        assert!(check().starts_with(want), "{}", check());
+        assert_eq!(check().contains("which `volar modes` needs"), note);
+        assert_eq!(json_lines(&dir, "vanilla.avl", 0), want);
+    }
 }
 
 /// T3842: a run case with a mass but without a density line has a note under

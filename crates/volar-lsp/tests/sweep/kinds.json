@@ -54,6 +54,8 @@
     "Cnq",
     "neutral_point",
     "static_margin",
+    "maneuver_point",
+    "maneuver_margin",
     "short_period.re",
     "short_period.im",
     "short_period.zeta",

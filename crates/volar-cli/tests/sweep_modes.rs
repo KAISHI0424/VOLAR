@@ -421,6 +421,92 @@ fn mode_columns_need_a_mass_file() {
     );
 }
 
+/// T3941: a run case without a speed, a mass or an inertia of its own fails at
+/// every point, whatever the mass file has (AVL takes that in at `MSET` alone):
+/// refused before the sweep runs, by the dry run and the check too.
+#[test]
+fn mode_columns_need_the_run_cases_own_mass() {
+    let all = ["mass", "Ixx", "Iyy", "Izz"];
+    let gone = |lines: &[&'static str]| {
+        let mut out: Vec<(&str, &str)> = lines.iter().map(|l| (*l, "")).collect();
+        out.sort_unstable();
+        out
+    };
+    let set = "which AVL's `MSET 0` writes into the run cases";
+    let none = "run case 1 of plane.run has no";
+    for (lines, columns, want) in [
+        (
+            gone(&all),
+            "\"CL\",\n  \"roll.re\"",
+            format!(
+                "line 11: mode column `roll.re`: {none} mass, Ixx, Iyy and Izz above zero; \
+                 plane.mass gives mass, Ixx, Iyy and Izz, {set}"
+            ),
+        ),
+        (
+            gone(&["Iyy", "velocity"]),
+            "\"margin(Cm_q)\",\n  \"cap\"",
+            format!(
+                "line 10: mode column `margin(Cm_q)`: {none} velocity and Iyy above zero; \
+                 plane.mass gives Iyy, {set}"
+            ),
+        ),
+        (
+            vec![("velocity", " velocity  = -64.5396     ft/s")],
+            "\"n_alpha\"",
+            format!("line 10: mode column `n_alpha`: {none} velocity above zero"),
+        ),
+        // A zero gravity or density is only odd, and no column of these asks for the modes.
+        (vec![("grav.acc.", "")], "\"roll.re\"", String::new()),
+        (
+            gone(&all),
+            "\"CL\", \"Cma\", \"static_margin\"",
+            String::new(),
+        ),
+    ] {
+        let dir = folder("ownmass", "plane", &[], &lines);
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [{columns}]\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        for (command, name) in [
+            (&["sweep", "s.toml"][..], "sweep"),
+            (&["sweep", "--dry-run", "s.toml"], "sweep"),
+            (&["check", "s.toml"], "check"),
+        ] {
+            let out = volar(&dir, command);
+            let said = String::from_utf8(out.stderr).unwrap();
+            if want.is_empty() {
+                assert!(out.status.success(), "{command:?} {columns}: {said}");
+                assert!(!said.contains("line 1"), "{command:?} {columns}: {said}");
+                continue;
+            }
+            assert_eq!(out.status.code(), Some(1), "{command:?} {columns}");
+            assert!(out.stdout.is_empty());
+            assert_eq!(said, format!("volar {name}: {want}\n"), "{command:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // No run file at all.
+    let dir = folder("norun", "plane", &[], &[]);
+    std::fs::remove_file(dir.join("plane.run")).unwrap();
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"spiral_level\", \"spiral.re\"]\nhq_category = \"A\"\nhq_class = \"I\"\n",
+    )
+    .unwrap();
+    let out = volar(&dir, &["sweep", "s.toml"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "volar sweep: line 9: mode column `spiral_level` takes the speed, the mass and the \
+         inertias of a run case of a .run file, and plane.avl has none (plane.run can't be read)\n"
+    );
+}
+
 /// T1897: a failed point's mode cells are empty (the reason in `error`),
 /// not `NaN`; plane's solved points find every mode (no `NaN`). At Sref
 /// 1200 plane's trim fails (as crates/volar-aero/tests/sweep_trimmed.rs

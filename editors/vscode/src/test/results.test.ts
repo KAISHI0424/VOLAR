@@ -352,11 +352,11 @@ suite("results panel", () => {
     assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 8, marked: 0 });
     // T1655: a value condition keeps the rows with a number past it (bd
     // case 1: Sref, Cref, Bref, Xref, Alpha, CLtot, CLff, e, CL, Xnp, the
-    // static margin and the spiral parameter, and by surface the wing, the tail and the sum;
+    // static margin, the spiral parameter, the maneuver point and margin, and by surface the wing, the tail and the sum;
     // Zref 0.50000 only with >=), alone or with a name.
     for (const [text, rows, tables, marked] of [
-      [">0.5", 15, 6, 0],
-      [">=0.5", 16, 6, 0],
+      [">0.5", 17, 6, 0],
+      [">=0.5", 18, 6, 0],
       ["cl >0.5", 4, 3, 4],
     ] as const) {
       filtered = next("filtered");

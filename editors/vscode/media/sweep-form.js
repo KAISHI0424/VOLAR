@@ -295,7 +295,7 @@ export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "
  * (volar_io::sweep::part_column): the flow it gets from the others, its part of
  * a derivative, or the derivative by its deflection.
  */
-const OF_PART = /^(downwash|margin|C[LYDlmn][abdpqr])\(.+\)$/;
+const OF_PART = /^(downwash|margin|per_g|C[LYDlmn][abdpqr])\(.+\)$/;
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905, T3155). */
 export function isModeColumn(name) {
@@ -1455,7 +1455,7 @@ export function strongestOutputs(answer) {
   // T3280: of AVL's derivatives only these have sensitivities.
   const sloped = ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
   const without = (c) =>
-    isModeColumn(c) || OF_PART.test(c) || /^(past_mcr|neutral_point|static_margin|\w+_mesh_error|stall_margin|stalled_strips|made_up_strips)$/.test(c) ||
+    isModeColumn(c) || OF_PART.test(c) || /^(past_mcr|neutral_point|static_margin|maneuver_point|maneuver_margin|\w+_mesh_error|stall_margin|stalled_strips|made_up_strips)$/.test(c) ||
     (/^C[LYDlmn][abpqr]$/.test(c) && !sloped.includes(c));
   const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !without(c));
   return own.length > 0

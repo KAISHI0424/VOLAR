@@ -33,6 +33,7 @@ use volar_io::run::tables::Constraint;
 use volar_io::run::tables::Parameter;
 
 use serde_json::{Value, json};
+use volar_aero::pull_up::{PerG, Pull};
 use volar_aero::side_flaps::SideFlap;
 use volar_cli::by_surface;
 use volar_cli::cli::CaseArg;
@@ -42,6 +43,7 @@ use volar_cli::extend_polars::{Extended, extended, own_ends};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::modes_json::no_run_cases;
 use volar_cli::names::no_design;
+use volar_cli::per_g;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{
     SolvedCase, add_elements_json, add_pressures_json, run_title, solve_json,
@@ -58,6 +60,7 @@ use volar_cli::trim_convergence::TrimConvergence;
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_cli::wake_cores;
 use volar_io::avl::AvlFile;
+use volar_io::run::pull_up::PullUp;
 
 use crate::check::{error_text, solve_lines, warning_lines};
 
@@ -285,7 +288,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         .find(|&i| overrides.rates[i].is_some())
         .map(|i| RATE_FLAGS[i]);
     let level = overrides.velocity.is_some() || overrides.load_factor.is_some();
-    if (level || !moment_zero.is_empty() || rate_flag.is_some())
+    if (level || listings.per_g || !moment_zero.is_empty() || rate_flag.is_some())
         && !matches!(run, RunFile::Read { .. })
     {
         let flag = if overrides.velocity.is_some() {
@@ -294,6 +297,12 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             "--load-factor"
         } else if let Some(f) = rate_flag {
             f
+        } else if moment_zero.is_empty() {
+            return fail(format!(
+                "--per-g takes the speed and the weight of a run case of a .run file, and {name} has \
+                 none ({} can't be read)",
+                run_path.display()
+            ));
         } else {
             overrides.zero_moments[0].2
         };
@@ -307,11 +316,27 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // .mass file).
     let mass_file = volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok();
     let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
-    // T3893: a pull-up needs the weight and the speed.
-    if let (Some(n), RunFile::Read { tables, .. }) = (overrides.load_factor, &run) {
+    // T3946: two speeds.
+    if let (Some(v), true) = (listings.per_g_speed, level) {
+        let flag = if overrides.velocity.is_some() {
+            "--velocity"
+        } else {
+            "--load-factor"
+        };
+        return fail(format!(
+            "--per-g={v} gives a speed for the state of --state-from; with {flag} --per-g takes the \
+             speed of the trim"
+        ));
+    }
+    // T3893, T3943: a pull-up needs the weight and the speed.
+    let pull_up = match overrides.load_factor {
+        Some(n) => Some(format!("--load-factor {n}")),
+        None => listings.per_g.then(|| "--per-g".to_string()),
+    };
+    if let (Some(flag), RunFile::Read { tables, .. }) = (pull_up, &run) {
         let cases = case_numbers(&case, &run);
         for k in cases.into_iter().filter(|k| (1..=tables.nrun).contains(k)) {
-            let speed = overrides.velocity;
+            let speed = overrides.velocity.or(listings.per_g_speed);
             if let Some(what) = volar_cli::trim_edit::load_factor_lacks(tables, k, speed, &mass) {
                 let give = if what == "velocity" {
                     "; give one with --velocity"
@@ -319,7 +344,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                     ""
                 };
                 return fail(format!(
-                    "--load-factor {n}: run case {k} of {} has no {what} above zero{give}",
+                    "{flag}: run case {k} of {} has no {what} above zero{give}",
                     run_path.display()
                 ));
             }
@@ -846,6 +871,11 @@ pub struct Listings {
     /// `volar derivs --by-surface` (T3272): what each surface and body adds
     /// to every derivative, after the ST or SM listing.
     pub by_surface: bool,
+    /// `volar derivs --per-g` (T3943): what one g more in a pull-up asks of
+    /// each control, and the maneuver point.
+    pub per_g: bool,
+    /// `--per-g=V` (T3946): the speed of that pull-up, in place of the run case's.
+    pub per_g_speed: Option<f64>,
     /// `volar derivs --wake-cores` (T3016): the neutral point without vortex
     /// cores where those of a wake reach another surface.
     pub wake_cores: bool,
@@ -2171,6 +2201,22 @@ impl Model<'_> {
         density_velocity(edited.as_ref().unwrap_or(self.run), case)
     }
 
+    /// T3943: what one g more asks for at the state of run case `case`, with
+    /// `--per-g` (`run` has refused a case without a speed or a weight).
+    fn per_g(&self, case: usize, point: &OperatingPoint, solution: &Solution) -> Option<PerG> {
+        let edited = self.edited_run(case);
+        let RunFile::Read { tables, .. } = edited.as_ref().unwrap_or(self.run) else {
+            return None;
+        };
+        (self.listings.per_g).then(|| {
+            let header = &self.file.header;
+            let mut of = PullUp::of(tables, case, &self.mass);
+            of.velocity = self.listings.per_g_speed.unwrap_or(of.velocity);
+            let pull = Pull::new(&of, header);
+            volar_aero::pull_up::per_g(header, point, solution, pull)
+        })
+    }
+
     /// The case a `SolvedState` of run case `case` needs: the files as
     /// given, with the run cases as the overrides edit them.
     fn state_case(&self, case: usize) -> Case {
@@ -2358,6 +2404,9 @@ impl Model<'_> {
                         let parts =
                             by_surface::parts(self.file, self.mesh, kind, &s.point, &s.solution);
                         v["by_surface"] = by_surface::json(self.file, &parts);
+                    }
+                    if let Some(found) = self.per_g(s.case, &s.point, &s.solution) {
+                        v["per_g"] = per_g::json(self.file, &found);
                     }
                     if self.listings.wake_cores {
                         v["wake_cores"] = self.wake_cores_json(s.case)?;
@@ -3812,6 +3861,9 @@ impl Model<'_> {
                 if l.by_surface {
                     let parts = by_surface::parts(file, mesh, kind, &point, &solution);
                     out += &by_surface::text(case, file, kind, &parts, &d);
+                }
+                if let Some(found) = self.per_g(case, &point, &solution) {
+                    out += &per_g::text(case, file, &found, self.listings.per_g_speed);
                 }
                 if l.wake_cores {
                     let xref = point.xyz_ref[0];
