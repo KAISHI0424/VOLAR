@@ -93,156 +93,10 @@
       "$ref": "#/$defs/at_speed"
     },
     "least_sink": {
-      "description": "Only with --induced-drag, for one curve, where the run case or the mass file gives a mass, a gravity and a density and an angle lifts (T3984): the steady glide of the angles given that loses height the most slowly",
-      "type": "object",
-      "properties": {
-        "sink": {
-          "description": "How fast the airplane loses height, in the units of the run case",
-          "$ref": "#/$defs/number"
-        },
-        "speed": {
-          "description": "The speed of that glide",
-          "$ref": "#/$defs/number"
-        },
-        "alpha": {
-          "description": "Its angle, in degrees",
-          "$ref": "#/$defs/number"
-        },
-        "CL/CD": {
-          "description": "Its CL / (CDvis + CDind), with the other_drag of best_glide",
-          "$ref": "#/$defs/number"
-        },
-        "at_end": {
-          "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
-          "enum": ["least", "largest", "only", null]
-        },
-        "refined": {
-          "description": "Only with --refine too (T3989), and at no end of the angles given: the glide that loses height the most slowly of a second sweep in steps of 0.05 degrees about it",
-          "type": "object",
-          "properties": {
-            "CL/CD": {
-              "description": "Its CL / (CDvis + CDind)",
-              "$ref": "#/$defs/number"
-            },
-            "alpha": {
-              "description": "Its angle, in degrees",
-              "$ref": "#/$defs/number"
-            },
-            "from": {
-              "description": "The first angle of the second sweep, degrees",
-              "$ref": "#/$defs/number"
-            },
-            "to": {
-              "description": "The last angle of the second sweep, degrees",
-              "$ref": "#/$defs/number"
-            },
-            "trim": {
-              "description": "Only with --cm-zero: the control's deflection there, degrees",
-              "$ref": "#/$defs/number"
-            },
-            "speed": {
-              "description": "The speed of that glide",
-              "$ref": "#/$defs/number"
-            },
-            "sink": {
-              "description": "How fast the airplane loses height, the least of these angles",
-              "$ref": "#/$defs/number"
-            },
-            "from_stalled": {
-              "description": "Only where a strip is stalled at the first angle already: a smaller sink rate may come before it",
-              "const": true
-            }
-          },
-          "required": ["CL/CD", "alpha", "from", "to", "speed", "sink"],
-          "additionalProperties": false
-        }
-      },
-      "required": ["sink", "speed", "alpha", "CL/CD", "at_end"],
-      "additionalProperties": false
+      "$ref": "#/$defs/least_sink"
     },
     "best_glide": {
-      "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "CL/CD": {
-              "description": "The largest CL / (CDvis + CDind)",
-              "$ref": "#/$defs/number"
-            },
-            "alpha": {
-              "description": "Its angle, in degrees",
-              "$ref": "#/$defs/number"
-            },
-            "at_end": {
-              "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
-              "enum": ["least", "largest", "only", null]
-            },
-            "other_drag": {
-              "description": "Only with --other-drag (T3972): the drag coefficient of what has no strips, which each CL/CD here counts besides CDvis + CDind",
-              "type": "number",
-              "minimum": 0
-            },
-            "speed": {
-              "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
-              "$ref": "#/$defs/number"
-            },
-            "sink": {
-              "description": "Beside speed: how fast the airplane loses height in that glide",
-              "$ref": "#/$defs/number"
-            },
-            "left_out_CDo": {
-              "description": "Only without --other-drag, for a run case whose CDo is not zero (T3978): that CDo, which no CL/CD here counts",
-              "$ref": "#/$defs/number"
-            },
-            "refined": {
-              "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
-              "type": "object",
-              "properties": {
-                "CL/CD": {
-                  "description": "The largest CL / (CDvis + CDind) there",
-                  "$ref": "#/$defs/number"
-                },
-                "alpha": {
-                  "description": "Its angle, in degrees",
-                  "$ref": "#/$defs/number"
-                },
-                "from": {
-                  "description": "The first angle of the second sweep, degrees",
-                  "$ref": "#/$defs/number"
-                },
-                "to": {
-                  "description": "The last angle of the second sweep, degrees",
-                  "$ref": "#/$defs/number"
-                },
-                "trim": {
-                  "description": "Only with --cm-zero: the control's deflection there, degrees",
-                  "$ref": "#/$defs/number"
-                },
-                "speed": {
-                  "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
-                  "$ref": "#/$defs/number"
-                },
-                "sink": {
-                  "description": "Beside speed: how fast the airplane loses height in that glide",
-                  "$ref": "#/$defs/number"
-                },
-                "from_stalled": {
-                  "description": "Only where a strip is stalled at the first angle already: a better glide may come before it",
-                  "const": true
-                }
-              },
-              "required": ["CL/CD", "alpha", "from", "to"],
-              "additionalProperties": false
-            }
-          },
-          "required": ["CL/CD", "alpha", "at_end"],
-          "additionalProperties": false
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/best_glide"
     },
     "no_flap_table": {
       "$ref": "#/$defs/no_flap_table"
@@ -334,77 +188,16 @@
       "type": "string"
     },
     "autorotation_down_from": {
-      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
-      "$ref": "#/$defs/number"
+      "$ref": "#/$defs/autorotation_down_from"
     },
     "autorotation_from": {
-      "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
-      "oneOf": [
-        {
-          "$ref": "#/$defs/number"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/autorotation_from"
     },
     "roll_reversals": {
-      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
-      "type": "object",
-      "properties": {
-        "Clp": {
-          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/roll_reversal"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "Cl_d": {
-          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/roll_reversal"
-          }
-        }
-      },
-      "required": [
-        "Clp",
-        "Cl_d"
-      ],
-      "additionalProperties": false
+      "$ref": "#/$defs/roll_reversals"
     },
     "roll_reversals_down": {
-      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
-      "type": "object",
-      "properties": {
-        "Clp": {
-          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/roll_reversal_down"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "Cl_d": {
-          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/roll_reversal_down"
-          }
-        }
-      },
-      "required": [
-        "Clp",
-        "Cl_d"
-      ],
-      "additionalProperties": false
+      "$ref": "#/$defs/roll_reversals_down"
     },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
@@ -487,6 +280,231 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "autorotation_down_from": {
+      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
+      "$ref": "#/$defs/number"
+    },
+    "autorotation_from": {
+      "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "roll_reversals": {
+      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
+    "roll_reversals_down": {
+      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal_down"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal_down"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
+    "least_sink": {
+      "description": "Only with --induced-drag, where the run case or the mass file gives a mass, a gravity and a density and an angle lifts (T3984): the steady glide of the angles given that loses height the most slowly",
+      "type": "object",
+      "properties": {
+        "sink": {
+          "description": "How fast the airplane loses height, in the units of the run case",
+          "$ref": "#/$defs/number"
+        },
+        "speed": {
+          "description": "The speed of that glide",
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "description": "Its angle, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "CL/CD": {
+          "description": "Its CL / (CDvis + CDind), with the other_drag of best_glide",
+          "$ref": "#/$defs/number"
+        },
+        "at_end": {
+          "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
+          "enum": ["least", "largest", "only", null]
+        },
+        "refined": {
+          "description": "Only with --refine too (T3989), and at no end of the angles given: the glide that loses height the most slowly of a second sweep in steps of 0.05 degrees about it",
+          "type": "object",
+          "properties": {
+            "CL/CD": {
+              "description": "Its CL / (CDvis + CDind)",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "Its angle, in degrees",
+              "$ref": "#/$defs/number"
+            },
+            "from": {
+              "description": "The first angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "to": {
+              "description": "The last angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "trim": {
+              "description": "Only with --cm-zero: the control's deflection there, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "speed": {
+              "description": "The speed of that glide",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "How fast the airplane loses height, the least of these angles",
+              "$ref": "#/$defs/number"
+            },
+            "from_stalled": {
+              "description": "Only where a strip is stalled at the first angle already: a smaller sink rate may come before it",
+              "const": true
+            }
+          },
+          "required": ["CL/CD", "alpha", "from", "to", "speed", "sink"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["sink", "speed", "alpha", "CL/CD", "at_end"],
+      "additionalProperties": false
+    },
+    "best_glide": {
+      "description": "Only with --induced-drag (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "CL/CD": {
+              "description": "The largest CL / (CDvis + CDind)",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "Its angle, in degrees",
+              "$ref": "#/$defs/number"
+            },
+            "at_end": {
+              "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
+              "enum": ["least", "largest", "only", null]
+            },
+            "other_drag": {
+              "description": "Only with --other-drag (T3972): the drag coefficient of what has no strips, which each CL/CD here counts besides CDvis + CDind",
+              "type": "number",
+              "minimum": 0
+            },
+            "speed": {
+              "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "Beside speed: how fast the airplane loses height in that glide",
+              "$ref": "#/$defs/number"
+            },
+            "left_out_CDo": {
+              "description": "Only without --other-drag, for a run case whose CDo is not zero (T3978): that CDo, which no CL/CD here counts",
+              "$ref": "#/$defs/number"
+            },
+            "refined": {
+              "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
+              "type": "object",
+              "properties": {
+                "CL/CD": {
+                  "description": "The largest CL / (CDvis + CDind) there",
+                  "$ref": "#/$defs/number"
+                },
+                "alpha": {
+                  "description": "Its angle, in degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "from": {
+                  "description": "The first angle of the second sweep, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "to": {
+                  "description": "The last angle of the second sweep, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "trim": {
+                  "description": "Only with --cm-zero: the control's deflection there, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "speed": {
+                  "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+                  "$ref": "#/$defs/number"
+                },
+                "sink": {
+                  "description": "Beside speed: how fast the airplane loses height in that glide",
+                  "$ref": "#/$defs/number"
+                },
+                "from_stalled": {
+                  "description": "Only where a strip is stalled at the first angle already: a better glide may come before it",
+                  "const": true
+                }
+              },
+              "required": ["CL/CD", "alpha", "from", "to"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["CL/CD", "alpha", "at_end"],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "no_flap_table": {
       "description": "Only where strips that stall by the largest CL are turned by a control without a flap table in the side file (T3768): they stall as the section as drawn does, so CLmax isn't the flapped wing's",
       "type": "object",
@@ -765,6 +783,17 @@
         },
         "sink": {
           "description": "Only with --speed-polar (T3985): how fast the airplane loses height in that glide; null where no lift carries the weight",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "own_speed": {
+          "description": "Only with --own-speed (T4005): the speed at whose Reynolds numbers the polars are read at this angle, the one of its steady glide, in the units of the run case; null where no lift carries the weight and the run case's velocity stands in. Polars given at several Mach numbers are read at this speed's (T4011); the vortex lattice keeps the run case's",
           "oneOf": [
             {
               "$ref": "#/$defs/number"
@@ -1478,6 +1507,24 @@
         "at_speed": {
           "$ref": "#/$defs/at_speed"
         },
+        "autorotation_down_from": {
+          "$ref": "#/$defs/autorotation_down_from"
+        },
+        "autorotation_from": {
+          "$ref": "#/$defs/autorotation_from"
+        },
+        "roll_reversals": {
+          "$ref": "#/$defs/roll_reversals"
+        },
+        "roll_reversals_down": {
+          "$ref": "#/$defs/roll_reversals_down"
+        },
+        "best_glide": {
+          "$ref": "#/$defs/best_glide"
+        },
+        "least_sink": {
+          "$ref": "#/$defs/least_sink"
+        },
         "no_flap_table": {
           "$ref": "#/$defs/no_flap_table"
         },
@@ -1568,6 +1615,24 @@
         },
         "at_speed": {
           "$ref": "#/$defs/at_speed"
+        },
+        "autorotation_down_from": {
+          "$ref": "#/$defs/autorotation_down_from"
+        },
+        "autorotation_from": {
+          "$ref": "#/$defs/autorotation_from"
+        },
+        "roll_reversals": {
+          "$ref": "#/$defs/roll_reversals"
+        },
+        "roll_reversals_down": {
+          "$ref": "#/$defs/roll_reversals_down"
+        },
+        "best_glide": {
+          "$ref": "#/$defs/best_glide"
+        },
+        "least_sink": {
+          "$ref": "#/$defs/least_sink"
         },
         "no_flap_table": {
           "$ref": "#/$defs/no_flap_table"

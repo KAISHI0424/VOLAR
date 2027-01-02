@@ -465,3 +465,39 @@ fn polar_files_in_other_encodings() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T4013: many open files that a polar table marks again are published in the
+/// order of their addresses, on every run.
+#[test]
+fn many_open_side_files_are_marked_in_one_order() {
+    let dir = folder("order");
+    let mut server = Server::default();
+    let names = [
+        "k", "c", "h", "a", "m", "e", "b", "l", "f", "d", "j", "g", "i",
+    ];
+    for name in names {
+        let text = "Wing, 1, a.csv\nNose, 1, a.csv\n";
+        open(
+            &mut server,
+            &dir.join(format!("{name}.polars")),
+            "avl-polars",
+            text,
+        );
+    }
+    server.take_outbox();
+    let uri = path_to_uri(&dir.join("a.csv")).unwrap();
+    send(
+        &mut server,
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": uri, "type": 2}]}),
+    );
+    let sent = server.take_outbox().into_iter();
+    let uris: Vec<String> = sent
+        .filter(|n| n.method == "textDocument/publishDiagnostics")
+        .map(|n| n.params["uri"].as_str().unwrap().to_string())
+        .collect();
+    let mut sorted = uris.clone();
+    sorted.sort();
+    assert_eq!((uris.len(), &uris), (names.len(), &sorted));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

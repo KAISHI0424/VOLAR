@@ -472,9 +472,16 @@ export function plotLines(table, columns, x, y) {
   return [...groups.values()].map((g) => cornered({ ...g, points: byX(g.points) }));
 }
 
+/**
+ * T4016: whether `lo` and `hi` are one value but for round-off. Steps between
+ * them would be finer than the numbers themselves: counting along in such steps
+ * never ends.
+ */
+const sameValue = (lo, hi) => !(hi - lo > 1e-12 * Math.max(Math.abs(lo), Math.abs(hi)));
+
 /** Round values (1, 2 or 5 times a power of ten apart) inside [`from`, `to`], five or so. */
 export function ticks(from, to) {
-  if (!(to > from)) {
+  if (sameValue(from, to)) {
     return [from];
   }
   const rough = (to - from) / 5;
@@ -487,12 +494,12 @@ export function ticks(from, to) {
   return out;
 }
 
-/** The least and greatest of `values`, a little apart when they are equal. */
+/** The least and greatest of `values`, a little apart when they are equal (T4016: but for round-off). */
 function ends(values) {
   const lo = values.reduce((a, b) => Math.min(a, b), Infinity);
   const hi = values.reduce((a, b) => Math.max(a, b), -Infinity);
   const half = Math.abs(lo) * 0.05 || 1;
-  return lo === hi ? [lo - half, hi + half] : [lo, hi];
+  return sameValue(lo, hi) ? [lo - half, hi + half] : [lo, hi];
 }
 
 const escape = (s) =>

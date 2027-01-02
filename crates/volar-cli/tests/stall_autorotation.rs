@@ -856,7 +856,7 @@ fn the_refusals() {
     ];
     let (code, out, err) = stall(&wing(), &args);
     let want = "volar stall: --autorotation needs one deflection of aileron: the table over 2 has \
-                no column for it\n";
+                no column for it, but --json does\n";
     assert_eq!((code, &*out, &*err), (Some(1), "", want));
 
     let dir = scratch("half", &["wing.run", "wing.polars", "polar.csv"]);
@@ -870,7 +870,66 @@ fn the_refusals() {
     let want = "volar stall: run case 1 of wing.avl: autorotation needs both halves of the \
                 airplane, and the file has one and its image (iYsym 1)\n";
     assert_eq!((code, &*out, &*err), (Some(1), "", want));
+    // T4001: said once for several deflections or places too.
+    for several in ["--control=aileron=0,1", "--cg=0.2,0.3"] {
+        let args = ["wing.avl", "--alpha=20", "--autorotation", "-q", "--json"];
+        let (code, out, err) = stall(&dir, &[&args[..], &[several]].concat());
+        assert_eq!((code, &*out, &*err), (Some(1), "", want), "{several}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4001: with `--json` several deflections of a control, or places of the
+/// center of gravity, each have the roll damping and the steady rolls of their
+/// own answer, and its lines and its warning on stderr.
+#[test]
+fn the_rolls_of_each_deflection_and_place() {
+    let base = ["wing.avl", "--alpha=0,18,22", "--damping", "--autorotation"];
+    for (list, rows, values, one, at) in [
+        (
+            "--control=aileron=0,2",
+            "deflections",
+            ["0", "2"],
+            "--control=aileron=",
+            ("aileron ", " deg"),
+        ),
+        (
+            "--cg=0.2,0.4",
+            "places",
+            ["0.2", "0.4"],
+            "--cg=",
+            ("X_cg ", ""),
+        ),
+    ] {
+        let (all, lines) = json_and_lines(&wing(), &[&base[..], &[list]].concat());
+        let all = all[rows].as_array().unwrap();
+        assert_eq!(all.len(), 2);
+        for (row, value) in all.iter().zip(values) {
+            let alone = format!("{one}{value}");
+            let (own, said) = json_and_lines(&wing(), &[&base[..], &[&alone]].concat());
+            for key in ["points", "roll_reversals", "autorotation_from", "CLmax"] {
+                assert!(!own[key].is_null(), "{alone} {key}");
+                assert_eq!(row[key], own[key], "{alone} {key}");
+            }
+            let left = row["points"][1]["autorotation"]["left"]["rate"].as_f64();
+            assert!(left.unwrap() < -0.05, "{left:?}");
+            // Every line about a roll, with the deflection or the place before it.
+            let rolls = |l: &&str| l.contains("roll");
+            let mut count = 0;
+            for line in said.lines().filter(rolls) {
+                let line = line.strip_prefix("volar stall: ").unwrap();
+                let line = line.strip_prefix("warning: ").unwrap_or(line);
+                let want = format!("{}{value}{}: {line}", at.0, at.1);
+                let whole = format!("volar stall: warning: {line}");
+                assert!(
+                    lines.contains(&want) || lines.contains(&whole),
+                    "{want}\n{lines}"
+                );
+                count += 1;
+            }
+            assert!(count >= 1, "{said}");
+        }
+    }
 }
 
 /// The wing of [`wing`] in a new folder, whose polar has a flat plate's drag

@@ -23,6 +23,7 @@ import {
   hasRoll,
   rollAxis,
   rolls,
+  sinking,
   SPINS,
   stallAxes,
   stallCurve,
@@ -63,6 +64,8 @@ const otherDrag = element("otherDrag");
 const extend = element("extend");
 /** T3489: whether the largest lift is looked for between the angles. */
 const refine = element("refine");
+/** T4008: whether each angle's polars are read at the speed of its own glide. */
+const ownSpeed = element("ownSpeed");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
@@ -92,7 +95,7 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
-    speedPolar: roll === DRAGS.sink,
+    speedPolar: sinking(roll),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -103,6 +106,7 @@ const again = () =>
     otherDrag: otherDrag.value,
     extendPolars: extend.checked,
     refine: refine.checked,
+    ownSpeed: ownSpeed.checked,
   });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
@@ -112,6 +116,7 @@ atSpeed.addEventListener("change", again);
 otherDrag.addEventListener("change", again);
 extend.addEventListener("change", again);
 refine.addEventListener("change", again);
+ownSpeed.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
 deflections.addEventListener("change", again);
 turned.addEventListener("change", () => {
@@ -189,7 +194,7 @@ lower.addEventListener("change", () => {
     [
       ["Clp", damped()],
       [SPINS.right, spun()],
-      [DRAGS.sink, roll === DRAGS.sink],
+      [DRAGS.sink, sinking(roll)],
       [DRAGS.drag, dragged()],
     ].find(([, asked]) => asked) ?? [];
   if (curve === null || (first !== undefined && !names.includes(first))) {
@@ -224,6 +229,7 @@ function chooseLower() {
     [DRAGS.drag]: "drag CD",
     [DRAGS.glide]: "glide CL/CD",
     [DRAGS.sink]: "sink rate of the glide",
+    [DRAGS.polar]: "speed polar of the glide",
     ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
@@ -232,6 +238,11 @@ function chooseLower() {
     ),
   );
 }
+// T4010: the option that the program's warning names, one click away.
+element("speeds").addEventListener("click", () => {
+  ownSpeed.checked = true;
+  again();
+});
 element("polars").addEventListener("click", () => vscode.postMessage({ type: "polars" }));
 const svgNow = () =>
   stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible, roll: drawnRoll() }, themeColours());
@@ -299,6 +310,7 @@ function draw() {
   element("other").hidden = !dragged();
   extend.checked = message?.extendPolars === true;
   refine.checked = message?.refine === true;
+  ownSpeed.checked = message?.ownSpeed === true;
   chooseHolder();
   chooseTurned();
   chooseLower();
@@ -322,6 +334,7 @@ function draw() {
   const missing = message?.needsPolars ?? "";
   element("start").hidden = missing === "";
   element("polars").textContent = missing === "" ? "" : "New polars file";
+  element("slow").hidden = ownSpeed.checked || !words.includes(": --own-speed reads them ");
   points = [];
   areas = [];
   let errors = [];
@@ -346,7 +359,7 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
-    speedPolar: roll === DRAGS.sink,
+    speedPolar: sinking(roll),
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -364,6 +377,7 @@ function draw() {
     marks: plot.querySelectorAll("circle.carried").length,
     extendPolars: extend.checked,
     refine: refine.checked,
+    ownSpeed: ownSpeed.checked,
     fines: plot.querySelectorAll("circle.fine").length,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d], path.flap.made-up[d]").length > 0,
     states: points
@@ -395,6 +409,7 @@ function draw() {
     note: note.textContent,
     links: [...note.querySelectorAll("a")].map((a) => a.href),
     start: element("polars").textContent,
+    offersSpeeds: !element("slow").hidden,
     limits,
     errors,
     notes: plot.querySelectorAll(".note").length,
@@ -428,6 +443,10 @@ const zoom = new Zoom(
   },
   (area, from, to) => {
     const l = boxLimits(area, from, to);
+    // T3990: but the speed polar's are its own.
+    if (l !== null && area.part === DRAGS.polar) {
+      return { roll: l.y };
+    }
     return l && { x: l.x, [area.part === "CL" ? "y" : "roll"]: l.y };
   },
 );
@@ -471,6 +490,8 @@ window.addEventListener("message", ({ data: m }) => {
     box.dispatchEvent(new Event("change"));
   } else if (m.type === "polars") {
     element("polars").click();
+  } else if (m.type === "speeds") {
+    element("speeds").click();
   } else if (m.type === "hover") {
     // For tests: the mouse on a state (from 0).
     vscode.postMessage({ type: "hovered", lines: show(points.findIndex((p) => p.state === m.state)) });

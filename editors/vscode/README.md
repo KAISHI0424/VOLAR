@@ -662,7 +662,9 @@ units of the run case, with a ring at the least, where it stays up longest (**lo
 that to 0.05 degrees too); hover a
 state for the speed to fly there. Its scale ends at four times the least, for with
 hardly any lift the airplane falls fast; type **lower limits** for more. It is `volar stall --speed-polar`'s and needs a mass
-and a gravity in the run case or the mass file.
+and a gravity in the run case or the mass file. **speed polar of the glide** draws the same
+sink rate over the speed, as glider pilots read it: the dashed line from the origin touches
+the curve at the best glide, and the sink rate goes up, not down.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall
@@ -676,7 +678,10 @@ about: the foremost loading gives the least lift.
 **a line for each angle of** draws more curves: the lift with the control picked
 at each of the deflections typed beside it, `0,10,20` or `0:20:3`, as `volar
 stall --control` works them out. The number at the end of a line is its angle,
-and the words above the plot give each one's largest lift and where stall starts.
+and the words above the plot give each one's largest lift and where stall starts,
+and with the drag or the glide drawn below also its best glide and least sink rate.
+The drag, the glide, the sink rate, the speed polar, the pitching moment, the roll
+damping and the steady roll of a dropped wing below get a line for each angle too.
 They also say when the side file has no flap table for that control: its strips
 then stall as the section as drawn does, and the largest lift is not the flapped
 wing's.
@@ -693,6 +698,14 @@ hardly depends on their step. A dot in the ring marks it: it lies between the
 states drawn, often a little above the line. The least lift of a wing that stalls
 upside down gets one as well. With an elevator's stops the largest
 lift within them has a dot too, there and in the plot of the deflections.
+
+**each angle at its own speed** reads the airfoils' polars at the Reynolds and Mach numbers
+of the speed that the airplane glides at with each angle, as `volar stall
+--own-speed` does, instead of the run case's velocity: slow near the stall, fast at
+a small lift. Hover a state for that speed. It matters for a side file with polars
+at several Reynolds or Mach numbers, and needs a mass, a gravity and a density in the run
+case or the mass file. Where the best glide is flown far from the run case's velocity
+a warning says so, with a button that ticks the box.
 
 **lift coefficient** answers at which angle the wing carries a given CL, as
 `volar stall --at-cl` does: a full dot at that angle, before the stall, with thin

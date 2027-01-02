@@ -58,13 +58,14 @@ function niceStep(raw) {
 /**
  * Tick values inside [min, max] at a nice step, about `count` of them, and
  * their labels with as many decimals as the step needs. An empty range
- * gives its one value.
+ * gives its one value, and so does one of round-off alone (T4016): its steps
+ * would be finer than the numbers, and counting along in them never ends.
  */
 export function ticks(min, max, count = 5) {
   if (!(Number.isFinite(min) && Number.isFinite(max)) || max < min) {
     return [];
   }
-  if (max === min) {
+  if (max - min <= 1e-12 * Math.max(Math.abs(min), Math.abs(max))) {
     return [{ value: min, label: fixed(min, 0) }];
   }
   const step = niceStep((max - min) / Math.max(1, count - 1));

@@ -292,6 +292,19 @@ test("round values for the axes", async () => {
   assert.deepStrictEqual(r.ticks(1e-9, 6e-9), [1e-9, 2e-9, 3e-9, 4e-9, 5e-9, 6e-9]);
   assert.deepStrictEqual(r.ticks(1200, 5200), [2000, 3000, 4000, 5000]);
   assert.deepStrictEqual(r.ticks(3, 3), [3]);
+  // T4016: values a few units in the last place apart, whose ticks never ended.
+  const close = [
+    [2.916169601958001, 2.9161696019580017],
+    [1, 1 + Number.EPSILON],
+    [-3.0000000000000013, -3],
+    [1e9, 1e9 + 2 ** -22],
+    [5e-17, 5e-17 * (1 + 4 * Number.EPSILON)],
+  ];
+  for (const [from, to] of close) {
+    assert.ok(to > from);
+    assert.deepStrictEqual(r.ticks(from, to), [from]);
+  }
+  assert.ok(r.ticks(1, 1 + 1e-10).length >= 2, "close, and not round-off");
   for (let k = 0; k < 200; k++) {
     const from = Math.sin(k * 7.3) * 10 ** ((k % 13) - 6);
     const to = from + (1.01 + Math.cos(k * 3.1)) * 10 ** ((k % 11) - 5);
@@ -299,6 +312,24 @@ test("round values for the axes", async () => {
     assert.ok(t.length >= 2 && t.length <= 6, `${from} ${to}: ${t.length}`);
     const slack = (to - from) * 1e-6;
     assert.ok(t[0] >= from - slack && t[t.length - 1] <= to + slack, `${from} ${to}: ${t.join(" ")}`);
+  }
+});
+
+test("T4016: a column of one value but for round-off is a level line in the middle", async () => {
+  const r = await results();
+  const [low, high] = [2.916169601958001, 2.9161696019580017];
+  for (const lifts of [
+    [low, high],
+    [-low, -high],
+    [low, low],
+  ]) {
+    const csv = `X_cg,CL,error\n0.6,${lifts[1]},\n0.65,${lifts[0]},\n`;
+    const lines = r.plotLines(r.readResults(csv), { parameters: 1, inputs: 1 }, 0, 1);
+    const svg = r.plotSvg(lines, "X_cg", "CL");
+    const heights = [...svg.matchAll(/<circle cx="[^"]+" cy="([^"]+)"/g)].map((m) => Number(m[1]));
+    assert.deepStrictEqual(heights, [146, 146], svg.slice(0, 300));
+    const ticks = [...svg.matchAll(/text-anchor="end">([^<]+)</g)].map((m) => Number(m[1]));
+    assert.ok(ticks.length >= 3 && ticks.every((t) => Math.abs(t / lifts[0] - 1) <= 0.051), `${ticks.join(" ")}`);
   }
 });
 

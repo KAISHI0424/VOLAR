@@ -205,7 +205,8 @@ fn what_has_no_column_is_refused() {
         assert_eq!(
             of(&[option]),
             format!(
-                "volar stall: {option} needs one --cg: the table over 2 places has no column for it\n"
+                "volar stall: {option} needs one --cg: the table over 2 places has no column for it, \
+                 but --json does\n"
             )
         );
     }

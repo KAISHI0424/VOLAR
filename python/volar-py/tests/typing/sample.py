@@ -23,10 +23,14 @@ def main(folder: pathlib.Path) -> None:
     past = volar.stall_polar("test.avl", np.linspace(0, 16, 17), 2, polars="stall.polars", controls={"flap": 5.0})
     flaps = volar.stall_polar("test.avl", range(0, 21, 5), polars="stall.polars", controls={"flap": [0.0, 10.0]})
     print(flaps["flap"], flaps["CLmax"])
+    every = volar.stall_polar("test.avl", [0.0, 15.0], controls={"flap": [0.0, 10.0]}, damping=True, each=True)["each"]
+    print(every[0]["Clp"], volar.stall_polar("test.avl", [0.0], cg=[0.2, 0.5], autorotation="all", each=True)["each"])
     rolling = volar.stall_polar("test.avl", [0.0, 15.0], polars="stall.polars", damping=True)
     print(rolling["Clp"], prepared.stall(0.1, polars="stall.polars", damping=True)["Cl_d(aileron)"], past["CDvis"])
     print(prepared.stall([0.0, 0.3], polars="stall.polars", damping=True)["roll_reversals"]["Clp"])
     induced = volar.stall_polar("test.avl", 25.0, induced_drag=True)["CDind"]
+    print(volar.stall_polar("test.avl", [0.0, 5.0], induced_drag=True, other_drag=0.02)["best_glide"])
+    print(volar.stall_polar("test.avl", [0.0, 5.0], controls={"flap": [0.0, 9.0]}, induced_drag=True)["best_glide"])
     print(induced, prepared.stall(0.1, polars="stall.polars", induced_drag=True)["CDind"])
     pushed = volar.stall_polar("test.avl", 25.0, autorotation="all")["faster_right"]
     print(pushed)
@@ -52,6 +56,8 @@ def main(folder: pathlib.Path) -> None:
     slowest = longest["least_sink"] if "least_sink" in longest else None
     print(slowest["refined"]["sink"] if slowest is not None and "refined" in slowest else None)
     print(prepared.stall([0.0, 0.1], polars="stall.polars", induced_drag=True, speed_polar=True)["sink"])
+    own = prepared.stall([0.0, 0.1], polars="stall.polars", own_speed=True)
+    print(own["own_speed"].max() if "own_speed" in own else None, volar.stall_polar("test.avl", [0.0], own_speed=True)["CL"])
     print(whole["speed"] / whole["sink"] if whole is not None and "speed" in whole and "sink" in whole else None)
     lifted = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_cl=0.8)["at_CL"]
     flown = volar.stall_polar("test.avl", [0.0, 10.0], polars="stall.polars", at_speed=[30.0, 40.0])["at_speed"]

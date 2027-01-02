@@ -111,7 +111,8 @@ angles given, `refined`, with `refine=True`; the path down is
 gear in that glide too, and with the mass, the gravity and the density of a run
 case or a mass file `best["speed"]` is how fast to fly it and `best["sink"]` how
 fast it loses height, and `least_sink` the glide that stays up longest (`speed_polar=True` has both at
-every angle, the arrays `speed` and `sink`: a glider's speed polar), `at_cl=0.8` adds `at_CL`, the
+every angle, the arrays `speed` and `sink`: a glider's speed polar). `own_speed=True` reads polars given at
+several Reynolds or Mach numbers at the speed of each angle instead of the run case's. `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
@@ -413,7 +414,7 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`induced_drag=True` adds the column `CDind` and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
+`induced_drag=True` adds the column `CDind`, with `best_glide` and `least_sink` (and `other_drag=`) as above, and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
 `autorotation=True` those of `--autorotation` (`"all"` the faster rates too), and `cm_zero="elevator"` the
 column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
 with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;
@@ -438,7 +439,9 @@ the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
 A `UserWarning` says when strips turned by a flap without a flap table in the side
 file stall by then: that `CLmax` isn't the flapped wing's.
 Where a row's wing stalls upside down, `CLmin` and `alpha_CLmin` are its least lift,
-and `refined_least` and `alpha_refined_least` with `refine=True`.
+and `refined_least` and `alpha_refined_least` with `refine=True`. `each=True` adds the
+list `each` with every angle of each row, the dict of one call for it, to draw the
+curves side by side; `damping` and `autorotation` need it here.
 
 A wing that drops past stall can have more than one steady roll rate at an
 angle. This lists all of them, to plot over the angle of attack:

@@ -171,7 +171,7 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "sink(speed)", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
 
     // T3727: the glide under it, solved with `--induced-drag`, and the drag
@@ -234,9 +234,52 @@ suite("Stall curve panel", () => {
     const without = drawn("the angles given alone", (d) => !d.refine && d.rolls.length > 0);
     panel.type("refine", "");
     await without;
+    // T3990: and over the speed, from the same answer; a box dragged over it leaves the angles alone.
+    const overSpeed = drawn("the speed polar", (d) => d.roll === "sink(speed)" && d.rolls.length > 0);
+    panel.type("lower", "sink(speed)");
+    const ofSpeeds = await overSpeed;
+    assert.deepStrictEqual(ofSpeeds.rolls, sinkRates);
+    assert.match(ofSpeeds.glide, /^(least sink rate )?\S+ at 8 deg/);
+    const lowPart = drawn("the box over the speed polar", (d) => d.limits.roll !== "auto");
+    panel.zoom([0.1, 0.9], [0.6, 0.1], false, "sink(speed)");
+    const { limits: ofBox, states: everyAngle } = await lowPart;
+    assert.deepStrictEqual([ofBox.x, ofBox.y, everyAngle], ["auto", "auto", ofSpeeds.states]);
+    const wholePolar = drawn("the whole speed polar", (d) => d.limits.roll === "auto");
+    panel.zoom(undefined, undefined, false, "sink(speed)");
+    await wholePolar;
     const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
     panel.type("lower", "CL/CD");
     await gliding2;
+    // T3997: a line per deflection says each one's best glide too, with that drag, and its least sink rate.
+    const settings = drawn("the glide at each deflection", (d) => d.flaps.length === 2 && d.otherDrag === "0.05");
+    panel.type("deflections", "0,10");
+    panel.type("turned", "flap");
+    const { note: compared, flapTexts: named } = await settings;
+    // T3998: a line for each below as well.
+    assert.deepStrictEqual(named, ["0°", "10°", "0°", "10°"]);
+    for (const deg of [0, 10]) {
+      const own = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", `--control=flap=${deg}`);
+      const [farther, longer] = [own.best_glide, own.least_sink];
+      const [ratio, sinks] = [farther["CL/CD"].toFixed(2), Number(longer.sink.toPrecision(6))];
+      const told = compared.split("\n").filter((line) => line.startsWith(`flap ${deg} deg: `));
+      const has = (words: string) => told.filter((line) => line.includes(words)).length;
+      assert.strictEqual(has(`best glide CL/CD ${ratio} at alpha ${farther.alpha.toFixed(4)} deg`), 1, compared);
+      assert.strictEqual(has(`it stays up longest at speed`), 1, compared);
+      assert.strictEqual(has(`sinking at ${sinks} at alpha ${longer.alpha.toFixed(4)} deg`), 1, compared);
+    }
+    // T4000: and the sink rate of each, from a question of its own, with the speed polar from the same answer.
+    const bySink = drawn("the sink rate at each deflection", (d) => d.roll === "sink" && d.flapTexts.length === 4);
+    panel.type("lower", "sink");
+    assert.deepStrictEqual((await bySink).flapTexts, ["0°", "10°", "0°", "10°"]);
+    const bySpeed = drawn("the speed polars", (d) => d.roll === "sink(speed)" && d.flaps.length === 2);
+    panel.type("lower", "sink(speed)");
+    assert.deepStrictEqual((await bySpeed).flapTexts, ["0°", "10°", "0°", "10°"]);
+    const glidesAgain = drawn("the glide at each again", (d) => d.roll === "CL/CD" && d.flapTexts.length === 4);
+    panel.type("lower", "CL/CD");
+    await glidesAgain;
+    const unturned = drawn("no deflections again", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await unturned;
     const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
     panel.type("otherDrag", "much");
     assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);
@@ -269,6 +312,14 @@ suite("Stall curve panel", () => {
     const unzoomed = drawn("both plots whole", (d) => d.limits.x === "auto" && d.limits.roll === "auto");
     panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
     assert.strictEqual((await unzoomed).rolls.length, 7);
+    // T4002: and a line for each deflection, whose request asks for the damping too.
+    const turnedRoll = drawn("the aileron's roll at each deflection", (d) => d.flapTexts.length === 6);
+    panel.type("turned", "flap");
+    const { flapTexts: bothPlots, roll: below } = await turnedRoll;
+    assert.deepStrictEqual([bothPlots, below], [["0°", "10°", "20°", "0°", "10°", "20°"], "Cl_d(aileron)"]);
+    const unturnedRoll = drawn("the aileron's roll alone", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await unturnedRoll;
     // T3401: the roll that a dropped wing settles at, solved with `--autorotation`: none below
     // stall, which the program's words say, and one at 10 degrees with the polars carried on: the
     // roll takes strips past their ends (T3828).
@@ -284,6 +335,19 @@ suite("Stall curve panel", () => {
     assert.ok(settled.length === 1 && settled[0][0] === 10 && settled[0][1] > 0.1, String(settled));
     // T3404: the rate it is driven from is under it.
     assert.ok(froms.length === 1 && froms[0][0] === 10 && froms[0][1] < settled[0][1], String(froms));
+    // T4002: each deflection's own, in the words above the plot too.
+    const spunEach = drawn(
+      "the dropped wing's roll at each deflection",
+      (d) => d.turned === "flap" && d.flaps.length > 0,
+    );
+    panel.type("turned", "flap");
+    const { note: eachRolls } = await spunEach;
+    for (const deg of [0, 10, 20]) {
+      assert.match(eachRolls, new RegExp(`^(warning: )?flap ${deg} deg: (a dropped wing|no steady roll found)`, "m"));
+    }
+    const spunOne = drawn("the dropped wing's roll alone", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await spunOne;
     const unrolled = (d: StallDrawn) => d.alphas === "0:12:4, 8:0:3" && !d.extendPolars && d.states.length === 7;
     const undamped = drawn("the angles before", unrolled);
     panel.type("lower", "");
@@ -576,6 +640,96 @@ suite("Stall curve panel", () => {
       await config.update("levels", undefined, global);
       await config.update("sectionPolars", undefined, global);
     }
+  });
+
+  // T4008: with polars at two Reynolds numbers and a weight.
+  test("T4008: each angle's polars at the speed that the airplane glides at", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.stall && api.serverPath !== undefined);
+    const panel = api.stall;
+    const recipes = path.resolve(__dirname, "../../../../tests/data/recipes");
+    for (const [from, to] of [
+      ["glider.run", "test.run"],
+      ["glider.polars", "test.polars"],
+      ["glider.csv", "glider.csv"],
+    ]) {
+      fs.copyFileSync(path.join(recipes, from), path.join(dir, to));
+    }
+    const program = path.join(path.dirname(api.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+    const states = (...more: string[]) => {
+      const args = ["stall", "test.avl", "--json", "--quiet", "--alpha=0:8:3", ...more];
+      const { points } = JSON.parse(
+        execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      ) as { points: { alpha: number; CL: number; own_speed?: number }[] };
+      return { speeds: points.map((p) => p.own_speed), drawn: points.map((p) => [p.alpha, p.CL]) };
+    };
+    const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const first = drawn("the plot", (d) => d.states.length > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri), true);
+    assert.strictEqual((await first).ownSpeed, false);
+    const three = drawn("three angles", (d) => d.states.length === 3);
+    panel.type("angles", "0:8:3");
+    const plain = await three;
+    assert.deepStrictEqual(plain.states, states().drawn);
+
+    const own = drawn("each at its own speed", (d) => d.ownSpeed && d.states.length === 3);
+    panel.type("ownSpeed", "on");
+    const glided = await own;
+    const want = states("--own-speed");
+    assert.deepStrictEqual(glided.states, want.drawn);
+    assert.notDeepStrictEqual(glided.states, plain.states);
+    assert.match(glided.note, /^polars read at each state's own speed, from /m);
+    const hovered = next(panel.onDidHover, "the hover box");
+    panel.hover(1);
+    const speed = Number(Number(want.speeds[1]).toPrecision(5));
+    assert.ok((await hovered)?.includes(`polars at speed ${speed}`), `${speed}`);
+
+    // A page restored after a reload keeps it, and so does the curve in trim.
+    panel["shown"] = undefined;
+    panel["ownSpeed"] = false;
+    const told = drawn("the page's word of it", (d) => d.limits.x === "0 8 4");
+    panel.type("x", "0 8 4");
+    await told;
+    const trimmed = drawn("the curve in trim", (d) => d.ownSpeed && d.trimmed.length === 3);
+    panel.type("held", "elevator");
+    assert.deepStrictEqual(
+      (await trimmed).trimmed.map(([alpha, CL]) => [alpha, CL]),
+      states("--own-speed", "--cm-zero=elevator").drawn,
+    );
+    const back = drawn("the run case's speed", (d) => !d.ownSpeed && d.trimmed.length === 0 && d.states.length === 3);
+    panel.type("held", "");
+    panel.type("ownSpeed", "");
+    assert.deepStrictEqual((await back).states, plain.states);
+
+    // T4010: with the glide drawn the program names the option, and a button ticks it.
+    assert.strictEqual(plain.offersSpeeds || glided.offersSpeeds, false);
+    const offered = drawn("the glide with the warning", (d) => d.roll === "CL/CD" && d.rolls.length === 3);
+    panel.type("lower", "CL/CD");
+    const warned = await offered;
+    assert.match(warned.note, /^warning: the polars are read at the run case's velocity 30, .*: --own-speed reads /m);
+    assert.deepStrictEqual([warned.ownSpeed, warned.offersSpeeds], [false, true]);
+    const taken = drawn("the button's answer", (d) => d.ownSpeed && d.rolls.length === 3);
+    panel.takeSpeeds();
+    const now = await taken;
+    assert.deepStrictEqual([now.offersSpeeds, now.states], [false, want.drawn]);
+    assert.doesNotMatch(now.note, /--own-speed/);
+    const away = drawn("the run case's speed again", (d) => !d.ownSpeed && d.offersSpeeds);
+    panel.type("ownSpeed", "");
+    await away;
+    const lift = drawn("the lift only", (d) => d.roll === "" && d.states.length === 3 && !d.offersSpeeds);
+    panel.type("lower", "");
+    panel.type("x", "auto");
+    panel.type("angles", "0:8:3");
+    await lift;
+
+    // Without a weight the program says what it needs.
+    const run = path.join(dir, "test.run");
+    fs.writeFileSync(run, fs.readFileSync(run, "utf8").replace(" mass      =   80.0000 ", " mass      =   0.00000 "));
+    const refused = drawn("the refusal", (d) => d.ownSpeed && d.states.length === 0);
+    panel.type("ownSpeed", "on");
+    assert.match((await refused).note, /^--own-speed: /m);
   });
 
   // T3066: every refused line of the side file is marked at once, as volar

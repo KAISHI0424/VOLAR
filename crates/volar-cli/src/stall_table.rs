@@ -14,10 +14,10 @@ use volar_aero::autorotation::{
 };
 use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
-    DecamberError, DecamberOptions, Decambered, HeldMoment, STALL_DROP, StallOnset, StallSweep,
-    StateDerivative, StateVariable, StripCamber, StripSection, flapped_derivative,
+    DecamberError, DecamberOptions, Decambered, HeldMoment, OwnSpeed, STALL_DROP, StallOnset,
+    StallSweep, StateDerivative, StateVariable, StripCamber, StripSection, flapped_derivative,
     other_deflections, stall_margins, stall_margins_down, stall_onset, stall_onset_down,
-    stall_sweep, stall_sweep_held, state_derivative, strip_deflection,
+    stall_sweep, stall_sweep_flown, stall_sweep_held, state_derivative, strip_deflection,
 };
 use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::{SideFlap, TURNED, WITHOUT_FLAP_TABLE};
@@ -201,6 +201,10 @@ pub const INDUCED: &str = "CDind";
 /// steady glide at each angle and how fast it sinks.
 pub const SPEED_POLAR: [&str; 2] = ["speed", "sink"];
 
+/// The column with `--own-speed` (T4005), after those: the speed that the
+/// state's polars are read at.
+pub const OWN_SPEED: &str = "own_speed";
+
 /// The columns with `--autorotation` (T3382), before the message: for the
 /// right wing dropped and then the left, the steady `p'b/2V` and the one from
 /// which the roll drives itself.
@@ -229,6 +233,12 @@ pub struct StallWanted<'a> {
     /// With [`Self::induced`] the speed at which a lift coefficient of 1
     /// carries the weight ([`crate::stall_at_speed::unit_lift_speed`]).
     pub unit_lift_speed: Option<f64>,
+    /// Every state's polars at the speed that the airplane flies at there
+    /// ([`glide_speed`], T4005) instead of the run case's, which this is; with
+    /// [`Self::unit_lift_speed`], in its units. The Reynolds numbers are that
+    /// speed's, and so is the Mach number where the polars are given at several
+    /// (T4011); the lattice keeps the state's.
+    pub own_speed: Option<f64>,
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
@@ -255,6 +265,121 @@ pub struct StallWanted<'a> {
     /// angles are looked for too (T3788), on the polars at its own Reynolds
     /// numbers (T3808).
     pub at_speed: &'a [AtSpeed],
+}
+
+/// The speeds that the states' polars are read at ([`StallWanted::own_speed`],
+/// T4005).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnSpeeds {
+    /// The run case's.
+    pub velocity: f64,
+    /// Each state's over it; `None` for a state that did not solve, or that
+    /// does not lift and has the run case's.
+    pub over: Vec<Option<f64>>,
+    /// Whether the polars are read at the speeds' Mach numbers too (T4011).
+    pub mach: bool,
+}
+
+impl OwnSpeeds {
+    /// The speed at state `k`, in the run case's units.
+    #[must_use]
+    pub fn at(&self, k: usize) -> Option<f64> {
+        self.over[k].map(|over| over * self.velocity)
+    }
+}
+
+/// The speed of the steady glide of `CL/CD` `glide` at the lift coefficient
+/// `cl`, and how fast it sinks (T3981), where a lift coefficient of 1 carries
+/// the weight at `unit_lift_speed`.
+#[must_use]
+pub fn glide_speed(unit_lift_speed: f64, cl: f64, glide: f64) -> (f64, f64) {
+    // The force on the weight's line over the lift, `1 / cos(path)`.
+    let over = (1.0 + 1.0 / (glide * glide)).sqrt();
+    let speed = unit_lift_speed / (cl * over).sqrt();
+    (speed, speed / (glide * over))
+}
+
+/// How much slower or faster than the polars' speed a glide is flown before
+/// [`other_speed_note`] says it: the Reynolds numbers differ as much.
+const OTHER_SPEED: f64 = 1.5;
+
+/// That the best glide or the least sink rate of a table of `tables` is flown
+/// at another speed, by more than half, than the run case's `velocity`, at
+/// whose Reynolds and Mach numbers the polars were read (T4009); `option`
+/// names what reads them at each angle's own. `None` without a weight, with the
+/// option, and for polars that no speed changes.
+pub fn other_speed_note<'a>(
+    tables: impl IntoIterator<Item = &'a StallTable>,
+    velocity: f64,
+    option: &str,
+) -> Option<String> {
+    let speeds = (tables.into_iter())
+        .filter(|t| t.goes_with_speed && t.own_speeds.is_none())
+        .flat_map(|t| {
+            let best = t.best_glide().and_then(|(k, ..)| Some(t.flown(k)?.0));
+            [best, t.least_sink().map(|least| least.speed)]
+        });
+    let speeds: Vec<f64> = speeds.flatten().collect();
+    let other = |v: &f64| *v * OTHER_SPEED < velocity || *v > velocity * OTHER_SPEED;
+    if !speeds.iter().any(other) {
+        return None;
+    }
+    let least = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = speeds.iter().copied().fold(0.0, f64::max);
+    let [from, to] = [least, most].map(volar_io::text::six_digits);
+    let at = match from == to {
+        true => from.to_string(),
+        false => format!("{from} to {to}"),
+    };
+    Some(format!(
+        "the polars are read at the run case's velocity {velocity}, but the best glide and the \
+         least sink rate are flown at {at}: {option} reads them at each angle's own speed"
+    ))
+}
+
+/// From which Mach number on [`own_mach_note`] is worth a word: the lift then
+/// grows by more than 2 % over that of slow air, and how far a state's may be
+/// off before it says so.
+const COMPRESSIBLE: f64 = 0.2;
+const OTHER_MACH: f64 = 0.05;
+
+/// That the states of `tables` keep the run case's `mach`, where their own
+/// speeds ([`StallWanted::own_speed`]) would have another (T4007), with that
+/// of the slowest and the fastest: the same air, so as the speeds. Polars given
+/// at several Mach numbers are read at those (T4011), so that the lattice alone
+/// keeps it. `None`
+/// without such speeds, in slow air, and where the Mach numbers hardly differ.
+pub fn own_mach_note<'a>(
+    tables: impl IntoIterator<Item = &'a StallTable>,
+    mach: f64,
+) -> Option<String> {
+    let own = tables.into_iter().filter_map(|t| t.own_speeds.as_ref());
+    let own: Vec<&OwnSpeeds> = own.collect();
+    let over = own
+        .iter()
+        .flat_map(|own| own.over.iter().flatten().copied());
+    let over: Vec<f64> = over.collect();
+    let least = mach * over.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = mach * over.iter().copied().fold(0.0, f64::max);
+    let off = (mach - least).max(most - mach) > OTHER_MACH;
+    (!over.is_empty() && mach.max(most) > COMPRESSIBLE && off).then(|| {
+        let [from, to] = [least, most].map(|m| format!("{m:.2}"));
+        let at = match from == to {
+            true => from,
+            false => format!("{from} to {to}"),
+        };
+        let (keeps, but) = match own.iter().any(|own| own.mach) {
+            true => (
+                "the lattice keeps",
+                ": only the polars are read at each angle's own",
+            ),
+            false => ("every angle keeps", ""),
+        };
+        format!(
+            "{keeps} the run case's Mach number {mach}, where the states' own speeds would be at \
+             Mach {at}{but}"
+        )
+    })
 }
 
 /// The control that holds the pitching moment at zero over a sweep (T3448).
@@ -359,8 +484,9 @@ pub struct StallTable {
     /// none. [`Self::sections_at`] has those of a state.
     pub sections: Vec<Option<StripSection>>,
     /// The sections at each state where the control that holds the moment has a
-    /// flap table (T3452), whose polars change with its deflection: empty for a
-    /// state that did not solve, and without such a control.
+    /// flap table (T3452), whose polars change with its deflection, and with
+    /// [`Self::own_speeds`]: empty for a state that did not solve, and without
+    /// such a control or speeds.
     pub held_sections: Vec<Vec<Option<StripSection>>>,
     /// The strips (from 0) whose Reynolds or Mach number lies outside a
     /// polar table, whose nearest set stands in.
@@ -445,6 +571,11 @@ pub struct StallTable {
     /// Whether the table has the columns [`SPEED_POLAR`] (T3985), which need
     /// that speed. Left `false` by [`stall_table`].
     pub speed_polar: bool,
+    /// The speeds of the states' polars, when asked for (T4005).
+    pub own_speeds: Option<OwnSpeeds>,
+    /// Whether another speed reads other polars: the side file has them at
+    /// several Reynolds numbers, or at several Mach numbers and the air has one.
+    pub goes_with_speed: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -461,6 +592,8 @@ pub struct StallTable {
     /// Where the strips' polars ended before they were carried on
     /// ([`crate::extend_polars::own_ends`]); `None` for polars as they are.
     pub own_ends: Option<Vec<Option<(f64, f64)>>>,
+    /// Those at each state's own speed, with [`Self::own_speeds`]; else empty.
+    pub own_ends_there: Vec<Vec<Option<(f64, f64)>>>,
     /// The controls without a flap table that turn strips which stall by the
     /// state after the one of [`Self::clmax`] (T3768).
     pub bare_flaps: Vec<String>,
@@ -631,6 +764,27 @@ fn reads_reynolds(polars: &SpanPolars) -> bool {
     polars.tables.iter().any(several)
 }
 
+/// Whether a table of `polars` has sets at several Mach numbers, so that a
+/// strip's polar in air at `mach` goes with its speed (T4011). With the
+/// Karman-Tsien rule they are all of Mach 0.
+fn reads_mach(polars: &SpanPolars, mach: f64) -> bool {
+    let several =
+        |table: &Vec<volar_io::polar::PolarSet>| table.iter().any(|s| s.mach != table[0].mach);
+    mach > 0.0 && !polars.karman_tsien && polars.tables.iter().any(several)
+}
+
+/// The Mach number that `polars` are read at for a state that flies at `over`
+/// times the speed of Mach `mach` (T4011): `over` times it where they are given
+/// at several. A strip's section then has the lattice's slope at its polar's
+/// own Mach number, as any other, so that the lift short of stall stays the
+/// lattice's.
+fn polar_mach(polars: &SpanPolars, mach: f64, over: f64) -> f64 {
+    match reads_mach(polars, mach) {
+        true => mach * over,
+        false => mach,
+    }
+}
+
 /// A CSV cell, in quotes when it needs them.
 pub(crate) fn csv_cell(text: &str) -> String {
     if text.contains(['"', ',', '\n']) {
@@ -638,6 +792,25 @@ pub(crate) fn csv_cell(text: &str) -> String {
     } else {
         text.to_string()
     }
+}
+
+/// Why the roll damping (`damping`) or the steady rolls (`autorotation`) have no
+/// answer for `file`: it is half an airplane with its image (`iYsym`). `None`
+/// for a whole one, or with neither.
+#[must_use]
+pub fn half_refusal(file: &AvlFile, damping: bool, autorotation: bool) -> Option<String> {
+    let what = match (damping, autorotation) {
+        (true, _) => "the roll damping",
+        (false, true) => "autorotation",
+        (false, false) => return None,
+    };
+    let half = file.header.iysym;
+    (half != 0).then(|| {
+        format!(
+            "{what} needs both halves of the airplane, and the file has one and its image \
+             (iYsym {half})"
+        )
+    })
 }
 
 /// The sweep of `alphas` (radians, in the order given: up and back down
@@ -663,20 +836,15 @@ pub fn stall_table(
     alphas: &[f64],
     wanted: StallWanted,
 ) -> Result<StallTable, String> {
-    let what = match wanted {
-        StallWanted { damping: true, .. } => "the roll damping",
-        _ => "autorotation",
-    };
-    if (wanted.damping || wanted.autorotation) && file.header.iysym != 0 {
-        return Err(format!(
-            "{what} needs both halves of the airplane, and the file has one and its image \
-             (iYsym {})",
-            file.header.iysym
-        ));
+    if let Some(why) = half_refusal(file, wanted.damping, wanted.autorotation) {
+        return Err(why);
     }
     let at = (point.mach, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
-    let StripSections { sections, clamped } = sections;
+    let StripSections {
+        sections,
+        mut clamped,
+    } = sections;
     let opts = DecamberOptions {
         follow: true,
         ..DecamberOptions::default()
@@ -705,11 +873,74 @@ pub fn stall_table(
         moment: &moment,
         table: flaps.as_ref(),
     });
+    // T4005: each state's speed over the run case's, and the sections there.
+    // Polars that no speed changes need no search for it.
+    let goes_with_speed = reads_reynolds(polars.0) || reads_mach(polars.0, point.mach);
+    let unit_over = match (wanted.own_speed, wanted.unit_lift_speed) {
+        (None, _) => None,
+        (Some(velocity), Some(unit)) if velocity > 0.0 => Some(unit / velocity),
+        _ => return Err("the states' own speeds need a velocity and a weight".to_string()),
+    };
+    // The airplane's drag coefficient with the strips' profile drag `cd`.
+    let drag_with = |d: &Decambered, cd: &[Option<f64>]| {
+        let cdind = strip_induced_drag((file, mesh), &d.cl, point.mach);
+        let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
+        let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
+        of(cd) + of(&cdind) + wanted.other_drag.unwrap_or(0.0)
+    };
+    let over_of = |d: &Decambered, sections: &Sections| {
+        let cl = Some(airplane_lift((file, mesh), &d.cl)).filter(|cl| *cl > LIFTS)?;
+        let drag = drag_with(d, &strip_drag(sections, &weights, d));
+        (drag > 0.0).then(|| glide_speed(unit_over.unwrap_or(1.0), cl, cl / drag).0)
+    };
+    let strips_at = |over: f64| {
+        let re: Vec<f64> = reynolds.iter().map(|re| re * over).collect();
+        let mach = polar_mach(polars.0, point.mach, over);
+        polars_of_strips((file, mesh), polars, &re, (mach, at.1))
+    };
+    // Why there were none, which a solver's error can't hold.
+    let no_sections = std::cell::RefCell::new(None);
+    let sections_over = |over: f64| match strips_at(over) {
+        Ok(there) => Ok(there.sections),
+        Err(why) => {
+            no_sections.replace(Some(why));
+            Err(DecamberError::NoSections)
+        }
+    };
+    let speed = |_: &OperatingPoint, d: &Decambered, sections: &Sections| over_of(d, sections);
+    let own = OwnSpeed {
+        sections: &sections_over,
+        speed: &speed,
+    };
+    let own = unit_over.map(|_| &own).filter(|_| goes_with_speed);
+    let sweep_flown = |alphas: &[f64]| {
+        let flown = |own| {
+            stall_sweep_flown(
+                prep,
+                mesh,
+                &camber,
+                point,
+                alphas,
+                opts,
+                held.as_ref(),
+                own,
+                tolerance,
+            )
+        };
+        own.map(flown)
+    };
+    let (flown, mut overs) = sweep_flown(alphas).unzip();
+    if let Some(why) = no_sections.take() {
+        return Err(why);
+    }
+    let mut held_sections = Vec::new();
     let (sweep, onset, onset_down, trimmed) = if let Some(held) = &held {
         let (control, names) = (held.control, file.control_names());
-        let found = stall_sweep_held(
-            prep, mesh, &camber, point, alphas, &sections, opts, held, tolerance,
-        );
+        let found = flown.unwrap_or_else(|| {
+            stall_sweep_held(
+                prep, mesh, &camber, point, alphas, &sections, opts, held, tolerance,
+            )
+        });
         let trimmed = Trimmed {
             control: names[control].to_string(),
             deflections: found.deflections,
@@ -720,6 +951,9 @@ pub fn stall_table(
         let own = found.sections;
         let trimmed = Some((control, trimmed, own));
         (found.sweep, found.onset, found.onset_down, trimmed)
+    } else if let Some(found) = flown {
+        held_sections = found.sections;
+        (found.sweep, found.onset, found.onset_down, None)
     } else {
         let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
         let onset = stall_onset(
@@ -747,11 +981,37 @@ pub fn stall_table(
             at
         })
         .collect();
-    let (trimmed, held_sections) = match trimmed {
-        Some((_, trimmed, own)) => (Some(trimmed), own),
-        None => (None, Vec::new()),
-    };
+    let trimmed = trimmed.map(|(_, trimmed, own)| {
+        held_sections = own;
+        trimmed
+    });
+    let held_sections = held_sections;
     let sections_at = |k| sections_of(&sections, &held_sections, k);
+    if unit_over.is_some() {
+        let solved = sweep.points.iter().enumerate();
+        let all = || solved.map(|(k, p)| over_of(p.solution.as_ref().ok()?, sections_at(k)));
+        let overs = overs.get_or_insert_with(|| all().collect());
+        // The strips that any state reads past a table's edge; the run case's
+        // count where a state has its speed.
+        let solved = sweep.points.iter().map(|p| p.solution.is_ok());
+        if !solved
+            .zip(overs.iter())
+            .any(|(solved, over)| solved && over.is_none())
+        {
+            clamped.clear();
+        }
+        for over in overs.iter().flatten() {
+            clamped.extend(strips_at(*over)?.clamped);
+        }
+        clamped.sort_unstable();
+        clamped.dedup();
+    }
+    // The Reynolds numbers and the Mach number that state `k`'s polars are read at.
+    let read_at = |k: usize| -> (Vec<f64>, f64) {
+        let over = overs.as_ref().and_then(|o| o[k]).unwrap_or(1.0);
+        let re = reynolds.iter().map(|re| re * over).collect();
+        (re, polar_mach(polars.0, point.mach, over))
+    };
     let designs = vec![0.0; mesh.n_designs];
     let lattice = states
         .iter()
@@ -799,16 +1059,21 @@ pub fn stall_table(
     let roll = wanted.damping.then(|| {
         let names = file.control_names();
         let controls: Vec<usize> = (0..mesh.n_controls).collect();
-        let around = |k: usize, at: &OperatingPoint, own: &Sections| {
+        let around = |(state, k): (usize, usize), at: &OperatingPoint, own: &Sections| {
             let flapped = polars.1.iter().any(|f| f.control == k);
-            flapped.then(|| sections_around((file, mesh), polars, reynolds, at, own, k))
+            let model = (file, mesh);
+            flapped.then(|| {
+                let (re, mach) = read_at(state);
+                let at = OperatingPoint { mach, ..at.clone() };
+                sections_around(model, polars, &re, &at, own, k)
+            })
         };
         let states = sweep.points.iter().zip(&states).enumerate();
         let states = states.map(|(k, (p, at))| {
             let solution = p.solution.as_ref().ok()?;
             let model = (file, mesh);
             let own = sections_at(k);
-            let around = |k| around(k, at, own);
+            let around = |control| around((k, control), at, own);
             let (camber, weights) = (&camber, &weights[..]);
             roll_derivatives(
                 prep, model, camber, weights, at, own, solution, &controls, &around,
@@ -900,6 +1165,12 @@ pub fn stall_table(
             .then_some(point.cdref),
         unit_lift_speed: wanted.unit_lift_speed.filter(|_| wanted.induced),
         speed_polar: false,
+        goes_with_speed,
+        own_speeds: (wanted.own_speed.zip(overs.clone())).map(|(velocity, over)| OwnSpeeds {
+            velocity,
+            over,
+            mach: reads_mach(polars.0, point.mach),
+        }),
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -916,6 +1187,7 @@ pub fn stall_table(
         spin_yaw,
         trimmed,
         own_ends: None,
+        own_ends_there: Vec::new(),
         bare_flaps: Vec::new(),
     };
     // T3768: by the state after the largest lift, where a flapped strip's stall
@@ -940,7 +1212,14 @@ pub fn stall_table(
         && let Some((state, cl)) = table.most_held()
         && let Ok(from) = &table.sweep.points[state].solution
     {
-        let (at, of) = (&states[state], &table.sections[..]);
+        // At the speed of the state.
+        let there = own.map(|_| {
+            let (re, mach) = read_at(state);
+            polars_of_strips((file, mesh), polars, &re, (mach, at.1))
+        });
+        let there = there.transpose()?;
+        let of = there.as_ref().map_or(&table.sections, |s| &s.sections);
+        let at = &states[state];
         let others = other_deflections(prep, mesh, &camber, at, of, from, opts, held, wanted.stops);
         let others = others.iter().map(|(deflection, d)| OtherHeld {
             state,
@@ -956,6 +1235,11 @@ pub fn stall_table(
     // holds the moment at each, and the sections that this gives them.
     let swept = |fine: &[f64]| {
         let of = &table.sections[..];
+        if let Some((found, _)) = sweep_flown(fine) {
+            let mut trims = found.deflections;
+            trims.resize(fine.len(), None);
+            return (found.sweep, trims, found.sections);
+        }
         match &held {
             Some(held) => {
                 let found =
@@ -1025,7 +1309,8 @@ pub fn stall_table(
         let more = there.clamped.into_iter();
         let more: Vec<usize> = more.filter(|j| !table.clamped.contains(j)).collect();
         // T3808: the curve of the wing at that speed, where it is another one.
-        let own = if at.over == 1.0 || !reads_reynolds(polars.0) {
+        let same = at.over == 1.0 && own.is_none();
+        let own = if same || !reads_reynolds(polars.0) {
             at_lift(at.cl, Some(at.speed))
         } else {
             let wanted = StallWanted {
@@ -1130,10 +1415,7 @@ pub fn stall_table(
         let glide = |k: usize| {
             let d = sweep.points[k].solution.as_ref().ok()?;
             let cdvis = strip_drag(sections_of(&table.sections, &own, k), &weights, d);
-            let cdind = strip_induced_drag((file, mesh), &d.cl, point.mach);
-            let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
-            let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
-            let drag = of(&cdvis) + of(&cdind) + table.other_drag.unwrap_or(0.0);
+            let drag = drag_with(d, &cdvis);
             let cl = airplane_lift((file, mesh), &d.cl);
             (drag > 0.0).then(|| (cl / drag, cl))
         };
@@ -1335,9 +1617,72 @@ impl StallTable {
     /// up. `None` for a state that did not solve, or without carried-on polars.
     #[must_use]
     pub fn made_up(&self, k: usize) -> Option<Vec<usize>> {
-        let own = self.own_ends.as_ref()?;
+        let own = self.own_ends_there.get(k).or(self.own_ends.as_ref())?;
         let d = self.sweep.points[k].solution.as_ref().ok()?;
         Some(crate::extend_polars::made_up(self.sections_at(k), own, d))
+    }
+
+    /// Says that the strips' polars were carried on ([`crate::extend_polars`])
+    /// from `polars`, as `reynolds` and the Mach number and deflections `at` read them:
+    /// [`Self::own_ends`], and with [`Self::own_speeds`] each state's.
+    ///
+    /// # Errors
+    /// Those of [`crate::extend_polars::own_ends`].
+    pub fn carried_on(
+        &mut self,
+        model: (&AvlFile, &Mesh),
+        polars: (&SpanPolars, &[SideFlap]),
+        reynolds: &[f64],
+        at: (f64, &[f64]),
+    ) -> Result<(), String> {
+        let ends = |over: f64| {
+            let re: Vec<f64> = reynolds.iter().map(|re| re * over).collect();
+            let mach = polar_mach(polars.0, at.0, over);
+            crate::extend_polars::own_ends(model, polars, &re, (mach, at.1))
+        };
+        self.own_ends = Some(ends(1.0)?);
+        if let Some(own) = &self.own_speeds {
+            let there = own.over.iter().map(|over| ends(over.unwrap_or(1.0)));
+            self.own_ends_there = there.collect::<Result<_, _>>()?;
+        }
+        Ok(())
+    }
+
+    /// What [`Self::own_speeds`] are, for stderr (T4005); `None` without them,
+    /// and where no state lifts.
+    #[must_use]
+    pub fn own_speed_line(&self) -> Option<String> {
+        let own = self.own_speeds.as_ref()?;
+        let states = (0..own.over.len()).filter_map(|k| Some((own.at(k)?, k)));
+        let states: Vec<(f64, usize)> = states.collect();
+        let least = *states.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let most = *states.iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+        let at = |(speed, k): (f64, usize)| {
+            let alpha = self.sweep.points[k].alpha.to_degrees();
+            format!(
+                "{} at alpha {alpha:.4} deg",
+                volar_io::text::six_digits(speed)
+            )
+        };
+        let others = self.sweep.points.len() - self.failed() - states.len();
+        let rest = match others {
+            0 => String::new(),
+            1 => format!(
+                "; the state without lift at the run case's {}",
+                own.velocity
+            ),
+            n => format!(
+                "; the {n} states without lift at the run case's {}",
+                own.velocity
+            ),
+        };
+        let from = match least == most {
+            true => at(least),
+            false => format!("from {} to {}", at(least), at(most)),
+        };
+        Some(format!(
+            "polars read at each state's own speed, {from}{rest}"
+        ))
     }
 
     /// The angle where stall starts (radians) and the strip (from 0) it
@@ -1392,7 +1737,7 @@ impl StallTable {
     /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
-    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], [`SPEED_POLAR`] with [`Self::speed_polar`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
+    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], [`SPEED_POLAR`] with [`Self::speed_polar`], [`OWN_SPEED`] with [`Self::own_speeds`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -1412,7 +1757,9 @@ impl StallTable {
                 .map(str::to_string)
         }));
         let speeds = self.speed_polar.then_some(SPEED_POLAR).into_iter();
-        let names = speeds.flatten().map(str::to_string).chain(names);
+        let own = self.own_speeds.iter().map(|_| OWN_SPEED);
+        let speeds = speeds.flatten().chain(own);
+        let names = speeds.map(str::to_string).chain(names);
         let names = self.cdind.iter().map(|_| INDUCED.to_string()).chain(names);
         let trim = self.trimmed.iter();
         let names = trim
@@ -1435,6 +1782,7 @@ impl StallTable {
             let trim = trim.chain(self.cdind.iter().map(|cd| cd[k]));
             let flown = self.speed_polar.then(|| self.flown(k).unzip());
             let trim = trim.chain(flown.into_iter().flat_map(|(speed, sink)| [speed, sink]));
+            let trim = trim.chain(self.own_speeds.iter().map(|own| own.at(k)));
             let trim: String = trim.map(|x| cell(x) + ",").collect();
             let mut more: String =
                 self.roll
@@ -2075,10 +2423,7 @@ impl StallTable {
     /// weight, on a path `atan(CD/CL)` steep. `None` without a weight.
     #[must_use]
     pub fn glide_speed(&self, cl: f64, glide: f64) -> Option<(f64, f64)> {
-        // The force on the weight's line over the lift, `1 / cos(path)`.
-        let over = (1.0 + 1.0 / (glide * glide)).sqrt();
-        let speed = self.unit_lift_speed? / (cl * over).sqrt();
-        Some((speed, speed / (glide * over)))
+        Some(glide_speed(self.unit_lift_speed?, cl, glide))
     }
 
     /// The JSON of a glide in fine steps with its [`Self::glide_speed`].
@@ -2181,13 +2526,19 @@ impl StallTable {
                 held_by(r.trim).unwrap_or_default()
             ))
         }));
-        lines.extend(self.left_out_cdo.map(|cd| {
+        lines.extend(self.left_out_line());
+        lines
+    }
+
+    /// The line of [`Self::left_out_cdo`], the last of [`Self::glide_lines`]
+    /// where there is a glide.
+    pub(crate) fn left_out_line(&self) -> Option<String> {
+        self.left_out_cdo.map(|cd| {
             format!(
                 "the run case's CDo of {} is not counted in the best glide: --other-drag counts it",
                 volar_io::text::six_digits(cd)
             )
-        }));
-        lines
+        })
     }
 
     /// Which end of the angles given `at` is, the `"least"`, the `"largest"`
@@ -2429,6 +2780,9 @@ impl StallTable {
                     for (name, x) in SPEED_POLAR.into_iter().zip([speed, sink]) {
                         point[name] = json!(x.map(number));
                     }
+                }
+                if let Some(own) = &self.own_speeds {
+                    point[OWN_SPEED] = json!(own.at(k).map(number));
                 }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();

@@ -2918,7 +2918,33 @@ command names too:
 $ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --other-drag=0.02 --speed-polar -o speeds.csv
 ```
 
+Slow flight also means smaller Reynolds numbers, where an airfoil lifts less and drags
+more. The table reads its polars at the one velocity of the run case, here 30 m/s, though
+this 80 kg glider never flies that fast, which a warning says too. `--own-speed` reads them, where the side file
+has polars at several Reynolds numbers, at the speed that the glider flies at with each
+angle:
+
+```console
+$ volar stall glider.avl --alpha=-4:10:15 --control elevator=0 --induced-drag --refine --own-speed -o glides.csv
+```
+
+It then stalls at 6.5 degrees instead of 8.6, with a largest lift of 1.28 instead of 1.46,
+and sinks at 0.49 m/s at least instead of 0.47. The column `own_speed` has the speeds, from
+19.8 m/s at -4 degrees to 11.2 at 8.
+
 The elevator that holds each angle changes the glide too (`--cm-zero elevator`).
+
+Which flap setting glides best? Several deflections in one run give a row for each,
+here of a wing with a flap on its outer half and [a polar for each flap
+setting](stall.md#flaps):
+
+```console
+$ volar stall flap-wing/wing.avl --alpha=-4:14:19 --control flap=0:10:3 --induced-drag -o flap-glide.csv
+```
+
+`best_glide` in the table falls from 24.7 with the flap up to 22.8 at 5 degrees and 20.0
+at 10, so this flap is for flying slowly, not far. With a mass and a gravity each row has its
+`least_sink` too. `--cg 0.2,0.25,0.3` asks the same of places of the center of gravity.
 
 ## How much stall margin do the flaps leave?
 

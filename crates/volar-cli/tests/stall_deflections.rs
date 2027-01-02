@@ -261,7 +261,8 @@ fn refusals() {
         ),
         (
             &["--control=flap=0,1", "--damping"],
-            "--damping needs one deflection of flap: the table over 2 has no column for it",
+            "--damping needs one deflection of flap: the table over 2 has no column for it, \
+             but --json does",
         ),
     ] {
         let (code, out, err) = stall(&wing(), &[&base[..], more].concat());

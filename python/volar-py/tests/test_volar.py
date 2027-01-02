@@ -8589,7 +8589,10 @@ def test_several_deflections_that_are_refused(tmp_path, monkeypatch):
     printed = stall_csv("test.avl", "--alpha=0", *args, code=1)[2]
     assert printed == f"volar stall: --control flap=0,10: {message(two).removeprefix('flap: ')}\n"
     printed = stall_csv("test.avl", "--alpha=0", args[0], args[2], "--damping", code=1)[2]
-    assert printed == f"volar stall: --{message({'flap': [0, 10]}, damping=True)}\n"
+    # Each names its own way to have both (T4001, T4003).
+    refused, every = message({"flap": [0, 10]}, damping=True).split(", but ")
+    assert every == "each=True gives every curve"
+    assert printed == f"volar stall: --{refused}, but --json does\n"
     printed = stall_csv("test.avl", "--alpha=0", args[0], "--control=flp=0,10", code=1)[2]
     assert printed == f"volar stall: --control flp=0,10: {message({'flp': [0, 10]})}\n"
     assert message({"flap": []}) == "the list of deflections of flap is empty"
@@ -9227,7 +9230,7 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert np.isnan(got[names[0]][0]) and got["from_right"][0] == 0
     with pytest.raises(ValueError) as e:
         volar.stall_polar("wing.avl", 20, controls={"aileron": [0, 1]}, autorotation=True)
-    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it"
+    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it, but each=True gives every curve"
     assert str(e.value) == want
 
 
@@ -9248,8 +9251,8 @@ def test_induced_drag_past_stall(monkeypatch):
         radians = [math.radians(a) for a in degrees]
         whole = setup.stall(radians, polars="wing.polars", induced_drag=True)
         without = setup.stall(radians, polars="wing.polars")
-    assert list(got) == list(rows[0])
-    assert [n for n in got if n != "CDind"] == list(plain)
+    assert list(got) == [*rows[0], "best_glide"]
+    assert [n for n in got if n not in ("CDind", "best_glide")] == list(plain)
     assert [n for n in whole if n not in ("CDind", "best_glide")] == list(without)
     want = np.array([float(r["CDind"] or "nan") for r in rows])
     assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
@@ -9283,8 +9286,59 @@ def test_induced_drag_past_stall(monkeypatch):
         warnings.simplefilter("ignore")
         assert setup.stall([-0.1, 0.0], polars="wing.polars", induced_drag=True)["best_glide"] is None
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
-        with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
-            volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+        with pytest.raises(ValueError, match=f"damping needs {what}"):
+            volar.stall_polar("wing.avl", 20, damping=True, induced_drag=True, **more)
+
+
+@pytest.mark.parametrize("weight", [True, False])
+def test_the_glides_of_stall_polar(tmp_path, monkeypatch, weight):
+    """T3996: `induced_drag=True` of `volar.stall_polar`: `best_glide` and
+    `least_sink` are those of `volar stall --json`, bit for bit, and over
+    deflections or places of the center of gravity the columns of its CSV,
+    with other drag and fine steps too; its refusals."""
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    shutil.copy(ROOT / "tests/data/polars/stall.polars", "test.polars")
+    shutil.copy(ROOT / "tests/data/polars/stall.csv", "stall.csv")
+    run = (ROOT / "tests/data/polars/test.run").read_text()
+    mass = " mass      =   1.00000     Munit"
+    assert run.count(mass) == 1
+    pathlib.Path("test.run").write_text(run if weight else run.replace(mass, " mass      =   0.00000"))
+    degrees = [float(a) for a in range(-6, 9, 2)]
+    args = ["test.avl", "--alpha=-6:8:8", "--induced-drag"]
+    pairs = lambda *names: [column for name in names for column in (name, f"alpha_{name}")]
+    full = 0
+    for given, of in [({}, []), ({"other_drag": 0.02, "refine": True}, ["--other-drag=0.02", "--refine"])]:
+        printed = json.loads(subprocess.check_output([VOLAR, "stall", *args, *of, "--json", "-q"], text=True))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            one = volar.stall_polar("test.avl", degrees, induced_drag=True, **given)
+        for key in ["best_glide", "least_sink"]:
+            assert one.get(key) == printed.get(key) and (key in one) == (key == "best_glide" or weight), key
+        assert ("refined" in one["best_glide"]) == bool(of)
+        names = [n for n in ["best_glide", "refined_glide", "least_sink", "refined_sink"]
+                 if (of or "refined" not in n) and (weight or "sink" not in n)]
+        for more, options in [
+            ({"controls": {"flap": [0, 5]}}, ["--control=flap=0,5"]),
+            ({"cg": [0.3, 0.5], "cm_zero": "elevator"}, ["--cg=0.3,0.5", "--cm-zero=elevator"]),
+        ]:
+            rows, _, _ = stall_csv(*args, *of, *options)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                got = volar.stall_polar("test.avl", degrees, induced_drag=True, **given, **more)
+            assert list(got) == list(rows[0])
+            assert [n for n in got if "glide" in n or "sink" in n] == pairs(*names)
+            for name in pairs(*names):
+                want = [float(row[name] or "nan") for row in rows]
+                assert got[name].tolist() == pytest.approx(want, rel=0, abs=0, nan_ok=True), name
+                full += sum(not math.isnan(x) for x in want)
+    assert full > (40 if weight else 20)
+    with pytest.raises(ValueError, match="^other_drag needs induced_drag=True$"):
+        volar.stall_polar("test.avl", 0, other_drag=0.02)
+    for bad in [-0.01, math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^other_drag must be a finite number of zero or more$"):
+            volar.stall_polar("test.avl", 0, controls={"flap": [0, 5]}, induced_drag=True, other_drag=bad)
 
 
 def test_the_best_glide_with_other_drag(monkeypatch):
@@ -9425,6 +9479,177 @@ def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
         without = volar.load("test.avl").prepare(1)
         with pytest.raises(ValueError, match="^speed_polar: the speed of a glide needs the airplane's " + lacks):
             without.stall([0.0], speed_polar=True, **given)
+
+
+def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
+    """T4006: `own_speed=True` is `volar stall --own-speed`, bit for bit, in
+    `volar.stall_polar`, its tables and `Prepared.stall`; refused without what
+    the speeds need."""
+    import numpy as np
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+    args = ["stall", "glider.avl", "--alpha=-12:12:7", "--control=elevator=0", "--induced-drag", "-q"]
+    degrees = [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0]
+
+    def points(*more):
+        printed = subprocess.check_output([VOLAR, *args, *more, "--json"], text=True)
+        return json.loads(printed)["points"]
+
+    def same(got, wanted, key):
+        wanted = [math.nan if p[key] is None else p[key] for p in wanted]
+        assert np.array_equal(got[key], wanted, equal_nan=True), key
+
+    own, still = points("--own-speed", "--damping"), points()
+    given = {"controls": {"elevator": 0.0}, "induced_drag": True}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        polar = volar.stall_polar("glider.avl", degrees, own_speed=True, damping=True, **given)
+        plain = volar.stall_polar("glider.avl", degrees, **given)
+        setup = volar.load("glider.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        table = setup.stall(radians, polars="glider.polars", own_speed=True, damping=True, induced_drag=True)
+        deeper = setup.stall(
+            radians, polars="glider.polars", own_speed=True, induced_drag=True, extend_polars=True, speed_polar=True
+        )
+        rows = volar.stall_polar("glider.avl", degrees, controls={"flap": [0.0, 10.0]}, induced_drag=True, own_speed=True)
+    for key in ("own_speed", "CL", "CDvis", "CDind", "Cm", "Clp"):
+        same(polar, own, key)
+        same(table, own, key)
+    for key in ("CL", "CDvis"):
+        same(plain, still, key)
+    assert "own_speed" not in plain
+    lifts = polar["CL"] > 0
+    assert np.array_equal(np.isnan(polar["own_speed"]), ~lifts) and lifts.sum() == 6
+    assert np.all(np.abs(polar["CDvis"] - plain["CDvis"])[lifts] > 1e-4)
+    np.testing.assert_allclose(deeper["own_speed"][lifts], deeper["speed"][lifts], rtol=1e-9)
+    made_up = points("--own-speed", "--extend-polars")
+    assert [int(row.sum()) for row in deeper["made_up"]] == [len(p["made_up"]) for p in made_up]
+    args[3:4] = ["--control=flap=0,10"]
+    # An angle past the end of a polar does not solve: the exit code is 1.
+    printed = subprocess.run([VOLAR, *args, "--own-speed"], text=True, stdout=subprocess.PIPE).stdout
+    printed = list(csv.DictReader(io.StringIO(printed)))
+    for key in ("CLmax", "alpha_stall", "best_glide"):
+        assert np.array_equal(rows[key], [float(row[key]) for row in printed]), key
+    # T4009: without the option a warning names it, as the command's does.
+    for more, control, solve in [
+        ([], "elevator=0", lambda: volar.stall_polar("glider.avl", degrees, **given)),
+        ([], "elevator=0", lambda: setup.stall(radians, polars="glider.polars", induced_drag=True)),
+        ([], "flap=0,10", lambda: volar.stall_polar("glider.avl", degrees, controls={"flap": [0.0, 10.0]}, induced_drag=True)),
+        (["--own-speed"], "elevator=0", lambda: volar.stall_polar("glider.avl", degrees, own_speed=True, **given)),
+    ]:
+        args[3] = "--control=" + control
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            solve()
+        caught = [str(w.message) for w in caught if "at each angle's own speed" in str(w.message)]
+        told = subprocess.run([VOLAR, *args[:4], *args[4:5], *more], text=True, capture_output=True).stderr.splitlines()
+        told = [line.split("warning: ")[1] for line in told if "at each angle's own speed" in line]
+        assert len(told) == (not more), told
+        assert caught == ["run case 1 of glider.avl: " + t.replace("--own-speed", "own_speed=True") for t in told]
+    run = pathlib.Path("glider.run").read_text()
+    # T4007: the Mach number stays, which the command warns of too.
+    still_air = " Mach      =   0.00000"
+    assert run.count(still_air) == 1
+    pathlib.Path("glider.run").write_text(run.replace(still_air, " Mach      =   0.30000"))
+    for control, controls in [("elevator=0", {"elevator": 0.0}), ("flap=0,10", {"flap": [0.0, 10.0]})]:
+        args[3] = "--control=" + control
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            volar.stall_polar("glider.avl", degrees, controls=controls, induced_drag=True, own_speed=True)
+        told = subprocess.run([VOLAR, *args, "--own-speed"], text=True, capture_output=True).stderr.splitlines()
+        told = [line.split("warning: ")[1] for line in told if "keeps the run case's Mach number 0.3, " in line]
+        assert len(told) == 1
+        assert [str(w.message) for w in caught if "keeps the run case's Mach" in str(w.message)] == [
+            "run case 1 of glider.avl: " + told[0]
+        ]
+    for line, lacks in [
+        (" mass      =   80.0000", "the speed at each angle needs the airplane's mass and gravity: run case 1 of"),
+        (" velocity  =   30.0000", "the Reynolds numbers go with the speed from the run case's, and run case 1 of"),
+    ]:
+        assert run.count(line) == 1, line
+        pathlib.Path("glider.run").write_text(run.replace(line, line.split("=")[0] + "= 0.0"))
+        with pytest.raises(ValueError, match="^own_speed: " + lacks):
+            volar.stall_polar("glider.avl", 0.0, own_speed=True)
+        with pytest.raises(ValueError, match="^own_speed: " + lacks):
+            volar.load("glider.avl").prepare(1).stall(0.0, polars="glider.polars", own_speed=True)
+
+
+def test_each_angle_of_several_settings(tmp_path, monkeypatch):
+    """T4003: `each=True` adds the dict of every setting's own call, bit for
+    bit, and allows what has no column in the table."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [-4.0, 6.0, 15.0]
+    held = {"elevator": 0.0}
+
+    def same(got, want, at):
+        assert list(got) == list(want), at
+        for key, value in want.items():
+            if isinstance(value, np.ndarray):
+                assert got[key].dtype == value.dtype, (at, key)
+                assert np.array_equal(got[key], value, equal_nan=value.dtype == np.float64), (at, key)
+            elif isinstance(value, dict):
+                same(got[key], value, (at, key))
+            else:
+                assert repr(got[key]) == repr(value), (at, key)
+
+    def solve(**more):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return volar.stall_polar("test.avl", degrees, polars="stall.polars", **more)
+
+    for more in [
+        {},
+        {"damping": True, "autorotation": "all"},
+        {"induced_drag": True, "other_drag": 0.02, "refine": True, "own_speed": True},
+        {"cm_zero": ("elevator", -20.0, 20.0), "refine": True},
+        {"extend_polars": True, "autorotation": True},
+    ]:
+        controls = {} if "cm_zero" in more else held
+        table = solve(controls={**controls, "flap": [0.0, 10.0]}, each=True, **more)
+        assert len(table["each"]) == 2 and list(table["flap"]) == [0.0, 10.0]
+        for deg, each in zip([0.0, 10.0], table["each"]):
+            assert np.array_equal(each["alpha"], degrees)
+            same(each, solve(controls={**controls, "flap": deg}, **more), (deg, *more))
+        if "own_speed" in more:
+            places = solve(controls=controls, cg=[0.3, 0.6], each=True, **more)
+            for x, each in zip([0.3, 0.6], places["each"]):
+                same(each, solve(controls=controls, cg=x, **more), (x, *more))
+        assert "each" not in each
+        if not {"damping", "autorotation"} & set(more):
+            without = solve(controls={**controls, "flap": [0.0, 10.0]}, **more)
+            assert [*without, "each"] == list(table)
+            for key, value in without.items():
+                assert repr(table[key]) == repr(value), key
+    assert not np.array_equal(table["each"][0]["CL"], table["each"][1]["CL"])
+
+    # A deflection outside a flap table has no curve.
+    shutil.copytree(ROOT / "tests/data/flap-tables", "flaps")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        outside = volar.stall_polar("flaps/wing.avl", [0.0, 4.0], controls={"flap": [0.0, 5.0, 40.0]}, each=True)
+    assert [each is None for each in outside["each"]] == [False, False, True]
+    assert outside["message"][:2] == [None, None] and "40" in outside["message"][2]
+    assert outside["each"][1]["CL"].max() == outside["CLmax"][1]
+
+    whole = "^each needs several deflections of one of controls, or several places for cg$"
+    for one in [{}, {"controls": {"flap": [5.0]}}, {"cg": [0.3]}]:
+        with pytest.raises(ValueError, match=whole):
+            solve(each=True, **one)
+    with pytest.raises(ValueError, match="^at_cl needs one deflection of flap: the table over 2 has no column for it$"):
+        solve(each=True, controls={"flap": [0.0, 5.0]}, at_cl=0.5)
+    text = pathlib.Path("test.avl").read_text().replace("\r\n", "\n")
+    half = text.replace("\n 0       0       0.0\n", "\n 1       0       0.0\n").replace("\nYDUPLICATE\n0.0\n", "\n")
+    assert half != text
+    pathlib.Path("test.avl").write_text(half)
+    with pytest.raises(ValueError, match="^run case 1 of test.avl: the roll damping needs both halves of the airplane"):
+        solve(each=True, controls={"flap": [0.0, 5.0]}, damping=True)
 
 
 def test_the_path_of_the_best_glide():
@@ -9712,8 +9937,8 @@ def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
         ({"cg": [1e160, 1e161]}, "run case 1 of test.run: Trim convergence failed"),
         ({"cg": []}, "the list of places cg is empty"),
         ({"cg": [0.2, math.nan]}, "cg must be finite"),
-        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it"),
-        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it"),
+        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it, but each=True gives every curve"),
+        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it, but each=True gives every curve"),
         (
             {"cg": places, "controls": {"flap": [0, 5]}},
             "only one of cg and controls may have several values: cg has 3, and flap has 2",

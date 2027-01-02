@@ -292,11 +292,8 @@ fn options_shown_once(ran: &Ran, page: &str, dir: &Path) {
         }
     }
 
-    let peak = ran
-        .iter()
-        .find(|(l, _)| l.contains(" --refine "))
-        .unwrap()
-        .1;
+    let peak = &ran["volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 \
+                     --control elevator=0 --refine -o test-peak.csv"];
     let said = String::from_utf8_lossy(&peak.stderr);
     assert!(page.contains("CL of 1.23973 at 12.85 degrees, not 1.23951 at 13:"));
     assert!(
@@ -393,14 +390,17 @@ const SLOW: [&str; 2] = [
 ];
 
 /// What each of the page's commands gave, by its line.
-type Ran = std::collections::HashMap<String, std::process::Output>;
+///
+/// Sorted, so that a search through it finds the same line on every run
+/// (T4013): a `HashMap`'s order changes from run to run.
+type Ran = std::collections::BTreeMap<String, std::process::Output>;
 
 #[test]
 fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 222);
+    assert_eq!(list.len(), 224);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -477,6 +477,12 @@ fn every_recipe_runs() {
         dir.join("b737-wing.polars"),
     )
     .unwrap();
+    // T4005: the glider whose polars change with the Reynolds number.
+    std::fs::copy(dir.join("test.avl"), dir.join("glider.avl")).unwrap();
+    for f in ["glider.run", "glider.polars", "glider.csv"] {
+        let from = workspace_root().join("tests/data/recipes").join(f);
+        std::fs::copy(from, dir.join(f)).unwrap();
+    }
     // T3403: the wing that keeps rolling past its stall.
     let from = workspace_root().join("tests/data/dropped-wing");
     std::fs::create_dir(dir.join("dropped-wing")).unwrap();

@@ -698,12 +698,15 @@ suite("commands", () => {
       // file's name comes after a good export and one with the exit code after a bad one.
       const tells = async (avlFile: vscode.Uri, at: number) => {
         assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.exportStl, avlFile), true);
-        const term = vscode.window.terminals[at];
+        return told(vscode.window.terminals[at]);
+      };
+      /** What is said of the command in `term`, once it is. */
+      const told = async (term: vscode.Terminal) => {
         const end = Date.now() + 20000;
         while (said.length === 0 && Date.now() < end) {
           await new Promise((r) => setTimeout(r, 200));
         }
-        assert.ok(term.shellIntegration !== undefined, "no shell integration");
+        assert.ok(term.shellIntegration !== undefined, `no shell integration; said ${JSON.stringify(said)}`);
         return said.splice(0);
       };
       if (process.platform === "linux") {
@@ -712,7 +715,10 @@ suite("commands", () => {
           process.env.VOLAR_EXPECT_BUNDLED === "1"
             ? " Thinnest wing section: 0.36 in the model's units (Horizontal_tail, section 2)."
             : "";
-        said.length = 0;
+        // T4014: the first export's own message, which a busy machine gives late: the next one's is not it.
+        assert.deepStrictEqual(await told(vscode.window.terminals[before]), [
+          ["info", `VOLAR: wrote bd.stl.${thinnest}`, "Show in Folder"],
+        ]);
         assert.deepStrictEqual(await tells(avl, before + 1), [
           ["info", `VOLAR: wrote bd.stl.${thinnest}`, "Show in Folder"],
         ]);

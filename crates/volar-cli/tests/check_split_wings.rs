@@ -183,3 +183,68 @@ fn uneven_strips_at_a_joint_cost_what_the_recipe_says() {
     assert!(page.contains(&words), "{words}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T3976: two panels whose sections set their strips one by one: the strips at
+/// the joint count, not those of the other end nor how many there are, and the
+/// note gives no `Nspan`, for the SURFACE line has none to raise.
+#[test]
+fn strips_that_sections_set_are_judged_at_the_joint() {
+    let dir = folder();
+    let model = |inner: [u32; 2], outer: [u32; 2]| {
+        let panel = |name: &str, ys: [f64; 3], n: [u32; 2]| {
+            let (a, b, c) = (ys[0], ys[1], ys[2]);
+            format!(
+                "SURFACE\n{name}\n4 1.0\nSECTION\n0 {a} 0 1 2 {} 0\nSECTION\n0 {b} 0 1 2 {} 0\n\
+                 SECTION\n0 {c} 0 1 2\n",
+                n[0], n[1]
+            )
+        };
+        let wing = panel("In", [0., 1.5, 3.], inner) + &panel("Out", [3., 4., 5.], outer);
+        format!("M\n0.0\n0 0 0.0\n10.0 1.0 10.0\n0 0 0\n{wing}")
+    };
+    // The two widths at the joint are 1.5 over In's second count and 1 over
+    // Out's first.
+    for (inner, outer, wide) in [
+        // Even there, though the far strips are 15 times as wide, or Out has 2
+        // strips to In's 32.
+        ([1, 15], [10, 1], None),
+        ([1, 15], [10, 20], None),
+        ([30, 2], [1, 1], None),
+        // Three times as wide is the most that is said nothing of.
+        ([3, 10], [20, 20], None),
+        ([3, 10], [21, 21], Some("In")),
+        // Like numbers of strips, uneven at the joint, either way round.
+        ([2, 15], [2, 15], Some("Out")),
+        ([15, 2], [15, 2], Some("In")),
+    ] {
+        let text = model(inner, outer);
+        std::fs::write(dir.join("s.avl"), &text).unwrap();
+        let avl = volar_io::avl::parse_avl(&text).unwrap();
+        let mesh = volar_geom::mesh::Mesh::from_avl(&avl, Path::new(""), false).unwrap();
+        let [last, first] = [mesh.surface_strips(0).end - 1, mesh.surface_strips(1).start];
+        let [a, b] = [last, first].map(|k| mesh.strips[k].width);
+        assert!((a - 1.5 / f64::from(inner[1])).abs() < 1e-12, "{a}");
+        assert!((b - 1.0 / f64::from(outer[0])).abs() < 1e-12, "{b}");
+        let v = parsed(&dir, &["check", "--json", "s.avl"]);
+        let said = volar(&dir, &["check", "s.avl"]);
+        let Some(wide) = wide else {
+            assert_eq!(v.get("uneven_joints"), None, "{inner:?} {outer:?}");
+            assert!(!said.contains("times as wide as"), "{said}");
+            continue;
+        };
+        let fine = if wide == "Out" { "In" } else { "Out" };
+        let found = v["uneven_joints"].as_array().unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["surfaces"], json!([fine, wide]));
+        assert_eq!(found[0]["widths"], json!([a.min(b), a.max(b)]));
+        assert_eq!(found[0].get("strips"), None, "{}", found[0]);
+        let note = format!(
+            "s.avl: note: the strips of {wide} are {:.1} times as wide as those of {fine} where \
+             the two meet",
+            a.max(b) / a.min(b)
+        );
+        assert_eq!(said.matches(&note).count(), 1, "{said}");
+        assert!(said.contains(&format!("more strips on {wide}")), "{said}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

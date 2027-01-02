@@ -3926,6 +3926,42 @@ fn stall_output() {
         bad["best_glide"]["other_drag"] = value;
         assert!(check_against(&bad, &s).is_some());
     }
+    // T3999: each state's speed and sink rate, of one curve and of several, and
+    // with the sample's velocity of zero replaced the speed of its polars.
+    std::fs::copy(data.join("test.run"), dir.join("flown.run")).unwrap();
+    for (more, points) in [
+        (&[][..], "/points/3"),
+        (&["--control=flap=0,10"], "/deflections/1/points/3"),
+        (&["--cg=0.4,0.5"], "/places/1/points/3"),
+    ] {
+        let flown = glide(&[&["--run=flown.run", "--speed-polar", "--own-speed"], more].concat());
+        for key in ["speed", "sink", "own_speed"] {
+            let at = format!("{points}/{key}");
+            assert!(flown.pointer(&at).unwrap().is_number(), "{at}");
+            for (value, ok) in [(json!(null), true), (json!("3"), false)] {
+                let mut other = flown.clone();
+                *other.pointer_mut(&at).unwrap() = value;
+                assert_eq!(check_against(&other, &s).is_none(), ok, "{at}");
+            }
+        }
+    }
+    // T4001: and each one's rolls, with the angles where they turn round.
+    for (more, row) in [
+        (&["--control=flap=0,10"][..], "/deflections/1"),
+        (&["--cg=0.4,0.5"], "/places/1"),
+    ] {
+        let rolls = trimmed(&[&["--alpha=0,16", "--damping", "--autorotation"], more].concat());
+        for (key, wrong) in [
+            ("roll_reversals", json!({"Clp": null})),
+            ("autorotation_from", json!("16")),
+        ] {
+            let at = format!("{row}/{key}");
+            assert!(rolls.pointer(&at).is_some(), "{at}");
+            let mut bad = rolls.clone();
+            *bad.pointer_mut(&at).unwrap() = wrong;
+            assert!(check_against(&bad, &s).is_some(), "{at}");
+        }
+    }
     let mut bad = fine;
     bad["best_glide"]["refined"] = Value::Null;
     assert!(check_against(&bad, &s).is_some());

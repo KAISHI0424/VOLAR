@@ -470,6 +470,71 @@ fn the_curve_is_volar_stall_json() {
     assert!(off["result"].get("refined").is_none());
     assert!(request(&mut s, deep(json!({"refine": 1}))).is_err());
 
+    // T4008: each angle's polars at its own speed: with polars at two Reynolds
+    // numbers and a weight that the glide flies slowly with.
+    let recipes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/recipes");
+    for (from, to) in [
+        ("glider.run", "test.run"),
+        ("glider.polars", "test.polars"),
+        ("glider.csv", "glider.csv"),
+    ] {
+        std::fs::copy(recipes.join(from), m.0.join(to)).unwrap();
+    }
+    let mut glides = |more: Value| {
+        let mut params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:10:3"});
+        let more = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(more);
+        request(&mut s, params)
+    };
+    let plain = glides(json!({"ownSpeed": false})).unwrap();
+    assert_eq!(named(plain["result"].clone()), m.cli(&["--alpha=0:10:3"]).0);
+    for (more, args) in [
+        (json!({"ownSpeed": true}), &[][..]),
+        (
+            json!({"ownSpeed": true, "cmZero": "elevator", "refine": true}),
+            &["--cm-zero=elevator", "--refine"],
+        ),
+        (
+            json!({"ownSpeed": true, "control": "flap=0,10"}),
+            &["--control=flap=0,10"],
+        ),
+    ] {
+        let got = glides(more).unwrap();
+        let (want, said) = m.cli(&[&["--alpha=0:10:3", "--own-speed"], args].concat());
+        assert_eq!(named(got["result"].clone()), want);
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(said)));
+        // A line per deflection has no room for its speeds.
+        let words = "polars read at each state's own speed, from ";
+        assert_eq!(said.contains(words), want["points"].is_array(), "{said}");
+        if args.is_empty() {
+            let points = want["points"].as_array().unwrap();
+            for (own, plain) in points
+                .iter()
+                .zip(plain["result"]["points"].as_array().unwrap())
+            {
+                let speed = own["own_speed"].as_f64().unwrap();
+                assert!(speed > 9.0 && speed < 20.0, "{own}");
+                assert_ne!(own["CDvis"], plain["CDvis"]);
+            }
+        }
+    }
+    assert!(glides(json!({"ownSpeed": "yes"})).is_err());
+    // Without a weight there is no such speed, as the program says.
+    std::fs::write(
+        m.0.join("test.run"),
+        (std::fs::read_to_string(recipes.join("glider.run")).unwrap())
+            .replace(" mass      =   80.0000 ", " mass      =   0.00000 "),
+    )
+    .unwrap();
+    let got = glides(json!({"ownSpeed": true})).unwrap();
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let (_, said) = m.cli(&["--alpha=0:10:3", "--own-speed"]);
+    assert!(said.contains("--own-speed: "), "{said}");
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("--own-speed: "), "{error}");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/polars");
+    std::fs::copy(data.join("stall.polars"), m.0.join("test.polars")).unwrap();
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -638,6 +703,16 @@ fn the_plots_input_is_what_volar_gives() {
     // T3058: the same angles at three deflections of the flap.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--control=flap=0,10,20"]).0);
     kept(got, "test", "stall-flaps.json", 5);
+    // T3998: and with the drag of the wake, T4000: and each glide's speed.
+    let flaps = [
+        "--alpha",
+        "0:20:5",
+        "--control=flap=0,10,20",
+        "--induced-drag",
+        "--speed-polar",
+    ];
+    let got = rounded(m.cli(&flaps).0);
+    kept(got, "test", "stall-flaps-drag.json", 5);
     // T3751: the angle that carries a lift, with the elevator as it is and
     // holding the moment.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--at-cl=1"]).0);
@@ -701,12 +776,18 @@ fn the_plots_input_is_what_volar_gives() {
     let held = on(&["--cm-zero=elevator"]);
     kept(held, "test", "stall-held-on.json", 8);
     // T3401: the rates that a dropped wing settles at.
-    let out = Command::new(VOLAR)
-        .current_dir(data.join("dropped-wing"))
-        .args(["stall", "wing.avl", "--json", "--quiet"])
-        .args(["--alpha=0:28:8", "--damping", "--autorotation"])
-        .output()
-        .unwrap();
-    let got = rounded(serde_json::from_slice(&out.stdout).unwrap());
-    kept(got, "dropped-wing", "stall.json", 8);
+    let dropped = |more: &[&str]| {
+        let out = Command::new(VOLAR)
+            .current_dir(data.join("dropped-wing"))
+            .args(["stall", "wing.avl", "--json", "--quiet"])
+            .args(["--alpha=0:28:8", "--damping", "--autorotation"])
+            .args(more)
+            .output()
+            .unwrap();
+        rounded(serde_json::from_slice(&out.stdout).unwrap())
+    };
+    kept(dropped(&[]), "dropped-wing", "stall.json", 8);
+    // T4002: and with the ailerons turned.
+    let turned = dropped(&["--control=aileron=0,2"]);
+    kept(turned, "dropped-wing", "stall-ailerons.json", 8);
 }

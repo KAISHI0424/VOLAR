@@ -15,11 +15,11 @@ use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-use volar_cli::extend_polars::{extended, own_ends};
+use volar_cli::extend_polars::extended;
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
-use volar_cli::stall_table::{PAST_THE_END, StallTable, StallWanted, stall_table};
+use volar_cli::stall_table::{PAST_THE_END, StallTable, StallWanted, half_refusal, stall_table};
 use volar_cli::strip_polars::no_side_file;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -55,6 +55,9 @@ pub struct State<'a> {
     pub other_drag: Option<Option<f64>>,
     /// Add the speed and the sink rate of each state's glide (T3985).
     pub speed_polar: bool,
+    /// `--own-speed` (T4005): each state's polars at the speed that the
+    /// airplane flies at there.
+    pub own_speed: bool,
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
@@ -188,13 +191,14 @@ fn table(
         }
         varied = Some((i, wanted, &list.0));
     }
-    // What a table with a row per deflection or per place has no column for.
+    // What a table with a row per deflection or per place has no column for;
+    // the JSON has each row's own states (T3999, T4001).
     let more_columns = [
         (state.damping, "--damping"),
         (state.autorotation, "--autorotation"),
-        (state.induced, "--induced-drag"),
+        (state.speed_polar, "--speed-polar"),
     ];
-    let more_columns = more_columns.into_iter().find(|(on, _)| *on);
+    let more_columns = more_columns.into_iter().find(|(on, _)| *on && !json);
     let more_columns = more_columns.map(|(_, option)| option);
     if let Some((i, name, list)) = varied {
         if deflections.iter().any(|(j, _)| *j == i) {
@@ -205,7 +209,7 @@ fn table(
         }
         if let Some(option) = more_columns {
             return Err(Some(format!(
-                "{option} needs one deflection of {name}: the table over {} has no column for it",
+                "{option} needs one deflection of {name}: the table over {} has no column for it, but --json does",
                 list.len()
             )));
         }
@@ -222,7 +226,7 @@ fn table(
         }
         if let Some(option) = more_columns {
             return Err(Some(format!(
-                "{option} needs one --cg: the table over {} places has no column for it",
+                "{option} needs one --cg: the table over {} places has no column for it, but --json does",
                 places.len()
             )));
         }
@@ -347,6 +351,12 @@ fn table(
         )));
     }
     let unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
+    let own_speed = (state.own_speed)
+        .then(|| volar_cli::stall_at_speed::own_speed(&case, k, &loaded.run_name))
+        .transpose()
+        .map_err(|lacks| format!("--own-speed: {lacks}"))?;
+    // T4009: what `--own-speed` would read the polars with, where it can.
+    let velocity = volar_cli::stall_at_speed::own_speed(&case, k, &loaded.run_name).ok();
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -360,6 +370,7 @@ fn table(
                 induced: state.induced,
                 other_drag: state.other_drag.map(|cd| cd.unwrap_or(point.cdref)),
                 unit_lift_speed,
+                own_speed,
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,
@@ -375,7 +386,7 @@ fn table(
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);
-            table.own_ends = Some(own_ends((file, mesh), own, reynolds, at)?);
+            table.carried_on((file, mesh), own, reynolds, at)?;
         }
         Ok(table)
     };
@@ -429,6 +440,12 @@ fn table(
             add_lists_json(v, &criticals(table), point.mach);
         }
     };
+    // T4001: once, not on every row.
+    if (varied.is_some() || places.is_some())
+        && let Some(why) = half_refusal(file, state.damping, state.autorotation)
+    {
+        return Err(Some(in_case(why)));
+    }
     let all = if let Some((i, name, list)) = varied {
         Some(StallDeflections::sweep(name, list, |deg| {
             let mut point = point.clone();
@@ -464,6 +481,9 @@ fn table(
         let mut notes = all.notes(StallTable::clamp_note);
         notes.extend(all.notes(StallTable::speed_clamp_note));
         notes.extend(all.bare_flap_note());
+        notes.extend(velocity.and_then(|v| all.other_speed_note(v, "--own-speed")));
+        notes.extend(all.own_mach_note(point.mach));
+        notes.extend(all.notes(|t| t.spin_note(state.alphas)));
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
             volar_cli::tell_line!("volar stall: warning: {note}");
@@ -499,6 +519,13 @@ fn table(
     if let Some(note) = table.bare_flap_note() {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
+    let other_speed = |v| volar_cli::stall_table::other_speed_note([&table], v, "--own-speed");
+    if let Some(note) = velocity.and_then(other_speed) {
+        volar_cli::tell_line!("volar stall: warning: {note}");
+    }
+    if let Some(note) = volar_cli::stall_table::own_mach_note([&table], point.mach) {
+        volar_cli::tell_line!("volar stall: warning: {note}");
+    }
     if let Some(note) = table.spin_note(state.alphas) {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
@@ -506,6 +533,7 @@ fn table(
         volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
     let summary = table.summary(mesh).into_iter();
+    let summary = summary.chain(table.own_speed_line());
     let summary = summary.chain(table.at_cl_lines());
     let summary = summary.chain(table.glide_lines());
     let summary = summary.chain(table.reversal_lines());
