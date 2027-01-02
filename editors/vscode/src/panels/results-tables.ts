@@ -64,6 +64,8 @@ export interface Table {
   readonly strips?: true;
   /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
   readonly animated?: true;
+  /** T3903: a page to read on, a link of its own under the caption; the copied and the saved tables leave it out. */
+  readonly more?: { readonly text: string; readonly url: string };
   /** T3662: the first `text` of the caption picks row `row` (from 0), as a click on it does. */
   readonly captionPick?: { readonly text: string; readonly row: number };
   /** T3662: a click on a cell of column `column` tells it with its row; its tooltip is `note`. A cell "-" has nothing to tell. */
@@ -802,6 +804,12 @@ export function inertiaNote(run: unknown, odd: unknown): string | null {
   return typeof odd === "string" && odd !== "" ? `run case ${String(run)}: ${odd}` : null;
 }
 
+/** T3903: what to do when a check of a run (mesh, large deflections, critical Mach number) says too much, under each one's table. */
+export const THREE_CHECKS: NonNullable<Table["more"]> = {
+  text: "If that is too much: three checks before you trust a run",
+  url: "https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md#three-checks-before-you-trust-a-run",
+};
+
 /** The page on run files, as the program's messages name it. */
 const RUN_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
 
@@ -957,6 +965,7 @@ function convergenceTable(c: unknown, again: unknown, num: (v: unknown, d: numbe
           (trimmed.length === 0
             ? ""
             : "\nTrimmed again: what the targets move, when the case is trimmed to them on the finer mesh too; angles and deflections in degrees (volar trim --trim-convergence)"),
+        more: THREE_CHECKS,
       };
 }
 
@@ -1005,6 +1014,7 @@ function wholeAnglesTable(w: unknown, c: Json, num: (v: unknown, d: number) => s
     }),
     caption:
       "The case trimmed again with each control turned by its whole angle, where AVL takes a deflection as a straight-line change; no stall in either (volar trim --whole-angles)",
+    more: THREE_CHECKS,
   };
 }
 
@@ -2101,6 +2111,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         factorLine,
         a.notDecambered === undefined ? undefined : `No stall margins: ${a.notDecambered}`,
       ]),
+      ...(critical !== null && critical.past.size > 0 ? { more: THREE_CHECKS } : {}),
     });
   }
   for (const [i, f] of surfaces.entries()) {

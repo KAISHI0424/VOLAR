@@ -108,6 +108,8 @@ export type ResultsReport =
       /** T2907: the lines of the chart kept from the drawing before, and the compared run behind each, or null. */
       readonly charted: readonly string[];
       readonly behind: readonly (string | null)[];
+      /** T3903: the addresses of the pages that the lines under the tables lead to, in order. */
+      readonly pages: readonly string[];
       /** T1669: the table at the top of the view before the redraw (null at the page's start). */
       readonly keptTop: string | null;
       /** T1669: the table at the top of the view after it. */
@@ -610,6 +612,7 @@ export class ResultsPanel implements vscode.Disposable {
         focusedTitle?: string | null;
         filterFocused?: boolean;
         charted?: unknown[];
+        pages?: unknown[];
         keptTop?: string | null;
         topTitle?: string | null;
         points?: number;
@@ -677,6 +680,7 @@ export class ResultsPanel implements vscode.Disposable {
             filterFocused: m.filterFocused === true,
             charted: Array.isArray(m.charted) ? m.charted.map(String) : [],
             behind: Array.isArray(m.behind) ? m.behind.map((b) => (b === null ? null : String(b))) : [],
+            pages: Array.isArray(m.pages) ? m.pages.map(String) : [],
             keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
             topTitle: typeof m.topTitle === "string" ? m.topTitle : null,
           });

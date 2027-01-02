@@ -326,7 +326,9 @@ keeps all of these together:
   run shown, it checks that run, at its trimmed angles and deflections. Where the
   case is trimmed, the table then says how far each angle and deflection of the
   trim itself is off, as `volar trim --trim-convergence` does. When a surface can't have twice its
-  vortices (AVL's limits), the panel says which one.
+  vortices (AVL's limits), the panel says which one. A link under this table,
+  the next command's and the strips past their critical Mach number leads to
+  what to do when it is too much.
 - **VOLAR: Check Large Deflections** trims the case again with its controls
   turned by their whole angles, where AVL takes each deflection as a
   straight-line change, and adds a Controls by whole angles table: alpha, the

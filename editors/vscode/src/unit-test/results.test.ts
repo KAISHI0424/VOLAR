@@ -33,6 +33,7 @@ import {
   BY_SURFACE_TABLE,
   DOWNWASH_TABLE,
   POLARS_TABLE,
+  THREE_CHECKS,
   WHOLE_ANGLES_TABLE,
   FORMULAS_TABLE,
   MARGINS_TABLE,
@@ -558,6 +559,47 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   // Not asked for, or refused: the other tables alone.
   for (const none of [undefined, null, {}]) {
     assert.deepStrictEqual(with_(none), resultTables(plain as unknown as RunAnswer, 1).tables);
+  }
+});
+
+test("T3903: each check's table leads to what to do about it, and its copies stay as they are", () => {
+  const plain = load("bd");
+  const off = { mesh: 1, twice: 0.99, extrapolated: 0.98, error: 0.02 };
+  const whole = (plain as unknown as { result: { cases: Record<string, unknown>[] } }).result.cases[0];
+  const checked = { ...plain, convergence: { CL: off, CDind: off }, wholeAngles: whole } as unknown as RunAnswer;
+  const led = (a: RunAnswer) =>
+    resultTables(a, 1)
+      .tables.filter((t) => t.more !== undefined)
+      .map((t) => [t.title, t.more]);
+  assert.deepStrictEqual(led(plain), []);
+  assert.deepStrictEqual(led(checked), [
+    [CONVERGENCE_TABLE, THREE_CHECKS],
+    [WHOLE_ANGLES_TABLE, THREE_CHECKS],
+  ]);
+  // The strips': where any is past its critical Mach number, under the table that counts them.
+  const fast = load("b737-critical");
+  assert.deepStrictEqual(led(fast), [[STRIPS_TABLE, THREE_CHECKS]]);
+  const slow = structuredClone(fast) as unknown as { result: { cases: { critical_mach_strips: number[] }[] } };
+  slow.result.cases[0].critical_mach_strips = [];
+  assert.deepStrictEqual(led(slow as unknown as RunAnswer), []);
+  // The page has the heading, whose link GitHub spells in small letters with hyphens.
+  const [page, heading] = THREE_CHECKS.url.split("/VOLAR/blob/main/")[1].split("#");
+  const text = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", page), "utf8");
+  const headings = [...text.matchAll(/^## (.+?)\r?$/gm)].map((m) => m[1].toLowerCase().replace(/ /g, "-"));
+  assert.strictEqual(headings.filter((h) => h === heading).length, 1, heading);
+  // The copied and the saved tables are those without the link.
+  for (const a of [checked, fast]) {
+    const r = resultTables(a, 1);
+    const bare = { ...r, tables: r.tables.map((t) => ({ ...t, more: undefined })) };
+    assert.strictEqual(resultsCsv(r), resultsCsv(bare));
+    assert.strictEqual(resultsMarkdown(r), resultsMarkdown(bare));
+    for (const as of ["text", "markdown"] as const) {
+      assert.deepStrictEqual(
+        r.tables.map((t) => copiedTable(r, t, as)),
+        bare.tables.map((t) => copiedTable(bare, t, as)),
+      );
+    }
+    assert.ok(!resultsMarkdown(r).includes(THREE_CHECKS.url) && !resultsCsv(r).includes(THREE_CHECKS.url));
   }
 });
 

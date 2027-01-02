@@ -430,6 +430,15 @@ function draw(r) {
       }
       root.append(p);
     }
+    // T3903: the page that says what to do about it.
+    if (t.more !== undefined) {
+      const p = el("p");
+      p.className = "caption";
+      const a = el("a", t.more.text);
+      a.href = t.more.url;
+      p.append(a);
+      root.append(p);
+    }
     // T1996: the rows' notes (the modes' requirements), folded under the caption.
     const noted = notedLines(t);
     if (noted.length > 0) {
@@ -541,6 +550,8 @@ function draw(r) {
     // T2907: the chart kept from the drawing before: its lines, and each one's compared run.
     charted: chartLines.map((l) => l.label),
     behind: chartLines.map((l) => l.was?.name ?? null),
+    // T3903: the pages that the lines under the tables lead to.
+    pages: [...root.querySelectorAll("p.caption a[href^='https:']")].map((a) => a.href),
   });
 }
 
