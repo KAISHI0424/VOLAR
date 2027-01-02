@@ -96,13 +96,31 @@ fn at_mach(table: &FlapTable, mach: f64) -> Result<FlapTable, String> {
     FlapTable::new(deflections, polars).map_err(|e| e.to_string())
 }
 
+/// Whole degrees in the order of [`approach`] in words, those that follow each
+/// other as one: `0 to 3, 5`.
+fn degree_runs(degrees: &[f64]) -> String {
+    let mut runs: Vec<(i64, i64)> = Vec::new();
+    for deg in degrees.iter().map(|a| a.round() as i64) {
+        match runs.last_mut() {
+            Some((_, to)) if (deg - *to).abs() == 1 => *to = deg,
+            _ => runs.push((deg, deg)),
+        }
+    }
+    let one = |(from, to): &(i64, i64)| match from == to {
+        true => from.to_string(),
+        false => format!("{from} to {to}"),
+    };
+    runs.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
 /// The solution at `point` of the strips on their `sections`, and past a
 /// section's CLmax which branch it is ([`crate::decamber::branch_warning`]):
 /// the one that comes from zero decambering at 0 deg, the angle of attack
 /// raised a degree at a time ([`approach`]) with the rest of the state held.
 /// A state on the way may have no solution where the one at `point` has
 /// (T4024), as with a strip of the tail past its polar's end behind a lowered
-/// flap: the next ones then go on from the last one that has.
+/// flap: the next ones then go on from the last one that has, and the message
+/// names those without (T4025).
 ///
 /// # Errors
 /// Where the state at `point` has no solution, the message of the first state
@@ -123,8 +141,19 @@ pub fn raised_to(
     let last = |alphas: &[f64], go_on: fn(&StallPoint) -> bool| {
         let sweep = stall_sweep_while(prep, mesh, camber, point, alphas, sections, opts, go_on);
         let n = sweep.points.len();
+        let none = sweep.points.iter().filter(|p| p.solution.is_err());
+        let none: Vec<f64> = none.map(|p| p.alpha.to_degrees()).collect();
         let last = sweep.points.into_iter().next_back().expect("a state");
-        let state = last.solution.map(|solution| (solution, last.warning));
+        // T4025: a stalled state says over which angles it was reached.
+        let over = (!none.is_empty()).then(|| {
+            format!(
+                "; on the way from 0 there is no solution at {} deg, so another way may end on \
+                 another branch",
+                degree_runs(&none)
+            )
+        });
+        let warning = last.warning.map(|w| w + &over.unwrap_or_default());
+        let state = last.solution.map(|solution| (solution, warning));
         (n, state.map_err(|e| (last.alpha, e)))
     };
     // The first state without a solution ends the way: the search for one is
@@ -172,7 +201,20 @@ pub fn least_margin(
 
 #[cfg(test)]
 mod tests {
-    use super::approach;
+    use super::{approach, degree_runs};
+
+    /// T4025: up and down, one alone, two apart.
+    #[test]
+    fn degrees_in_words() {
+        for (degrees, words) in [
+            (&[0.0, 1.0, 2.0, 3.0, 5.0][..], "0 to 3, 5"),
+            (&[0.0, -1.0, -3.0, -4.0], "0 to -1, -3 to -4"),
+            (&[7.000_000_000_000_001], "7"),
+            (&[2.0, 4.0, 6.0], "2, 4, 6"),
+        ] {
+            assert_eq!(degree_runs(degrees), words);
+        }
+    }
 
     /// 0, whole degrees strictly between, the angle itself bit for bit.
     #[test]

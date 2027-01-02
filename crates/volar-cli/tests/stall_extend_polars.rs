@@ -282,10 +282,18 @@ fn states_without_a_solution_on_the_way_are_passed() {
         assert_eq!(code, Some(0), "{deg}: {err}");
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         let (got, want) = (&v["cases"][0]["decambered"], &way[deg]);
-        for key in ["CL", "CDvis", "CDind", "Cm", "stalled", "warning"] {
+        for key in ["CL", "CDvis", "CDind", "Cm", "stalled"] {
             assert!(!want[key].is_null(), "{deg}: {key}");
             assert_eq!(got[key], want[key], "{deg}: {key}");
         }
+        // T4025: and over which angles the way went.
+        let none = if deg == 4 { "0 to 3" } else { "0 to 3, 5" };
+        let words = format!(
+            "{}; on the way from 0 there is no solution at {none} deg, so another way may end on \
+             another branch",
+            want["warning"].as_str().unwrap()
+        );
+        assert_eq!(got["warning"], serde_json::json!(words), "{deg}");
         let margins = got["strips"].as_array().unwrap().iter();
         let margins = margins.filter_map(|s| s["margin"].as_f64());
         let least = margins.fold(f64::INFINITY, f64::min);
