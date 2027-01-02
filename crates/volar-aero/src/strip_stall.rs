@@ -106,7 +106,7 @@ fn at_mach(table: &FlapTable, mach: f64) -> Result<FlapTable, String> {
 ///
 /// # Errors
 /// Where the state at `point` has no solution, the message of the first state
-/// on the way without one.
+/// on the way without one, with both angles (T4028).
 pub fn raised_to(
     prep: &Prepared,
     (mesh, camber): (&Mesh, &StripCamber),
@@ -141,11 +141,15 @@ pub fn raised_to(
             return Ok(last(&alphas, |_| true).1.unwrap_or(state));
         }
     }
-    Err(format!(
-        "at alpha {:.3} deg: {}",
-        at.to_degrees(),
-        e.on_mesh(mesh)
-    ))
+    // T4028: a whole degree on the way is an angle that nobody asked for.
+    let (at, wanted) = (at.to_degrees(), point.alpha.to_degrees());
+    let at = match n < alphas.len() {
+        true => {
+            format!("no solution at alpha {wanted:.3} deg, nor at {at:.3} deg on the way from 0")
+        }
+        false => format!("at alpha {at:.3} deg"),
+    };
+    Err(format!("{at}: {}", e.on_mesh(mesh)))
 }
 
 /// The least of the strips' stall margins (degrees; `None` where no strip has

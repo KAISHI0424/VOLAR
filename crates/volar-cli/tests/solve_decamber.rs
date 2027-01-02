@@ -416,7 +416,7 @@ fn strips_without_a_polar_and_refusals() {
     assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
     let last = err.lines().last().unwrap();
     assert!(
-        last.starts_with("volar solve: run case 1 of b737.avl: --decamber: at alpha ")
+        last.starts_with("volar solve: run case 1 of b737.avl: --decamber: no solution at alpha 9.000 deg, nor at 3.000 deg on the way from 0: strip ")
             && last.ends_with(" deg is outside its polar's range -15 to 5 deg"),
         "{last}"
     );

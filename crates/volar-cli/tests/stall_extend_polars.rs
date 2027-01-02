@@ -263,6 +263,9 @@ fn states_without_a_solution_on_the_way_are_passed() {
     let (code, _, err) = volar(&["sweep", "way.sweep.toml", "-o", "way.csv"]);
     assert_eq!(code, Some(0), "{err}");
     assert!(err.contains("note: 1 row has no stall state"), "{err}");
+    let first = "; row 1, no solution at alpha 2.000 deg, nor at 0.000 deg on the way from 0: \
+                 decambering did not converge in ";
+    assert!(err.contains(first), "{err}");
     let csv = std::fs::read_to_string(d.join("way.csv")).unwrap();
     let mut lines = csv.lines();
     let head: Vec<&str> = lines.next().unwrap().split(',').collect();
@@ -291,15 +294,44 @@ fn states_without_a_solution_on_the_way_are_passed() {
         let stalled = want["stalled"].as_array().unwrap().len();
         assert_eq!(row[count].parse::<f64>().unwrap(), stalled as f64, "{deg}");
     }
-    // The wanted angle's own failure is still the first one's message.
-    let solve = ["solve", "glider.avl", "--decamber", "-q", "--alpha=2"];
-    let (code, _, err) = volar(&[&solve[..], &held].concat());
-    assert_eq!(code, Some(1));
-    let last = err.lines().last().unwrap();
-    assert!(
-        last.contains(": --decamber: at alpha 0.000 deg: decambering did not converge in "),
-        "{last}"
-    );
+    // T4028: where the wanted angle has none either, the first one's reason
+    // with both angles; 0 deg is on no way.
+    let none = |deg: f64| {
+        format!("no solution at alpha {deg:.3} deg, nor at 0.000 deg on the way from 0: ")
+    };
+    for (deg, words) in [
+        (2.0, none(2.0)),
+        (-0.5, none(-0.5)),
+        (0.0, "at alpha 0.000 deg: ".to_string()),
+    ] {
+        let alpha = format!("--alpha={deg}");
+        let solve = ["solve", "glider.avl", "--decamber", "-q", &alpha];
+        let (code, _, err) = volar(&[&solve[..], &held].concat());
+        assert_eq!(code, Some(1));
+        let last = err.lines().last().unwrap();
+        let want = format!(
+            "volar solve: run case 1 of glider.avl: --decamber: {words}decambering did not converge in "
+        );
+        assert!(last.starts_with(&want), "{last}");
+    }
+    // At 17 deg the wing's polar ends, and 17.5 deg was asked for.
+    let clean = ["--control=elevator=0", "--polars=glider.polars"];
+    for (deg, words) in [
+        (
+            "17.5",
+            "no solution at alpha 17.500 deg, nor at 17.000 deg on the way from 0: ",
+        ),
+        ("17", "at alpha 17.000 deg: "),
+    ] {
+        let alpha = format!("--alpha={deg}");
+        let solve = ["solve", "glider.avl", "--decamber", "-q", &alpha];
+        let (code, _, err) = volar(&[&solve[..], &clean].concat());
+        let last = err.lines().last().unwrap();
+        assert!(
+            code == Some(1) && last.contains(&format!(": --decamber: {words}")),
+            "{last}"
+        );
+    }
     // A trim ends between whole degrees.
     let trim = ["trim", "glider.avl", "--decamber", "--cl=1.9", "--json"];
     let (code, json, err) = volar(&[&trim[..], &held].concat());
