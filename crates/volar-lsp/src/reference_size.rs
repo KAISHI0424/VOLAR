@@ -7,10 +7,10 @@ use std::ops::Range;
 use std::path::Path;
 
 use lsp_types::{CodeAction, Diagnostic, DiagnosticSeverity, TextEdit, Uri};
-use volar_geom::reference_size::ReferenceDoubt;
+use volar_geom::reference_size::{ReferenceDoubt, point_in_units};
 use volar_io::avl::AvlFile;
 
-use crate::bare_sections::quick_fix;
+use crate::bare_sections::quick_fixes;
 use crate::diagnostics::{diagnostic, load_bytes};
 use crate::layout::{Data, Role, roles};
 
@@ -111,9 +111,28 @@ fn corrected(doubt: &ReferenceDoubt, cref: f64) -> Vec<(&'static str, f64)> {
     }
 }
 
-/// A fix for each doubt on the area and the span, and one for both halves, where the line of `Sref` is
-/// among the lines `first..=last` (from 0) of the `.avl` editor `text`. It
-/// changes those numbers only, to six digits.
+/// `values` of one line, in its order, to six digits: the values as written
+/// and one edit, from the first number to the last one, with what stands
+/// between them. None where a number is missing.
+fn edit(text: &str, values: &[(&'static str, f64)]) -> Option<(Vec<String>, TextEdit)> {
+    let line = Values::with(text, values.first()?.0)?;
+    let places = (values.iter().map(|(name, _)| line.place(name))).collect::<Option<Vec<_>>>()?;
+    let (start, end) = (places.first()?.start, places.last()?.end);
+    let (mut new, mut at, mut said) = (String::new(), start, Vec::new());
+    for ((name, x), place) in values.iter().zip(places) {
+        let x = volar_io::text::six_digits(*x).to_string();
+        new += &line.text[at..place.start];
+        new += &x;
+        at = place.end;
+        said.push(format!("{name} to {x}"));
+    }
+    let range = line.mark(text, &(start..end), "").range;
+    Some((said, TextEdit::new(range, new)))
+}
+
+/// A fix for each doubt on the area and the span, and one for both halves,
+/// where a line that it changes is among the lines `first..=last` (from 0) of
+/// the `.avl` editor `text`. It changes those numbers only.
 #[must_use]
 pub fn reference_fixes(
     text: &str,
@@ -122,41 +141,41 @@ pub fn reference_fixes(
     (first, last): (u32, u32),
     published: &[Diagnostic],
 ) -> Vec<CodeAction> {
-    let Some(line) = Values::with(text, "Sref") else {
-        return Vec::new();
-    };
-    let row = line.number as u32 - 1;
-    if !(first..=last).contains(&row) {
-        return Vec::new();
-    }
     let bytes = load_bytes(text, Some(path));
     let dir = path.parent().unwrap_or(Path::new(""));
     let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, dir) else {
         return Vec::new();
     };
-    let mut doubts = ReferenceDoubt::of(&file, dir);
-    doubts.retain(|d| !matches!(d, ReferenceDoubt::Far { .. }));
+    let doubts = ReferenceDoubt::of(&file, dir);
+    let (points, doubts): (Vec<_>, Vec<_>) =
+        (doubts.into_iter()).partition(|d| matches!(d, ReferenceDoubt::Far { .. }));
     let fix = |doubts: &[ReferenceDoubt]| {
-        let notes: Vec<String> = doubts.iter().map(ToString::to_string).collect();
         let values = doubts.iter().flat_map(|d| corrected(d, file.header.cref));
-        let values: Vec<(&str, f64, Range<usize>)> = values
-            .map(|(name, x)| Some((name, volar_io::text::six_digits(x), line.place(name)?)))
-            .collect::<Option<_>>()?;
-        let (start, end) = (values.first()?.2.start, values.last()?.2.end);
-        // One edit from the first number to the last one, with what stands
-        // between them.
-        let (mut new, mut at) = (String::new(), start);
-        for (_, x, place) in &values {
-            new += &line.text[at..place.start];
-            new += &x.to_string();
-            at = place.end;
+        let point = match doubts {
+            [ReferenceDoubt::Scaled { factor, .. }] => point_in_units(&file, dir, *factor),
+            _ => None,
+        };
+        // Its zeros stay as they are written.
+        let point = ["Xref", "Yref", "Zref"]
+            .into_iter()
+            .zip(point.unwrap_or_default());
+        let point: Vec<_> = point.filter(|(_, x)| *x != 0.0).collect();
+        let (mut said, size) = edit(text, &values.collect::<Vec<_>>())?;
+        let mut edits = vec![size];
+        let mut mine: Vec<&ReferenceDoubt> = doubts.iter().collect();
+        if let Some((more, place)) = edit(text, &point) {
+            said.extend(more);
+            edits.push(place);
+            mine.extend(&points);
         }
-        let range = line.mark(text, &(start..end), "").range;
-        let mine = |d: &&Diagnostic| d.range.start.line == row && notes.contains(&d.message);
-        let fixed = published.iter().filter(mine).cloned().collect();
-        let list = values.iter().map(|(name, x, _)| format!("{name} to {x}"));
-        let title = format!("Set {}", volar_io::run::read::listed(list));
-        Some(quick_fix(title, uri, fixed, TextEdit::new(range, new)))
+        let here = |e: &TextEdit| (first..=last).contains(&e.range.start.line);
+        if !edits.iter().any(here) {
+            return None;
+        }
+        let notes: Vec<String> = mine.iter().map(ToString::to_string).collect();
+        let fixed = published.iter().filter(|d| notes.contains(&d.message));
+        let title = format!("Set {}", volar_io::run::read::listed(said.into_iter()));
+        Some(quick_fixes(title, uri, fixed.cloned().collect(), edits))
     };
     let both = (doubts.len() > 1).then_some(&doubts[..]);
     let each = doubts.iter().map(std::slice::from_ref);

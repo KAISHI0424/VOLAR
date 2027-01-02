@@ -129,6 +129,24 @@ impl ReferenceDoubt {
     }
 }
 
+/// The reference point in the units of a model whose `Sref` and `Bref` are in
+/// units `factor` times as large ([`ReferenceDoubt::Scaled`]), if it belongs
+/// to those too (T4052): it lies outside the model by more than the model's
+/// length in x as given, and has no doubt of its own once divided.
+#[must_use]
+pub fn point_in_units(file: &AvlFile, dir: &Path, factor: f64) -> Option<[f64; 3]> {
+    let model = sides(file, dir);
+    let length = model[0][1] - model[0][0];
+    let point = file.header.xyz_ref;
+    let out = |(x, [low, high]): (&f64, [f64; 2])| (low - x).max(x - high) > length;
+    if !point.iter().zip(model).any(out) {
+        return None;
+    }
+    let mut own = file.clone();
+    own.header.xyz_ref = point.map(|x| x / factor);
+    (ReferenceDoubt::of_point(&own, dir).is_empty()).then_some(own.header.xyz_ref)
+}
+
 /// From where to where a model goes in x, y and z: its sections, images too,
 /// and its bodies, whose line is enough.
 fn sides(file: &AvlFile, dir: &Path) -> [[f64; 2]; 3] {
