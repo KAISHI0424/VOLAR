@@ -374,19 +374,61 @@ fn outside(x: f64, (first, last): (f64, f64)) -> String {
     }
 }
 
+impl DecamberError {
+    /// The message, which names its strip as [`strip_name`] does where `mesh`
+    /// has it, not by its number alone (T4023).
+    #[must_use]
+    pub fn on_mesh(&self, mesh: &Mesh) -> String {
+        self.with_strips(&|i| strip_name(mesh, i))
+    }
+
+    /// The message with the strip (from 0) as `name` gives it.
+    #[must_use]
+    pub fn with_strips(&self, name: &dyn Fn(usize) -> String) -> String {
+        Words { error: self, name }.to_string()
+    }
+}
+
+/// Strip `i`'s (from 0) name for a reader: its number, its surface and where
+/// it is.
+#[must_use]
+pub fn strip_name(mesh: &Mesh, i: usize) -> String {
+    let s = &mesh.strips[i];
+    let surface = mesh.surfaces[s.surface].name.trim();
+    format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
+}
+
 impl std::fmt::Display for DecamberError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::FallingLiftCurve => {
+        let name = &|i| format!("strip {}", i + 1);
+        Words { error: self, name }.fmt(f)
+    }
+}
+
+/// An error's message with what its strip is called.
+struct Words<'a> {
+    error: &'a DecamberError,
+    name: &'a dyn Fn(usize) -> String,
+}
+
+impl std::fmt::Display for Words<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = self.name;
+        match self.error {
+            DecamberError::FallingLiftCurve => {
                 write!(f, "the polar's lift falls where it crosses zero")
             }
-            Self::SteepLift { alpha } => write!(
+            DecamberError::SteepLift { alpha } => write!(
                 f,
                 "the polar's lift rises too steeply past alpha {alpha} deg"
             ),
-            Self::NoZeroLift => write!(f, "the polar's lift does not cross zero between two rows"),
-            Self::FlatLiftCurve => write!(f, "the polar's lift curve is flat at zero lift"),
-            Self::NotConverged {
+            DecamberError::NoZeroLift => {
+                write!(f, "the polar's lift does not cross zero between two rows")
+            }
+            DecamberError::FlatLiftCurve => {
+                write!(f, "the polar's lift curve is flat at zero lift")
+            }
+            DecamberError::NotConverged {
                 iterations,
                 residual,
                 past,
@@ -406,45 +448,45 @@ impl std::fmt::Display for DecamberError {
                 };
                 write!(
                     f,
-                    ": the nearest solution has strip {} {} its polar's range {} to {} deg",
-                    strip + 1,
+                    ": the nearest solution has {} {} its polar's range {} to {} deg",
+                    name(*strip),
                     if *above { "above" } else { "below" },
                     range.0,
                     range.1
                 )
             }
-            Self::SingularJacobian { iteration } => {
+            DecamberError::SingularJacobian { iteration } => {
                 write!(
                     f,
                     "decambering's Newton matrix is singular at step {iteration}"
                 )
             }
-            Self::OutsidePolar {
+            DecamberError::OutsidePolar {
                 strip,
                 alpha,
                 range,
             } => write!(
                 f,
-                "strip {}: effective alpha {} deg is outside its polar's range {} to {} deg",
-                strip + 1,
+                "{}: effective alpha {} deg is outside its polar's range {} to {} deg",
+                name(*strip),
                 outside(*alpha, *range),
                 range.0,
                 range.1
             ),
-            Self::BadFlapTable(p) => p.fmt(f),
-            Self::FlapOutside {
+            DecamberError::BadFlapTable(p) => p.fmt(f),
+            DecamberError::FlapOutside {
                 strip,
                 deflection,
                 range,
             } => write!(
                 f,
-                "strip {}: flap deflection {} deg is outside its flap table's {} to {} deg",
-                strip + 1,
+                "{}: flap deflection {} deg is outside its flap table's {} to {} deg",
+                name(*strip),
                 outside(*deflection, *range),
                 range.0,
                 range.1
             ),
-            Self::MomentLeft {
+            DecamberError::MomentLeft {
                 moment,
                 deflection,
                 table,
@@ -464,12 +506,12 @@ impl std::fmt::Display for DecamberError {
                     }
                 }
             }
-            Self::SpeedLeft { read, flown } => write!(
+            DecamberError::SpeedLeft { read, flown } => write!(
                 f,
                 "the speed does not settle: with the polars read at {read:.4} times the run \
                  case's it is {flown:.4} times that"
             ),
-            Self::NoSections => f.write_str("the strips have no polars at its speed"),
+            DecamberError::NoSections => f.write_str("the strips have no polars at its speed"),
         }
     }
 }

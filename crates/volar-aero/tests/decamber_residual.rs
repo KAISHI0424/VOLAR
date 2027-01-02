@@ -295,6 +295,14 @@ fn refusals_have_exact_messages() {
         e.to_string(),
         "strip 2: effective alpha 17.7882 deg is outside its polar's range -4 to 4 deg"
     );
+    // T4023: the same with the strip's name as the caller gives it, counted
+    // from 0; an error without a strip stays as it is.
+    assert_eq!(
+        e.with_strips(&|i| format!("<{i}>")),
+        "<1>: effective alpha 17.7882 deg is outside its polar's range -4 to 4 deg"
+    );
+    let flat = DecamberError::FlatLiftCurve;
+    assert_eq!(flat.with_strips(&|_| unreachable!()), flat.to_string());
     // A jump of the lift at a large angle: no order of the method's angles.
     let jump = set(
         &[-4.0, 4.0, 60.0, 60.1, 80.0],

@@ -176,7 +176,7 @@ fn a_state_without_a_solution_names_the_strip_past_its_polar() {
     }
     std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
     let held = ["glider.avl", "--alpha=-4:6:6", "--control=elevator=0"];
-    let why = ": the nearest solution has strip 26 below its polar's range -16 to 24 deg\"";
+    let why = ": the nearest solution has strip 26 (H-stab, y 0.1831) below its polar's range -16 to 24 deg\"";
     let low = ["-4", "-2", "0", "2"];
     let wanted: [(&[&str], &[&str]); 5] = [
         (&["--control=flap=0"], &[]),
@@ -212,6 +212,71 @@ fn a_state_without_a_solution_names_the_strip_past_its_polar() {
         assert_eq!(code, Some(0), "{more:?}: {err}");
         assert_eq!(on.lines().count(), 7, "{on}");
         assert!(!on.contains('"'), "{on}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T4023: the strip of such a message has the number, the surface and the
+/// place that the strips of `volar solve --json` have, on the tail's drawn
+/// side and on the side YDUPLICATE makes, in the commands that tell of it.
+#[test]
+fn a_strip_is_named_as_in_the_list_of_strips() {
+    let d = scratch("strip-names");
+    let recipes = workspace_root().join("tests/data/recipes");
+    for name in ["glider.run", "glider.polars", "glider.csv"] {
+        std::fs::copy(recipes.join(name), d.join(name)).unwrap();
+    }
+    std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
+    std::fs::write(
+        d.join("flap.sweep.toml"),
+        "[sweep]\nmodel = \"glider.avl\"\npolars = \"glider.polars\"\n\n[[parameter]]\npath = \
+         \"alpha\"\nvalues = [2.0]\n\n[[parameter]]\npath = \"flap\"\nvalues = [5.0]\n\n\
+         [[parameter]]\npath = \"elevator\"\nvalues = [0.0]\n\n[output]\ncolumns = \
+         [\"stall_margin\"]\n",
+    )
+    .unwrap();
+    let volar = |args: &[&str]| {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&d).args(args).output().unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (text(out.stdout), text(out.stderr))
+    };
+    let (json, _) = volar(&["solve", "glider.avl", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let mut names = Vec::new();
+    for s in v["cases"][0]["surfaces"].as_array().unwrap() {
+        for strip in s["strips"].as_array().unwrap() {
+            let (surface, y) = (s["name"].as_str().unwrap(), strip["Yle"].as_f64().unwrap());
+            names.push(format!("strip {} ({surface}, y {y:.4})", names.len() + 1));
+        }
+    }
+    assert_eq!(names.len(), 41);
+    let held = [
+        "--alpha=2",
+        "--control=elevator=0",
+        "--polars=glider.polars",
+    ];
+    let at = |more: [&str; 2]| {
+        let stall = volar(&[&["stall", "glider.avl"][..], &held, &more].concat()).0;
+        let solve = ["solve", "glider.avl", "--decamber"];
+        let solve = volar(&[&solve[..], &held, &more].concat()).1;
+        (stall, solve)
+    };
+    let (stall, solve) = at(["--beta=0", "--control=flap=5"]);
+    let (_, sweep) = volar(&["sweep", "flap.sweep.toml", "-o", "out.csv"]);
+    assert!(names[25].starts_with("strip 26 (H-stab, y 0."), "{names:?}");
+    let why = format!("has {} below its polar's range -16 to 24 deg", names[25]);
+    for text in [&stall, &solve, &sweep] {
+        assert!(text.contains(&why), "{text}");
+    }
+    // The other half of the tail in a sideslip from its side.
+    assert!(
+        names[31].starts_with("strip 32 (H-stab (YDUP), y -0."),
+        "{names:?}"
+    );
+    let (stall, solve) = at(["--beta=-4", "--control=flap=10"]);
+    for text in [&stall, &solve] {
+        assert!(text.contains(&format!("has {} below", names[31])), "{text}");
     }
     std::fs::remove_dir_all(&d).unwrap();
 }

@@ -218,6 +218,8 @@ fn without_yaw(side: &mut Value) -> Vec<f64> {
 /// with the aileron up, down and at zero.
 #[test]
 fn the_rates_are_the_functions() {
+    let case = volar_io::case::load(&wing().join("wing.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &wing(), false).unwrap();
     let [mut settled, mut none, mut jumps, mut faster] = [0; 4];
     for aileron in ["0", "3", "-3"] {
         // At 22 deg, reached in steps of a degree, the moment jumps.
@@ -253,7 +255,14 @@ fn the_rates_are_the_functions() {
                 assert_eq!([cell(0), cell(1)], [rate, s.driven_from], "{what}");
                 let empty = row[2 * i].is_empty();
                 assert!(empty == rate.is_none() && row[2 * i + 1] != "-0", "{what}");
-                let message = s.stopped.as_ref().map(ToString::to_string);
+                // T4023: with the strip's surface and place.
+                let message = s.stopped.as_ref().map(|e| {
+                    e.with_strips(&|j| {
+                        let y = mesh.strips[j].le.y;
+                        let side = if y < 0.0 { " (YDUP)" } else { "" };
+                        format!("strip {} (Wing{side}, y {y:.4})", j + 1)
+                    })
+                });
                 let want = json!({
                     "rate": rate,
                     "from": s.driven_from,

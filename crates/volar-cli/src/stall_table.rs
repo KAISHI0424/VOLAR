@@ -597,6 +597,8 @@ pub struct StallTable {
     /// The controls without a flap table that turn strips which stall by the
     /// state after the one of [`Self::clmax`] (T3768).
     pub bare_flaps: Vec<String>,
+    /// Every strip's name in messages ([`volar_aero::decamber::strip_name`]).
+    pub strip_names: Vec<String>,
 }
 
 /// The controls, by index, that have no table among `flaps` and turn a strip
@@ -726,7 +728,12 @@ pub fn roll_derivatives(
 /// One side's search for `point.autorotation` in the JSON.
 /// `yaw` has the yawing moment in its steady roll and then in the faster ones,
 /// with their slopes (T3724).
-fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[SpinYaw]) -> Value {
+fn spin_json(
+    s: &AutorotationSearch,
+    faster: Option<&Vec<Autorotation>>,
+    yaw: &[SpinYaw],
+    why: impl Fn(&DecamberError) -> String,
+) -> Value {
     let found = s.found.as_ref();
     let faster = faster.map(|all| {
         let one = |(a, yaw): (&Autorotation, &SpinYaw)| {
@@ -751,7 +758,7 @@ fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[
         "Cn": found.and(yaw.first()).map(|yaw| number(yaw.cn)),
         "Cnr": found.and(yaw.first()).and_then(|yaw| yaw.cnr).map(number),
         "to": number(s.to),
-        "message": s.stopped.as_ref().map(ToString::to_string),
+        "message": s.stopped.as_ref().map(why),
     })
 }
 
@@ -979,8 +986,8 @@ fn table_of_air(
         );
         (sweep, onset, down, None)
     };
-    let onset = onset.map_err(|e| e.to_string());
-    let onset_down = onset_down.map_err(|e| e.to_string());
+    let onset = onset.map_err(|e| e.on_mesh(mesh));
+    let onset_down = onset_down.map_err(|e| e.on_mesh(mesh));
     // Each state with its own angle and trimmed deflection.
     let states: Vec<OperatingPoint> = (alphas.iter().enumerate())
         .map(|(k, &alpha)| {
@@ -1204,6 +1211,9 @@ fn table_of_air(
         own_ends: None,
         own_ends_there: Vec::new(),
         bare_flaps: Vec::new(),
+        strip_names: (0..mesh.strips.len())
+            .map(|i| volar_aero::decamber::strip_name(mesh, i))
+            .collect(),
     };
     // T3768: by the state after the largest lift, where a flapped strip's stall
     // may have ended the climb, and at the onset itself.
@@ -1713,6 +1723,13 @@ impl StallTable {
         }
     }
 
+    /// The message of the state's error `e`, with its strip's surface and place
+    /// (T4023).
+    #[must_use]
+    pub fn why(&self, e: &DecamberError) -> String {
+        e.with_strips(&|i| self.strip_names[i].clone())
+    }
+
     /// How many states did not solve.
     #[must_use]
     pub fn failed(&self) -> usize {
@@ -1847,7 +1864,7 @@ impl StallTable {
                     )
                 }
                 (Err(e), ..) => {
-                    let message = e.to_string().replace('"', "\"\"");
+                    let message = self.why(e).replace('"', "\"\"");
                     let below = if down { "," } else { "" };
                     writeln!(
                         out,
@@ -1863,7 +1880,7 @@ impl StallTable {
     /// Strip `i`'s (from 0) name for a reader: its number, its surface and
     /// where it is.
     fn strip(&self, mesh: &Mesh, i: usize) -> String {
-        crate::decambered::strip_name(mesh, i)
+        volar_aero::decamber::strip_name(mesh, i)
     }
 
     /// The strips read outside a polar table, named, and why when the run
@@ -1937,10 +1954,7 @@ impl StallTable {
             n => format!(" and at {n} more angles"),
         };
         let why = first.stopped.as_ref();
-        let why = why.map_or_else(
-            || "the largest rate looked at".to_string(),
-            ToString::to_string,
-        );
+        let why = why.map_or_else(|| "the largest rate looked at".to_string(), |e| self.why(e));
         Some(format!(
             "no steady roll found at alpha {alpha} deg{more}, where the roll still drives itself \
              at the search's end: past p'b/2V {:.2}, {why}",
@@ -2181,7 +2195,7 @@ impl StallTable {
         let next = [Some(last + 1), first.checked_sub(1)];
         let next = next.into_iter().flatten().find(|k| *k < self.cl.len())?;
         let why = self.sweep.points[next].solution.as_ref().err()?;
-        Some(((first, last, next), why.to_string()))
+        Some(((first, last, next), self.why(why)))
     }
 
     /// Where the control holds the moment and why not further, in words, for stderr
@@ -2772,7 +2786,7 @@ impl StallTable {
                     "stalled": self.stalled(k),
                     "on_branch": p.solution.is_ok().then_some(p.on_branch),
                     "warning": p.warning,
-                    "message": p.solution.as_ref().err().map(ToString::to_string),
+                    "message": p.solution.as_ref().err().map(|e| self.why(e)),
                 });
                 if down.is_some() {
                     point["stalled_down"] = json!(self.stalled_down(k));
@@ -2817,7 +2831,7 @@ impl StallTable {
                     let yaw = self.spin_yaw.as_ref().and_then(|y| y[k].as_ref());
                     let side = |i: usize, s| {
                         let yaw = yaw.map_or(&[][..], |y| &y[i]);
-                        spin_json(s, faster.map(|f| &f[i]), yaw)
+                        spin_json(s, faster.map(|f| &f[i]), yaw, |e| self.why(e))
                     };
                     point["autorotation"] = json!(sides.map(|[right, left]| {
                         json!({"right": side(0, right), "left": side(1, left)})

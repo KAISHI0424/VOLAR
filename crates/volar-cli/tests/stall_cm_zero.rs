@@ -1000,7 +1000,7 @@ fn two_flaps_hold_the_moment() {
     assert!(quoted.contains(&why), "{longer}");
     assert!(longer.starts_with("no deflection up to 60 deg"), "{longer}");
     assert!(
-        end(&down).starts_with("strip 1: effective alpha "),
+        end(&down).starts_with("strip 1 (Wing, y "),
         "{}",
         end(&down)
     );

@@ -2477,7 +2477,7 @@ fn stall_dict<'py>(
     });
     d.set_item("alpha_stall", column(peaks.collect()))?;
     let why =
-        |p: &volar_aero::decamber::StallPoint| p.solution.as_ref().err().map(ToString::to_string);
+        |p: &volar_aero::decamber::StallPoint| p.solution.as_ref().err().map(|e| table.why(e));
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
@@ -4514,7 +4514,7 @@ fn curve_dict<'py>(
     roll_items(py, &d, table)?;
     let why = points
         .iter()
-        .map(|p| p.solution.as_ref().err().map(ToString::to_string));
+        .map(|p| p.solution.as_ref().err().map(|e| table.why(e)));
     d.set_item("message", why.collect::<Vec<_>>())?;
     if let Some(stops) = stops_dict(py, table, f64::to_degrees, degrees)? {
         d.set_item("stops", stops)?;

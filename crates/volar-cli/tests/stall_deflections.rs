@@ -106,7 +106,12 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
             );
             assert_eq!(said, [reason], "{at}");
             let empty = if peaks { ",,,,,,,," } else { ",,,,,," };
-            assert_eq!(*line, format!("{deg}{empty}{reason}"));
+            // A strip's name holds a comma (T4023).
+            let cell = match reason.contains(',') {
+                true => format!("\"{reason}\""),
+                false => reason.to_string(),
+            };
+            assert_eq!(*line, format!("{deg}{empty}{cell}"));
             assert_eq!(row["points"], json!([]), "{at}");
             assert!(row["CLmax"].is_null() && row["onset"].is_null(), "{at}");
             continue;

@@ -358,15 +358,6 @@ fn on_sections(
     })
 }
 
-/// Strip `i`'s (from 0) name for a reader: its number, its surface and where
-/// it is.
-#[must_use]
-pub fn strip_name(mesh: &Mesh, i: usize) -> String {
-    let s = &mesh.strips[i];
-    let surface = mesh.surfaces[s.surface].name.trim();
-    format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
-}
-
 /// The block after the last of several run cases (T3660): `rows`, one of
 /// [`DecamberedState::summary`] per case, below a line of dashes.
 #[must_use]
@@ -391,7 +382,7 @@ impl DecamberedState {
         let (least, stalled) = least_margin(&self.sections, &self.solution);
         let least = least.map_or_else(
             || "        -  no strip has a polar".to_string(),
-            |(i, m)| format!("{m:9.4}  {}", strip_name(mesh, i)),
+            |(i, m)| format!("{m:9.4}  {}", volar_aero::decamber::strip_name(mesh, i)),
         );
         let (deg, cl, cm) = (alpha.to_degrees(), self.cl, self.cm);
         let cd = self.cdvis + self.cdind;

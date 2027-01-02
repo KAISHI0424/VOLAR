@@ -59,7 +59,7 @@ pub fn polars_of_strips(
     for SideFlap { control, .. } in flaps {
         let table = flap_table((polars, flaps), *control, mach)?.expect("its own table");
         sections.sections = flapped_sections(mesh, &sections.sections, *control, &table, delcon)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.on_mesh(mesh))?;
     }
     Ok(sections)
 }
@@ -123,7 +123,11 @@ pub fn raised_to(
     let last = sweep.points.into_iter().next_back().expect("a state");
     match last.solution {
         Ok(solution) => Ok((solution, last.warning)),
-        Err(e) => Err(format!("at alpha {:.3} deg: {e}", last.alpha.to_degrees())),
+        Err(e) => Err(format!(
+            "at alpha {:.3} deg: {}",
+            last.alpha.to_degrees(),
+            e.on_mesh(mesh)
+        )),
     }
 }
 

@@ -10099,10 +10099,38 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
         assert got["CLmax"]["CL"] == want["CLmax"]["CL"]
     with pytest.raises(ValueError) as e:
         setup.stall(alphas, delcon=[21.0], polars="wing.polars")
-    outside = "strip 9: flap deflection 21 deg is outside its flap table's 0 to 20 deg"
-    assert outside in str(e.value)
+    outside = r"strip 9 \(Wing, y \d\.\d{4}\): flap deflection 21 deg is outside its flap table's 0 to 20 deg"
+    assert re.search(outside, str(e.value))
     with pytest.raises(ValueError, match="wing.polars: line 4: flap tables are only read by"):
         volar.solve("wing.avl", polars="wing.polars")
+
+
+def test_a_strip_past_its_polar_is_named_with_its_surface(tmp_path, monkeypatch):
+    """T4023: the reason of a state without a solution has the strip's surface
+    and place, in the words of `volar stall`, from `volar.stall_polar`, each of
+    several flaps and `Prepared.stall`."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+    args = ["stall", "glider.avl", "--alpha=2:6:2", "--control=elevator=0", "--control=flap=10", "--beta=-4"]
+    wanted = [p["message"] for p in volar_json(*args, code=1)[0]["points"]]
+    assert re.search(r"solution has strip \d+ \(H-stab \(YDUP\), y -0\.\d{4}\) below its polar's", wanted[0])
+    given = {"beta": -4, "controls": {"elevator": 0}, "polars": "glider.polars"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.stall_polar("glider.avl", [2.0, 6.0], **{**given, "controls": {"elevator": 0, "flap": 10}})
+        both = volar.stall_polar(
+            "glider.avl", [2.0, 6.0], **{**given, "controls": {"elevator": 0, "flap": [0, 10]}}, each=True
+        )
+        setup = volar.load("glider.avl").prepare()
+        prepared = setup.stall(
+            [math.radians(a) for a in (2, 6)], beta=math.radians(-4), delcon=[10.0, 0, 0, 0], polars="glider.polars"
+        )
+    assert one["message"] == wanted
+    assert both["each"][1]["message"] == wanted
+    assert prepared["message"] == wanted
 
 
 def test_stall_warns_of_a_flap_without_a_table(tmp_path, monkeypatch):

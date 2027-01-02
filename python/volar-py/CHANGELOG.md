@@ -272,6 +272,10 @@ Messages:
   strips that evens them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
+- Where a state past stall has no solution, or a strip's angle or its flap lies
+  outside its tables, the message names the strip by its surface and place too:
+  `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do
+  not settle.
 - A trim that stops because its control is only on surfaces without vortex
   elements names the control in its `ValueError`, and in a sweep's `error`.
 - `volar.pressures` names the strips whose pressures are NaN, and the section

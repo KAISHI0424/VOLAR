@@ -515,8 +515,14 @@ fn a_deflection_outside_the_table() {
     let d = scratch("outside");
     let (_, mesh) = mesh();
     let first = outer(&mesh).iter().position(|o| *o).unwrap() + 1;
+    // T4023: with the strip's surface and place.
+    let y = mesh.strips[first - 1].le.y;
+    assert!(y > 0.0, "{y}");
     let why = |flap: &str| {
-        format!("strip {first}: flap deflection {flap} deg is outside its flap table's 0 to 20 deg")
+        format!(
+            "strip {first} (Wing, y {y:.4}): flap deflection {flap} deg is outside its flap \
+             table's 0 to 20 deg"
+        )
     };
     for flap in ["20.5", "-1"] {
         let control = format!("--control=flap={flap}");

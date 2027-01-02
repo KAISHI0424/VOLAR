@@ -104,7 +104,7 @@ pub struct DeflectionRow {
 fn unsolved(table: &StallTable, alphas: &[f64]) -> Option<String> {
     let failures = table.sweep.points.iter().zip(alphas);
     let failures: Vec<(f64, String)> = failures
-        .filter_map(|(p, a)| Some((*a, p.solution.as_ref().err()?.to_string())))
+        .filter_map(|(p, a)| Some((*a, table.why(p.solution.as_ref().err()?))))
         .collect();
     let (_, why) = failures.first()?;
     let angles: Vec<String> = failures.iter().map(|(a, _)| a.to_string()).collect();
