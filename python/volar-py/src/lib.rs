@@ -232,14 +232,16 @@ fn warn_clamped(py: Python<'_>, m: &Loaded, case: usize, clamps: &StripClamps) -
 /// the `volar` program does, and build its mesh. Warns where surfaces that
 /// meet, such as a wing's panels, have different COMPONENT numbers: AVL then
 /// weakens what they do to each other, and the wing loses lift
-/// (`volar.check` has them as `split_wings`).
+/// (`volar.check` has them as `split_wings`). And where `Sref` or `Bref` is that
+/// of half the wing or in other units than the model, which scales every
+/// coefficient (`reference_doubts`).
 #[pyfunction]
 fn load(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Model> {
     let case = volar_io::case::load(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
     let mesh =
         Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    warn_split(py, &case.avl, &mesh, &path)?;
+    warn_model(py, &case.avl, &mesh, &path)?;
     Ok(Model {
         inner: Arc::new(Loaded {
             case,
@@ -2633,16 +2635,28 @@ fn warn(py: Python<'_>, text: String) -> PyResult<()> {
 }
 
 /// A UserWarning where surfaces that meet, such as a wing's panels, stand in
-/// different components, in `volar check`'s words (T3967).
-fn warn_split(
+/// different components (T3967), and where `Sref` or `Bref` belongs to half the
+/// wing or to other units (T4055), in `volar check`'s words.
+fn warn_model(
     py: Python<'_>,
     avl: &volar_io::avl::AvlFile,
     mesh: &Mesh,
     path: &std::path::Path,
 ) -> PyResult<()> {
     let splits = mesh.split_wings(avl.header.core_used());
-    let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", path.display());
-    warn_all(py, splits.iter().map(note).collect())
+    let sizes = volar_geom::reference_size::ReferenceDoubt::of_size(avl);
+    warn_all(py, model_notes(path, &splits, &sizes))
+}
+
+/// What [`warn_model`] says of the model at `path`.
+fn model_notes(
+    path: &std::path::Path,
+    splits: &[volar_geom::split_wings::SplitWing],
+    sizes: &[volar_geom::reference_size::ReferenceDoubt],
+) -> Vec<String> {
+    let splits = splits.iter().map(ToString::to_string);
+    let notes = splits.chain(sizes.iter().map(ToString::to_string));
+    notes.map(|n| format!("{}: {n}", path.display())).collect()
 }
 
 /// A UserWarning for each of `texts`.
@@ -4345,7 +4359,7 @@ fn stall_polar<'py>(
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
         volar_cli::modes_json::load_quiet(&path, "stall").map_err(PyValueError::new_err)?;
-    warn_split(py, &loaded.file, &loaded.mesh, &path)?;
+    warn_model(py, &loaded.file, &loaded.mesh, &path)?;
     let run_name = loaded.run_name;
     let n = match &loaded.run {
         RunFile::Read { tables, .. } => tables.nrun,
@@ -4741,7 +4755,8 @@ fn left_out_item(
 /// so that AVL weakens what they do to each other: `surfaces`, `components`
 /// and `component`, the number that joins them).
 /// The functions that solve don't repeat these warnings and notes, but for
-/// `split_wings`, a UserWarning of `volar.load` and of those that load a path.
+/// `split_wings` and those of `Sref` and `Bref` in `reference_doubts`, each a
+/// UserWarning of `volar.load` and of those that load a path.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 #[pyo3(signature = (path, *, polars=None))]
@@ -4993,11 +5008,12 @@ fn sweep_csv(
         warn(py, found.note())?;
     }
     warn_all(py, sweep_polar_warnings(&path))?;
-    // T3969: the model's surfaces that meet but stand in different components.
+    // T3969: the model's surfaces that meet but stand in different components;
+    // T4055: its doubtful `Sref` and `Bref`.
     if let Ok((_, model, ..)) = volar_aero::sweep::checked_sweep_file(&path) {
         let splits = volar_geom::split_wings::SplitWing::read(&model);
-        let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", model.display());
-        warn_all(py, splits.iter().map(note).collect())?;
+        let sizes = volar_geom::reference_size::ReferenceDoubt::read_size(&model);
+        warn_all(py, model_notes(&model, &splits, &sizes))?;
     }
     let points = points.as_deref();
     let (text, gaps) = with_progress(py, progress, |report| {

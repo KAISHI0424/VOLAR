@@ -79,6 +79,16 @@ impl ReferenceDoubt {
         model.into_iter().enumerate().filter_map(far).collect()
     }
 
+    /// Those of the area and the span of the `.avl` file at `path`, for a
+    /// sweep's model (T4055); none for a file that can't be read.
+    #[must_use]
+    pub fn read_size(path: &Path) -> Vec<Self> {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let file = std::fs::read(path).ok();
+        let file = file.and_then(|bytes| crate::input::load_avl_bytes(&bytes, dir).ok());
+        file.map_or(Vec::new(), |f| Self::of_size(&f))
+    }
+
     /// Those of the area and the span: none, one, or both halves.
     #[must_use]
     pub fn of_size(file: &AvlFile) -> Vec<Self> {

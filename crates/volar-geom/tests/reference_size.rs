@@ -308,3 +308,34 @@ fn what_the_point_is_compared_with() {
         }
     }
 }
+
+/// T4055: a file read for its size alone: the notes of the size without that of
+/// the point, and none for a file that is not there or no model.
+#[test]
+fn the_size_of_a_file_on_disk() {
+    let folder = std::env::temp_dir().join(format!("volar-size-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("w.avl");
+    let model = |header: &str| {
+        format!(
+            "T\n0\n0 0 0\n{header}\nSURFACE\nW\n4 1 8 1\nYDUPLICATE\n0\nSECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n"
+        )
+    };
+    for (header, count) in [
+        ("8 1 8\n0.25 0 0", 0),
+        ("4 1 8\n0.25 0 0", 1),
+        ("4 1 4\n500 0 0", 2),
+        ("8 1 8\n500 0 0", 0),
+    ] {
+        let text = model(header);
+        std::fs::write(&path, &text).unwrap();
+        let file = load_avl_bytes(text.as_bytes(), &folder).unwrap();
+        let read = ReferenceDoubt::read_size(&path);
+        assert_eq!(read, ReferenceDoubt::of_size(&file), "{header}");
+        assert_eq!(read.len(), count, "{header}");
+    }
+    std::fs::write(&path, "T\nnot a number\n").unwrap();
+    assert_eq!(ReferenceDoubt::read_size(&path), []);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(ReferenceDoubt::read_size(&path), []);
+}

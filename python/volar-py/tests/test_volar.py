@@ -2777,6 +2777,40 @@ def test_a_wing_in_split_panels_warns(tmp_path):
     assert apart / joined == pytest.approx(1 - 0.2619, abs=1e-4)
 
 
+def test_a_reference_size_of_half_the_wing_warns(tmp_path, monkeypatch):
+    """T4055: `volar.load`, the functions that take a path and the sweeps warn once of each
+    doubtful `Sref` and `Bref`, in `volar check`'s words, and nothing warns of the samples' own."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    own = pathlib.Path("test.avl").read_text()
+    row = "8.0     1.0     10.0"
+    assert own.count(row) == 1
+    sweep = pathlib.Path("s.toml")
+    sweep.write_text('[sweep]\nmodel = "test.avl"\n[[parameter]]\npath = "alpha"\nvalues = [1, 2]\n[output]\ncolumns = ["CL"]\n')
+    calls = {
+        "load": lambda: volar.load("test.avl"),
+        "solve": lambda: volar.solve("test.avl", alpha=2.0)["totals"]["CL"],
+        "grid": lambda: volar.grid("test.avl", {"alpha": [1.0, 2.0]}),
+        "shear": lambda: volar.shear("test.avl"),
+        "stall_polar": lambda: volar.stall_polar("test.avl", [2.0], polars="stall.polars"),
+        "sweep": lambda: volar.sweep(sweep),
+        "sweep_csv": lambda: volar.sweep_csv(sweep),
+    }
+    lift = {}
+    for values, count in [("8.0 1.0 10.0", 0), ("4.0 1.0 10.0", 1), ("8.0 1.0 5.0", 1), ("4.0 1.0 5.0", 2), ("80.0 1.0 31.6227766", 1)]:
+        pathlib.Path("test.avl").write_text(own.replace(row, values))
+        doubts = [d["message"] for d in volar.check("test.avl").get("reference_doubts", [])]
+        assert len(doubts) == count, (values, doubts)
+        for name, call in calls.items():
+            with warnings.catch_warnings(record=True) as all_said:
+                warnings.simplefilter("always")
+                lift[values, name] = call()
+            said = [str(w.message) for w in all_said if "ref is " in str(w.message) or "Sref" in str(w.message)]
+            assert said == [f"test.avl: {d}" for d in doubts], (values, name, said)
+            assert all(w.category is UserWarning for w in all_said)
+    assert lift["4.0 1.0 10.0", "solve"] == pytest.approx(2 * lift["8.0 1.0 10.0", "solve"], rel=1e-12)
+
+
 def test_check_stub_follows_the_schema():
     """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
     dicts = _stub_dicts()
