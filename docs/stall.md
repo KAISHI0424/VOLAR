@@ -41,7 +41,7 @@ volar stall: stall starts at alpha 10.9082 deg, on strip 6 (Wing, y 2.1737)
 - A deflected control adds the moment that the lattice gives its section, unless the side file has a `flap` table for it, whose polars have it.
 - Bodies are left out, so on a model with a fuselage compare `Cm`'s change with alpha, not its zero.
 - `stalled` counts the strips past their polar's largest lift. `--json` names them.
-- `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found ([the method](decambering.md#the-method)).
+- `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found ([the method](decambering.md#the-method)). An angle that has no solution that way is tried from the next angle that has one too (T4033), and has `no` as well: its `warning` in the JSON then says `comes back along the branch from alpha 6.000 deg`.
 - `message` says why a state has no solution. Its row stays, and the exit code is 1.
 
 Below stall `CL_lattice` is close to the `CLtot` of `volar solve` but not equal to it, with or without a fuselage (T3000). The first run case of each sample at a few angles of attack:
@@ -114,7 +114,7 @@ The curve above keeps every control where the run case has it, so its largest li
 - With several deflections of another control (`--control flap=0,10,20`) each has its own trimmed curve.
 - A control with a `flap` table (T3452) takes its strips' polars along: each try reads the table at its own deflection. An angle that needs more than the table has gets a message with the table's first and last deflection.
 
-A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. At the largest `CL` of its curve the command looks for the other one and says on stderr where it has 1 % more lift or more (`also_held` in `--json`, T3539). For the sweep up from 0 to 10 deg below that is 2.5310 deg with a `CL` of 1.21789, and a sweep that begins at 10 deg from a run case with that flap gives the other two columns (at 6 and 5 deg it finds no flap). The flap of `test.avl`, with `stall.polars`:
+A control on the wing itself often holds the moment at two deflections (T3533), and a sweep finds the one its first angle leads to, so sweep down as well as up. At the largest `CL` of its curve the command looks for the other one and says on stderr where it has 1 % more lift or more (`also_held` in `--json`, T3539). For the sweep up from 0 to 10 deg below that is 2.5310 deg with a `CL` of 1.21789, and a sweep that begins at 10 deg from a run case with that flap gives the other two columns (at 6 deg it finds no flap). The flap of `test.avl`, with `stall.polars`:
 
 | alpha | flap, sweeping up from 0 deg | its `CL` | flap, sweeping down from 12 deg | its `CL` |
 |------:|-----------------------------:|---------:|--------------------------------:|---------:|

@@ -255,6 +255,9 @@ Numbers that change:
   `0.0000000000000000414`, and one of 1e16 or more as `1e300`, not as a one with
   300 zeros. It is the same number.
 
+- `volar.stall_polar` and `Prepared.stall` try an angle that has no solution from the
+  angles before it from the next solved one too, as on a glider with its flap down,
+  whose stall curve had holes. Every other angle has the same numbers.
 - `volar.solve` with `decamber=True`, and the stall columns of a sweep, have a state
   too where only angles on the way from 0 degrees have none, as on a glider with its
   flap down; they gave an error or NaN.

@@ -879,7 +879,7 @@
           ]
         },
         "on_branch": {
-          "description": "Whether the state continues the one before it; false for the nearest solution found, null without one",
+          "description": "Whether the state continues the one before it; false for the nearest solution found and for one from the next solved angle (T4033), null without one",
           "type": [
             "boolean",
             "null"

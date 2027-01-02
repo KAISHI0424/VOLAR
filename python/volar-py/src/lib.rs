@@ -937,7 +937,7 @@ impl Prepared {
     /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag), `Cm`
     /// (the pitching moment about the setup's reference point, from the
     /// strips' lift, drag and polars' cm) and `on_branch` (False for the nearest solution found,
-    /// off the branch of the state before); per angle and strip `cl`, `cd`
+    /// off the branch of the state before, and for one from the next solved angle); per angle and strip `cl`, `cd`
     /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
     /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
     /// per strip `alpha_stall`, the angle of its polar's largest lift. A
@@ -4143,8 +4143,8 @@ fn strip_polars<'py>(
 /// drag, from their polars), `Cm` (the pitching moment about the run case's
 /// reference point, from the strips' lift, drag and polars' cm) and `stalled` (how many strips are past their polar's largest lift, and in `stalled_down`
 /// how many past its least, where a strip is) are float64; `on_branch` is False for
-/// the nearest solution found, off the branch of the row before. An angle
-/// without a solution has NaN and False, and its reason in the list
+/// the nearest solution found, off the branch of the row before, and for one that
+/// comes back from the next solved angle. An angle without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
 /// A run case that trims is trimmed first, and its trimmed controls, rates
 /// and sideslip hold at every angle; `beta` and `controls` (a dict of names

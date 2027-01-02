@@ -1347,8 +1347,10 @@ pub struct StallPoint {
     /// is the nearest one to the branch).
     pub warning: Option<String>,
     /// `false` for a solved state that Newton's steps from the branch do not
-    /// reach, found by [`DecamberOptions::follow`]: a sweep's next states
-    /// go on from the branch, not from it.
+    /// reach, found by [`DecamberOptions::follow`] or from the next solved
+    /// angle of the sweep ([`stall_sweep`]), which then is
+    /// [`StallPoint::from`]: a sweep's next states go on from the branch, not
+    /// from it.
     pub on_branch: bool,
 }
 
@@ -1640,6 +1642,12 @@ fn onset_between<'s>(
 /// the nearest solution found, and the sweep goes on from the state before;
 /// a sweep that goes up past stall and back down follows the stalled
 /// branch on the way down, so a sharp stall polar gives a hysteresis loop.
+///
+/// With [`DecamberOptions::follow`] an angle without a solution from the
+/// states before it is tried from the next solved one too, and from there on back to the first that has none that
+/// way either (T4033): with a tail's strip past its polar's end on the way up,
+/// the stalled wing's weaker downwash can leave it inside on the way back.
+/// Every other state is the one without that.
 #[must_use]
 pub fn stall_sweep(
     prepared: &crate::exec::Prepared,
@@ -1650,15 +1658,18 @@ pub fn stall_sweep(
     sections: &[Option<StripSection>],
     opts: DecamberOptions,
 ) -> StallSweep {
-    stall_sweep_while(prepared, mesh, camber, base, alphas, sections, opts, |_| {
-        true
-    })
+    let mut state = |at: At, start: &[f64]| {
+        let from = (mesh, camber);
+        state_at(prepared, from, base, at.alpha, sections, start, opts)
+            .map(|(solution, off)| Found::new(solution, off, sections))
+    };
+    sweep_both_ways(&mut state, mesh, alphas, opts)
 }
 
 /// [`stall_sweep`] that ends after the first state `go_on` says no to
 /// (T2717): with `|p| p.solution.is_ok()`, the first one that does not
 /// solve, whose search is the slow part of a sweep. The angles after it have
-/// no point.
+/// no point, and none is tried from the one after it.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn stall_sweep_while(
@@ -1671,79 +1682,169 @@ pub fn stall_sweep_while(
     opts: DecamberOptions,
     go_on: impl FnMut(&StallPoint) -> bool,
 ) -> StallSweep {
-    let mut state = |alpha: f64, start: &[f64]| {
+    let mut state = |at: At, start: &[f64]| {
         let from = (mesh, camber);
-        state_at(prepared, from, base, alpha, sections, start, opts)
+        state_at(prepared, from, base, at.alpha, sections, start, opts)
             .map(|(solution, off)| Found::new(solution, off, sections))
     };
-    sweep_over(&mut state, mesh, alphas, go_on)
+    sweep_over(&mut state, mesh, alphas, go_on).0
 }
 
-/// [`stall_sweep_while`] over the states that `state_at` finds.
+/// A state that a sweep wants ([`SweepFinder`]).
+#[derive(Clone, Copy)]
+struct At {
+    /// Its angle, radians.
+    alpha: f64,
+    /// For one that did not solve from the states before it, its place in the
+    /// sweep and that of the solved one after it to try from.
+    again: Option<(usize, usize)>,
+}
+
+/// The states of a sweep, in order, and then those to try again, each from a
+/// decambering to start with.
+type SweepFinder<'a, 's> = &'a mut dyn FnMut(At, &[f64]) -> Result<Found<'s>, DecamberError>;
+
+/// [`sweep_over`], and then the states without a solution from the next one
+/// that has it, with [`DecamberOptions::follow`] ([`stall_sweep`], T4033).
+fn sweep_both_ways(
+    state_at: SweepFinder<'_, '_>,
+    mesh: &Mesh,
+    alphas: &[f64],
+    opts: DecamberOptions,
+) -> StallSweep {
+    let (mut sweep, mut worst) = sweep_over(state_at, mesh, alphas, |_| true);
+    if !opts.follow {
+        return sweep;
+    }
+    let mut next: Option<usize> = None;
+    for k in (0..sweep.points.len()).rev() {
+        if sweep.points[k].solution.is_ok() {
+            next = Some(k);
+            continue;
+        }
+        let Some(from) = next.take() else { continue };
+        // States that are there without one that holds the moment: another way
+        // to them leads to another branch's deflection, far from those beside.
+        if let Err(DecamberError::MomentLeft { .. }) = sweep.points[k].solution {
+            continue;
+        }
+        let Ok(start) = &sweep.points[from].solution else {
+            continue;
+        };
+        let alpha = sweep.points[k].alpha;
+        let at = At {
+            alpha,
+            again: Some((k, from)),
+        };
+        // Back to the first angle that has none from here either.
+        if let Ok(found) = state_at(at, &start.delta) {
+            let from = Some(sweep.points[from].alpha);
+            (sweep.points[k], worst[k]) =
+                solved_point(alpha, found, mesh, from, "comes back along the branch from");
+            sweep.points[k].on_branch = false;
+            next = Some(k);
+        }
+    }
+    (sweep.clmax, sweep.onset) = of_points(&sweep.points, &worst);
+    sweep
+}
+
+/// The point of a sweep for the state `found` at `alpha`, which goes `how`
+/// with the one at `from`, and its strip furthest past stall.
+fn solved_point(
+    alpha: f64,
+    found: Found<'_>,
+    mesh: &Mesh,
+    from: Option<f64>,
+    how: &str,
+) -> (StallPoint, Option<usize>) {
+    let past = PastStall::of(&found.sections, &found.solution, Way::Up);
+    let (mut lift, mut total) = (0.0, 0.0);
+    for (strip, cl) in mesh.strips.iter().zip(&found.solution.cl) {
+        let area = strip.chord * strip.width;
+        lift += cl * area;
+        total += area;
+    }
+    let point = StallPoint {
+        alpha,
+        cl: Some(lift / total),
+        from,
+        warning: (past.count > 0)
+            .then(|| stall_warning(alpha, past.count, mesh.strips.len(), from, how)),
+        on_branch: !found.off,
+        solution: Ok(found.solution),
+    };
+    (point, past.worst)
+}
+
+/// [`StallSweep::clmax`] and [`StallSweep::onset`] of `points`, with the strip
+/// of each that is furthest past stall.
+#[allow(clippy::type_complexity)]
+fn of_points(
+    points: &[StallPoint],
+    worst: &[Option<usize>],
+) -> (Option<(f64, f64)>, Option<(f64, usize)>) {
+    let mut clmax: Option<(f64, f64)> = None;
+    for p in points {
+        if let Some(c) = p.cl.filter(|c| clmax.is_none_or(|(m, _)| *c > m)) {
+            clmax = Some((c, p.alpha));
+        }
+    }
+    let mut stalled = points.iter().zip(worst);
+    let onset = stalled.find_map(|(p, worst)| worst.map(|i| (p.alpha, i)));
+    (clmax, onset)
+}
+
+/// [`stall_sweep_while`] over the states that `state_at` finds, with the strip
+/// of each that is furthest past stall.
 fn sweep_over(
-    state_at: StateFinder<'_, '_>,
+    state_at: SweepFinder<'_, '_>,
     mesh: &Mesh,
     alphas: &[f64],
     mut go_on: impl FnMut(&StallPoint) -> bool,
-) -> StallSweep {
-    let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
-    let total: f64 = area.iter().sum();
+) -> (StallSweep, Vec<Option<usize>>) {
     let mut start = vec![0.0; mesh.strips.len()];
     let mut from: Option<f64> = None;
     let mut points = Vec::with_capacity(alphas.len());
-    let mut clmax: Option<(f64, f64)> = None;
-    let mut onset: Option<(f64, usize)> = None;
+    let mut worst = Vec::with_capacity(alphas.len());
     for &alpha in alphas {
-        let found = state_at(alpha, &start);
-        let on_branch = !matches!(found, Ok(Found { off: true, .. }));
-        let past = found.as_ref().ok();
-        let past = past.map(|found| PastStall::of(&found.sections, &found.solution, Way::Up));
-        let solution = found.map(|found| found.solution);
-        let cl = solution
-            .as_ref()
-            .ok()
-            .map(|d| d.cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total);
-        let mut warning = None;
-        let started = from;
-        if let (Ok(d), Some(past)) = (&solution, past) {
-            if on_branch {
-                start.clone_from(&d.delta);
-                from = Some(alpha);
-            }
-            let c = cl.expect("a solved state has a lift");
-            if clmax.is_none_or(|(m, _)| c > m) {
-                clmax = Some((c, alpha));
-            }
-            if onset.is_none() {
-                onset = past.worst.map(|i| (alpha, i));
-            }
-            if past.count > 0 {
-                let how = if on_branch {
-                    "continues the branch from"
-                } else {
-                    "is the nearest found to the branch from"
+        let (point, past) = match state_at(At { alpha, again: None }, &start) {
+            Ok(found) => {
+                let how = match found.off {
+                    false => "continues the branch from",
+                    true => "is the nearest found to the branch from",
                 };
-                let total = mesh.strips.len();
-                warning = Some(stall_warning(alpha, past.count, total, started, how));
+                solved_point(alpha, found, mesh, from, how)
             }
+            Err(e) => {
+                let point = StallPoint {
+                    alpha,
+                    solution: Err(e),
+                    cl: None,
+                    from,
+                    warning: None,
+                    on_branch: true,
+                };
+                (point, None)
+            }
+        };
+        if let Some(d) = point.solution.as_ref().ok().filter(|_| point.on_branch) {
+            start.clone_from(&d.delta);
+            from = Some(alpha);
         }
-        points.push(StallPoint {
-            alpha,
-            solution,
-            cl,
-            from: started,
-            warning,
-            on_branch,
-        });
+        points.push(point);
+        worst.push(past);
         if !points.last().is_some_and(&mut go_on) {
             break;
         }
     }
-    StallSweep {
+    let (clmax, onset) = of_points(&points, &worst);
+    let sweep = StallSweep {
         points,
         clmax,
         onset,
-    }
+    };
+    (sweep, worst)
 }
 
 /// The largest deflection (degrees, to either side) that
@@ -1826,7 +1927,8 @@ pub struct HeldSweep {
 /// deflection tried, none outside it.
 ///
 /// An angle where no deflection up to [`TRIM_LIMIT`] gives a zero moment has
-/// [`DecamberError::MomentLeft`], and the sweep goes on from the state before.
+/// [`DecamberError::MomentLeft`], and the sweep goes on from the state before;
+/// it is not tried from the next solved one, as those of other errors are.
 ///
 /// # Panics
 /// As [`stall_onset`].
@@ -1853,19 +1955,22 @@ pub fn stall_sweep_held(
     let mut last = base.delcon[held.control];
     let mut deflections = Vec::with_capacity(alphas.len());
     let mut own = Vec::new();
-    let mut state = |alpha: f64, start: &[f64]| {
-        let found = trimmed(alpha, start, last);
-        deflections.push(found.as_ref().ok().map(|(deflection, _)| *deflection));
+    let mut state = |At { alpha, again }: At, start: &[f64]| {
+        // From a later state its deflection is the first guess (T4033).
+        let guess = again.and_then(|(_, from)| deflections[from]);
+        let found = trimmed(alpha, start, guess.unwrap_or(last));
+        let deflection = found.as_ref().ok().map(|(deflection, _)| *deflection);
+        keep(&mut deflections, again, deflection);
         if held.table.is_some() {
             let sections = found.as_ref().map(|(_, found)| found.sections.to_vec());
-            own.push(sections.unwrap_or_default());
+            keep(&mut own, again, sections.unwrap_or_default());
         }
         found.map(|(deflection, found)| {
             last = deflection;
             found
         })
     };
-    let sweep = sweep_over(&mut state, mesh, alphas, |_| true);
+    let sweep = sweep_both_ways(&mut state, mesh, alphas, opts);
     // Between the states, from the first deflection that any of them has.
     let first = (deflections.iter().flatten().next()).map_or(last, |first| *first);
     let sections_at = |k: usize| match own.get(k) {
@@ -1889,6 +1994,15 @@ pub fn stall_sweep_held(
         sections: own,
         onset,
         onset_down,
+    }
+}
+
+/// Keeps what belongs to a state of a sweep: the next one's, or in place of
+/// that of the one tried `again` ([`At::again`]).
+fn keep<T>(all: &mut Vec<T>, again: Option<(usize, usize)>, one: T) {
+    match again {
+        Some((k, _)) => all[k] = one,
+        None => all.push(one),
     }
 }
 
@@ -2070,19 +2184,23 @@ pub fn stall_sweep_flown(
     let guess = held.map_or(0.0, |(held, _)| base.delcon[held.control]);
     let (mut last, mut at) = (guess, 1.0);
     let (mut deflections, mut speeds, mut sections) = (Vec::new(), Vec::new(), Vec::new());
-    let mut state = |alpha: f64, start: &[f64]| {
-        let found = flown(alpha, start, last, at);
+    let mut state = |wanted: At, start: &[f64]| {
+        let again = wanted.again;
+        // From a later state its deflection and speed come first (T4033).
+        let (guess, read) = again.map_or((None, None), |(_, k)| (deflections[k], speeds[k]));
+        let (guess, read) = (guess.unwrap_or(last), read.unwrap_or(at));
+        let found = flown(wanted.alpha, start, guess, read);
         let (of, deflection, speed) = match &found {
             Ok((found, deflection, speed)) => (found.sections.to_vec(), *deflection, *speed),
             Err(_) => (Vec::new(), None, None),
         };
         (last, at) = (deflection.unwrap_or(last), speed.unwrap_or(at));
-        sections.push(of);
-        deflections.push(deflection);
-        speeds.push(speed);
+        keep(&mut sections, again, of);
+        keep(&mut deflections, again, deflection);
+        keep(&mut speeds, again, speed);
         found.map(|(found, ..)| found)
     };
-    let sweep = sweep_over(&mut state, mesh, alphas, |_| true);
+    let sweep = sweep_both_ways(&mut state, mesh, alphas, opts);
     // Between the states, from the first deflection and speed of any of them.
     let first = (
         deflections.iter().flatten().next().map_or(last, |d| *d),

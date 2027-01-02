@@ -187,7 +187,8 @@ fn a_state_without_a_solution_names_the_strip_past_its_polar() {
     let wanted: [(&[&str], &[&str]); 5] = [
         (&["--control=flap=0"], &[]),
         (&["--control=flap=5"], &["2"]),
-        (&["--control=flap=5", "--own-speed"], &low),
+        // T4033: 2 deg has one from the angle above it.
+        (&["--control=flap=5", "--own-speed"], &low[..3]),
         (&["--control=flap=10"], &low),
         (&["--control=flap=10", "--own-speed"], &low),
     ];
@@ -222,8 +223,8 @@ fn a_state_without_a_solution_names_the_strip_past_its_polar() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// T4024: at 0 to 3 deg and at 5 this glider with its flap at 10 deg has no
-/// solution, at 4 and from 6 on it has: `solve --decamber`, `trim --decamber` and a sweep go on past
+/// T4024: at 0 to 3 deg this glider with its flap at 10 deg has no solution,
+/// and at 5 none from the angles below it; at 4 and from 6 on it has: `solve --decamber`, `trim --decamber` and a sweep go on past
 /// the states without one on their way from 0 deg, to the numbers that `volar
 /// stall` has when its angles go the same way.
 #[test]
@@ -250,7 +251,13 @@ fn states_without_a_solution_on_the_way_are_passed() {
     let all: serde_json::Value = serde_json::from_str(&json).unwrap();
     let way = all["points"].as_array().unwrap();
     let solved: Vec<usize> = (0..9).filter(|k| way[*k]["message"].is_null()).collect();
-    assert_eq!(solved, [4, 6, 7, 8]);
+    // T4033: that at 5 deg comes from the one at 6, a stall deeper than at 4.
+    assert_eq!(solved, [4, 5, 6, 7, 8]);
+    assert_eq!(way[5]["on_branch"], serde_json::json!(false));
+    let from = "this one comes back along the branch from alpha 6.000 deg";
+    assert!(way[5]["warning"].as_str().unwrap().ends_with(from));
+    let stalled = |k: usize| way[k]["stalled"].as_array().unwrap().len();
+    assert!(stalled(4) < stalled(5) && stalled(5) < stalled(6));
 
     std::fs::write(
         d.join("way.sweep.toml"),
@@ -413,7 +420,7 @@ fn what_is_best_beside_a_gap_says_so() {
         let alphas = format!("--alpha={alphas}");
         let flap = ["--control=flap=5", "--control=elevator=0"];
         let args = ["glider.avl", &alphas, flap[0], flap[1]];
-        let args = [&args[..], &["--induced-drag", "--own-speed"]].concat();
+        let args = [&args[..], &["--induced-drag"]].concat();
         let out = (Command::cargo_bin("volar").unwrap().current_dir(&d))
             .arg("stall")
             .args(&args)
@@ -430,14 +437,14 @@ fn what_is_best_beside_a_gap_says_so() {
     ];
     // The angles, and for each of the three the side without a solution.
     let cases: [(&str, [Option<&str>; 3]); 5] = [
-        // 2 and 3 deg have none, 4 deg has the best glide, 5 the largest lift.
+        // 2 and 3 deg have none, 4 deg has the best glide, 6 the largest lift.
         ("2:8:7", [None, Some("below"), Some("below")]),
         // In any order, for the next angle is the nearest one.
         ("3,8,5", [Some("below"); 3]),
         // No smaller angle given: at the end, and nothing beside it.
         ("4:8:5", [None, None, None]),
         // The same angle twice is not beside itself.
-        ("3,4,4,8", [Some("below"); 3]),
+        ("3,4,4,8", [None, Some("below"), Some("below")]),
         ("3,5,8", [Some("below"); 3]),
     ];
     for (alphas, want) in cases {
