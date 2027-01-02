@@ -162,6 +162,60 @@ fn it_is_the_carried_on_table_given_as_a_csv() {
 const ALL_SHORT: &str = "volar stall: --extend-polars: no polar ends past its section's stall and \
                          before 90 deg, so none can be carried on\n";
 
+/// T4018: a glider with its flap down and no flap table. The edge of the flap
+/// turns the flow at one strip of the tail past the low end of its polar, so
+/// at some angles there is no solution with every strip on its polar: the
+/// message names that strip, the last line where to read on, and with the
+/// polars carried on all states solve.
+#[test]
+fn a_state_without_a_solution_names_the_strip_past_its_polar() {
+    let d = scratch("past-end");
+    let recipes = workspace_root().join("tests/data/recipes");
+    for name in ["glider.run", "glider.polars", "glider.csv"] {
+        std::fs::copy(recipes.join(name), d.join(name)).unwrap();
+    }
+    std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
+    let held = ["glider.avl", "--alpha=-4:6:6", "--control=elevator=0"];
+    let why = ": the nearest solution has strip 26 below its polar's range -16 to 24 deg\"";
+    let low = ["-4", "-2", "0", "2"];
+    let wanted: [(&[&str], &[&str]); 5] = [
+        (&["--control=flap=0"], &[]),
+        (&["--control=flap=5"], &["2"]),
+        (&["--control=flap=5", "--own-speed"], &low),
+        (&["--control=flap=10"], &low),
+        (&["--control=flap=10", "--own-speed"], &low),
+    ];
+    for (more, fail) in wanted {
+        let (code, csv, err) = run(&d, &[&held[..], more].concat());
+        let failed: Vec<&str> = csv.lines().filter(|l| l.ends_with('"')).collect();
+        let at: Vec<&str> = failed
+            .iter()
+            .map(|l| l.split(',').next().unwrap())
+            .collect();
+        assert_eq!(at, fail, "{more:?}: {csv}");
+        for line in &failed {
+            assert!(
+                line.contains("\"decambering did not converge in "),
+                "{line}"
+            );
+            assert!(line.ends_with(why), "{line}");
+        }
+        let last = err.lines().last().unwrap_or_default();
+        let counted = format!(
+            "volar stall: {} of 6 states did not solve; for angles past a polar's end see ",
+            fail.len()
+        );
+        assert_eq!(last.starts_with(&counted), !fail.is_empty(), "{err}");
+        assert_eq!(code, Some(i32::from(!fail.is_empty())), "{err}");
+
+        let (code, on, err) = run(&d, &[&held[..], more, &["--extend-polars"]].concat());
+        assert_eq!(code, Some(0), "{more:?}: {err}");
+        assert_eq!(on.lines().count(), 7, "{on}");
+        assert!(!on.contains('"'), "{on}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn what_is_made_up_is_named() {
     let d = scratch("named");

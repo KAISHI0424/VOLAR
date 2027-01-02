@@ -80,6 +80,50 @@ pub fn apart(delta: &[f64], start: &[f64], cl0: &[f64]) -> Apart {
     Apart { broken, change }
 }
 
+/// The nearest of the solutions past a polar's end that the paths passed
+/// (T4018): the one with the fewest strips there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Past {
+    /// How many strips are past their polar's end.
+    count: usize,
+    far: Apart,
+    /// The first of them, from 0.
+    pub strip: usize,
+    /// Whether it is past its polar's last angle, not before its first.
+    pub above: bool,
+}
+
+/// What the paths of [`nearest`] passed.
+#[derive(Default)]
+struct Passed {
+    /// The solution nearest the start with every strip on its polar.
+    best: Option<(Apart, Vec<f64>)>,
+    /// Without one, the nearest of the others.
+    past: Option<Past>,
+}
+
+impl Passed {
+    /// Takes what another path passed after this one's: of solutions as near
+    /// the first counts.
+    fn keep(&mut self, other: Passed) {
+        if let Some((far, delta)) = other.best
+            && self.best.as_ref().is_none_or(|(least, _)| far < *least)
+        {
+            self.best = Some((far, delta));
+        }
+        if let Some(past) = other.past {
+            self.keep_past(past);
+        }
+    }
+
+    fn keep_past(&mut self, past: Past) {
+        let order = |p: &Past| (p.count, p.far);
+        if self.past.as_ref().is_none_or(|p| order(&past) < order(p)) {
+            self.past = Some(past);
+        }
+    }
+}
+
 /// Lift coefficients and angles (radians) this close are the same but for
 /// round-off.
 const ALIKE: f64 = 1e-7;
@@ -143,24 +187,30 @@ impl Strip<'_> {
 
 /// The solution nearest the decambering `start` ([`apart`]) on the paths from
 /// there, or else on those from zero lift and full stall; `delta` per strip
-/// and how many pieces the paths had. `None` where they pass no solution
-/// inside the polars.
+/// and how many pieces the paths had.
+///
+/// # Errors
+/// Where they pass no solution inside the polars: the nearest one past a
+/// polar's end, `None` without one either.
 pub fn nearest(
     cl0: &[f64],
     s: &[Vec<f64>],
     sections: &[Option<StripSection>],
     start: &[f64],
-) -> Option<(Vec<f64>, usize)> {
+) -> Result<(Vec<f64>, usize), Option<Past>> {
+    let mut passed = Passed::default();
+    let pieces = paths((cl0, s, sections), start, &mut passed).ok_or(None)?;
+    let (_, delta) = passed.best.ok_or(passed.past)?;
+    Ok((delta, pieces))
+}
+
+/// The paths of [`nearest`], how many pieces they had.
+fn paths(
+    (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
+    start: &[f64],
+    passed: &mut Passed,
+) -> Option<usize> {
     use rayon::prelude::*;
-    let mut best: Option<(Apart, Vec<f64>)> = None;
-    // Of solutions as near the first counts.
-    let keep = |best: &mut Option<(Apart, Vec<f64>)>, found: Option<(Apart, Vec<f64>)>| {
-        if let Some((far, delta)) = found
-            && best.as_ref().is_none_or(|(least, _)| far < *least)
-        {
-            *best = Some((far, delta));
-        }
-    };
     let problem = (cl0, s, sections);
     let from_start = |i: usize, s: &StripSection| {
         let cl = (0..cl0.len()).filter(|&j| sections[j].is_some());
@@ -169,30 +219,29 @@ pub fn nearest(
     };
     let alone = sections.iter().flatten().count() == 1;
     let branch = (if alone { 1 } else { BRANCH_PIECES }, BRANCH_PIECES);
-    let mut pieces = walk(problem, start, &from_start, branch, &mut best)?;
+    let mut pieces = walk(problem, start, &from_start, branch, passed)?;
     // That path can close on itself: from the start's angles moved together.
     // They run side by side (T3441), and count as if one after the other.
-    let near = |best: &Option<(Apart, Vec<f64>)>| {
-        (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections))
-    };
-    if !near(&best) {
+    let near =
+        |passed: &Passed| (passed.best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections));
+    if !near(passed) {
         let beside = |shift: f64| {
             let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
-            let mut own = None;
+            let mut own = Passed::default();
             let pieces = walk(problem, start, &from, branch, &mut own)?;
             Some((pieces, own))
         };
         let walks: Vec<_> = SHIFTS.into_par_iter().map(beside).collect();
         for walk in walks {
-            if near(&best) {
+            if near(passed) {
                 break;
             }
             let (more, own) = walk?;
             pieces += more;
-            keep(&mut best, own);
+            passed.keep(own);
         }
     }
-    if best.is_none() {
+    if passed.best.is_none() {
         let ends: [&From; 3] = [
             &|_, s| s.curve.zero_lift,
             &|_, s| s.turned().alpha[s.turned().alpha.len() - 1].to_radians(),
@@ -204,22 +253,22 @@ pub fn nearest(
                 start,
                 from,
                 (ENOUGH, most_pieces(start.len())),
-                &mut best,
+                passed,
             )?;
         }
     }
-    best.map(|(_, delta)| (delta, pieces))
+    Some(pieces)
 }
 
 /// One path of [`nearest`], from every strip at the angle `from` gives (in
-/// radians): the nearest solution into `best`, with its distance; how many
+/// radians): the nearest solution into `into`, with its distance; how many
 /// pieces it had. `None` for a polar of a single row.
 fn walk(
     (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
     start: &[f64],
     from: &From,
     (enough, most): (usize, usize),
-    best: &mut Option<(Apart, Vec<f64>)>,
+    into: &mut Passed,
 ) -> Option<usize> {
     let mut strips: Vec<Strip> = Vec::new();
     for (index, section) in sections.iter().enumerate() {
@@ -310,20 +359,34 @@ fn walk(
         let to_solution = (1.0 - t) / dt;
         if to_solution >= 0.0 && to_solution <= step {
             let mut delta = vec![0.0; cl0.len()];
-            let mut inside = true;
+            let mut past: Option<(usize, usize, bool)> = None;
             for (a, v) in system.strips.iter().zip(&way) {
                 let end = Strip {
                     angle: a.angle + v * to_solution,
                     ..*a
                 };
-                inside &= end.inside();
+                if !end.inside() {
+                    let (count, strip, above) =
+                        past.unwrap_or((0, a.index, end.angle > end.row(0)));
+                    past = Some((count + 1, strip, above));
+                }
                 delta[a.index] = end.decambering();
             }
-            found |= inside;
-            if inside {
+            found |= past.is_none();
+            if let Some((count, strip, above)) = past {
+                if into.best.is_none() && into.past.is_none_or(|p| count <= p.count) {
+                    let far = apart(&delta, start, cl0);
+                    into.keep_past(Past {
+                        count,
+                        far,
+                        strip,
+                        above,
+                    });
+                }
+            } else {
                 let far = apart(&delta, start, cl0);
-                if best.as_ref().is_none_or(|(d, _)| far < *d) {
-                    *best = Some((far, delta));
+                if into.best.as_ref().is_none_or(|(d, _)| far < *d) {
+                    into.best = Some((far, delta));
                 }
             }
         }
@@ -666,10 +729,10 @@ mod tests {
                 }
             }
             let problem = (&cl0[..], &s[..], &sections[..]);
-            let mut best: Option<(Apart, Vec<f64>)> = None;
+            let mut passed = Passed::default();
             let (mut pieces, mut walks) = (0, 0);
             for shift in [0.0].into_iter().chain(SHIFTS) {
-                if (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, &sections)) {
+                if (passed.best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, &sections)) {
                     break;
                 }
                 let from = |i: usize, sec: &StripSection| {
@@ -681,12 +744,12 @@ mod tests {
                         own + shift.to_radians()
                     }
                 };
-                pieces += walk(problem, &start, &from, branch, &mut best).unwrap();
+                pieces += walk(problem, &start, &from, branch, &mut passed).unwrap();
                 walks += 1;
             }
             let found = nearest(&cl0, &s, &sections, &start);
-            let (_, delta) = best.unwrap();
-            assert_eq!(found, Some((delta, pieces)), "system {n}");
+            let (_, delta) = passed.best.unwrap();
+            assert_eq!(found, Ok((delta, pieces)), "system {n}");
             match walks {
                 1 => first += 1,
                 7 => all += 1,
@@ -752,9 +815,9 @@ mod tests {
             };
             let run = |most: usize| {
                 let problem = (&cl0[..], &s[..], &sections[..]);
-                let mut best = None;
-                let pieces = walk(problem, &start, &angle, (most, most), &mut best).unwrap();
-                (pieces, best)
+                let mut passed = Passed::default();
+                let pieces = walk(problem, &start, &angle, (most, most), &mut passed).unwrap();
+                (pieces, passed.best)
             };
             let (pieces, best) = run(BRANCH_PIECES);
             assert!(pieces < BRANCH_PIECES / 4, "path {n}: {pieces} pieces");

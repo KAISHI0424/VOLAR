@@ -1721,11 +1721,17 @@ impl StallTable {
     }
 
     /// Whether a state did not solve because a strip saw an angle past its
-    /// polar's end, which carrying the polars on would mend (T3550).
+    /// polar's end, or would in the nearest solution (T4018), which carrying the polars on would mend (T3550).
     #[must_use]
     pub fn past_polars(&self) -> bool {
         let points = &self.sweep.points;
-        let outside = |e: &DecamberError| matches!(e, DecamberError::OutsidePolar { .. });
+        let outside = |e: &DecamberError| {
+            matches!(
+                e,
+                DecamberError::OutsidePolar { .. }
+                    | DecamberError::NotConverged { past: Some(_), .. }
+            )
+        };
         let mut errors = points.iter().filter_map(|p| p.solution.as_ref().err());
         self.own_ends.is_none() && errors.any(outside)
     }

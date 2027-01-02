@@ -285,6 +285,9 @@ pub enum DecamberError {
         iterations: usize,
         /// The largest residual left.
         residual: f64,
+        /// With [`DecamberOptions::follow`], where the nearest solution found
+        /// has a strip past its polar's end (T4018).
+        past: Option<PastEnd>,
     },
     /// The Newton system's matrix is singular at `iteration` (from 1).
     SingularJacobian {
@@ -342,6 +345,19 @@ pub enum DecamberError {
     NoSections,
 }
 
+/// A strip that a state's nearest solution has past the end of its polar
+/// ([`DecamberError::NotConverged`]): its angle there is unknown, as the lift
+/// that it goes with is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PastEnd {
+    /// The strip, from 0.
+    pub strip: usize,
+    /// Whether it is past the polar's last angle, not before its first.
+    pub above: bool,
+    /// The polar's first and last alpha, degrees.
+    pub range: (f64, f64),
+}
+
 /// `x`, outside `range`, for a message (T3470): to four decimals without the
 /// zeros at their end, or to as many more as it takes to tell it from the end
 /// that it is past.
@@ -373,10 +389,30 @@ impl std::fmt::Display for DecamberError {
             Self::NotConverged {
                 iterations,
                 residual,
-            } => write!(
-                f,
-                "decambering did not converge in {iterations} steps (largest residual {residual:.3e})"
-            ),
+                past,
+            } => {
+                write!(
+                    f,
+                    "decambering did not converge in {iterations} steps (largest residual \
+                     {residual:.3e})"
+                )?;
+                let Some(PastEnd {
+                    strip,
+                    above,
+                    range,
+                }) = past
+                else {
+                    return Ok(());
+                };
+                write!(
+                    f,
+                    ": the nearest solution has strip {} {} its polar's range {} to {} deg",
+                    strip + 1,
+                    if *above { "above" } else { "below" },
+                    range.0,
+                    range.1
+                )
+            }
             Self::SingularJacobian { iteration } => {
                 write!(
                     f,
@@ -831,7 +867,7 @@ fn newton_or_nearest(
     match newton(cl0, s, sections, start, opts) {
         Err(e @ DecamberError::NotConverged { .. }) if opts.follow => {
             let path = crate::decamber_path::nearest(cl0, s, sections, start);
-            let found = beyond_newton(cl0, s, sections, start, opts, path.as_ref(), e)?;
+            let found = beyond_newton(cl0, s, sections, start, opts, &path, e)?;
             Ok((found, true))
         }
         found => found.map(|d| (d, false)),
@@ -864,7 +900,7 @@ pub(crate) fn decamber_tightly(
         }
         let path =
             path.get_or_insert_with(|| crate::decamber_path::nearest(cl0, s, sections, start));
-        match beyond_newton(cl0, s, sections, start, opts, path.as_ref(), error) {
+        match beyond_newton(cl0, s, sections, start, opts, path, error) {
             Err(e) => last = Some(e),
             found => return found,
         }
@@ -880,21 +916,38 @@ fn beyond_newton(
     sections: &[Option<StripSection>],
     start: &[f64],
     opts: DecamberOptions,
-    path: Option<&(Vec<f64>, usize)>,
+    path: &Result<(Vec<f64>, usize), Option<crate::decamber_path::Past>>,
     error: DecamberError,
 ) -> Result<Decambered, DecamberError> {
-    let DecamberError::NotConverged { iterations, .. } = error else {
+    let DecamberError::NotConverged {
+        iterations,
+        residual,
+        ..
+    } = error
+    else {
         return Err(error);
     };
     let far = |d: &Decambered| crate::decamber_path::apart(&d.delta, start, cl0);
-    let mut found = path.and_then(|path| end_of(cl0, s, sections, path, opts));
+    let on_path = path.as_ref().ok();
+    let mut found = on_path.and_then(|path| end_of(cl0, s, sections, path, opts));
     if (found.as_ref()).is_none_or(|d| !far(d).within(FAR, sections))
         && let Some(beside) = around(cl0, s, sections, start, opts)
         && found.as_ref().is_none_or(|d| far(&beside) < far(d))
     {
         found = Some(beside);
     }
-    let mut found = found.ok_or(error)?;
+    let mut found = found.ok_or_else(|| DecamberError::NotConverged {
+        iterations,
+        residual,
+        past: (path.as_ref().err().copied().flatten()).and_then(|p| {
+            let rows = &sections[p.strip].as_ref()?.polar.alpha;
+            Some(PastEnd {
+                strip: p.strip,
+                above: p.above,
+                range: (rows[0], rows[rows.len() - 1]),
+            })
+        }),
+    })?;
     found.iterations += iterations;
     Ok(found)
 }
@@ -909,7 +962,7 @@ fn on_path(
     from: &[f64],
     opts: DecamberOptions,
 ) -> Option<Decambered> {
-    let path = crate::decamber_path::nearest(cl0, s, sections, from)?;
+    let path = crate::decamber_path::nearest(cl0, s, sections, from).ok()?;
     end_of(cl0, s, sections, &path, opts)
 }
 
@@ -1056,6 +1109,7 @@ fn newton(
             return Err(DecamberError::NotConverged {
                 iterations: iteration - 1,
                 residual: norm,
+                past: None,
             });
         }
         // J[a][b] = dR_i/d delta_j for active strips i = active[a], j = active[b].
@@ -1144,6 +1198,7 @@ fn newton(
             return Err(DecamberError::NotConverged {
                 iterations: iteration,
                 residual: norm,
+                past: None,
             });
         };
         delta = d;
@@ -1162,6 +1217,7 @@ fn newton(
     Err(DecamberError::NotConverged {
         iterations: opts.max_iterations,
         residual: norm,
+        past: None,
     })
 }
 
@@ -2911,11 +2967,25 @@ mod tests {
         let error = DecamberError::NotConverged {
             iterations,
             residual,
+            past: None,
         };
-        assert_eq!(
-            error.to_string(),
-            "decambering did not converge in 200 steps (largest residual 1.123e0)"
-        );
+        let words = "decambering did not converge in 200 steps (largest residual 1.123e0)";
+        assert_eq!(error.to_string(), words);
+        for (above, side) in [(true, "above"), (false, "below")] {
+            let error = DecamberError::NotConverged {
+                iterations,
+                residual,
+                past: Some(PastEnd {
+                    strip: 24,
+                    above,
+                    range: (-16.0, 24.5),
+                }),
+            };
+            let more = format!(
+                ": the nearest solution has strip 25 {side} its polar's range -16 to 24.5 deg"
+            );
+            assert_eq!(error.to_string(), format!("{words}{more}"));
+        }
     }
 
     /// T3448: the deflection of a zero moment for a straight line, a curve, a
@@ -3065,6 +3135,7 @@ mod tests {
                         true => Err(DecamberError::NotConverged {
                             iterations: 1,
                             residual: x,
+                            past: None,
                         }),
                         false => Ok((0.1 * (x + 0.6), x)),
                     }
