@@ -663,8 +663,72 @@ fn the_glides_of_each_deflection_and_place() {
         &[&base[..], &["--control=flap=0,5", "--speed-polar"]].concat(),
     );
     let want = "volar stall: --speed-polar needs one deflection of flap: the table over 2 has no \
-                column for it\n";
+                column for it, but --json does\n";
     assert_eq!((code, &*out, &*err), (Some(1), "", want));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3999: in the JSON of several deflections or places each state has its
+/// speed and sink rate, every number of a row as that deflection's own answer.
+#[test]
+fn the_speed_polar_of_each_deflection_and_place() {
+    let dir = line_model("speed-polar-rows");
+    let base = [
+        "stall",
+        "test.avl",
+        "--alpha=-8:20:8",
+        "--induced-drag",
+        "--other-drag=0.02",
+        "--refine",
+        "--speed-polar",
+    ];
+    let of = |more: &str| json_of(&dir, &[&base[..], &[more]].concat());
+    // Without a weight the same words as for one deflection.
+    let refused = |more: &str| {
+        let (code, out, err) = volar(&dir, &[&base[..], &["--json", more]].concat());
+        assert_eq!((code, &*out), (Some(1), ""), "{more}");
+        err
+    };
+    let want = refused("--control=flap=0");
+    assert!(want.contains("needs the airplane's mass and gravity"));
+    assert_eq!(refused("--control=flap=0,10"), want);
+    assert_eq!(refused("--cg=0.3,0.5"), want);
+    let mass = "g = 9.81\nrho = 0.9\n3.5 0 0 0 1 2 2.5\n";
+    std::fs::write(dir.join("test.mass"), mass).unwrap();
+    for (list, rows, values, one) in [
+        (
+            "--control=flap=0,5,10",
+            "deflections",
+            &["0", "5", "10"][..],
+            "--control=flap=",
+        ),
+        ("--cg=0.3,0.5", "places", &["0.3", "0.5"][..], "--cg="),
+    ] {
+        let all = of(list);
+        let all = all[rows].as_array().unwrap();
+        assert_eq!(all.len(), values.len());
+        let mut flown = 0;
+        for (row, value) in all.iter().zip(values) {
+            let own = of(&format!("{one}{value}"));
+            for key in ["points", "best_glide", "least_sink", "CLmax", "onset"] {
+                assert!(key == "onset" || !own[key].is_null(), "{key}");
+                assert_eq!(row[key], own[key], "{list} {value} {key}");
+            }
+            for p in row["points"].as_array().unwrap() {
+                let p = p.as_object().unwrap();
+                assert!(p.contains_key("speed") && p.contains_key("sink"));
+                flown += usize::from(p["sink"].as_f64().is_some_and(|v| v > 0.0));
+            }
+        }
+        assert!(flown >= 5 * values.len(), "{flown}");
+        // The table on standard output has no column for them.
+        let (code, out, err) = volar(&dir, &[&base[..], &[list]].concat());
+        assert_eq!((code, &*out), (Some(1), ""));
+        assert!(
+            err.ends_with("has no column for it, but --json does\n"),
+            "{err}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

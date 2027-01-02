@@ -1227,7 +1227,7 @@ object has no `points`, `CLmax` and `onset` of its own but two other keys:
 | Key | Type | Meaning |
 |-----|------|---------|
 | `control` | string | The control's name |
-| `deflections` | array | One object per deflection, in the order given: `deflection` in degrees; `points`, `CLmax` and `onset`, with `--karman-tsien` the two strip lists, and with `--induced-drag` its own `best_glide` and `least_sink` (T3992), as above; and `message`, null, or why the deflection lies outside a flap table (`points` is then empty and the others null) |
+| `deflections` | array | One object per deflection, in the order given: `deflection` in degrees; `points`, `CLmax` and `onset`, with `--karman-tsien` the two strip lists, and with `--induced-drag` its own `best_glide` and `least_sink` (T3992), with `--speed-polar` the `speed` and `sink` of its `points` (T3999), as above; and `message`, null, or why the deflection lies outside a flap table (`points` is then empty and the others null) |
 
 ## `volar loads --json <file.avl>` (T1210)
 

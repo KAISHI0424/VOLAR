@@ -2369,7 +2369,8 @@ pub enum Command {
         /// Add the speed of the steady glide at every angle and its sink rate,
         /// the columns speed and sink, with the run case's mass, gravity and
         /// density or the mass file's: a glider's speed polar, in the units
-        /// of the run case. Empty where no lift carries the weight
+        /// of the run case. Empty where no lift carries the weight. With
+        /// several deflections or places only --json has them
         #[arg(long, requires = "induced_drag")]
         speed_polar: bool,
         /// Add the roll damping Clp and each control's rolling moment per

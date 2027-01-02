@@ -188,14 +188,19 @@ fn table(
         }
         varied = Some((i, wanted, &list.0));
     }
-    // What a table with a row per deflection or per place has no column for.
+    // What a table with a row per deflection or per place has no column for;
+    // T3999: the JSON has each row's own states, with their speeds.
     let more_columns = [
-        (state.damping, "--damping"),
-        (state.autorotation, "--autorotation"),
-        (state.speed_polar, "--speed-polar"),
+        (state.damping, "--damping", ""),
+        (state.autorotation, "--autorotation", ""),
+        (
+            state.speed_polar && !json,
+            "--speed-polar",
+            ", but --json does",
+        ),
     ];
-    let more_columns = more_columns.into_iter().find(|(on, _)| *on);
-    let more_columns = more_columns.map(|(_, option)| option);
+    let more_columns = more_columns.into_iter().find(|(on, ..)| *on);
+    let more_columns = more_columns.map(|(_, option, but)| (option, but));
     if let Some((i, name, list)) = varied {
         if deflections.iter().any(|(j, _)| *j == i) {
             return Err(Some(format!(
@@ -203,9 +208,9 @@ fn table(
                 list.len()
             )));
         }
-        if let Some(option) = more_columns {
+        if let Some((option, but)) = more_columns {
             return Err(Some(format!(
-                "{option} needs one deflection of {name}: the table over {} has no column for it",
+                "{option} needs one deflection of {name}: the table over {} has no column for it{but}",
                 list.len()
             )));
         }
@@ -220,9 +225,9 @@ fn table(
                 list.len()
             )));
         }
-        if let Some(option) = more_columns {
+        if let Some((option, but)) = more_columns {
             return Err(Some(format!(
-                "{option} needs one --cg: the table over {} places has no column for it",
+                "{option} needs one --cg: the table over {} places has no column for it{but}",
                 places.len()
             )));
         }

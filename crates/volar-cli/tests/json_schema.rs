@@ -3926,6 +3926,23 @@ fn stall_output() {
         bad["best_glide"]["other_drag"] = value;
         assert!(check_against(&bad, &s).is_some());
     }
+    // T3999: each state's speed and sink rate, of one curve and of several.
+    for (more, points) in [
+        (&[][..], "/points/3"),
+        (&["--control=flap=0,10"], "/deflections/1/points/3"),
+        (&["--cg=0.4,0.5"], "/places/1/points/3"),
+    ] {
+        let flown = glide(&[&["--speed-polar"], more].concat());
+        for key in ["speed", "sink"] {
+            let at = format!("{points}/{key}");
+            assert!(flown.pointer(&at).unwrap().is_number(), "{at}");
+            for (value, ok) in [(json!(null), true), (json!("3"), false)] {
+                let mut other = flown.clone();
+                *other.pointer_mut(&at).unwrap() = value;
+                assert_eq!(check_against(&other, &s).is_none(), ok, "{at}");
+            }
+        }
+    }
     let mut bad = fine;
     bad["best_glide"]["refined"] = Value::Null;
     assert!(check_against(&bad, &s).is_some());
