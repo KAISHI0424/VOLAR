@@ -400,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 223);
+    assert_eq!(list.len(), 224);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -477,6 +477,12 @@ fn every_recipe_runs() {
         dir.join("b737-wing.polars"),
     )
     .unwrap();
+    // T4005: the glider whose polars change with the Reynolds number.
+    std::fs::copy(dir.join("test.avl"), dir.join("glider.avl")).unwrap();
+    for f in ["glider.run", "glider.polars", "glider.csv"] {
+        let from = workspace_root().join("tests/data/recipes").join(f);
+        std::fs::copy(from, dir.join(f)).unwrap();
+    }
     // T3403: the wing that keeps rolling past its stall.
     let from = workspace_root().join("tests/data/dropped-wing");
     std::fs::create_dir(dir.join("dropped-wing")).unwrap();

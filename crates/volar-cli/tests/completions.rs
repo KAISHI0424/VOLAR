@@ -1644,6 +1644,7 @@ fn stall_options_complete() {
         "induced-drag",
         "other-drag",
         "speed-polar",
+        "own-speed",
         "damping",
         "autorotation",
         "cm-zero",

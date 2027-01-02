@@ -337,6 +337,9 @@ pub enum DecamberError {
         /// The speed of the state solved with them.
         flown: f64,
     },
+    /// The strips have no sections at a speed ([`OwnSpeed::sections`], T4005),
+    /// for a reason that only the one who reads them knows.
+    NoSections,
 }
 
 /// `x`, outside `range`, for a message (T3470): to four decimals without the
@@ -430,6 +433,7 @@ impl std::fmt::Display for DecamberError {
                 "the speed does not settle: with the polars read at {read:.4} times the run \
                  case's it is {flown:.4} times that"
             ),
+            Self::NoSections => f.write_str("the strips have no polars at its speed"),
         }
     }
 }

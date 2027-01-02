@@ -15,7 +15,7 @@ use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-use volar_cli::extend_polars::{extended, own_ends};
+use volar_cli::extend_polars::extended;
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
@@ -55,6 +55,9 @@ pub struct State<'a> {
     pub other_drag: Option<Option<f64>>,
     /// Add the speed and the sink rate of each state's glide (T3985).
     pub speed_polar: bool,
+    /// `--own-speed` (T4005): each state's polars at the speed that the
+    /// airplane flies at there.
+    pub own_speed: bool,
     /// `--damping` (T3010): the roll damping and the controls' rolling
     /// moments at every angle.
     pub damping: bool,
@@ -348,6 +351,15 @@ fn table(
         )));
     }
     let unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
+    let velocity = match &case.run {
+        RunFile::Read { tables, .. } => tables.parval[k - 1][Parameter::Velocity as usize],
+        _ => 0.0,
+    };
+    if state.own_speed
+        && let Some(lacks) = volar_cli::stall_at_speed::lacks_own_speed(&case, k, &loaded.run_name)
+    {
+        return Err(Some(format!("--own-speed: {lacks}")));
+    }
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -361,6 +373,7 @@ fn table(
                 induced: state.induced,
                 other_drag: state.other_drag.map(|cd| cd.unwrap_or(point.cdref)),
                 unit_lift_speed,
+                own_speed: state.own_speed.then_some(velocity),
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,
@@ -376,7 +389,7 @@ fn table(
         if extended.is_some() {
             let own = (&polars.span, &polars.flaps[..]);
             let at = (point.mach, &point.delcon[..]);
-            table.own_ends = Some(own_ends((file, mesh), own, reynolds, at)?);
+            table.carried_on((file, mesh), own, reynolds, at)?;
         }
         Ok(table)
     };
@@ -514,6 +527,7 @@ fn table(
         volar_cli::tell_line!("volar stall: warning: at the largest CL, {note}");
     }
     let summary = table.summary(mesh).into_iter();
+    let summary = summary.chain(table.own_speed_line());
     let summary = summary.chain(table.at_cl_lines());
     let summary = summary.chain(table.glide_lines());
     let summary = summary.chain(table.reversal_lines());

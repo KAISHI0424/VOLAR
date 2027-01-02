@@ -3926,14 +3926,16 @@ fn stall_output() {
         bad["best_glide"]["other_drag"] = value;
         assert!(check_against(&bad, &s).is_some());
     }
-    // T3999: each state's speed and sink rate, of one curve and of several.
+    // T3999: each state's speed and sink rate, of one curve and of several, and
+    // with the sample's velocity of zero replaced the speed of its polars.
+    std::fs::copy(data.join("test.run"), dir.join("flown.run")).unwrap();
     for (more, points) in [
         (&[][..], "/points/3"),
         (&["--control=flap=0,10"], "/deflections/1/points/3"),
         (&["--cg=0.4,0.5"], "/places/1/points/3"),
     ] {
-        let flown = glide(&[&["--speed-polar"], more].concat());
-        for key in ["speed", "sink"] {
+        let flown = glide(&[&["--run=flown.run", "--speed-polar", "--own-speed"], more].concat());
+        for key in ["speed", "sink", "own_speed"] {
             let at = format!("{points}/{key}");
             assert!(flown.pointer(&at).unwrap().is_number(), "{at}");
             for (value, ok) in [(json!(null), true), (json!("3"), false)] {

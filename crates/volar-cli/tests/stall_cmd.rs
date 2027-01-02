@@ -1668,6 +1668,7 @@ fn the_force_options_do_not_apply() {
             induced: true,
             other_drag: None,
             unit_lift_speed: None,
+            own_speed: None,
             damping: true,
             autorotation: true,
             faster_rolls: true,

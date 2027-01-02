@@ -89,6 +89,23 @@ pub fn lacks_weight(case: &Case, k: usize, run_name: &str) -> Option<String> {
     no_weight((&values, &which), (case.mass.as_ref(), &case.mass_path))
 }
 
+/// What [`crate::stall_table::StallWanted::own_speed`] lacks of run case `k`
+/// (from 1) of `case` (T4005): its weight, or a velocity, which the strips'
+/// Reynolds numbers are scaled from.
+#[must_use]
+pub fn lacks_own_speed(case: &Case, k: usize, run_name: &str) -> Option<String> {
+    let (values, which) = values_of(case, k, run_name);
+    let weight = lacks_weight(case, k, run_name).map(|lacks| {
+        format!("the speed at each angle needs the airplane's mass and gravity: {lacks}")
+    });
+    let still = values[Parameter::Velocity as usize] <= 0.0;
+    weight.or_else(|| {
+        still.then(|| {
+            format!("the Reynolds numbers go with the speed from the run case's, and {which} has no velocity above zero")
+        })
+    })
+}
+
 /// The parameters of run case `k` (from 1) of `case`, all zero without a run
 /// file, and its name for a reader.
 fn values_of(case: &Case, k: usize, run_name: &str) -> ([f64; IPTOT], String) {

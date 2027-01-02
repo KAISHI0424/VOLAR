@@ -792,6 +792,17 @@
             }
           ]
         },
+        "own_speed": {
+          "description": "Only with --own-speed (T4005): the speed at whose Reynolds numbers the polars are read at this angle, the one of its steady glide, in the units of the run case; null where no lift carries the weight and the run case's velocity stands in",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "CDind": {
           "description": "Only with --induced-drag (T3726): the airplane's induced drag coefficient, on the file's Sref, from the decambered strips' lift and their wake in the Trefftz plane; null without a solution",
           "oneOf": [

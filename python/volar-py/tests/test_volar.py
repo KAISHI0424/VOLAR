@@ -8589,7 +8589,9 @@ def test_several_deflections_that_are_refused(tmp_path, monkeypatch):
     printed = stall_csv("test.avl", "--alpha=0", *args, code=1)[2]
     assert printed == f"volar stall: --control flap=0,10: {message(two).removeprefix('flap: ')}\n"
     printed = stall_csv("test.avl", "--alpha=0", args[0], args[2], "--damping", code=1)[2]
-    assert printed == f"volar stall: --{message({'flap': [0, 10]}, damping=True)}\n"
+    # The program names its way to have both, which is no help here (T4001).
+    refused = message({"flap": [0, 10]}, damping=True)
+    assert printed == f"volar stall: --{refused}, but --json does\n"
     printed = stall_csv("test.avl", "--alpha=0", args[0], "--control=flp=0,10", code=1)[2]
     assert printed == f"volar stall: --control flp=0,10: {message({'flp': [0, 10]})}\n"
     assert message({"flap": []}) == "the list of deflections of flap is empty"

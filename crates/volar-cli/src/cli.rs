@@ -2373,6 +2373,14 @@ pub enum Command {
         /// several deflections or places only --json has them
         #[arg(long, requires = "induced_drag")]
         speed_polar: bool,
+        /// Read each angle's polars at the Reynolds numbers of the speed that
+        /// the airplane flies at there, a steady glide that carries its
+        /// weight, instead of the run case's velocity; the column own_speed
+        /// has that speed. An angle that carries no weight keeps the run
+        /// case's. Needs its velocity, mass, gravity and density. For a side
+        /// file with polars at several Reynolds numbers; others don't change
+        #[arg(long)]
+        own_speed: bool,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the

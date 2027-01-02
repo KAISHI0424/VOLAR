@@ -2918,6 +2918,20 @@ command names too:
 $ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --other-drag=0.02 --speed-polar -o speeds.csv
 ```
 
+Slow flight also means smaller Reynolds numbers, where an airfoil lifts less and drags
+more. The table reads its polars at the one velocity of the run case, here 30 m/s, though
+this 80 kg glider never flies that fast. `--own-speed` reads them, where the side file
+has polars at several Reynolds numbers, at the speed that the glider flies at with each
+angle:
+
+```console
+$ volar stall glider.avl --alpha=-4:10:15 --control elevator=0 --induced-drag --refine --own-speed -o glides.csv
+```
+
+It then stalls at 6.5 degrees instead of 8.6, with a largest lift of 1.28 instead of 1.46,
+and sinks at 0.49 m/s at least instead of 0.47. The column `own_speed` has the speeds, from
+19.8 m/s at -4 degrees to 11.2 at 8.
+
 The elevator that holds each angle changes the glide too (`--cm-zero elevator`).
 
 Which flap setting glides best? Several deflections in one run give a row for each,
