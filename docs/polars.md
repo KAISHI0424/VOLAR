@@ -161,7 +161,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   the lift's column. Likewise of one whose least drag is over 0.1 or under a
   laminar flat plate's: it may be in drag counts or percent. The commands that
   solve name such a file on stderr (not with `-q`), and the editor marks its
-  name with the same words.
+  name with the same words, and a polar with a moment at zero lift on a surface
+  in the plane of symmetry too (T4044).
 
 A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
 number) is named on stderr, and with `--json` in a `clamped` list per case

@@ -140,8 +140,8 @@ pub fn model_beside(side: &Path, ext: &str) -> Option<PathBuf> {
 
 /// The marks on the side file `text` at `side`: each line that `volar check`
 /// refuses, all of them at once, in its words, and (T3899) each polar file
-/// whose lift slope or drag can't be a section's; `model` is the model's path
-/// and text ([`model_of`]). Without a model that can be read nothing is
+/// whose lift slope or drag can't be a section's, or (T4044) that would roll and
+/// yaw a symmetric airplane; `model` is the model's path and text ([`model_of`]). Without a model that can be read nothing is
 /// checked, and the first line says so.
 pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -> Vec<Diagnostic> {
     let mark = |line, severity, message: &str| {
@@ -175,7 +175,54 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
             ..mark(s.line, DiagnosticSeverity::WARNING, &s.doubt.to_string())
         });
     }
+    for (line, words) in rolling_lines(text, &file, dir) {
+        let raw = text.lines().nth(line - 1).unwrap_or_default();
+        let files = volar_io::polar_side::polar_file_spans(raw, Some(&file));
+        if let (Some(first), Some(last)) = (files.first(), files.last()) {
+            marks.push(Diagnostic {
+                range: span_range(raw, line as u32 - 1, &(first.start..last.end)),
+                ..mark(line, DiagnosticSeverity::WARNING, &words)
+            });
+        }
+    }
     marks
+}
+
+/// T4044: the lines (from 1) of the side file `text` in `dir` that give a
+/// surface in the plane of symmetry a polar with a moment at zero lift, and
+/// `volar check`'s words for it, which count the tables where a line is its own.
+fn rolling_lines(text: &str, file: &AvlFile, dir: &Path) -> Vec<(usize, String)> {
+    use volar_aero::polar::{SpanPolars, symmetry_plane_warnings};
+    use volar_io::polar_side::{SideLine, SideReader};
+    let mut reader = SideReader::new(text, file, dir, FlapLines::Read);
+    let mut sections: Vec<Vec<Option<usize>>> =
+        (file.surfaces.iter().map(|s| vec![None; s.sections.len()])).collect();
+    let mut lines = Vec::new();
+    for (k, raw) in text.lines().enumerate() {
+        if let Ok(Some(SideLine::Section {
+            surface,
+            section,
+            table,
+        })) = reader.read(k + 1, raw)
+        {
+            sections[surface][section] = Some(table);
+            lines.push((k + 1, surface, table));
+        }
+    }
+    let span = SpanPolars {
+        tables: reader.into_tables(),
+        sections,
+        sweep_cos: None,
+        karman_tsien: false,
+        wave_drag: None,
+    };
+    let warnings = symmetry_plane_warnings(&span, file);
+    let of = |&(line, surface, table): &(usize, usize, usize)| {
+        let w = (warnings.iter()).find(|w| (w.surface, w.table) == (surface, table))?;
+        let counted = format!("polar table {} has", table + 1);
+        Some((line, w.to_string().replace(&counted, "this polar has")))
+    };
+    lines.iter().filter_map(of).collect()
 }
 
 /// The mark of the refused line `error` of the side file `text` in `dir`.

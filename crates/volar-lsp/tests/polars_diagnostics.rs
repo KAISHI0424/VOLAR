@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use lsp_server::Notification;
-use lsp_types::{DiagnosticSeverity, PublishDiagnosticsParams};
+use lsp_types::{DiagnosticSeverity, Position, PublishDiagnosticsParams, Range};
 use serde_json::json;
 use volar_aero::side_flaps::read_side_file_with_flaps;
 use volar_io::avl::parse_avl;
@@ -119,6 +119,11 @@ fn every_refused_line_has_the_programs_words() {
 #[test]
 fn the_marks_follow_the_model_and_the_files() {
     let dir = folder("follow");
+    // No moment: a cambered polar on the fin has a mark of its own (T4044).
+    let symmetric = POLAR
+        .replace(",-0.02\n", ",0\n")
+        .replace(",-0.05\n", ",0\n");
+    std::fs::write(dir.join("a.csv"), symmetric).unwrap();
     let [side, avl] = ["test.polars", "test.avl"].map(|n| dir.join(n));
     let text = "Fin, 1, a.csv\nWing, 1, late.csv\n";
     let mut server = Server::new();
@@ -229,6 +234,66 @@ fn a_polar_in_radians_is_marked() {
     assert_eq!(doubt.len(), 1);
     assert_eq!(slope.message, doubt[0].doubt.to_string());
     assert!(slope.message.contains("is alpha in radians?"), "{slope:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4044: b737 with one cambered polar on every section: each line of a surface
+/// in the plane of symmetry has a warning over its files, in the words of
+/// `volar check --polars`; with a symmetric polar there, none.
+#[test]
+fn a_cambered_polar_on_a_fin_is_marked() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-fin-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let table = |re: &str, cm: f64| {
+        let row = |a: f64| format!("{re},0,{a},{},0.01,{cm}\n", 0.1 * a);
+        ["re,mach,alpha,cl,cd,cm\n".to_string(), row(-8.0), row(8.0)].concat()
+    };
+    std::fs::write(dir.join("cambered.csv"), table("1e6", -0.05)).unwrap();
+    std::fs::write(dir.join("symmetric.csv"), table("2e6", 0.0)).unwrap();
+    let avl = volar_testdata::runs_dir().join("b737.avl");
+    let model = std::fs::read_to_string(&avl).unwrap();
+    let file = parse_avl(&model).unwrap();
+    let in_plane = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
+    let lines = |fin: &str| -> Vec<String> {
+        let of = |s: &volar_io::avl::Surface| {
+            let name = s.name.trim().to_string();
+            let polar = if in_plane.contains(&&*name) {
+                fin
+            } else {
+                "cambered.csv"
+            };
+            let line = move |k| format!("{name}, {k}, {polar}");
+            (1..=s.sections.len()).map(line).collect::<Vec<_>>()
+        };
+        file.surfaces.iter().flat_map(of).collect()
+    };
+    let marks = |lines: &[String]| {
+        let side = dir.join("b737.polars");
+        volar_lsp::side_file::side_diagnostics(&lines.join("\n"), &side, Some((&avl, &model)))
+    };
+    for fin in ["cambered.csv", "cambered.csv; symmetric.csv"] {
+        let given = lines(fin);
+        let got = marks(&given);
+        let told: Vec<_> = (got.iter())
+            .map(|d| (d.range, d.severity, d.message.clone()))
+            .collect();
+        let of = |(k, line): (usize, &String)| {
+            let (name, _) = line.split_once(',').unwrap();
+            let at = |c: usize| Position::new(k as u32, c as u32);
+            in_plane.contains(&name).then(|| {
+                let range = Range::new(at(line.len() - fin.len()), at(line.len()));
+                let words = format!(
+                    "surface {name} lies in the plane of symmetry, but this polar has cm -0.05 at \
+                     cl 0: its section moments roll and yaw the airplane (give it a symmetric polar)"
+                );
+                (range, Some(DiagnosticSeverity::WARNING), words)
+            })
+        };
+        let want: Vec<_> = given.iter().enumerate().filter_map(of).collect();
+        assert!(want.len() > in_plane.len());
+        assert_eq!(told, want);
+    }
+    assert_eq!(marks(&lines("symmetric.csv")), []);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

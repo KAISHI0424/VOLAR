@@ -86,7 +86,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   every line that `volar check` would stop at is marked with its reason (no
   such surface or section, a polar file that is missing or can't be read).
   A polar file whose lift or drag can't be an airfoil's has a warning: its
-  angles may be in radians, or its drag in counts.
+  angles may be in radians, or its drag in counts. So has a cambered polar on
+  a fin, whose moments would roll and yaw the airplane.
   The polar files it names open with Ctrl+click, and hovering a name lists
   that file's polars with their Reynolds numbers, Mach numbers and ranges.
   Completion (Ctrl+Space) offers the surfaces and sections that have no line
