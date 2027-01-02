@@ -272,6 +272,11 @@ until a saved file was no longer the old one and read it, which is empty for a
 moment while VS Code writes it (T3558). A test that waits for a file waits for its
 whole text.
 
+On January 2 the recipes' test failed on one run and passed on the next (T4013): it took
+the first command with `--refine` out of a `HashMap`, whose order is another one on every
+run. A test that looks through many answers names the one it wants, or keeps them in a
+`BTreeMap`.
+
 None was mended by a looser number. Most came from three things that Linux
 here can imitate before a push: a small screen, two slow cores
 (`taskset -c 0,1`) and Windows' line ends (`--crlf`, above). Since December 26

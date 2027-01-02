@@ -460,10 +460,12 @@ impl Server {
     /// T3066: the open documents of `languages` again.
     fn publish_all(&mut self, languages: &[&str]) {
         let open = self.documents.iter();
-        let uris: Vec<Uri> = open
+        let mut uris: Vec<Uri> = open
             .filter(|(_, (_, l))| languages.contains(&l.as_str()))
             .map(|(u, _)| u.clone())
             .collect();
+        // T4013: in one order on every run, which the map does not have.
+        uris.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         for uri in &uris {
             self.publish(uri);
         }

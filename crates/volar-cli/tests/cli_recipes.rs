@@ -390,7 +390,10 @@ const SLOW: [&str; 2] = [
 ];
 
 /// What each of the page's commands gave, by its line.
-type Ran = std::collections::HashMap<String, std::process::Output>;
+///
+/// Sorted, so that a search through it finds the same line on every run
+/// (T4013): a `HashMap`'s order changes from run to run.
+type Ran = std::collections::BTreeMap<String, std::process::Output>;
 
 #[test]
 fn every_recipe_runs() {
