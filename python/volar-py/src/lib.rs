@@ -969,7 +969,9 @@ impl Prepared {
     /// from the strips' lift and their wake, and `best_glide`, the largest
     /// `CL / (CDvis + CDind)` as a dict of `CL/CD`, `alpha` and `at_end`
     /// ("least", "largest" or "only" where that is an end of the angles
-    /// given, else None), or None where no angle lifts; with `refine=True` it
+    /// given, else None), with `no_solution` ("below", "above" or "both") where
+    /// the next angle given on that side has none, so that the glide may be
+    /// better there, or None where no angle lifts; with `refine=True` it
     /// has `refined` too, between the angles given: the best `CL/CD` in steps
     /// of 0.05 degrees, its `alpha`, `from`, `to`, `trim` and `from_stalled` as
     /// in the dict of the same name. `other_drag=CD` counts the drag coefficient
@@ -2181,6 +2183,9 @@ fn glide_items(
         d.set_item("CL/CD", glide)?;
         d.set_item("alpha", angle(points[k].alpha))?;
         d.set_item("at_end", end)?;
+        if let Some(side) = table.unsolved_beside(k) {
+            d.set_item("no_solution", side)?;
+        }
         flown(&d, table.cl[k], glide)?;
         if let Some(cd) = table.other_drag {
             d.set_item("other_drag", cd)?;
@@ -2201,6 +2206,9 @@ fn glide_items(
         d_sink.set_item("alpha", angle(points[least.state].alpha))?;
         d_sink.set_item("CL/CD", least.glide)?;
         d_sink.set_item("at_end", least.end)?;
+        if let Some(side) = table.unsolved_beside(least.state) {
+            d_sink.set_item("no_solution", side)?;
+        }
         if let Some(r) = &table.refined_sink {
             d_sink.set_item("refined", refined(r)?)?;
         }

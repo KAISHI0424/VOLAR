@@ -1191,7 +1191,9 @@ own ([why it matters](stall.md#without-a-flap-table)).
 `--induced-drag` also gives `best_glide` (T3734), null where no angle lifts and
 otherwise an object of `CL/CD`, the largest `CL / (CDvis + CDind)`, `alpha`, its
 angle, and `at_end`, `"least"`, `"largest"` or `"only"` where that is an end of the
-angles given, so that the glide may be better beyond, else null. With `--refine`
+angles given, so that the glide may be better beyond, else null. Where the next
+angle given has no solution, `no_solution` (T4032) says on which side: `"below"`,
+`"above"` or `"both"`; the glide may be better there too. With `--refine`
 too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
 degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
@@ -1201,7 +1203,7 @@ Where the run case or the mass file gives a mass, a gravity and a density, `spee
 (T3981) is that of the steady glide there, in the units of the run case, and `sink`
 how fast it loses height; `refined` has its own two. Then `least_sink` (T3984) is
 the glide of these angles that loses height the most slowly: `sink`, `speed`,
-`alpha`, `CL/CD` and `at_end`, as in `best_glide`, and with `--refine` (T3989) its
+`alpha`, `CL/CD`, `at_end` and `no_solution`, as in `best_glide`, and with `--refine` (T3989) its
 own `refined` with the same keys: the least sink rate in steps of 0.05 degrees.
 Without `--other-drag`, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
 which none of these `CL/CD` counts.

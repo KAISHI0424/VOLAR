@@ -2513,11 +2513,12 @@ impl StallTable {
             )
         });
         let mut lines = vec![format!(
-            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}",
+            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}{}",
             self.sweep.points[k].alpha.to_degrees(),
             held.unwrap_or_default(),
             other.unwrap_or_default(),
-            end.unwrap_or_default()
+            end.unwrap_or_default(),
+            self.beside_words(k)
         )];
         lines.extend(self.refined_glide.map(|r| {
             let late = if r.stalled { LATE } else { "" };
@@ -2549,9 +2550,10 @@ impl StallTable {
                 format!(", at the {end} angle given: it may be less {beyond}")
             });
             format!(
-                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}",
+                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}{}",
                 self.sweep.points[least.state].alpha.to_degrees(),
-                end.unwrap_or_default()
+                end.unwrap_or_default(),
+                self.beside_words(least.state)
             )
         }));
         lines.extend(self.refined_sink.and_then(|r| {
@@ -2594,6 +2596,38 @@ impl StallTable {
         }
     }
 
+    /// On which side of state `k` the next of the angles given has no
+    /// solution (T4032): `"below"`, `"above"` or `"both"`, so that what is
+    /// best at `k` may be better there; `None` where both have one or are not.
+    #[must_use]
+    pub fn unsolved_beside(&self, k: usize) -> Option<&'static str> {
+        let points = &self.sweep.points;
+        let at = points[k].alpha;
+        let solved = |next: Option<f64>| {
+            next.is_none_or(|a| points.iter().any(|p| p.alpha == a && p.solution.is_ok()))
+        };
+        let angles = || points.iter().map(|p| p.alpha);
+        let below = angles().filter(|a| *a < at).reduce(f64::max);
+        let above = angles().filter(|a| *a > at).reduce(f64::min);
+        match (solved(below), solved(above)) {
+            (true, true) => None,
+            (false, true) => Some("below"),
+            (true, false) => Some("above"),
+            (false, false) => Some("both"),
+        }
+    }
+
+    /// The words for [`Self::unsolved_beside`] after what is best at state `k`;
+    /// empty without.
+    fn beside_words(&self, k: usize) -> String {
+        let side = match self.unsolved_beside(k) {
+            None => return String::new(),
+            Some("both") => "on either side",
+            Some(side) => side,
+        };
+        format!(", with no solution at the next angle {side}")
+    }
+
     /// Which of the angles given the largest lift is at when it is the
     /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
     /// lift may be larger beyond (T3485). `None` with a peak at the stall
@@ -2617,8 +2651,12 @@ impl StallTable {
                     let a = a.to_degrees();
                     format!(", after a first peak of {cl:.5} at {a:.4} deg")
                 });
+                // Past a first peak the lift is a flat plate's there.
+                let k = self.sweep.points.iter().position(|p| p.alpha == a);
+                let beside = (k.filter(|_| self.first_peak.is_none()))
+                    .map_or(String::new(), |k| self.beside_words(k));
                 format!(
-                    "largest CL {cl:.5} at alpha {:.4} deg{trim}{first}",
+                    "largest CL {cl:.5} at alpha {:.4} deg{trim}{beside}{first}",
                     a.to_degrees()
                 )
             }
@@ -2891,6 +2929,10 @@ impl StallTable {
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = self.refined_json(r);
             }
+            let beside = self.best_glide();
+            if let Some(side) = beside.and_then(|(k, ..)| self.unsolved_beside(k)) {
+                v["best_glide"]["no_solution"] = side.into();
+            }
             let flown = self.best_glide().and_then(|(k, ..)| self.flown(k));
             if let Some((speed, sink)) = flown {
                 v["best_glide"]["speed"] = number(speed);
@@ -2918,6 +2960,9 @@ impl StallTable {
             });
             if let Some(r) = &self.refined_sink {
                 v["least_sink"]["refined"] = self.refined_json(r);
+            }
+            if let Some(side) = self.unsolved_beside(least.state) {
+                v["least_sink"]["no_solution"] = side.into();
             }
         }
         // One lift is an object, several are a list (T3753).

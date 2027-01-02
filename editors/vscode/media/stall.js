@@ -152,13 +152,16 @@ const sinkOf = (least) =>
     ? null
     : { alpha: least.alpha, speed: least.speed, sink: least.sink };
 
-/** T3987: that to mark: none at the first or the last angle, for it may sink less past them. T3991: that between the angles, `fine`, where the program looked for it. */
+/** T3987: that to mark: none at the first or the last angle, for it may sink less past them, T4032: nor beside one without a solution. T3991: that between the angles, `fine`, where the program looked for it. */
 const leastSink = (least) => {
   const [given, fine] = [sinkOf(least), sinkOf(least?.refined)];
   if (given === null || least.at_end !== null) {
     return null;
   }
-  return fine === null ? given : { ...fine, fine: true };
+  if (fine === null) {
+    return least.no_solution === undefined ? given : null;
+  }
+  return { ...fine, fine: true };
 };
 
 /**

@@ -404,6 +404,63 @@ fn the_pages_messages_are_the_programs() {
 /// T4023: the strip of such a message has the number, the surface and the
 /// place that the strips of `volar solve --json` have, on the tail's drawn
 /// side and on the side YDUPLICATE makes, in the commands that tell of it.
+/// T4032: the best glide and the least sink rate beside an angle without a
+/// solution say so, on the side where that is.
+#[test]
+fn what_is_best_beside_a_gap_says_so() {
+    let d = glider("beside-a-gap");
+    let of = |alphas: &str| {
+        let alphas = format!("--alpha={alphas}");
+        let flap = ["--control=flap=5", "--control=elevator=0"];
+        let args = ["glider.avl", &alphas, flap[0], flap[1]];
+        let args = [&args[..], &["--induced-drag", "--own-speed"]].concat();
+        let out = (Command::cargo_bin("volar").unwrap().current_dir(&d))
+            .arg("stall")
+            .args(&args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        let (_, json, _) = run(&d, &[&args[..], &["--json"]].concat());
+        (err, serde_json::from_str::<Value>(&json).unwrap())
+    };
+    let starts = [
+        "volar stall: largest CL ",
+        "volar stall: best glide ",
+        "volar stall: it stays up longest ",
+    ];
+    // The angles, and for each of the three the side without a solution.
+    let cases: [(&str, [Option<&str>; 3]); 5] = [
+        // 2 and 3 deg have none, 4 deg has the best glide, 5 the largest lift.
+        ("2:8:7", [None, Some("below"), Some("below")]),
+        // In any order, for the next angle is the nearest one.
+        ("3,8,5", [Some("below"); 3]),
+        // No smaller angle given: at the end, and nothing beside it.
+        ("4:8:5", [None, None, None]),
+        // The same angle twice is not beside itself.
+        ("3,4,4,8", [Some("below"); 3]),
+        ("3,5,8", [Some("below"); 3]),
+    ];
+    for (alphas, want) in cases {
+        let (err, v) = of(alphas);
+        for (start, side) in starts.iter().zip(want) {
+            let lines: Vec<&str> = err.lines().filter(|l| l.starts_with(start)).collect();
+            assert_eq!(lines.len(), 1, "{alphas}: {err}");
+            let words = side.map(|side| format!(", with no solution at the next angle {side}"));
+            let said = lines[0].split_once(", with no solution").map(|l| l.1);
+            let wanted = words.as_deref().map(|w| &w[", with no solution".len()..]);
+            assert_eq!(said, wanted, "{alphas}: {}", lines[0]);
+        }
+        for (key, side) in ["best_glide", "least_sink"].iter().zip(&want[1..]) {
+            let said = v[key].get("no_solution").and_then(Value::as_str);
+            assert_eq!(said, *side, "{alphas}: {}", v[key]);
+            // Which end of the angles it is at keeps its meaning.
+            let end = (alphas == "4:8:5").then_some("least");
+            assert_eq!(v[key]["at_end"].as_str(), end, "{alphas}: {}", v[key]);
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn a_strip_is_named_as_in_the_list_of_strips() {
     let d = glider("strip-names");

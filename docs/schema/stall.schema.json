@@ -377,6 +377,10 @@
           "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
           "enum": ["least", "largest", "only", null]
         },
+        "no_solution": {
+          "description": "Only where the next of the angles given below it, above it or on both sides has no solution (T4032), so that the sink rate may be less there",
+          "enum": ["below", "above", "both"]
+        },
         "refined": {
           "description": "Only with --refine too (T3989), and at no end of the angles given: the glide that loses height the most slowly of a second sweep in steps of 0.05 degrees about it",
           "type": "object",
@@ -438,6 +442,10 @@
             "at_end": {
               "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
               "enum": ["least", "largest", "only", null]
+            },
+            "no_solution": {
+              "description": "Only where the next of the angles given below it, above it or on both sides has no solution (T4032), so that the glide may be better there",
+              "enum": ["below", "above", "both"]
             },
             "other_drag": {
               "description": "Only with --other-drag (T3972): the drag coefficient of what has no strips, which each CL/CD here counts besides CDvis + CDind",

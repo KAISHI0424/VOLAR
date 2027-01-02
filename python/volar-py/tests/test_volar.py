@@ -9461,6 +9461,29 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
     assert speeds[2] / speeds[1] == pytest.approx(math.sqrt(9 / 2.5), rel=1e-12)
 
 
+def test_a_best_glide_beside_an_angle_without_a_solution(tmp_path, monkeypatch):
+    """T4032: `no_solution` of `best_glide` and `least_sink` is that of
+    `volar stall --json`: here the glider with its flap down solves from 4
+    degrees on, where its best glide is."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+    options = ["--control=flap=5", "--control=elevator=0", "--induced-drag", "--own-speed"]
+    for degrees, side in [([2.0, 3.0, 4.0, 8.0], "below"), ([4.0, 5.0, 8.0], None)]:
+        alphas = "--alpha=" + ",".join(map(str, degrees))
+        printed = json.loads(subprocess.run(
+            [VOLAR, "stall", "glider.avl", alphas, *options, "--json", "-q"], capture_output=True, text=True).stdout)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = volar.stall_polar(
+                "glider.avl", degrees, controls={"flap": 5, "elevator": 0}, induced_drag=True, own_speed=True)
+        for key in ["best_glide", "least_sink"]:
+            assert got[key] == printed[key] and got[key].get("no_solution") == side, key
+            assert got[key]["alpha"] == 4.0 and got[key]["at_end"] == (None if side else "least"), key
+
+
 def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
     """T3988: `speed_polar=True` is `volar stall --speed-polar`, bit for bit,
     NaN without lift, for each deflection too; refused without a weight. T4019:

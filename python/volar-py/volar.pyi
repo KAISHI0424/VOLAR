@@ -1389,6 +1389,8 @@ class _FineGlide(_FineGlideAt, total=False):
 
 # With refine=True, and at no end of the angles.
 class _BestGlide(_BestGlideAt, total=False):
+    # Where the next angle on that side has no solution.
+    no_solution: Literal["below", "above", "both"]
     speed: float
     sink: float
     refined: _FineGlide
@@ -1411,6 +1413,7 @@ _LeastSinkAt = TypedDict(
 
 # With refine=True, and at no end of the angles.
 class _LeastSink(_LeastSinkAt, total=False):
+    no_solution: Literal["below", "above", "both"]
     refined: _FineGlide
 
 class _Glide(TypedDict, total=False):
