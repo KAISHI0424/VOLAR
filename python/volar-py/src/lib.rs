@@ -1872,6 +1872,7 @@ fn stall_deflections<'py>(
     let velocity = own_speeds(&m.case, case, true).ok().flatten();
     notes.extend(velocity.and_then(|v| all.other_speed_note(v, "own_speed=True")));
     notes.extend(all.own_mach_note(point.mach));
+    notes.extend(all.notes(|table| table.spin_note(alphas)));
     if args.karman_tsien {
         let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
             .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;

@@ -10115,6 +10115,21 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
         volar.solve("wing.avl", polars="wing.polars")
 
 
+def test_each_of_several_settings_warns_as_the_program(monkeypatch):
+    """T4027: with `each=True` the warnings of the curves over several deflections
+    are those of `volar stall`, that of a roll without a steady rate too."""
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    args = ["wing.avl", "--alpha=0,16,40", "--control=aileron=0,2", "--autorotation", "--json"]
+    run = subprocess.run([VOLAR, "stall", *args], capture_output=True, text=True, check=True)
+    told = [line.split("warning: ", 1)[1] for line in run.stderr.splitlines() if "stall: warning: " in line]
+    assert [note.split(" deg: ")[0] for note in told if "no steady roll found" in note] == ["aileron 0", "aileron 2"]
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        controls = {"aileron": [0.0, 2.0]}
+        volar.stall_polar("wing.avl", [0.0, 16.0, 40.0], controls=controls, autorotation=True, each=True)
+    assert [str(w.message) for w in said] == ["run case 1 of wing.avl: " + note for note in told]
+
+
 def test_the_speed_of_each_of_several_settings(tmp_path, monkeypatch):
     """T4020: with `each=True` every deflection's and every place's curve has the
     `at_speed` of its own call, and a warning for the polars read past their
