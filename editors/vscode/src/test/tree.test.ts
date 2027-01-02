@@ -729,14 +729,32 @@ suite("model tree", () => {
       await vscode.window.showTextDocument(notes, { preview: false });
       await until(name, () => (tree.document?.toString() === uri.toString() ? true : undefined), 5000);
     }
-    // A file closed before the tree turned to it isn't shown.
-    await vscode.window.showTextDocument(notes, { preview: false });
-    const unsaved = await vscode.workspace.openTextDocument({ content: "", language: "avl" });
-    await vscode.window.showTextDocument(unsaved, { preview: false });
-    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    await until("the closed file", () => (unsaved.isClosed ? true : undefined), 20000);
-    await new Promise((r) => setTimeout(r, 2 * REFRESH_DELAY_MS));
-    assert.strictEqual(tree.document?.toString(), sample("b737.avl").toString());
+    // A file closed before the tree turned to it isn't shown. Where VS Code
+    // takes longer to close it than the tree to turn (T4026: a slow Mac), the
+    // tree was right to turn: once more.
+    const b737 = sample("b737.avl");
+    for (let tries = 1; ; tries++) {
+      await vscode.window.showTextDocument(notes, { preview: false });
+      const unsaved = await vscode.workspace.openTextDocument({ content: "", language: "avl" });
+      let turned: boolean | undefined;
+      const closing = vscode.workspace.onDidCloseTextDocument((d) => {
+        if (d === unsaved) {
+          turned = tree.document?.toString() === unsaved.uri.toString();
+        }
+      });
+      await vscode.window.showTextDocument(unsaved, { preview: false });
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      const late = await until("the closed file", () => turned, 20000);
+      closing.dispose();
+      if (!late) {
+        await new Promise((r) => setTimeout(r, 2 * REFRESH_DELAY_MS));
+        assert.strictEqual(tree.document?.toString(), b737.toString());
+        break;
+      }
+      assert.ok(tries < 20, "VS Code closed no file within the tree's delay");
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(b737), { preview: false });
+      await until("b737.avl again", () => (tree.document?.toString() === b737.toString() ? true : undefined));
+    }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
