@@ -3628,6 +3628,16 @@ fn stall_output() {
     let points = v["points"].as_array().unwrap();
     assert_eq!(points.len(), 12);
     assert!(points[0]["warning"].is_null() && points[10]["warning"].is_string());
+    // T4060: with half the wing's area; lsp_stall.rs compares it with `volar check`'s.
+    let doubt = |values: Value, message: Value| {
+        let mut m = v.clone();
+        m["reference_doubts"] = json!([{"values": values, "message": message}]);
+        check_against(&m, &s)
+    };
+    assert_eq!(doubt(json!(["Sref"]), json!("half")), None);
+    assert!(doubt(json!(["Xref"]), json!("far")).is_some());
+    assert!(doubt(json!([]), json!("half")).is_some());
+    assert!(doubt(json!(["Bref"]), json!(5)).is_some());
     assert!(points[11]["CL"].is_null() && points[11]["message"].is_string());
     let nearest = points.iter().any(|p| p["on_branch"] == false);
     assert!(nearest, "a state off the branch");

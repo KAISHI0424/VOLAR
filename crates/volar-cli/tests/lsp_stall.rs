@@ -844,3 +844,62 @@ fn the_plots_input_is_what_volar_gives() {
     let turned = dropped(&["--control=aileron=0,2"]);
     kept(turned, "dropped-wing", "stall-ailerons.json", 8);
 }
+
+/// T4060: an area or a span that is not the model's scales the whole curve: the
+/// plot's words begin with the program's notes on them, which `--quiet` leaves
+/// out, before those on the side file.
+#[test]
+fn whose_the_reference_size_is_is_said() {
+    let m = Model::new("size");
+    let avl = m.0.join("test.avl");
+    let own = std::fs::read_to_string(&avl).unwrap();
+    let row = "8.0     1.0     10.0";
+    assert_eq!(own.matches(row).count(), 1);
+    let lift = |curve: &Value| curve["CLmax"]["CL"].as_f64().unwrap();
+    let mut largest = Vec::new();
+    for (size, count) in [(row, 0), ("4 1 10", 1), ("4 1 5", 2)] {
+        std::fs::write(&avl, own.replace(row, size)).unwrap();
+        let (mut s, uri) = m.server();
+        for asked in [
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "12:18:2"}),
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "4,8", "control": "flap=0,5"}),
+        ] {
+            let several = asked.get("control").is_some();
+            let got = request(&mut s, asked).unwrap();
+            let args: &[&str] = match several {
+                true => &["--alpha=4,8", "--control=flap=0,5"],
+                false => &["--alpha=12:18:2"],
+            };
+            let whole = Command::new(VOLAR)
+                .current_dir(&m.0)
+                .args(["stall", "test.avl", "--json"])
+                .args(args)
+                .output()
+                .unwrap();
+            let whole = String::from_utf8_lossy(&whole.stderr);
+            let (curve, quiet) = m.cli(args);
+            let notes = (whole.trim_end().strip_suffix(&quiet).unwrap().lines())
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>();
+            assert_eq!(notes.len(), count, "{size}: {whole}");
+            assert!(notes.iter().all(|l| l.starts_with("test.avl: note: ")));
+            let said = got["error"].as_str().unwrap_or("").lines();
+            let all: Vec<&str> = notes.iter().copied().chain(quiet.lines()).collect();
+            assert_eq!(said.collect::<Vec<_>>(), all, "{size}");
+            let of_check = Command::new(VOLAR)
+                .current_dir(&m.0)
+                .args(["check", "--json", "test.avl"])
+                .output()
+                .unwrap();
+            let of_check: Value = serde_json::from_slice(&of_check.stdout).unwrap();
+            assert_eq!(
+                curve.get("reference_doubts"),
+                of_check.get("reference_doubts")
+            );
+            if !several {
+                largest.push(lift(&curve));
+            }
+        }
+    }
+    assert!((largest[1] / largest[0] - 2.0).abs() < 1e-9, "{largest:?}");
+}

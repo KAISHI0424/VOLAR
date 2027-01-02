@@ -428,6 +428,11 @@ fn table(
         if let Some(extended) = &extended {
             v["extended_polars"] = volar_cli::extend_polars::extended_json(extended);
         }
+        // T4060: an `Sref` or `Bref` of half the wing or of other units.
+        let doubts = volar_geom::reference_size::ReferenceDoubt::of_size(file);
+        if !doubts.is_empty() {
+            v["reference_doubts"] = volar_cli::wake_cores::doubts_json(&doubts);
+        }
         if state.trim_with_polars {
             v["trim_with_polars"] = Value::Bool(true);
         }

@@ -1388,6 +1388,12 @@ pub fn stall(
         Err(e) => return failure(e, stale),
     };
     let stderr = with_polar_warnings("stall", avl, &stderr);
+    // T4060: and what scales the whole curve, in the words of the program.
+    let name = avl.file_name().unwrap_or_default().to_string_lossy();
+    let doubts = result["reference_doubts"].as_array().into_iter().flatten();
+    let doubts = doubts.filter_map(|d| Some(format!("{name}: note: {}", d["message"].as_str()?)));
+    let lines: Vec<String> = doubts.chain(stderr.lines().map(str::to_string)).collect();
+    let stderr = lines.join("\n");
     let solves = |curve: &Value| {
         let states = curve["points"].as_array();
         states.is_some_and(|p| p.iter().any(|p| p["CL"].is_number()))
