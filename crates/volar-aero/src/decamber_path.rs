@@ -23,6 +23,10 @@
 //! around it. One where only one of two mirror-image strips stalls comes
 //! after those that stay symmetric. A strip alone takes the first solution on
 //! its way along its lift curve.
+//!
+//! The mirror-image strips of a symmetric wing at a symmetric state move
+//! together, so one half's path is the whole wing's at a quarter of the
+//! products' size (T4056).
 
 use crate::decamber::StripSection;
 use crate::linsolve::Lu;
@@ -94,7 +98,7 @@ pub struct Past {
 }
 
 /// What the paths of [`nearest`] passed.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Passed {
     /// The solution nearest the start with every strip on its polar.
     best: Option<(Apart, Vec<f64>)>,
@@ -139,6 +143,74 @@ const TOGETHER: f64 = 1e-9;
 /// points at the same `t` are other combinations of the polars' intervals.
 const CLOSED: f64 = 1e-8;
 
+/// Mirror-image strips' lift, decambering and camber sensitivities (for the
+/// largest of 1) differ by round-off only.
+const MIRRORED: f64 = 1e-12;
+
+/// The strips of a path (T4056): all with a section or, where the wing and its
+/// state are symmetric, one of each pair of mirror images, whose mate moves
+/// with it.
+#[derive(Debug, Clone, PartialEq)]
+struct Followed {
+    /// The strips (from 0) in their order, each with its mate, if any, which
+    /// comes after it.
+    strips: Vec<(usize, Option<usize>)>,
+}
+
+impl Followed {
+    /// Every strip for itself.
+    fn all(sections: &[Option<StripSection>]) -> Self {
+        let strips = (0..sections.len()).filter(|&i| sections[i].is_some());
+        Self {
+            strips: strips.map(|i| (i, None)).collect(),
+        }
+    }
+
+    /// One strip of each pair; `None` without a pair, or where the strips are
+    /// not each other's mirror images in every number.
+    fn half(
+        (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
+        start: &[f64],
+    ) -> Option<Self> {
+        let own = |i: usize| sections[i].as_ref();
+        let near = |a: f64, b: f64| (a - b).abs() <= MIRRORED * a.abs().max(1.0);
+        // A strip's mate has its lift, decambering, effect on itself and polar.
+        let alike = |i: usize, j: usize| {
+            near(cl0[i], cl0[j])
+                && near(start[i], start[j])
+                && near(s[i][i], s[j][j])
+                && own(i) == own(j)
+        };
+        let n = cl0.len();
+        let all: Vec<usize> = (0..n).filter(|&i| own(i).is_some()).collect();
+        let mut mate: Vec<usize> = (0..n).collect();
+        for (k, &i) in all.iter().enumerate() {
+            if mate[i] == i
+                && let Some(&j) = (all[k + 1..].iter()).find(|&&j| mate[j] == j && alike(i, j))
+            {
+                (mate[i], mate[j]) = (j, i);
+            }
+        }
+        let mirrored = |i: usize, j: usize| near(s[i][j], s[mate[i]][mate[j]]);
+        let same = all.iter().all(|&i| all.iter().all(|&j| mirrored(i, j)));
+        if !same || all.iter().all(|&i| mate[i] == i) {
+            return None;
+        }
+        let first = all.into_iter().filter(|&i| mate[i] >= i);
+        Some(Self {
+            strips: (first.map(|i| (i, (mate[i] > i).then_some(mate[i])))).collect(),
+        })
+    }
+}
+
+/// How a path ended, after how many pieces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Pieces(usize),
+    /// Two mirror images would part: both must be followed.
+    Parted,
+}
+
 /// Where a path starts: the angle (radians) of a strip, by its number.
 type From<'a> = dyn Fn(usize, &StripSection) -> f64 + 'a;
 
@@ -146,8 +218,9 @@ type From<'a> = dyn Fn(usize, &StripSection) -> f64 + 'a;
 #[derive(Clone, Copy)]
 struct Strip<'a> {
     section: &'a StripSection,
-    /// The strip's number (from 0).
+    /// The strip's number (from 0) and its mirror image's that moves with it.
     index: usize,
+    mate: Option<usize>,
     /// Its effective angle, radians.
     angle: f64,
     /// The polar's interval it is in: from row `piece` to `piece + 1`.
@@ -219,7 +292,9 @@ fn paths(
     };
     let alone = sections.iter().flatten().count() == 1;
     let branch = (if alone { 1 } else { BRANCH_PIECES }, BRANCH_PIECES);
-    let mut pieces = walk(problem, start, &from_start, branch, passed)?;
+    let half = Followed::half(problem, start);
+    let half = half.as_ref();
+    let mut pieces = walk(problem, half, start, &from_start, branch, passed)?;
     // That path can close on itself: from the start's angles moved together.
     // They run side by side (T3441), and count as if one after the other.
     let near =
@@ -228,7 +303,7 @@ fn paths(
         let beside = |shift: f64| {
             let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
             let mut own = Passed::default();
-            let pieces = walk(problem, start, &from, branch, &mut own)?;
+            let pieces = walk(problem, half, start, &from, branch, &mut own)?;
             Some((pieces, own))
         };
         let walks: Vec<_> = SHIFTS.into_par_iter().map(beside).collect();
@@ -250,6 +325,7 @@ fn paths(
         for from in ends {
             pieces += walk(
                 problem,
+                half,
                 start,
                 from,
                 (ENOUGH, most_pieces(start.len())),
@@ -262,17 +338,42 @@ fn paths(
 
 /// One path of [`nearest`], from every strip at the angle `from` gives (in
 /// radians): the nearest solution into `into`, with its distance; how many
-/// pieces it had. `None` for a polar of a single row.
+/// pieces it had. `None` for a polar of a single row. With `half` the strips
+/// move in pairs as long as they do on the whole wing's path.
 fn walk(
+    problem: (&[f64], &[Vec<f64>], &[Option<StripSection>]),
+    half: Option<&Followed>,
+    start: &[f64],
+    from: &From,
+    most: (usize, usize),
+    into: &mut Passed,
+) -> Option<usize> {
+    if let Some(half) = half {
+        let mut own = Passed::default();
+        if let End::Pieces(pieces) = follow(problem, half, start, from, most, &mut own)? {
+            into.keep(own);
+            return Some(pieces);
+        }
+    }
+    let all = Followed::all(problem.2);
+    match follow(problem, &all, start, from, most, into)? {
+        End::Pieces(pieces) => Some(pieces),
+        End::Parted => None,
+    }
+}
+
+/// [`walk`] with the strips of `followed`.
+fn follow(
     (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
+    followed: &Followed,
     start: &[f64],
     from: &From,
     (enough, most): (usize, usize),
     into: &mut Passed,
-) -> Option<usize> {
+) -> Option<End> {
     let mut strips: Vec<Strip> = Vec::new();
-    for (index, section) in sections.iter().enumerate() {
-        let Some(section) = section else { continue };
+    for &(index, mate) in &followed.strips {
+        let section = sections[index].as_ref()?;
         let rows = &section.turned().alpha;
         if rows.len() < 2 || rows.len() != section.turned().cl.len() {
             return None;
@@ -282,24 +383,27 @@ fn walk(
         strips.push(Strip {
             section,
             index,
+            mate,
             angle,
             piece: above.clamp(1, rows.len() - 1) - 1,
         });
     }
     let m = strips.len();
+    // What a strip's decambering, and its mate's, does to another.
+    let camber = |a: &Strip, b: &Strip| {
+        let own = s[a.index][b.index];
+        b.mate.map_or(own, |mate| own + s[a.index][mate])
+    };
     let away: Vec<f64> = strips
         .iter()
         .map(|a| {
-            let camber: f64 = strips
-                .iter()
-                .map(|b| s[a.index][b.index] * b.decambering())
-                .sum();
-            a.lift() - cl0[a.index] - camber
+            let all = strips.iter().map(|b| camber(a, b) * b.decambering());
+            a.lift() - cl0[a.index] - all.sum::<f64>()
         })
         .collect();
     let camber = strips
         .iter()
-        .flat_map(|a| strips.iter().map(|b| s[a.index][b.index]))
+        .flat_map(|a| strips.iter().map(|b| camber(a, b)))
         .collect();
     let first = strips.clone();
     let mut system = System {
@@ -315,10 +419,12 @@ fn walk(
     let mut found = false;
     for pieces in 1..=most {
         if found && pieces > enough {
-            return Some(pieces - 1);
+            return Some(End::Pieces(pieces - 1));
         }
-        let Some((way, dt)) = system.direction(&away, &passed) else {
-            return Some(pieces);
+        let (way, dt) = match system.direction(&away, &passed) {
+            Direction::On(way, dt) => (way, dt),
+            Direction::Nowhere => return Some(End::Pieces(pieces)),
+            Direction::Parted => return Some(End::Parted),
         };
         // How far (in the direction's length) each strip's row is.
         let reach = |a: &Strip, v: f64| {
@@ -353,7 +459,7 @@ fn walk(
                 a.piece == first.piece && (angle - first.angle).abs() < CLOSED
             };
             if (system.strips.iter().zip(&way).zip(&first)).all(at_start) {
-                return Some(pieces);
+                return Some(End::Pieces(pieces));
             }
         }
         let to_solution = (1.0 - t) / dt;
@@ -368,9 +474,13 @@ fn walk(
                 if !end.inside() {
                     let (count, strip, above) =
                         past.unwrap_or((0, a.index, end.angle > end.row(0)));
-                    past = Some((count + 1, strip, above));
+                    let more = 1 + usize::from(a.mate.is_some());
+                    past = Some((count + more, strip, above));
                 }
                 delta[a.index] = end.decambering();
+                if let Some(mate) = a.mate {
+                    delta[mate] = delta[a.index];
+                }
             }
             found |= past.is_none();
             if let Some((count, strip, above)) = past {
@@ -391,7 +501,7 @@ fn walk(
             }
         }
         if !step.is_finite() {
-            return Some(pieces);
+            return Some(End::Pieces(pieces));
         }
         t += dt * step;
         passed.clear();
@@ -409,7 +519,17 @@ fn walk(
             system.shift(k, sign > 0.0);
         }
     }
-    Some(most)
+    Some(End::Pieces(most))
+}
+
+/// Where a path goes on.
+enum Direction {
+    /// Each strip's angle and `t` with the largest change 1.
+    On(Vec<f64>, f64),
+    /// Nowhere: it ends.
+    Nowhere,
+    /// Two mirror images followed as one may part here.
+    Parted,
 }
 
 /// The strips' linear system in their present intervals: `J`'s inverse,
@@ -540,10 +660,11 @@ impl System<'_> {
     /// moving on the way it came. Where several strips passed a row together
     /// and cannot all move on, all but one of them turn back into the
     /// interval they came from.
-    fn direction(&mut self, away: &[f64], passed: &[(usize, f64)]) -> Option<(Vec<f64>, f64)> {
+    fn direction(&mut self, away: &[f64], passed: &[(usize, f64)]) -> Direction {
         let v = self.tangent(away);
+        let on = |(way, dt)| Direction::On(way, dt);
         if passed.is_empty() {
-            return v;
+            return v.map_or(Direction::Nowhere, on);
         }
         // The tangent, either way round, if the strips `on` go on and those
         // `back` turn back.
@@ -555,10 +676,13 @@ impl System<'_> {
             })
         };
         if let Some(found) = v.and_then(|v| fits(v, passed, &[])) {
-            return Some(found);
+            return on(found);
+        }
+        if passed.iter().any(|&(k, _)| self.strips[k].mate.is_some()) {
+            return Direction::Parted;
         }
         if passed.len() < 2 {
-            return None;
+            return Direction::Nowhere;
         }
         for &(k, sign) in passed {
             self.shift(k, sign < 0.0);
@@ -569,11 +693,11 @@ impl System<'_> {
             others.remove(n);
             let v = self.tangent(away);
             if let Some(found) = v.and_then(|v| fits(v, &[(k, sign)], &others)) {
-                return Some(found);
+                return on(found);
             }
             self.shift(k, sign < 0.0);
         }
-        None
+        Direction::Nowhere
     }
 }
 
@@ -613,6 +737,7 @@ mod tests {
             .map(|(index, section)| Strip {
                 section,
                 index,
+                mate: None,
                 angle: 0.0,
                 piece: 10 + index,
             })
@@ -744,7 +869,7 @@ mod tests {
                         own + shift.to_radians()
                     }
                 };
-                pieces += walk(problem, &start, &from, branch, &mut passed).unwrap();
+                pieces += walk(problem, None, &start, &from, branch, &mut passed).unwrap();
                 walks += 1;
             }
             let found = nearest(&cl0, &s, &sections, &start);
@@ -816,7 +941,8 @@ mod tests {
             let run = |most: usize| {
                 let problem = (&cl0[..], &s[..], &sections[..]);
                 let mut passed = Passed::default();
-                let pieces = walk(problem, &start, &angle, (most, most), &mut passed).unwrap();
+                let pieces =
+                    walk(problem, None, &start, &angle, (most, most), &mut passed).unwrap();
                 (pieces, passed.best)
             };
             let (pieces, best) = run(BRANCH_PIECES);
@@ -825,5 +951,213 @@ mod tests {
             closed += usize::from(best.is_none());
         }
         assert!(closed > 40, "{closed} paths without a solution");
+    }
+
+    /// Two halves of four strips, mirror images of each other, and with `middle`
+    /// a strip between them: their sections, lift, camber sensitivities and
+    /// decambering to start from, strip `k`'s mate the `k`-th from the end.
+    #[allow(clippy::type_complexity)]
+    fn mirrored(
+        n: usize,
+        middle: bool,
+    ) -> (Vec<Option<StripSection>>, Vec<f64>, Vec<Vec<f64>>, Vec<f64>) {
+        let (cl0, near, start) = small_system(n);
+        let across = small_system(n + 31).1;
+        let m = 8 + usize::from(middle);
+        // A strip's place in its half; 4 in the middle.
+        let half = |i: usize| i.min(m - 1 - i);
+        let s = |i: usize, j: usize| match (half(i), half(j)) {
+            (4, 4) => 4.5,
+            (4, k) | (k, 4) => -0.1 * (k + 1) as f64,
+            (a, b) if (i < 4) == (j < 4) => near[a][b],
+            (a, b) if a == b => -0.3,
+            (a, b) => 0.25 * across[a.min(b)][a.max(b)],
+        };
+        let of = |values: &[f64], between: f64| {
+            let value = |i| values.get(half(i)).copied().unwrap_or(between);
+            (0..m).map(value).collect::<Vec<f64>>()
+        };
+        (
+            (0..m).map(|i| Some(stalling(half(i)))).collect(),
+            of(&cl0, 1.1),
+            (0..m).map(|i| (0..m).map(|j| s(i, j)).collect()).collect(),
+            of(&start, -0.05),
+        )
+    }
+
+    /// T4056: the strips of a symmetric wing at a symmetric state are found in
+    /// pairs, whichever number is not its mirror image's ends that, and strips
+    /// without a section or a mate do not.
+    #[test]
+    fn mirror_images_are_found() {
+        let pairs = |strips: &[(usize, Option<usize>)]| {
+            let strips = strips.to_vec();
+            Some(Followed { strips })
+        };
+        let (sections, cl0, s, start) = mirrored(3, false);
+        let all = pairs(&[(0, Some(7)), (1, Some(6)), (2, Some(5)), (3, Some(4))]);
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), all);
+
+        // Round-off is no difference, a little more is.
+        for (by, want) in [(1e-14, &all), (-1e-14, &all), (1e-10, &None)] {
+            let moved = |x: &[f64]| [&[x[0] + by][..], &x[1..]].concat();
+            let half = Followed::half((&moved(&cl0), &s, &sections), &start);
+            assert_eq!(half, *want, "cl0 {by:e}");
+            let half = Followed::half((&cl0, &s, &sections), &moved(&start));
+            assert_eq!(half, *want, "start {by:e}");
+            for j in 0..8 {
+                let mut other = s.clone();
+                other[2][j] += by;
+                let half = Followed::half((&cl0, &other, &sections), &start);
+                assert_eq!(half, *want, "s[2][{j}] {by:e}");
+            }
+        }
+
+        // Another polar on one strip: it and its mate go alone, which the
+        // others' mirror images allow.
+        let mut other = sections.clone();
+        other[6] = Some(stalling(9));
+        let want = None;
+        assert_eq!(Followed::half((&cl0, &s, &other), &start), want);
+
+        // A strip in the middle and a pair without sections.
+        let (mut sections, cl0, s, start) = mirrored(3, true);
+        sections[1] = None;
+        sections[7] = None;
+        let want = pairs(&[(0, Some(8)), (2, Some(6)), (3, Some(5)), (4, None)]);
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), want);
+
+        // Nothing but strips without a mate is the whole wing.
+        let (cl0, s, start) = small_system(5);
+        let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), None);
+        assert_eq!(Followed::half((&[], &[], &[]), &[]), None);
+    }
+
+    /// T4056: the path of one half is that of the whole wing: as many pieces,
+    /// the same solution to round-off and the same strips past a polar's end.
+    /// Where two mirror images may part, the whole wing's is followed.
+    #[test]
+    fn a_symmetric_wing_s_path_is_that_of_one_half() {
+        let most = (BRANCH_PIECES, BRANCH_PIECES);
+        let [mut solved, mut none, mut past, mut parted] = [0; 4];
+        for n in 0..294 {
+            let (sections, mut cl0, mut s, mut start) = mirrored(n / 2, n % 2 == 1);
+            if n >= 194 {
+                // All alike but for their stall, which they come to together
+                // from zero lift.
+                let beside = -0.02 * (n - 194) as f64;
+                cl0.fill(1.6);
+                start.fill(0.0);
+                for (i, row) in s.iter_mut().enumerate() {
+                    row.fill(beside);
+                    row[i] = 4.5;
+                }
+            }
+            let problem = (&cl0[..], &s[..], &sections[..]);
+            let half = Followed::half(problem, &start).unwrap();
+            let from = |i: usize, sec: &StripSection| {
+                if n >= 194 {
+                    return sec.curve.zero_lift;
+                }
+                let cl = (0..cl0.len()).fold(cl0[i], |c, j| c + s[i][j] * start[j]);
+                sec.curve.effective_alpha(cl, start[i])
+            };
+            let run = |half: Option<&Followed>| {
+                let mut passed = Passed::default();
+                let pieces = walk(problem, half, &start, &from, most, &mut passed).unwrap();
+                (pieces, passed)
+            };
+            let (whole, by_half) = (run(None), run(Some(&half)));
+            let mut own = Passed::default();
+            if follow(problem, &half, &start, &from, most, &mut own) == Some(End::Parted) {
+                assert_eq!(by_half, whole, "{n}");
+                parted += 1;
+                continue;
+            }
+            assert_eq!(whole.0, by_half.0, "{n}: pieces");
+            let near = |a: f64, b: f64| {
+                assert!((a - b).abs() < 1e-12 * a.abs().max(1.0), "{n}: {a} {b}");
+            };
+            match (&whole.1.best, &by_half.1.best) {
+                (Some((_, a)), Some((_, b))) => {
+                    a.iter().zip(b).for_each(|(&a, &b)| near(a, b));
+                    solved += 1;
+                }
+                (None, None) => none += 1,
+                (a, b) => panic!("{n}: {a:?} {b:?}"),
+            }
+            match (whole.1.past, by_half.1.past) {
+                (Some(a), Some(b)) => {
+                    assert_eq!((a.strip, a.above), (b.strip, b.above), "{n}");
+                    assert_eq!((a.count, a.far.broken), (b.count, b.far.broken), "{n}");
+                    near(a.far.change, b.far.change);
+                    past += 1;
+                }
+                (a, b) => assert_eq!(a, b, "{n}"),
+            }
+        }
+        println!("{solved} {none} {past} {parted}");
+        let least = solved.min(none).min(past).min(parted);
+        assert!(least >= 5, "{solved} {none} {past} {parted}");
+    }
+
+    /// T4056: a real lattice's wing is found to be symmetric, at no sideslip
+    /// only, and its path past the stall is the whole wing's.
+    #[test]
+    fn a_wing_is_followed_by_halves() {
+        const AVL: &str = "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+                           SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
+                           SECTION\n0 0 0 1 0\nSECTION\n1 4 0.3 0.7 2\n";
+        let file = volar_io::avl::parse_avl(AVL).unwrap();
+        let mesh =
+            volar_geom::mesh::Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+        let at = [0.25, 0.0, 0.0];
+        let wing = crate::exec::Prepared::new(&file, &mesh, 0.0, at, at).unwrap();
+        let camber = wing.strip_camber(&mesh).unwrap();
+        let sections = vec![Some(stalling(0)); mesh.strips.len()];
+        let n = sections.len();
+        for (alpha, beta) in [
+            (12.0, 0.0),
+            (14.0, 0.0),
+            (17.0, 0.0),
+            (25.0, 0.0),
+            (14.0, 1.0),
+        ] {
+            let p = crate::exec::OperatingPoint {
+                alpha: f64::to_radians(alpha),
+                beta: f64::to_radians(beta),
+                wrot: volar_geom::Vec3::ZERO,
+                delcon: Vec::new(),
+                mach: 0.0,
+                xyz_ref: at,
+                cdref: 0.0,
+            };
+            let cl0 = wing.strip_cl0(&mesh, &p, &[]);
+            let s = camber.matrix(&mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+            let problem = (&cl0[..], &s[..], &sections[..]);
+            let start = vec![0.0; n];
+            let half = Followed::half(problem, &start);
+            if beta != 0.0 {
+                assert_eq!(half, None);
+                continue;
+            }
+            let half = half.unwrap();
+            assert_eq!(half.strips.len(), n / 2);
+            assert!(half.strips.iter().all(|&(i, mate)| mate == Some(i + n / 2)));
+            let from = |_: usize, sec: &StripSection| sec.curve.zero_lift;
+            let run = |half: Option<&Followed>| {
+                let (mut passed, most) = (Passed::default(), most_pieces(n));
+                let pieces = walk(problem, half, &start, &from, (most, most), &mut passed);
+                (pieces.unwrap(), passed.best)
+            };
+            let ((whole, a), (by_half, b)) = (run(None), run(Some(&half)));
+            assert_eq!(whole, by_half, "{alpha} deg");
+            assert!(whole > 1000, "{alpha} deg: {whole} pieces");
+            let ((_, a), (_, b)) = (a.unwrap(), b.unwrap());
+            for (i, (a, b)) in a.iter().zip(&b).enumerate() {
+                assert!((a - b).abs() < 1e-12, "{alpha} deg, strip {i}: {a} {b}");
+            }
+        }
     }
 }
