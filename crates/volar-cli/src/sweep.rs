@@ -329,11 +329,15 @@ fn model_warnings(path: &Path) {
     print_left_out(&sweep, &model, &run);
 }
 
-/// T3969: the model's surfaces that meet but stand in different components, as
-/// the run prints them ([`crate::check::solve_lines`]), for what solves nothing.
-fn print_splits(model: &Path) {
+/// T3969: the model's surfaces that meet but stand in different components, and
+/// (T4058) its doubtful `Sref` and `Bref`, as the run prints them
+/// ([`crate::check::solve_lines`]), for what solves nothing.
+fn print_model_notes(model: &Path) {
     for split in volar_geom::split_wings::SplitWing::read(model) {
         volar_cli::tell_line!("{}: note: {split}", model.display());
+    }
+    for doubt in volar_geom::reference_size::ReferenceDoubt::read_size(model) {
+        volar_cli::tell_line!("{}: note: {doubt}", model.display());
     }
 }
 
@@ -448,7 +452,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     volar_cli::say!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
-    print_splits(&model);
+    print_model_notes(&model);
     print_left_out(&sweep, &model, &run);
     // T2364: the base case's trims the sweep drops (T2354).
     for (_, note) in &volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
@@ -564,6 +568,10 @@ fn add_notes(
     let splits = volar_geom::split_wings::SplitWing::read(model);
     if !splits.is_empty() {
         v["split_wings"] = volar_cli::wake_cores::splits_json(&splits);
+    }
+    let doubts = volar_geom::reference_size::ReferenceDoubt::read_size(model);
+    if !doubts.is_empty() {
+        v["reference_doubts"] = volar_cli::wake_cores::doubts_json(&doubts);
     }
     let polars = polar_warnings(path, sweep, model);
     if !polars.is_empty() {
@@ -769,7 +777,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("volar sweep", &sweep, &points);
-    print_splits(&model);
+    print_model_notes(&model);
     print_left_out(&sweep, &model, &run);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {

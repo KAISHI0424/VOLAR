@@ -187,6 +187,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     left_out?: { message?: unknown } | null;
     case_notes?: unknown;
     split_wings?: unknown;
+    reference_doubts?: unknown;
     used_lines?: unknown;
   };
   if (a.error !== null) {
@@ -222,8 +223,8 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   // T3332: and what that case leaves out though the model gives it (T3329).
   // T3940: and what is odd about it.
   const odd = (Array.isArray(a.case_notes) ? a.case_notes : []) as { message?: unknown }[];
-  // T3969: and the model's surfaces that weaken each other.
-  const weakened: unknown[] = Array.isArray(a.split_wings) ? a.split_wings : [];
+  // T3969: and the model's surfaces that weaken each other; T4058: and a reference size that isn't its own.
+  const weakened: unknown[] = [a.split_wings, a.reference_doubts].filter(Array.isArray).flat();
   const notes = [...[...t, a.left_out, ...odd].map((x) => x?.message), ...weakened].filter(
     (x): x is string => typeof x === "string",
   );

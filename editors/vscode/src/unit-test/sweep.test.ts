@@ -2522,7 +2522,13 @@ test("T3969: the model's field names its surfaces that weaken each other", async
   // Nothing to say, and an older server.
   for (const nothing of [[], null, undefined]) {
     assert.deepStrictEqual(model({ split_wings: nothing }), plain);
+    assert.deepStrictEqual(model({ reference_doubts: nothing }), plain);
   }
+  // T4058: then a reference size that isn't the model's.
+  const reference_doubts = ["Sref is 4", "Bref is 5"];
+  assert.deepStrictEqual(model({ reference_doubts }), { ...plain, info: "Sref is 4\nBref is 5" });
+  const both = [...split_wings, ...reference_doubts].join("\n");
+  assert.deepStrictEqual(model({ reference_doubts, split_wings }), { ...plain, info: both });
 });
 
 test("T2994: the section polars' file with its options, written together", async () => {

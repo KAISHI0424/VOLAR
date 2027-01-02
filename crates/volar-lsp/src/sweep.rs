@@ -2885,6 +2885,14 @@ fn split_wings(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
     (splits.iter().flatten().map(ToString::to_string)).collect()
 }
 
+/// T4058: those on its `Sref` and `Bref`
+/// ([`volar_geom::reference_size::ReferenceDoubt`]).
+fn reference_doubts(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    use volar_geom::reference_size::ReferenceDoubt;
+    let doubts = path.map(|p| ReferenceDoubt::read_size(&beside(p, &s.model)));
+    (doubts.iter().flatten().map(ToString::to_string)).collect()
+}
+
 /// The line (0-based) of that mark: the `case` line, else the run file's or
 /// the model's.
 fn left_out_row(text: &str) -> Option<usize> {
@@ -4642,8 +4650,10 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &note,
                 ));
             }
-            // T3969: the model's surfaces that weaken each other.
-            for note in split_wings(&s, path) {
+            // T3969: the model's surfaces that weaken each other; T4058: its
+            // doubtful reference size.
+            let doubts = reference_doubts(&s, path);
+            for note in split_wings(&s, path).into_iter().chain(doubts) {
                 if let Some(row) = key_row(text, "model") {
                     d.push(diagnostics::line_diagnostic(
                         text,
@@ -4936,7 +4946,8 @@ pub fn sweep_form(text: &str) -> Value {
 /// message}` when the base run case has no line for a value that the model
 /// gives and the sweep doesn't set, else `null`; `case_notes` (T3940) lists
 /// [`volar_aero::sweep::base_case_notes`] the same way; `split_wings` (T3969),
-/// the notes on the model's surfaces that meet in different components; `exact_points` (T3397) says
+/// the notes on the model's surfaces that meet in different components, and
+/// `reference_doubts` (T4058), on its `Sref` and `Bref`; `exact_points` (T3397) says
 /// that `fast` is for the sensitivities alone, else `null`; `extended_polars`
 /// (T3682) is `{above, below, left, message}`: past which angles the section
 /// polars are made up with `extend_polars`, else `null` (then `files` has the
@@ -5002,6 +5013,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     .map(|(line, message)| json!({"line": line, "message": message}))
                     .collect::<Vec<_>>(),
                 "split_wings": split_wings(&s, path),
+                "reference_doubts": reference_doubts(&s, path),
                 "exact_points": exact_points(&s, path),
                 "extended_polars": extended_polars(&s, path).and_then(Result::ok).map(|e| {
                     json!({"above": e.above, "below": e.below, "left": e.left, "message": e.note()})

@@ -310,6 +310,11 @@ test("T3332: the tooltip says what the base case leaves out", () => {
     sweepDescription({ ...ok, dropped_trims, case_notes, split_wings })?.trims,
     "trims alpha\nfar outside\nno body's\nIn and Out meet",
   );
+  // T4058: and a reference size that isn't the model's.
+  assert.strictEqual(
+    sweepDescription({ ...ok, dropped_trims, split_wings, reference_doubts: ["Sref is 4"] })?.trims,
+    "trims alpha\nIn and Out meet\nSref is 4",
+  );
   for (const none of [
     {},
     { left_out: null },
@@ -318,6 +323,8 @@ test("T3332: the tooltip says what the base case leaves out", () => {
     { case_notes: null },
     { split_wings: [] },
     { split_wings: null },
+    { reference_doubts: [] },
+    { reference_doubts: null },
   ]) {
     assert.deepStrictEqual(sweepDescription({ ...ok, ...none }), plain);
   }

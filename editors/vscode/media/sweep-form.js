@@ -809,8 +809,8 @@ export function fieldsOf(answer) {
         : typeof answer.companion_notes?.[key] === "string"
           ? { hint: answer.companion_notes[key] }
           : { hint: FIELD_HINTS[key] };
-  // T3969: and its surfaces that weaken each other.
-  const weakened = Array.isArray(answer.split_wings) ? infoOf(answer.split_wings) : {};
+  // T3969: and its surfaces that weaken each other; T4058: and a reference size that isn't its own.
+  const weakened = infoOf([answer.split_wings, answer.reference_doubts].filter(Array.isArray).flat());
   add("sweep.model", "Model (.avl)", "text", s.model, 0, { ...note("model", s.model), ...weakened });
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });

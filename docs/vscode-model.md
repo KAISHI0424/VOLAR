@@ -173,7 +173,8 @@ case's center of gravity lies far outside the airplane or, with mode columns,
 no solid body has its inertias, shown at the same two places; empty without
 any), `"split_wings"` (T3969: an array of the notes of `volar sweep` on surfaces of
 the model that meet but stand in different components, which the form shows under
-"Model (.avl)" and the Sweeps view in its tooltip), `"exact_points"` (T3397: that `fast` is for the
+"Model (.avl)" and the Sweeps view in its tooltip), `"reference_doubts"` (T4058: the
+same for a `Sref` or `Bref` of half the wing or of other units), `"exact_points"` (T3397: that `fast` is for the
 sensitivities alone, because the base run case trims, the sweep has section
 polars or (T3421) an output column has every point go through AVL's trim loop,
 such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"extended_polars"`

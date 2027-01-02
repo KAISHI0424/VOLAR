@@ -5306,6 +5306,99 @@ fn sweep_split_wings_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T4058: so does their `reference_doubts`, the one of `volar check` of the model
+/// without the reference point's, which a run case sets; and the text of the
+/// first two says the same notes as the run does.
+#[test]
+fn sweep_reference_doubts_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-size-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n",
+    )
+    .unwrap();
+    let rerun = ["sweep", "s.toml", "--rerun-failed", "old.csv", "--force"];
+    let commands = [
+        ("check-sweep", vec!["check", "s.toml", "--json"]),
+        (
+            "sweep-dry-run",
+            vec!["sweep", "s.toml", "--dry-run", "--json"],
+        ),
+        (
+            "sweep-rerun",
+            [&rerun[..], &["-o", "new.csv", "--json", "-q"]].concat(),
+        ),
+    ];
+    let notes = |args: &[&str]| -> (String, Vec<String>) {
+        let mut volar = Command::cargo_bin("volar").unwrap();
+        let out = volar.current_dir(&dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        let notes = (said.lines()).filter_map(|l| l.strip_prefix("w.avl: note: "));
+        let notes = notes.map(String::from).collect();
+        (String::from_utf8(out.stdout).unwrap(), notes)
+    };
+    for (size, values) in [
+        ("8 1 8", json!([])),
+        ("4 1 8", json!([["Sref"]])),
+        ("8 1 4", json!([["Bref"]])),
+        ("4 1 4", json!([["Sref"], ["Bref"]])),
+        ("800 10 80", json!([["Sref", "Bref"]])),
+    ] {
+        let model = format!(
+            "W\n0\n0 0 0\n{size}\n500 0 0\nSURFACE\nW\n4 1 10 0\nYDUPLICATE\n0\n\
+             SECTION\n0 0 0 1 2\nSECTION\n0 4 0 1 2\n"
+        );
+        std::fs::write(dir.join("w.avl"), model).unwrap();
+        let (csv, run) = notes(&["sweep", "s.toml"]);
+        std::fs::write(dir.join("old.csv"), csv).unwrap();
+        assert_eq!(notes(&["check", "s.toml"]).1, run, "{size}");
+        assert_eq!(notes(&["sweep", "s.toml", "--dry-run"]).1, run, "{size}");
+        let of_model = volar(&dir, &["check", "w.avl", "--json"]);
+        let of_model = of_model["reference_doubts"].as_array().unwrap();
+        let want: Vec<&Value> = (of_model.iter())
+            .filter(|d| d["values"] != json!(["Xref"]))
+            .collect();
+        assert_eq!(want.len() + 1, of_model.len(), "the point is far too");
+        let words: Vec<&str> = want
+            .iter()
+            .map(|d| d["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(run, words, "{size}");
+        let of: Vec<&Value> = want.iter().map(|d| &d["values"]).collect();
+        assert_eq!(json!(of), values, "{size}");
+        for (name, args) in &commands {
+            let s = schema(&format!("{name}.schema.json"));
+            let v = volar(&dir, args);
+            assert_eq!(check_against(&v, &s), None, "{name}");
+            let listed = (!want.is_empty()).then(|| json!(want));
+            assert_eq!(v.get("reference_doubts"), listed.as_ref(), "{name}");
+            if want.is_empty() {
+                continue;
+            }
+            let wrong = |change: &dyn Fn(&mut Value)| {
+                let mut m = v.clone();
+                change(&mut m["reference_doubts"]);
+                let doubts = &m["reference_doubts"];
+                assert!(check_against(&m, &s).is_some(), "{name}: {doubts}");
+            };
+            wrong(&|d| *d = json!([]));
+            wrong(&|d| d[0]["values"] = json!([]));
+            wrong(&|d| d[0]["values"] = json!(["Cref"]));
+            wrong(&|d| d[0]["message"] = json!(1));
+            wrong(&|d| d[0]["other"] = json!(1));
+            for key in ["values", "message"] {
+                wrong(&|d| drop(d[0].as_object_mut().unwrap().remove(key)));
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T3324: so does their `left_out`, for a base run case without its `X_cg`
 /// line; none with that line's file, and none in a sweep of `X_cg`.
 #[test]

@@ -288,7 +288,8 @@ Messages:
 - `volar.check` says where `Sref` or `Bref` belongs to half the wing, or both to other
   units than the model's, as `reference_doubts`, and where the reference point lies far
   outside the model. `volar.load`, the functions that load a path, `volar.sweep` and
-  `sweep_csv` warn of the area and the span.
+  `sweep_csv` warn of the area and the span; `check_sweep` and `sweep_points` have the
+  same item for a sweep's model.
 - Where a state past stall has no solution, or a strip's angle or its flap lies
   outside its tables, the message names the strip by its surface and place too:
   `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do

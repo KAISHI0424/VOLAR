@@ -790,6 +790,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     case_notes: list[_SweepLeftOut]
     # Only when surfaces of the model that meet stand in different components.
     split_wings: list[_SplitWing]
+    # Only when the model's Sref or Bref belongs to half the wing or to other units.
+    reference_doubts: list[_ReferenceDoubt]
     # Only when fast = true changes nothing in the sweep.
     idle_fast: str
     # Only when the sweep has extend_polars = true.
@@ -1112,6 +1114,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     case_notes: list[_SweepLeftOut]
     # Only when surfaces of a passing sweep's model that meet stand in different components.
     split_wings: list[_SplitWing]
+    # Only when the Sref or Bref of a passing sweep's model belongs to half the wing or to other units.
+    reference_doubts: list[_ReferenceDoubt]
     # Only when fast = true changes nothing in a passing sweep.
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.

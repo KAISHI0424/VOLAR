@@ -229,6 +229,14 @@ pub fn json(cores: &[WakeCore], bare: Option<Neutral>) -> Value {
     })
 }
 
+/// The key `reference_doubts` of `volar check --json` and (T4058) of what reads
+/// a sweep file.
+#[must_use]
+pub fn doubts_json(doubts: &[volar_geom::reference_size::ReferenceDoubt]) -> Value {
+    let item = |d: &volar_geom::reference_size::ReferenceDoubt| json!({"values": d.values(), "message": d.to_string()});
+    doubts.iter().map(item).collect()
+}
+
 /// The key `split_wings` of `volar check --json` and of the commands that
 /// solve (T3964, T3967): an object per group of surfaces that meet at their
 /// ends but stand in different components.

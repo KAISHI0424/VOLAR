@@ -249,6 +249,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 | `case_notes` | array of objects | Only when a sweep that passes has a base run case whose center of gravity lies far outside the airplane, by the coordinates that the sweep does not set, or whose moments of inertia no solid body has while the sweep has mode columns (T3940): a `line` and `message` each, as `left_out` has them |
 | `split_wings` | array of objects | Only when, in a sweep that passes, surfaces of the model that meet at their ends stand in different components (T3969): a group each, as `volar check --json` of the model has them |
+| `reference_doubts` | array of objects | Only when, in a sweep that passes, the model's `Sref` or `Bref` is that of half the wing, or both belong to other units (T4058): `values` and `message`, as `volar check --json` of the model has them, but without those of the reference point, which a run case sets |
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 | `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
 | `no_flap_table` | object | Only when a sweep that passes has a column `stall_margin`, `stalled_strips` or `made_up_strips` and turns strips with a polar by a degree or more with controls that the side file has no flap table for (T3770): `controls`, their names, and `note`, what the text output says of them, as `volar stall --json` has it |
@@ -1405,7 +1406,8 @@ always there, empty when none is. `no_wake_lag` (T2766) is there only when
 (T3324), for a base run case without what the `.avl` file gives, `case_notes`
 (T3940), for one with a center of gravity or inertias that can't be right,
 `split_wings` (T3969), the model's surfaces that weaken each other by standing in
-different components,
+different components, `reference_doubts` (T4058), its `Sref` or `Bref` of half the
+wing or of other units,
 `idle_fast` (T3406), the text's note where `fast = true` changes nothing,
 `extended_polars` (T3679), the angles past which `extend_polars = true` makes
 the section polars up, `no_flap_table` (T3770), the flaps that the stall
@@ -1454,7 +1456,7 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766), `left_out` (T3324), `case_notes` (T3940), `split_wings` (T3969), `idle_fast`, `extended_polars`,
+run's `no_wake_lag` (T2766), `left_out` (T3324), `case_notes` (T3940), `split_wings` (T3969), `reference_doubts` (T4058), `idle_fast`, `extended_polars`,
 `no_flap_table` (T3794) and `polar_warnings` (T3934) when there is one. `moved_by_cores` (T3794) is there
 where `volar sweep` notes on stderr that the vortex cores of a wake move the
 neutral point under a column of the short period: the `point`, always 1, and the

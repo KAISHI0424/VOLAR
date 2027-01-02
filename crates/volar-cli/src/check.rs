@@ -529,9 +529,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 v["lone_halves"] = halves.iter().map(of).collect();
             }
             if !sizes.is_empty() {
-                let of =
-                    |d: &ReferenceDoubt| json!({"values": d.values(), "message": d.to_string()});
-                v["reference_doubts"] = sizes.iter().map(of).collect();
+                v["reference_doubts"] = crate::wake_cores::doubts_json(sizes);
             }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();

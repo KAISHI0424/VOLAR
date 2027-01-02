@@ -176,6 +176,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "left_out": null,
         "case_notes": [],
         "split_wings": [],
+        "reference_doubts": [],
         // T3682: no section polars.
         "extended_polars": null,
         "no_flap_table": null,
@@ -5809,6 +5810,44 @@ fn the_base_case_says_what_is_odd_about_it() {
     ] {
         assert_eq!(of(run, path, column), want, "{run}, {path}, {column}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T4058: the form's `reference_doubts` and the marks on the `model` line name
+/// an area and a span that are not the model's, in `volar check`'s words.
+#[test]
+fn the_model_says_whose_its_reference_size_is() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-size-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let here = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n";
+    for (size, count) in [("8 1 8", 0), ("4 1 8", 1), ("4 1 4", 2), ("800 10 80", 1)] {
+        // The point is the run case's: none of the note on one far away.
+        let model = format!(
+            "W\n0\n0 0 0\n{size}\n500 0 0\nSURFACE\nW\n4 1 10 0\nYDUPLICATE\n0\n\
+             SECTION\n0 0 0 1 2\nSECTION\n0 4 0 1 2\n"
+        );
+        std::fs::write(dir.join("w.avl"), &model).unwrap();
+        let file = volar_io::avl::parse_avl(&model).unwrap();
+        let notes = volar_geom::reference_size::ReferenceDoubt::of_size(&file);
+        let notes: Vec<String> = notes.iter().map(ToString::to_string).collect();
+        assert_eq!(notes.len(), count, "{size}");
+        let form = volar_lsp::sweep::sweep_form_at(text, Some(&here));
+        assert_eq!(form["reference_doubts"], serde_json::json!(notes), "{size}");
+        let marks = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&here));
+        let marks: Vec<_> = (marks.iter())
+            .filter(|d| d.message.contains("ref "))
+            .inspect(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                assert_eq!(d.range.start.line, 1, "the `model` line");
+            })
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(marks, notes, "{size}");
+    }
+    // Without a path there is no model to read.
+    let form = volar_lsp::sweep::sweep_form_at(text, None);
+    assert_eq!(form["reference_doubts"], serde_json::json!([]));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

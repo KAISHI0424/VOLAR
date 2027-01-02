@@ -499,6 +499,10 @@ but stand in different components, so that AVL's vortex cores weaken what they d
 each other (T3969; `split_wings` of the JSON and of Python, and a mark on the `model`
 line in VS Code). Test: `crates/volar-cli/tests/split_wings_notes.rs`.
 
+And they say where the model's `Sref` or `Bref` is that of half the wing, or both
+belong to other units than the model (T4058; `reference_doubts` in the same places).
+Test: `crates/volar-cli/tests/json_schema.rs`.
+
 `fast = true` (or `--fast`) changes nothing where every point goes through
 AVL's trim loop and the sweep asks for no sensitivities, nor for mesh errors
 over geometries (T3609, "Mesh errors" below). The trim loop is used when the

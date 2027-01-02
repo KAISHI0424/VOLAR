@@ -4685,7 +4685,9 @@ fn stall_column_items(d: &Bound<'_, PyDict>, path: &std::path::Path) -> PyResult
 /// The sweep's `case_notes` item (T3940), when its base run case is odd, and its
 /// `left_out` item (T3324), when that case leaves out what
 /// the model gives, as the program's JSON has it; T3969: and `split_wings`,
-/// when surfaces of the model that meet stand in different components.
+/// when surfaces of the model that meet stand in different components, and
+/// `reference_doubts` (T4058), when its `Sref` or `Bref` belongs to half the
+/// wing or to other units.
 fn left_out_item(
     d: &Bound<'_, PyDict>,
     sweep: &volar_io::sweep::SweepFile,
@@ -4712,6 +4714,11 @@ fn left_out_item(
     if !splits.is_empty() {
         let splits = volar_cli::wake_cores::splits_json(&splits);
         d.set_item("split_wings", json_loads(d.py(), &splits)?)?;
+    }
+    let doubts = volar_geom::reference_size::ReferenceDoubt::read_size(model);
+    if !doubts.is_empty() {
+        let doubts = volar_cli::wake_cores::doubts_json(&doubts);
+        d.set_item("reference_doubts", json_loads(d.py(), &doubts)?)?;
     }
     Ok(())
 }

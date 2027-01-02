@@ -2808,6 +2808,9 @@ def test_a_reference_size_of_half_the_wing_warns(tmp_path, monkeypatch):
             said = [str(w.message) for w in all_said if "ref is " in str(w.message) or "Sref" in str(w.message)]
             assert said == [f"test.avl: {d}" for d in doubts], (values, name, said)
             assert all(w.category is UserWarning for w in all_said)
+        # T4058: what only reads a sweep file has the item of `volar.check`.
+        for here in [volar.check_sweep(sweep), volar.sweep_points(sweep)]:
+            assert here.get("reference_doubts") == volar.check("test.avl").get("reference_doubts"), values
     assert lift["4.0 1.0 10.0", "solve"] == pytest.approx(2 * lift["8.0 1.0 10.0", "solve"], rel=1e-12)
 
 
@@ -3338,7 +3341,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "reference_doubts", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3366,7 +3369,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "reference_doubts", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -5569,12 +5572,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "reference_doubts", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "reference_doubts", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -5593,6 +5596,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "case_notes", "_SweepLeftOut"),
         (check, "split_wings", "_SplitWing"),
         (dry, "split_wings", "_SplitWing"),
+        (check, "reference_doubts", "_ReferenceDoubt"),
+        (dry, "reference_doubts", "_ReferenceDoubt"),
         (check, "uses", "_SweepUses"),
         (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),
