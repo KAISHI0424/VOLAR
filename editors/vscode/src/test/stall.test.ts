@@ -493,11 +493,18 @@ suite("Stall curve panel", () => {
 
     // T3466: the polars carried on past their ends, the part of the curve there dashed.
     const deep = drawn("the polars carried on", (d) => d.extendPolars && d.alphas === "0:28:8" && d.states.length > 0);
-    panel.type("extend", "on");
+    // T4021: with angles past the polars' ends the program names the option, and a button ticks it.
+    const unheld = drawn("angles past the polars' ends", (d) => d.alphas === "0:28:8" && d.states.length > 0);
     panel.type("angles", "0:28:8");
+    const unsolved = await unheld;
+    assert.match(unsolved.note, /^\d of 8 states did not solve; for angles past a polar's end see https:/m);
+    assert.deepStrictEqual([both.offersCarrying, unsolved.extendPolars, unsolved.offersCarrying], [false, false, true]);
+    panel.carryOn();
     const far = await deep;
+    assert.ok(far.states.length > unsolved.states.length);
     assert.deepStrictEqual(far.states, volar("0:28:8", "--extend-polars"));
     assert.deepStrictEqual([far.madeUp, far.note.includes("the polars are made up")], [true, true]);
+    assert.strictEqual(far.offersCarrying, false);
     const ended = drawn("the polars as they are", (d) => !d.extendPolars && d.alphas === "0:12:4, 8:0:3");
     panel.type("extend", "");
     panel.type("angles", "0:12:4, 8:0:3");

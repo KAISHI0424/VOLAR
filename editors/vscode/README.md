@@ -691,6 +691,8 @@ to a flat plate's lift and drag at 90 degrees, as `volar stall --extend-polars`
 does. The dashed part of a curve rests on that: it shows what a deep stall looks
 like, not its last percent. The lift may climb again there, as a flat plate's
 does; its first peak, at the stall itself, then has a ring and a label too.
+Where angles have no state because a strip is past the end of its polar, a button
+under the words above the plot ticks this box.
 
 **look between the angles** finds the largest lift in steps of 0.05 degrees about
 where your angles have it, as `volar stall --refine` does, so that the number
