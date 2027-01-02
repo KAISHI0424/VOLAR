@@ -353,6 +353,54 @@ fn states_without_a_solution_on_the_way_are_passed() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// T4029: the table of docs/decambering.md has the messages that its commands
+/// print, and where it says that `--extend-polars` helps, it does.
+#[test]
+fn the_pages_messages_are_the_programs() {
+    let d = glider("page");
+    let page = volar_testdata::doc_text("docs/decambering.md");
+    let (_, part) = page.split_once("## Where there is no solution\n").unwrap();
+    let (part, _) = part.split_once("\n## ").unwrap();
+    let rows = part.lines().filter(|l| l.starts_with("| `"));
+    let rows: Vec<Vec<&str>> = rows.map(|l| l.split(" | ").collect()).collect();
+    // The first one is the heading.
+    assert_eq!(rows.len(), 4);
+    for row in &rows[1..] {
+        let command = row[0].trim_start_matches("| ").trim_matches('`');
+        let model = command.split(' ').next().unwrap();
+        let polars = format!("--polars={}", model.replace(".avl", ".polars"));
+        let mut args = vec!["solve"];
+        args.extend(command.split(' '));
+        args.extend(["--decamber", "-q", &polars]);
+        if model == "glider.avl" {
+            args.push("--control=elevator=0");
+        }
+        let solve = |more: &[&str]| {
+            let mut c = Command::cargo_bin("volar").unwrap();
+            let out = c.current_dir(&d).args(&args).args(more).output().unwrap();
+            (out.status.code(), String::from_utf8(out.stderr).unwrap())
+        };
+        let (code, err) = solve(&[]);
+        assert_eq!(code, Some(1), "{command}");
+        let (_, said) = err.trim_end().rsplit_once(": --decamber: ").unwrap();
+        // The size of what is left in a step that fails is noise off glibc.
+        let plain = |s: &str| {
+            let cut = |(a, b): (&str, &str)| format!("{a}{}", b.split_once(" steps (").unwrap().1);
+            let s = s.split_once(" converge in ").map_or(s.to_string(), cut);
+            let cut = |(a, b): (&str, &str)| format!("{a}{}", b.split_once(')').unwrap().1);
+            s.split_once("largest residual ").map_or(s.clone(), cut)
+        };
+        match volar_testdata::GLIBC_MATH {
+            true => assert_eq!(said, row[1]),
+            false => assert_eq!(plain(said), plain(row[1])),
+        }
+        let carried = solve(&["--extend-polars"]).0;
+        let helps = !row[1].contains("flap table's");
+        assert_eq!(carried == Some(0), helps, "{command}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// T4023: the strip of such a message has the number, the surface and the
 /// place that the strips of `volar solve --json` have, on the tail's drawn
 /// side and on the side YDUPLICATE makes, in the commands that tell of it.

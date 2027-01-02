@@ -47,6 +47,20 @@ Past stall more than one solution can fit. `--decamber` follows the one that com
 
 So past stall a state depends on the steps that led to it. `volar solve --decamber`, `volar stall` with angles in whole degrees from 0 and Python's `Prepared.stall` with the same angles give the same lift to the last bit; `volar stall` with other steps can find another solution at an angle past stall.
 
+## Where there is no solution
+
+Not every state has one: a strip that would have to see an angle its polar has no row for can't be put on it. The message names the strip by its number, as in the strips' listing, its surface and the `y` of its leading edge. `volar solve`, `volar trim` and a sweep's stall columns go up from 0 deg; where an angle on the way has no solution and the wanted one has none either, they name both, and where only the way has such angles, a stalled state's warning lists them.
+
+With `glider.avl` of [the recipes](cli-recipes.md) and `wing.avl` of `tests/data/flap-tables`, each with its side file and `--control=elevator=0` for the glider:
+
+| `volar solve ... --decamber` with | says | what helps |
+|---|---|---|
+| `glider.avl --alpha=30` | no solution at alpha 30.000 deg, nor at 17.000 deg on the way from 0: decambering did not converge in 33 steps (largest residual 3.677e-1): the nearest solution has strip 3 (Wing, y 0.5166) above its polar's range -16 to 24 deg | more rows past stall in the polar, or `--extend-polars` |
+| `glider.avl --alpha=0 --control=flap=10` | at alpha 0.000 deg: decambering did not converge in 113 steps (largest residual 2.042e-1): the nearest solution has strip 26 (H-stab, y 0.1831) below its polar's range -16 to 24 deg | the same: the edge of the flap turns the flow down at one strip of the tail |
+| `wing.avl --alpha=4 --control=flap=25` | strip 9 (Wing, y 2.1960): flap deflection 25 deg is outside its flap table's 0 to 20 deg | a polar at a larger deflection in the side file's `flap` line |
+
+`did not converge` without a strip after it means that the steps, and the search along the polars' rows, came near no state that a strip past its polar explains. `volar stall` with angles in smaller steps up to the wanted one may find a state then, as each step starts from a nearer one.
+
 ## Limits
 
 - A control's deflection is AVL's straight-line change of the lattice. With `--whole-angles` ([trim.md](trim.md#how-exact-are-the-control-derivatives)) a second block has the strips with the controls turned by their whole angles: the same polars, and the same way from 0 deg. On a tail that turns as a whole it is the block of a tail built at that angle.
