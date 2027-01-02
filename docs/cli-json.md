@@ -1215,7 +1215,7 @@ null, and `message`, which says why. With several lifts (T3753) `at_CL` is a lis
 such objects, in the order given.
 `--at-speed` also gives `at_speed` (T3788), in the same places: such an object, or a
 list of them for several speeds, with the `speed` asked for too; its `CL` is that of
-level flight there, and the polars are read at that speed's Reynolds numbers (T3808).
+level flight there, and the polars are read at that speed's Reynolds numbers (T3808), and at its Mach number where they are given at several (T4017).
 `--autorotation` also gives `autorotation_from` (T3417), the least angle from
 which on a dropped wing settles at a steady roll at every angle given, to one
 side or the other; null when the largest angle has no such roll. For a wing

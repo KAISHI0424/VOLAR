@@ -243,7 +243,7 @@ at speed 36: CL 0.8573 at alpha 6.4548 deg, held by elevator 7.4878 deg: CDvis 0
 at speed 20: CL 2.7778: no angle given carries it, the largest CL is 1.1201 at alpha 16.0000 deg
 ```
 
-At 20 the airplane needs more lift than it has: that speed is below its stall speed. Each state is solved with the polars at the Reynolds numbers of its own speed (T3808): where the side file's polars are given at several, the angle is that of the curve at that speed, not of the one in the table, which stays the run case's. A warning names the speeds whose Reynolds numbers lie outside the polars. The Mach number stays the run case's. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too; so it is with `volar.stall_polar(..., at_speed=[36, 20])` in Python.
+At 20 the airplane needs more lift than it has: that speed is below its stall speed. Each state is solved with the polars at the Reynolds numbers of its own speed (T3808): where the side file's polars are given at several, the angle is that of the curve at that speed, not of the one in the table, which stays the run case's. Polars given at several Mach numbers are read at that of the speed too (T4017), while the lattice keeps the run case's. A warning names the speeds whose Reynolds or Mach numbers lie outside the polars. With `--json` it is `at_speed`, one object or a list as `at_CL`, with the `speed` too; so it is with `volar.stall_polar(..., at_speed=[36, 20])` in Python.
 
 ## Roll damping past stall
 

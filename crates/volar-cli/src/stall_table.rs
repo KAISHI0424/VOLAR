@@ -263,7 +263,8 @@ pub struct StallWanted<'a> {
     pub at_cl: &'a [f64],
     /// Speeds, each with the lift coefficient of level flight there, whose
     /// angles are looked for too (T3788), on the polars at its own Reynolds
-    /// numbers (T3808).
+    /// numbers (T3808) and its own Mach number where they are given at several
+    /// (T4017).
     pub at_speed: &'a [AtSpeed],
 }
 
@@ -276,8 +277,6 @@ pub struct OwnSpeeds {
     /// Each state's over it; `None` for a state that did not solve, or that
     /// does not lift and has the run case's.
     pub over: Vec<Option<f64>>,
-    /// Whether the polars are read at the speeds' Mach numbers too (T4011).
-    pub mach: bool,
 }
 
 impl OwnSpeeds {
@@ -347,17 +346,16 @@ const OTHER_MACH: f64 = 0.05;
 /// speeds ([`StallWanted::own_speed`]) would have another (T4007), with that
 /// of the slowest and the fastest: the same air, so as the speeds. Polars given
 /// at several Mach numbers are read at those (T4011), so that the lattice alone
-/// keeps it. `None`
-/// without such speeds, in slow air, and where the Mach numbers hardly differ.
+/// keeps it. `None` without such speeds, in slow air, and where the Mach numbers hardly differ.
 pub fn own_mach_note<'a>(
     tables: impl IntoIterator<Item = &'a StallTable>,
     mach: f64,
 ) -> Option<String> {
-    let own = tables.into_iter().filter_map(|t| t.own_speeds.as_ref());
-    let own: Vec<&OwnSpeeds> = own.collect();
-    let over = own
-        .iter()
-        .flat_map(|own| own.over.iter().flatten().copied());
+    let own = tables.into_iter();
+    let own = own.filter_map(|t| Some((t.own_speeds.as_ref()?, t.goes_with_mach)));
+    let own: Vec<(&OwnSpeeds, bool)> = own.collect();
+    let over = own.iter().flat_map(|(own, _)| own.over.iter().flatten());
+    let over = over.copied();
     let over: Vec<f64> = over.collect();
     let least = mach * over.iter().copied().fold(f64::INFINITY, f64::min);
     let most = mach * over.iter().copied().fold(0.0, f64::max);
@@ -368,7 +366,7 @@ pub fn own_mach_note<'a>(
             true => from,
             false => format!("{from} to {to}"),
         };
-        let (keeps, but) = match own.iter().any(|own| own.mach) {
+        let (keeps, but) = match own.iter().any(|(_, mach)| *mach) {
             true => (
                 "the lattice keeps",
                 ": only the polars are read at each angle's own",
@@ -576,6 +574,8 @@ pub struct StallTable {
     /// Whether another speed reads other polars: the side file has them at
     /// several Reynolds numbers, or at several Mach numbers and the air has one.
     pub goes_with_speed: bool,
+    /// Whether that is so for the Mach numbers (T4011).
+    pub goes_with_mach: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -836,10 +836,25 @@ pub fn stall_table(
     alphas: &[f64],
     wanted: StallWanted,
 ) -> Result<StallTable, String> {
+    let at = (reynolds, point.mach);
+    table_of_air(prep, (file, mesh), polars, at, point, alphas, wanted)
+}
+
+/// [`stall_table`] with the polars at the Mach number `air` of another
+/// speed than the one of `point`, which the lattice has (T4017).
+fn table_of_air(
+    prep: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    (reynolds, air): (&[f64], f64),
+    point: &OperatingPoint,
+    alphas: &[f64],
+    wanted: StallWanted,
+) -> Result<StallTable, String> {
     if let Some(why) = half_refusal(file, wanted.damping, wanted.autorotation) {
         return Err(why);
     }
-    let at = (point.mach, &point.delcon[..]);
+    let at = (air, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
     let StripSections {
         sections,
@@ -1008,7 +1023,9 @@ pub fn stall_table(
     }
     // The Reynolds numbers and the Mach number that state `k`'s polars are read at.
     let read_at = |k: usize| -> (Vec<f64>, f64) {
-        let over = overs.as_ref().and_then(|o| o[k]).unwrap_or(1.0);
+        let Some(over) = overs.as_ref().and_then(|o| o[k]) else {
+            return (reynolds.to_vec(), air);
+        };
         let re = reynolds.iter().map(|re| re * over).collect();
         (re, polar_mach(polars.0, point.mach, over))
     };
@@ -1166,11 +1183,9 @@ pub fn stall_table(
         unit_lift_speed: wanted.unit_lift_speed.filter(|_| wanted.induced),
         speed_polar: false,
         goes_with_speed,
-        own_speeds: (wanted.own_speed.zip(overs.clone())).map(|(velocity, over)| OwnSpeeds {
-            velocity,
-            over,
-            mach: reads_mach(polars.0, point.mach),
-        }),
+        goes_with_mach: reads_mach(polars.0, point.mach),
+        own_speeds: (wanted.own_speed.zip(overs.clone()))
+            .map(|(velocity, over)| OwnSpeeds { velocity, over }),
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1305,12 +1320,13 @@ pub fn stall_table(
     let at_speed = wanted.at_speed.iter();
     let at_speed = at_speed.map(|at| {
         let re: Vec<f64> = reynolds.iter().map(|re| re * at.over).collect();
-        let (there, _) = strips(prep, (file, mesh), polars, &re, (point.mach, &point.delcon))?;
+        let mach = polar_mach(polars.0, point.mach, at.over);
+        let there = polars_of_strips((file, mesh), polars, &re, (mach, &point.delcon))?;
         let more = there.clamped.into_iter();
         let more: Vec<usize> = more.filter(|j| !table.clamped.contains(j)).collect();
         // T3808: the curve of the wing at that speed, where it is another one.
         let same = at.over == 1.0 && own.is_none();
-        let own = if same || !reads_reynolds(polars.0) {
+        let own = if same || !goes_with_speed {
             at_lift(at.cl, Some(at.speed))
         } else {
             let wanted = StallWanted {
@@ -1319,7 +1335,8 @@ pub fn stall_table(
                 at_cl: &[at.cl],
                 ..StallWanted::default()
             };
-            let there = stall_table(prep, (file, mesh), polars, &re, point, alphas, wanted)?;
+            let air = (&re[..], mach);
+            let there = table_of_air(prep, (file, mesh), polars, air, point, alphas, wanted)?;
             let found = there.at_cl.into_iter().next();
             AtLift {
                 speed: Some(at.speed),
@@ -1871,9 +1888,13 @@ impl StallTable {
             format!("at speed {speed} on {}", strip_runs(&strips))
         };
         let speeds: Vec<String> = self.clamped_at_speed.iter().map(of).collect();
+        let numbers = match self.goes_with_mach {
+            true => "Reynolds or Mach numbers",
+            false => "Reynolds numbers",
+        };
         (!speeds.is_empty()).then(|| {
             format!(
-                "section polars read past their tables' Reynolds numbers {}",
+                "section polars read past their tables' {numbers} {}",
                 speeds.join(", ")
             )
         })
