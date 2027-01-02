@@ -223,14 +223,17 @@ export class StallPanel extends PlotPanel {
     };
     // T3751: marked on the curve and on the one in trim, not on every line of a control.
     const lift = { ...(atCl === "" ? {} : { atCl }), ...(atSpeed === "" ? {} : { atSpeed }) };
+    const glide = {
+      ...(this.inducedDrag ? { inducedDrag: true } : {}),
+      ...(this.inducedDrag && otherDrag !== "" ? { otherDrag } : {}),
+    };
     const params = {
       ...same,
       ...lift,
+      ...glide,
       ...(this.damping ? { damping: true } : {}),
       ...(this.autorotation ? { autorotation: true } : {}),
-      ...(this.inducedDrag ? { inducedDrag: true } : {}),
       ...(this.inducedDrag && this.speedPolar ? { speedPolar: true } : {}),
-      ...(this.inducedDrag && otherDrag !== "" ? { otherDrag } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);
@@ -244,7 +247,8 @@ export class StallPanel extends PlotPanel {
           ? null
           : this.client.sendRequest<StallAnswer | null>(
               "volar/stall",
-              { ...same, control: `${turned}=${deflections}` },
+              // T3997: with the glide drawn, each one's best glide is said too.
+              { ...same, ...glide, control: `${turned}=${deflections}` },
               token,
             ),
       ]);

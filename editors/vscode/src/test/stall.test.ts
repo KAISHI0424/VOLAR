@@ -250,6 +250,24 @@ suite("Stall curve panel", () => {
     const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
     panel.type("lower", "CL/CD");
     await gliding2;
+    // T3997: a line per deflection says each one's best glide too, with that drag, and its least sink rate.
+    const settings = drawn("the glide at each deflection", (d) => d.flaps.length === 2 && d.otherDrag === "0.05");
+    panel.type("deflections", "0,10");
+    panel.type("turned", "flap");
+    const { note: compared } = await settings;
+    for (const deg of [0, 10]) {
+      const own = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", `--control=flap=${deg}`);
+      const [farther, longer] = [own.best_glide, own.least_sink];
+      const [ratio, sinks] = [farther["CL/CD"].toFixed(2), Number(longer.sink.toPrecision(6))];
+      const told = compared.split("\n").filter((line) => line.startsWith(`flap ${deg} deg: `));
+      const has = (words: string) => told.filter((line) => line.includes(words)).length;
+      assert.strictEqual(has(`best glide CL/CD ${ratio} at alpha ${farther.alpha.toFixed(4)} deg`), 1, compared);
+      assert.strictEqual(has(`it stays up longest at speed`), 1, compared);
+      assert.strictEqual(has(`sinking at ${sinks} at alpha ${longer.alpha.toFixed(4)} deg`), 1, compared);
+    }
+    const unturned = drawn("no deflections again", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await unturned;
     const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
     panel.type("otherDrag", "much");
     assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);
