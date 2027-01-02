@@ -8,6 +8,8 @@ use std::path::Path;
 
 use volar_io::avl::{AvlFile, BodyShape};
 
+use crate::far_center::{surfaces_box, take};
+
 /// How near a ratio must be to one half.
 const HALF: f64 = 0.02;
 
@@ -61,7 +63,9 @@ impl ReferenceDoubt {
 
     /// Those of the point.
     fn of_point(file: &AvlFile, dir: &Path) -> Vec<Self> {
-        let model = sides(file, dir);
+        let Some(model) = sides(file, dir) else {
+            return Vec::new();
+        };
         let long = (model.iter().map(|[low, high]| high - low)).fold(0.0, f64::max);
         let far = |(axis, model): (usize, [f64; 2])| {
             let at = file.header.xyz_ref[axis];
@@ -135,7 +139,7 @@ impl ReferenceDoubt {
 /// length in x as given, and has no doubt of its own once divided.
 #[must_use]
 pub fn point_in_units(file: &AvlFile, dir: &Path, factor: f64) -> Option<[f64; 3]> {
-    let model = sides(file, dir);
+    let model = sides(file, dir)?;
     let length = model[0][1] - model[0][0];
     let point = file.header.xyz_ref;
     let out = |(x, [low, high]): (&f64, [f64; 2])| (low - x).max(x - high) > length;
@@ -147,41 +151,28 @@ pub fn point_in_units(file: &AvlFile, dir: &Path, factor: f64) -> Option<[f64; 3
     (ReferenceDoubt::of_point(&own, dir).is_empty()).then_some(own.header.xyz_ref)
 }
 
-/// From where to where a model goes in x, y and z: its sections, images too,
-/// and its bodies, whose line is enough.
-fn sides(file: &AvlFile, dir: &Path) -> [[f64; 2]; 3] {
+/// From where to where a model goes in x, y and z: its surfaces
+/// ([`surfaces_box`]) and its bodies, whose line is enough, images too.
+fn sides(file: &AvlFile, dir: &Path) -> Option<[[f64; 2]; 3]> {
+    let mut sides = surfaces_box(file)?;
+    if file.bodies.is_empty() {
+        return Some(sides);
+    }
     let half = (file.header.iysym != 0).then_some(0.0);
-    let mut sides = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
-    let mut add = |mirror: Option<f64>, at: [f64; 3]| {
-        let image = mirror.or(half).map(|y| [at[0], 2.0 * y - at[1], at[2]]);
-        for at in [Some(at), image].into_iter().flatten() {
-            for ([low, high], x) in sides.iter_mut().zip(at) {
-                (*low, *high) = (low.min(x), high.max(x));
-            }
-        }
-    };
-    for s in &file.surfaces {
-        for c in &s.sections {
-            let at = |x: f64, axis: usize| x * s.scale[axis] + s.translate[axis];
-            let [x, y, z] = c.xle;
-            for x in [x, x + c.chord] {
-                add(s.y_duplicate, [at(x, 0), at(y, 1), at(z, 2)]);
-            }
+    let shapes = volar_io::avl::read_body_shapes(file, dir);
+    for (b, shape) in file.bodies.iter().zip(&shapes) {
+        let BodyShape::Shape(c) = shape else {
+            continue;
+        };
+        let [_, y, z] = b.translate;
+        let image = b.y_duplicate.or(half).map_or(y, |plane| 2.0 * plane - y);
+        for [x, _] in &c.points {
+            let x = x * b.scale[0] + b.translate[0];
+            take(&mut sides, [x, y, z]);
+            take(&mut sides, [x, image, z]);
         }
     }
-    if !file.bodies.is_empty() {
-        let shapes = volar_io::avl::read_body_shapes(file, dir);
-        for (b, shape) in file.bodies.iter().zip(&shapes) {
-            let BodyShape::Shape(c) = shape else {
-                continue;
-            };
-            for [x, _] in &c.points {
-                let x = x * b.scale[0] + b.translate[0];
-                add(b.y_duplicate, [x, b.translate[1], b.translate[2]]);
-            }
-        }
-    }
-    sides
+    Some(sides)
 }
 
 /// What [`size`] measures.

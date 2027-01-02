@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use volar_geom::far_center::{airplane_box, far_center, far_mass_center};
+use volar_geom::far_center::{airplane_box, far_center, far_mass_center, surfaces_box};
 use volar_geom::input::load_avl_bytes;
 use volar_io::avl::AvlFile;
 
@@ -22,6 +22,22 @@ fn the_box_holds_sections_images_and_the_reference_point() {
     let of = |plane| airplane_box(&wing(plane, "1 1 1")).unwrap();
     assert_eq!(of(0.0), [[3.0, 13.0], [-5.0, 5.0], [-1.0, 0.5]]);
     assert_eq!(of(-1.0), [[3.0, 13.0], [-7.0, 5.0], [-1.0, 0.5]]);
+    // T4053: the surfaces alone, and with AVL's own image of a half model. A
+    // surface with both is refused by neither, and its own plane counts.
+    let mut half = wing(-1.0, "1 1 1");
+    let surfaces = |f: &AvlFile| surfaces_box(f).unwrap();
+    assert_eq!(surfaces(&half), [[10.0, 13.0], [-7.0, 5.0], [0.0, 0.5]]);
+    half.header.iysym = 1;
+    assert_eq!(surfaces(&half), [[10.0, 13.0], [-7.0, 5.0], [0.0, 0.5]]);
+    half.surfaces[0].y_duplicate = None;
+    assert_eq!(surfaces(&half), [[10.0, 13.0], [-5.0, 5.0], [0.0, 0.5]]);
+    assert_eq!(airplane_box(&half).unwrap()[1], [-5.0, 5.0]);
+    half.header.iysym = 0;
+    assert_eq!(surfaces(&half), [[10.0, 13.0], [2.0, 5.0], [0.0, 0.5]]);
+    half.header.xyz_ref[0] = f64::NAN;
+    assert_eq!(airplane_box(&half), None);
+    half.surfaces[0].sections[1].chord = f64::INFINITY;
+    assert_eq!(surfaces_box(&half), None);
     let bare = load_avl_bytes(b"none\n0\n0 0 0\n1 1 1\n0 0 0\n", Path::new(""));
     assert_eq!(bare.map(|f| airplane_box(&f)).unwrap_or(None), None);
 }
