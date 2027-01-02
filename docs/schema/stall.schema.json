@@ -92,6 +92,74 @@
     "at_speed": {
       "$ref": "#/$defs/at_speed"
     },
+    "least_sink": {
+      "description": "Only with --induced-drag, for one curve, where the run case or the mass file gives a mass, a gravity and a density and an angle lifts (T3984): the steady glide of the angles given that loses height the most slowly",
+      "type": "object",
+      "properties": {
+        "sink": {
+          "description": "How fast the airplane loses height, in the units of the run case",
+          "$ref": "#/$defs/number"
+        },
+        "speed": {
+          "description": "The speed of that glide",
+          "$ref": "#/$defs/number"
+        },
+        "alpha": {
+          "description": "Its angle, in degrees",
+          "$ref": "#/$defs/number"
+        },
+        "CL/CD": {
+          "description": "Its CL / (CDvis + CDind), with the other_drag of best_glide",
+          "$ref": "#/$defs/number"
+        },
+        "at_end": {
+          "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the sink rate may be less beyond; null between them",
+          "enum": ["least", "largest", "only", null]
+        },
+        "refined": {
+          "description": "Only with --refine too (T3989), and at no end of the angles given: the glide that loses height the most slowly of a second sweep in steps of 0.05 degrees about it",
+          "type": "object",
+          "properties": {
+            "CL/CD": {
+              "description": "Its CL / (CDvis + CDind)",
+              "$ref": "#/$defs/number"
+            },
+            "alpha": {
+              "description": "Its angle, in degrees",
+              "$ref": "#/$defs/number"
+            },
+            "from": {
+              "description": "The first angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "to": {
+              "description": "The last angle of the second sweep, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "trim": {
+              "description": "Only with --cm-zero: the control's deflection there, degrees",
+              "$ref": "#/$defs/number"
+            },
+            "speed": {
+              "description": "The speed of that glide",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "How fast the airplane loses height, the least of these angles",
+              "$ref": "#/$defs/number"
+            },
+            "from_stalled": {
+              "description": "Only where a strip is stalled at the first angle already: a smaller sink rate may come before it",
+              "const": true
+            }
+          },
+          "required": ["CL/CD", "alpha", "from", "to", "speed", "sink"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["sink", "speed", "alpha", "CL/CD", "at_end"],
+      "additionalProperties": false
+    },
     "best_glide": {
       "description": "Only with --induced-drag, for one curve (T3734): the best glide of the angles given, with the drag of the lifting surfaces, CDvis + CDind; null where none lifts",
       "oneOf": [
@@ -109,6 +177,23 @@
             "at_end": {
               "description": "Which of the angles given it is at when it is the least, the largest or the only one, so that the glide may be better beyond; null between them",
               "enum": ["least", "largest", "only", null]
+            },
+            "other_drag": {
+              "description": "Only with --other-drag (T3972): the drag coefficient of what has no strips, which each CL/CD here counts besides CDvis + CDind",
+              "type": "number",
+              "minimum": 0
+            },
+            "speed": {
+              "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+              "$ref": "#/$defs/number"
+            },
+            "sink": {
+              "description": "Beside speed: how fast the airplane loses height in that glide",
+              "$ref": "#/$defs/number"
+            },
+            "left_out_CDo": {
+              "description": "Only without --other-drag, for a run case whose CDo is not zero (T3978): that CDo, which no CL/CD here counts",
+              "$ref": "#/$defs/number"
             },
             "refined": {
               "description": "Only with --refine too (T3735), and at no end of the angles given: the best glide of a second sweep in steps of 0.05 degrees about it",
@@ -132,6 +217,14 @@
                 },
                 "trim": {
                   "description": "Only with --cm-zero: the control's deflection there, degrees",
+                  "$ref": "#/$defs/number"
+                },
+                "speed": {
+                  "description": "Only where the run case or the mass file gives a mass, a gravity and a density (T3981): the speed of the steady glide there, in the units of the run case",
+                  "$ref": "#/$defs/number"
+                },
+                "sink": {
+                  "description": "Beside speed: how fast the airplane loses height in that glide",
                   "$ref": "#/$defs/number"
                 },
                 "from_stalled": {
@@ -650,6 +743,28 @@
         },
         "CDvis": {
           "description": "The airplane's profile drag coefficient, on the file's Sref, from the strips' section polars at the angle each section sees (T2736); null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed": {
+          "description": "Only with --speed-polar (T3985): the speed of the steady glide at this angle, in the units of the run case; null where no lift carries the weight",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sink": {
+          "description": "Only with --speed-polar (T3985): how fast the airplane loses height in that glide; null where no lift carries the weight",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

@@ -2538,11 +2538,14 @@ def test_check_equals_the_cli(tmp_path, monkeypatch):
     assert "wake_cores" not in volar.check("core.avl")
     # T3964: a wing's two halves, each a COMPONENT of its own.
     half = "SURFACE\n{}\n4 1 6 0\nSECTION\n0 {} 0 1 0\nSECTION\n0 {} 0 1 0\n"
-    halves = half.format("Left", -3, 0) + half.format("Right", 0, 3)
+    halves = half.format("Left", -3, 0) + half.format("Right", 0, 3).replace("4 1 6", "4 1 1")
     pathlib.Path("halves.avl").write_text("M\n0\n0 0 0\n6 1 6\n0 0 0\n" + halves)
     got = volar.check("halves.avl")
     assert got == json.loads(subprocess.run([VOLAR, "check", "--json", "halves.avl"], capture_output=True).stdout)
     assert got["split_wings"] == [{"surfaces": ["Left", "Right"], "components": [1, 2], "component": 1}]
+    [uneven] = got["uneven_joints"]
+    widths = pytest.approx([0.5, 3.0], rel=1e-12)
+    assert uneven == {"surfaces": ["Left", "Right"], "widths": widths, "strips": 6}
     side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
     pathlib.Path("other.polars").write_text(side)
     pathlib.Path("wrong.polars").write_text("nonsense")
@@ -2752,10 +2755,25 @@ def test_a_wing_in_split_panels_warns(tmp_path):
         assert len(said) == 1, (name, said)
         assert "Root, Mid and Tip meet at their ends but stand in components 1, 3 and 5, so AVL's" in said[0], name
         assert str(path) in said[0], name
+    # T3969: a sweep of it too, once for all its points, and what only reads the file has the item.
+    file = tmp_path / "s.toml"
+    file.write_text('[sweep]\nmodel = "w.avl"\n[[parameter]]\npath = "alpha"\nvalues = [1, 2]\n[output]\ncolumns = ["CL"]\n')
+    calls = {"sweep": volar.sweep, "sweep_csv": volar.sweep_csv, "points": lambda p: volar.sweep_csv(p, points=[[3.0]])}
+    for name, call in calls.items():
+        with warnings.catch_warnings(record=True) as all_said:
+            warnings.simplefilter("always")
+            call(file)
+        said = [str(w.message) for w in all_said]
+        assert len(said) == 1 and said[0].startswith(f"{path}: Root, Mid and Tip meet at their ends"), (name, said)
+    for args, here in [(["check"], volar.check_sweep(file)), (["sweep", "--dry-run"], volar.sweep_points(file))]:
+        out = subprocess.run([VOLAR, *args, str(file), "--json"], check=True, capture_output=True, text=True)
+        assert here["split_wings"] == [split] == json.loads(out.stdout)["split_wings"]
     with pytest.warns(UserWarning, match="`COMPONENT` 1 in each joins them$"):
         apart = volar.solve(path, alpha=4.0)["totals"]["CL"]
     path.write_text(wing("COMPONENT\n1\n"))
     joined = volar.solve(path, alpha=4.0)["totals"]["CL"]
+    volar.sweep(file)
+    assert "split_wings" not in volar.check_sweep(file) and "split_wings" not in volar.sweep_points(file)
     assert apart / joined == pytest.approx(1 - 0.2619, abs=1e-4)
 
 
@@ -2776,6 +2794,7 @@ def test_check_stub_follows_the_schema():
         (error["properties"]["error"], "_FileError"),
         (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
         (loaded["properties"]["split_wings"]["items"], "_SplitWing"),
+        (loaded["properties"]["uneven_joints"]["items"], "_UnevenJoint"),
         (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
         (loaded["properties"]["run"]["properties"]["left_out"]["items"], "_LeftOut"),
         (loaded["properties"]["run"]["properties"]["not_for_modes"]["items"], "_NotForModes"),
@@ -2784,7 +2803,7 @@ def test_check_stub_follows_the_schema():
         (loaded["properties"]["run"]["properties"]["far_centers"]["items"], "_FarCase"),
     ]:
         req, opt = dicts[stub][:2]
-        assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
+        assert req == set(item["required"]) and req | opt == set(item["properties"]), stub
     # T3321: the .run file, with an error only when AVL reads no case from it.
     run = loaded["properties"]["run"]
     some = {"error", "far_centers", "not_for_modes", "odd_inertias", "other_mass"}
@@ -3252,7 +3271,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
     assert set(ok) == keys("_CheckSweepBase") | {"uses"}
-    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     assert set(ok["uses"]) == keys("_SweepUses")
     assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
@@ -3280,7 +3299,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -5483,12 +5502,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag", "left_out", "case_notes", "split_wings", "idle_fast", "extended_polars", "no_flap_table", "polar_warnings"}
     # Both are a ValueError in Python (T1934, T2781), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error", "refusal", "refusals"}
     for schema, key, stub in [
@@ -5505,6 +5524,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "left_out", "_SweepLeftOut"),
         (check, "case_notes", "_SweepLeftOut"),
         (dry, "case_notes", "_SweepLeftOut"),
+        (check, "split_wings", "_SplitWing"),
+        (dry, "split_wings", "_SplitWing"),
         (check, "uses", "_SweepUses"),
         (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),
@@ -9264,6 +9285,146 @@ def test_induced_drag_past_stall(monkeypatch):
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
         with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
             volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+
+
+def test_the_best_glide_with_other_drag(monkeypatch):
+    """T3979: `other_drag=CD` of `Prepared.stall` is `volar stall --other-drag=CD`:
+    its best glide, bit for bit, and nothing else changed; its refusals."""
+    monkeypatch.chdir(ROOT / "tests/data/dropped-wing")
+    degrees = [-5.0, 0.0, 5.0, 10.0, 15.0, 20.0]
+    given = {"polars": "wing.polars", "induced_drag": True, "refine": True}
+    args = ["stall", "wing.avl", "--alpha=" + ",".join(map(str, degrees)), "--induced-drag", "--refine", "--json", "-q"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        setup = volar.load("wing.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        plain = setup.stall(radians, **given)
+        # T3978: the CDo that the glide leaves out, where it is not zero.
+        assert "left_out_CDo" not in plain["best_glide"]
+        dirty = volar.load("wing.avl").prepare(1, cdref=0.0125).stall(radians, **given)["best_glide"]
+        assert dirty.pop("left_out_CDo") == 0.0125
+        assert dirty == plain["best_glide"]
+        for cd in [0.0, 0.03, 0.3]:
+            printed = json.loads(subprocess.check_output([VOLAR, *args, f"--other-drag={cd}"], text=True))["best_glide"]
+            whole = setup.stall(radians, other_drag=cd, **given)
+            mine = whole.pop("best_glide")
+            assert mine["other_drag"] == printed["other_drag"] == cd
+            assert mine["CL/CD"] == printed["CL/CD"] and mine["at_end"] == printed["at_end"]
+            assert math.degrees(mine["alpha"]) == pytest.approx(printed["alpha"], rel=1e-13)
+            assert ("refined" in mine) == ("refined" in printed)
+            if "refined" in mine:
+                assert mine["refined"]["CL/CD"] == pytest.approx(printed["refined"]["CL/CD"], rel=1e-13)
+                assert math.degrees(mine["refined"]["alpha"]) == pytest.approx(printed["refined"]["alpha"], rel=1e-13)
+            assert (mine["CL/CD"] < plain["best_glide"]["CL/CD"]) == (cd > 0)
+            assert list(whole) == [k for k in plain if k != "best_glide"]
+            assert (whole["CDvis"] == plain["CDvis"]).all() and (whole["CDind"] == plain["CDind"]).all()
+    with pytest.raises(ValueError, match="^other_drag needs induced_drag=True$"):
+        setup.stall([0.0], polars="wing.polars", other_drag=0.02)
+    for bad in [-0.01, math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^other_drag must be a finite number of zero or more$"):
+            setup.stall([0.0], polars="wing.polars", induced_drag=True, other_drag=bad)
+
+
+def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
+    """T3983: `speed` and `sink` are those of `volar stall --json`, bit for bit:
+    with the run case's weight, the mass file's in its length unit, and none."""
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    shutil.copy(ROOT / "tests/data/polars/stall.polars", "test.polars")
+    shutil.copy(ROOT / "tests/data/polars/stall.csv", "stall.csv")
+    run = (ROOT / "tests/data/polars/test.run").read_text()
+    mass = " mass      =   1.00000     Munit"
+    assert run.count(mass) == 1
+    given = "--alpha=0:12:7 --control=elevator=0 --induced-drag --other-drag=0.05 --refine --json -q"
+    args = ["stall", "test.avl", *given.split()]
+    angles = [math.radians(a) for a in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0]]
+    speeds = []
+    for own, of_file in [("2.5", None), ("2.5", "9"), ("0", "9"), ("0", None)]:
+        pathlib.Path("test.run").write_text(run.replace(mass, f" mass      =   {own}"))
+        if of_file is not None:
+            pathlib.Path("test.mass").write_text(f"Lunit = 0.3048 m\n{of_file} 0 0 0 1 2 2.5\n")
+        else:
+            pathlib.Path("test.mass").unlink(missing_ok=True)
+        answer = json.loads(subprocess.check_output([VOLAR, *args], text=True))
+        printed = answer["best_glide"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            setup = volar.load("test.avl").prepare(1)
+            table = setup.stall(angles, polars="test.polars", induced_drag=True, other_drag=0.05, refine=True)
+        mine = table["best_glide"]
+        # T3986: the glide that stays up longest, its angle in radians.
+        least, slow = table.get("least_sink"), answer.get("least_sink")
+        assert (least is None) == (slow is None) == (own == "0" and of_file is None)
+        if least is not None:
+            assert least["alpha"] == math.radians(slow["alpha"]) > mine["alpha"]
+            # T3989: and the one between these angles.
+            fine, slow_fine = least.pop("refined"), slow.pop("refined")
+            for key in ("alpha", "from", "to"):
+                assert fine.pop(key) == pytest.approx(math.radians(slow_fine.pop(key)), rel=1e-15)
+            assert fine == slow_fine and fine["sink"] < least["sink"]
+            assert {**least, "alpha": 0} == {**slow, "alpha": 0} and least["at_end"] is None
+        for a, b in [(mine, printed), (mine["refined"], printed["refined"])]:
+            assert {k: a[k] for k in ("speed", "sink") if k in a} == {k: b[k] for k in ("speed", "sink") if k in b}
+            assert ("speed" in a) == (own != "0" or of_file is not None) == ("sink" in a)
+        speeds.append(mine["refined"].get("speed"))
+    # The same weight on a smaller wing, and a heavier airplane on that.
+    assert speeds[0] * 1.000001 < speeds[1] < speeds[2] and speeds[3] is None
+    assert speeds[1] / speeds[0] == pytest.approx(1 / 0.3048, rel=1e-12)
+    assert speeds[2] / speeds[1] == pytest.approx(math.sqrt(9 / 2.5), rel=1e-12)
+
+
+def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
+    """T3988: `speed_polar=True` is `volar stall --speed-polar`, bit for bit,
+    NaN without lift, for each deflection too; refused without a weight."""
+    import numpy as np
+
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    for name in ["stall.polars", "stall.csv", "test.run"]:
+        shutil.copy(ROOT / "tests/data/polars" / name, name)
+    degrees = [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0]
+    radians = [math.radians(a) for a in degrees]
+    given = {"polars": "stall.polars", "induced_drag": True}
+    args = ["stall", "test.avl", "--polars", "stall.polars", "--alpha=-12:12:7", "--induced-drag", "--speed-polar"]
+    printed = json.loads(
+        subprocess.check_output([VOLAR, *args, "--control=elevator=0", "--json", "-q"], text=True)
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        setup = volar.load("test.avl").prepare(1)
+        plain = setup.stall(radians, **given)
+        table = setup.stall(radians, speed_polar=True, **given)
+        flaps = setup.stall(radians, deflections={"elevator": [0.0, -5.0]}, speed_polar=True, **given)
+    assert not {"speed", "sink"} & plain.keys()
+    for key in ("speed", "sink"):
+        of_command = [math.nan if p[key] is None else p[key] for p in printed["points"]]
+        assert np.array_equal(table[key], of_command, equal_nan=True)
+        assert np.array_equal(table[key], flaps[0][key], equal_nan=True)
+        assert not np.array_equal(table[key][3:], flaps[1][key][3:])
+        assert np.array_equal(np.isnan(table[key]), ~(table["CL"] > 0)) and 0 < np.isnan(table[key]).sum() < 7
+    # A steady glide: the path is as steep as the drag over the lift, and lift
+    # and drag together carry the weight (mass 1, gravity 1, density 1.225, area 8).
+    up = table["CL"] > 0
+    lift, drag = table["CL"][up], (table["CDvis"] + table["CDind"])[up]
+    path = np.arctan2(drag, lift)
+    np.testing.assert_allclose(table["sink"][up], table["speed"][up] * np.sin(path), rtol=1e-12)
+    force = 0.5 * 1.225 * table["speed"][up] ** 2 * 8 * np.hypot(lift, drag)
+    np.testing.assert_allclose(force, 1.0, rtol=1e-12)
+    assert min(table["sink"][up]) == table["least_sink"]["sink"]
+    with pytest.raises(ValueError, match="^speed_polar needs induced_drag=True$"):
+        setup.stall([0.0], polars="stall.polars", speed_polar=True)
+    run = pathlib.Path("test.run").read_text()
+    for line, lacks in [
+        (" mass      =   1.00000     Munit", "mass and gravity: run case 1 of test.run has no mass above zero and "),
+        (" density   =   1.22500", "mass, gravity and a density above zero: run case 1 of test.run lacks one"),
+    ]:
+        assert run.count(line) == 1, line
+        pathlib.Path("test.run").write_text(run.replace(line, line.split("=")[0] + "= 0.0"))
+        without = volar.load("test.avl").prepare(1)
+        with pytest.raises(ValueError, match="^speed_polar: the speed of a glide needs the airplane's " + lacks):
+            without.stall([0.0], speed_polar=True, **given)
 
 
 def test_the_path_of_the_best_glide():

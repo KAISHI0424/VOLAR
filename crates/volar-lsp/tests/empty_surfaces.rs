@@ -180,6 +180,7 @@ fn no_sample_has_one() {
         let text = volar_io::text::decode(&bytes).text.into_owned();
         let mut found = notes(&text, Some(&path));
         found.retain(|d| !d.message.contains("no airfoil")); // T3631, three have one
+        found.retain(|d| !d.message.contains(" times as wide as ")); // T3968, two have one
         assert_eq!(found, [], "{}", path.display());
         let none = marked(&text, Some(&path)).concat();
         assert!(none.iter().all(Option::is_none), "{}", path.display());

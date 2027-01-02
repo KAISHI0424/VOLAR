@@ -133,6 +133,7 @@
   "points": 2,
   "polar_warnings": [],
   "schema": 1,
+  "split_wings": [],
   "sweep": {
     "case": null,
     "columns": [],

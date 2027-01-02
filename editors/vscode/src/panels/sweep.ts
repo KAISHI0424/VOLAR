@@ -10,7 +10,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { FOLDER_FILES, namedFolders, readFiles } from "../watched";
+import { fileStamp, FOLDER_FILES, namedFolders, readFiles, UnreadFile } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { differencesFileName, plotFileName } from "./file-names";
@@ -198,19 +198,25 @@ async function readCsv(csv: string, name: string): Promise<SweepResults> {
   }
 }
 
+/** T3995: how often a CSV on show is looked at, ms, for changes that its watcher missed. */
+const LOOK_EVERY = 1000;
+
 /** T1772, T1617: calls `again` whenever the CSV a reply names is written, replaced or deleted. */
 class CsvFollower implements vscode.Disposable {
-  private watched: { key: string; watcher: vscode.FileSystemWatcher } | undefined;
+  private watched:
+    | { key: string; watcher: vscode.FileSystemWatcher; unread: UnreadFile; looks: NodeJS.Timeout }
+    | undefined;
   /** The editor is closed: a reply still on its way starts no watcher. */
   private closed = false;
 
   constructor(private readonly again: () => void) {}
 
-  /** Follow the CSV that `reply` names (none: stop). */
-  follow(reply: unknown): void {
+  /** Follow the CSV that `reply` names (none: stop). T3995: `stamp`: the file's from just before it was read, if known. */
+  follow(reply: unknown, stamp: string | null | undefined): void {
     const w = summaryWatch(reply);
     const key = w === undefined ? "" : `${w.folder}\n${w.file}`;
     if (this.closed || this.watched?.key === key) {
+      this.watched?.unread.reading(stamp);
       return;
     }
     this.stop();
@@ -221,7 +227,16 @@ class CsvFollower implements vscode.Disposable {
       watcher.onDidCreate(this.again);
       watcher.onDidChange(this.again);
       watcher.onDidDelete(this.again);
-      this.watched = { key, watcher };
+      const unread = new UnreadFile(stamp);
+      const look = async (): Promise<void> => {
+        const now = await fileStamp(path.join(w.folder, w.file));
+        if (this.watched?.unread === unread && unread.missed(now)) {
+          this.again();
+        }
+      };
+      // T3995, a second late: only a change that the watcher missed waits for the next look.
+      const looks = setInterval(() => void look(), LOOK_EVERY);
+      this.watched = { key, watcher, unread, looks };
     }
   }
 
@@ -232,6 +247,7 @@ class CsvFollower implements vscode.Disposable {
 
   private stop(): void {
     this.watched?.watcher.dispose();
+    clearInterval(this.watched?.looks);
     this.watched = undefined;
   }
 }
@@ -331,6 +347,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       read = document.uri.scheme === "file" ? readFiles(answer, path.dirname(document.uri.fsPath)) : [];
       await sendTimes();
     };
+    /** The CSV that the last form's sweep names (null: none). */
+    const csvPath = (): string | null =>
+      typeof shownCsv === "string" ? path.resolve(path.dirname(document.uri.fsPath), shownCsv) : null;
+    /** T3995: its stamp, for `CsvFollower.follow`. */
+    const csvStamp = async (): Promise<string | null | undefined> => {
+      const csv = csvPath();
+      return csv === null ? undefined : await fileStamp(csv);
+    };
     /** T3881: the files that decide the numbers, of the last form. */
     let read: string[] = [];
     let timed = 0;
@@ -346,7 +370,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         }
       };
       const files = await Promise.all(read.map(async (f) => ({ name: path.basename(f), time: await time(f) })));
-      const csv = typeof shownCsv === "string" ? path.resolve(path.dirname(document.uri.fsPath), shownCsv) : null;
+      const csv = csvPath();
       const written = csv === null ? null : await time(csv);
       if (turn === timed) {
         post({ type: "times", files, csv: written, name: csv === null ? null : shownCsv });
@@ -362,10 +386,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     let shownCsv: string | null | undefined;
     const sendSummary = async (): Promise<void> => {
       const turn = ++summaries;
+      const stamp = await csvStamp();
       const reply = await this.sweepSummary(document);
       if (turn === summaries) {
         post({ type: "summary", reply });
-        summaryFollows.follow(reply);
+        summaryFollows.follow(reply, stamp);
         await sendTimes();
       }
     };
@@ -400,13 +425,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     const sendResults = async (): Promise<void> => {
       showResults.shown = true;
       const turn = ++asked;
+      const stamp = await csvStamp();
       const reply = await this.sweepResults(document);
+      const otherStamp = compared === undefined ? undefined : await fileStamp(compared);
       const other = compared === undefined ? null : await readCsv(compared, path.basename(compared));
       // An answer overtaken by a later one would show an older file.
       if (turn === asked) {
         post({ type: "results", reply, other });
-        resultsFollow.follow(reply);
-        comparedFollows.follow(other);
+        resultsFollow.follow(reply, stamp);
+        comparedFollows.follow(other, otherStamp);
         await sendTimes();
       }
     };

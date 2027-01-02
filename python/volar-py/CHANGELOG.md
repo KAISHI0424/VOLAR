@@ -45,7 +45,13 @@ New options:
 - `volar.stall_polar` and `Prepared.stall`: `induced_drag=True` gives the induced
   drag of the strips' lift, `CDind`. `Prepared.stall` then also says at which
   angle the glide is best, `best_glide`, and with `refine=True` where it is
-  between the angles given (`refined` in it).
+  between the angles given (`refined` in it). Its `other_drag=CD` counts the drag of
+  what has no strips, such as a fuselage; without it `left_out_CDo` in the dict is
+  the run case's `CDo`, where that is not zero. With a mass, a gravity and a
+  density `best_glide` also has its `speed` and the rate `sink` at which the
+  airplane loses height, and `least_sink` is the glide that loses it the most slowly;
+  `refine=True` finds that one too between the angles given, and
+  `speed_polar=True` gives both at every angle, the arrays `speed` and `sink`.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of
   lifts gives a list. `volar.stall_polar(..., at_speed=30)` does so for the lift
@@ -247,7 +253,11 @@ Messages:
   for polars that roll and yaw a symmetric airplane, as the program prints them.
 - `volar.check`: `split_wings` names surfaces that meet at their ends, such as a
   wing's panels, but have different `COMPONENT` numbers, which costs lift at the joint.
-  `volar.load` and the functions that load a path warn of it.
+  `volar.load` and the functions that load a path warn of it, and so do `volar.sweep`
+  and `sweep_csv`; `check_sweep` and `sweep_points` have the same item for a sweep's model.
+- `volar.check`: `uneven_joints` names surfaces that meet with strips of very
+  different width, which puts the load beside the joint off, with the number of
+  strips that evens them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
 - A trim that stops because its control is only on surfaces without vortex

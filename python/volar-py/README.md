@@ -107,7 +107,11 @@ stall starts. An angle without a solution has NaN and its reason in `message`.
 `induced_drag=True` adds `CDind`, the induced drag of the strips' lift, and
 `best_glide`, the largest `CL / (CDvis + CDind)` with its angle (and between the
 angles given, `refined`, with `refine=True`; the path down is
-`math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `at_cl=0.8` adds `at_CL`, the
+`math.degrees(math.atan(1 / best["CL/CD"]))` steep, 2.44 degrees at 23.43), `other_drag=0.02` counts the drag of a fuselage or a landing
+gear in that glide too, and with the mass, the gravity and the density of a run
+case or a mass file `best["speed"]` is how fast to fly it and `best["sink"]` how
+fast it loses height, and `least_sink` the glide that stays up longest (`speed_polar=True` has both at
+every angle, the arrays `speed` and `sink`: a glider's speed polar), `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the
@@ -534,7 +538,9 @@ the wing's wake, where the downwash depends on the mesh. Each item names the two
 surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
 keeps them apart (`core`). `split_wings` names surfaces that meet at their ends, such
 as a wing's panels, but have different `COMPONENT` numbers, which costs lift at the
-joint, and the number that joins them (`component`). `run` tells of the `.run` file beside the model,
+joint, and the number that joins them (`component`), and `uneven_joints` those whose
+strips differ by more than three times in width there (`widths`), with
+the number of strips that evens them (`strips`). `run` tells of the `.run` file beside the model,
 such as a run case without an `X_cg` line, which flies about x = 0 (`left_out`),
 or one with a mass but without the air's density, which the modes need too, or
 without a mass although there is a `.mass` file (`not_for_modes`), or whose
@@ -630,7 +636,9 @@ Both have `left_out` (`line` and `message`) when the base run case has no line
 for a value that the `.avl` file gives, such as `X_cg`: AVL takes 0 there. Both
 have `case_notes`, a list of the same, when that case's center of gravity lies
 far outside the airplane, or when no solid body has its moments of inertia and the
-sweep asks for modes. Both have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
+sweep asks for modes. Both have `split_wings`, as `volar.check` has it, when surfaces
+of the model that meet have different `COMPONENT` numbers, which `volar.sweep` and
+`sweep_csv` warn of. Both have `idle_fast`, a sentence, when the sweep file's `fast = true` changes
 nothing, because every point is trimmed and there are no sensitivities. And both
 have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are

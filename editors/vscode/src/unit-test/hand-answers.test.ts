@@ -43,6 +43,7 @@ const OWN: Record<string, string> = {
   parameters: "volar/sweep's parameters",
   polar_warnings: "volar/sweep's warnings",
   case_notes: "volar/sweep's notes",
+  split_wings: "volar/sweep's notes",
   polars: "volar/sweep's polars",
   rows: "a table's rows",
   run: "a row of the companion files",

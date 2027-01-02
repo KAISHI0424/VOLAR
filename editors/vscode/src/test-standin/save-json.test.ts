@@ -275,6 +275,36 @@ suite("stand-in volar", () => {
         drawn.every((title) => title.startsWith("other.avl, case 1")),
         drawn.join(),
       );
+
+      // T3971: and so does one asked for when the file has gone and VS Code hasn't told of its new name yet.
+      // Where it told before it closed the document, the next rename may do it the other way round.
+      let names: [string, string] = ["other", "bd"];
+      for (let asked = false, tries = 1; !asked; tries++, names = [names[1], names[0]]) {
+        assert.ok(tries <= 10, "VS Code always tells of a rename first");
+        const [from, to] = names;
+        const order: string[] = [];
+        let late: Thenable<unknown> | undefined;
+        const closed = vscode.workspace.onDidCloseTextDocument((d) => {
+          if (d.uri.toString() === at(`${from}.avl`).toString() && order.length === 0) {
+            order.push("closed");
+            late = response.show(d.uri, 1).then((a) => order.push(a === null ? "ended" : "answered"));
+          }
+        });
+        const told = vscode.workspace.onDidRenameFiles(() => order.push("told"));
+        const again: string[] = [];
+        const redraws = response.onDidDraw((d) => (d.input === "" ? 0 : again.push(d.title)));
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at(`${from}.avl`)));
+        await rename(from, to);
+        await until("the plot under its new name", () => again.length > 0 || undefined);
+        await late;
+        [closed, told, redraws].forEach((d) => d.dispose());
+        asked = late !== undefined;
+        assert.deepStrictEqual(order, asked ? ["closed", "told", "ended"] : ["told"]);
+        assert.ok(
+          again.every((title) => title.startsWith(`${to}.avl, case 1`)),
+          again.join(),
+        );
+      }
     } finally {
       runner.cancel();
       fs.writeFileSync(go, "");

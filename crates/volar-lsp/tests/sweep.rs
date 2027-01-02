@@ -175,6 +175,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "no_wake_lag": null,
         "left_out": null,
         "case_notes": [],
+        "split_wings": [],
         // T3682: no section polars.
         "extended_polars": null,
         "no_flap_table": null,
@@ -5808,6 +5809,46 @@ fn the_base_case_says_what_is_odd_about_it() {
     ] {
         assert_eq!(of(run, path, column), want, "{run}, {path}, {column}");
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3969: the form's `split_wings` and the marks on the `model` line name the
+/// model's surfaces that meet but stand in different components.
+#[test]
+fn the_model_says_which_surfaces_weaken_each_other() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-split-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let here = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n";
+    let want = "In and Out meet at their ends but stand in components 1 and 3, so AVL's vortex \
+                cores weaken what they do to each other there; `COMPONENT` 1 in each joins them";
+    for (own, notes) in [("", vec![want]), ("COMPONENT\n1\n", vec![])] {
+        let panel = |name: &str, a: u8, b: u8| {
+            format!(
+                "SURFACE\n{name}\n4 1 10 0\n{own}YDUPLICATE\n0\nSECTION\n0 {a} 0 1 2\nSECTION\n0 {b} 0 1 2\n"
+            )
+        };
+        let panels = [panel("In", 0, 2), panel("Out", 2, 4)].concat();
+        let model = format!("W\n0\n0 0 0\n8 1 8\n0.1 0 0\n{panels}");
+        std::fs::write(dir.join("w.avl"), model).unwrap();
+        let form = volar_lsp::sweep::sweep_form_at(text, Some(&here));
+        assert_eq!(form["split_wings"], serde_json::json!(notes));
+        let marks = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&here));
+        let marks: Vec<_> = (marks.iter())
+            .filter(|d| d.message.contains(" meet at their ends "))
+            .inspect(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                assert_eq!(d.range.start.line, 1, "the `model` line");
+            })
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(marks, notes);
+    }
+    // Without a path there is no model to read.
+    assert_eq!(
+        volar_lsp::sweep::sweep_form_at(text, None)["split_wings"],
+        serde_json::json!([])
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

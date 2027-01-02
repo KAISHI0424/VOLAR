@@ -143,6 +143,26 @@ fn every_command_that_flies_a_case_says_it_once() {
     }
 }
 
+/// T3969: and what only reads a sweep file says it as the sweep does.
+#[test]
+fn what_solves_nothing_says_it_of_a_sweeps_model() {
+    let dir = folder();
+    for command in [&["check"][..], &["sweep", "--dry-run"]] {
+        for (name, count) in [("split", 1), ("joined", 0)] {
+            let path = format!("in/{name}.toml");
+            let out = volar(&dir, &[command, &[&path]].concat());
+            // As in the test above, `in\split.avl` on Windows.
+            let said = String::from_utf8(out.stderr).unwrap().replace('\\', "/");
+            let want = "in/split.avl: note: Root, Mid and Tip meet at their ends but stand in \
+                        components 1, 3 and 5, so AVL's vortex cores weaken what they do to each \
+                        other there; `COMPONENT` 1 in each joins them\n";
+            assert_eq!(said.matches(want).count(), count, "{command:?}: {said}");
+            assert_eq!(said.matches(" meet at their ").count(), count);
+            assert!(out.status.success());
+        }
+    }
+}
+
 #[test]
 fn none_for_the_samples() {
     let mut files = 0;

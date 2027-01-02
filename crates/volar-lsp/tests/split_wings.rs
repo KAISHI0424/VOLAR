@@ -7,12 +7,15 @@
 //!   there are none (also for the surface whose number the others take), on LF
 //!   and CRLF text, and changes nothing else.
 //! - Two groups have a fix each. None on AVL's samples.
+//!
+//! T3968, T3973: the note on uneven strips at a joint, and the fix that gives
+//! the wide ones' surface more of them.
 
 use std::path::{Path, PathBuf};
 
 use lsp_types::{CodeAction, Diagnostic, DiagnosticSeverity, TextEdit};
 use volar_lsp::diagnostics::{avl_diagnostics, path_to_uri};
-use volar_lsp::split_wings::split_fixes;
+use volar_lsp::split_wings::{even_fixes, split_fixes};
 use volar_testdata::runs_dir;
 
 fn here() -> PathBuf {
@@ -143,4 +146,124 @@ fn none_on_avls_samples() {
         }
     }
     assert_eq!(files, 55);
+}
+
+/// T3968: surfaces that meet with strips of very different width: the note of
+/// `volar check` on the name of the one with the wide strips.
+#[test]
+fn uneven_strips_at_a_joint_are_marked_on_the_wide_ones() {
+    let of = |strips: [u32; 2]| {
+        let panel = |k: usize| {
+            format!(
+                "SURFACE\nP{k}\n4 1.0 {} 0\nCOMPONENT\n1\nSECTION\n0 {k} 0 1 0\nSECTION\n0 {} 0 1 0\n",
+                strips[k],
+                k + 1
+            )
+        };
+        let text = format!("M\n0\n0 0 0\n8 1 8\n0 0 0\n{}{}", panel(0), panel(1));
+        let mut all = avl_diagnostics(&text, Some(&here()));
+        all.retain(|d| d.message.contains(" times as wide as "));
+        let lines: Vec<&str> = text.lines().collect();
+        (all.iter())
+            .map(|d| {
+                assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+                let note = d.message.split(", which ").next().unwrap().to_string();
+                (lines[d.range.start.line as usize].to_string(), note)
+            })
+            .collect::<Vec<_>>()
+    };
+    let note = |wide: &str, fine: &str| {
+        let note = format!(
+            "the strips of {wide} are 5.0 times as wide as those of {fine} where the two meet (1 and 0.2)"
+        );
+        vec![(wide.to_string(), note)]
+    };
+    assert_eq!(of([5, 1]), note("P1", "P0"));
+    assert_eq!(of([1, 5]), note("P0", "P1"));
+    assert_eq!(of([5, 5]), []);
+}
+
+/// T3973: two panels with the span line `own` of the second, 1 long over
+/// strips of 0.05.
+fn beside(own: &str) -> String {
+    format!(
+        "{HEADER}SURFACE\nIn\n4 1.0 20 0\nCOMPONENT\n1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n\
+         SURFACE\nOut é\n{own}\nCOMPONENT\n1\nSECTION\n0 1 0 1 0\nSECTION\n0 2 0 1 0\n"
+    )
+}
+
+/// The notes on uneven strips of `text`, and the fixes for its lines `lines`.
+fn evens(text: &str, lines: (u32, u32)) -> (Vec<Diagnostic>, Vec<CodeAction>) {
+    let path = here();
+    let mut notes = avl_diagnostics(text, Some(&path));
+    let uri = path_to_uri(&path).unwrap();
+    let fixes = even_fixes(text, &uri, &path, lines, &notes);
+    notes.retain(|d| d.message.contains(" times as wide as "));
+    (notes, fixes)
+}
+
+const ALL: (u32, u32) = (0, u32::MAX);
+
+#[test]
+fn more_strips_even_a_joint() {
+    // Even spacing, AVL's commas, and a comment that stays; cosine spacing.
+    let lines = [
+        ("4 1.0 5 0 ! mine", "4 1.0 20 0 ! mine"),
+        ("\t4, 1.0, 5.0, 0", "\t4, 1.0, 20, 0"),
+        ("4 1.0 2 1.0", "4 1.0 7 1.0"),
+    ];
+    for (own, fixed) in lines {
+        for end in ["\n", "\r\n"] {
+            let text = beside(own).replace('\n', end);
+            let (notes, all) = evens(&text, ALL);
+            assert_eq!((notes.len(), all.len()), (1, 1), "{own}");
+            let n = fixed.split([' ', ',']).filter(|f| !f.is_empty()).nth(2);
+            let title = format!(
+                "Give Out é {} strips, as narrow as those of In where they meet",
+                n.unwrap()
+            );
+            assert_eq!(all[0].title, title);
+            assert_eq!(all[0].diagnostics.as_ref(), Some(&notes));
+            // Strips cost time: not one that is made without a look at it.
+            assert_eq!(all[0].is_preferred, None);
+            let now = applied(&text, &all[0]);
+            assert_eq!(now, beside(fixed).replace('\n', end));
+            assert_eq!(evens(&now, ALL), (vec![], vec![]));
+            // On the note's line alone.
+            let at = notes[0].range.start.line;
+            for k in 0..text.lines().count() as u32 {
+                let count = evens(&text, (k, k)).1.len();
+                assert_eq!(count, usize::from(k == at), "line {k}");
+            }
+        }
+    }
+}
+
+/// None where the line doesn't set the strips or writes them in Fortran's way,
+/// nor where AVL's arrays are too small, though the note is there.
+#[test]
+fn no_strips_are_offered_that_cant_be() {
+    let of = |text: &str| {
+        let (notes, all) = evens(text, ALL);
+        (notes.len(), all.len())
+    };
+    assert_eq!(of(&beside("4 1.0 5 0")), (1, 1));
+    assert_eq!(
+        of(&beside("4 1.0 5 0").replace("4 1.0 20", "10 1.0 251")),
+        (1, 0)
+    );
+    assert_eq!(
+        of(&beside("4 1.0 5 0").replace("4 1.0 20", "10 1.0 250")),
+        (1, 1)
+    );
+    let sections =
+        beside("4 1.0").replace("0 1 0 1 0\nSECTION\n0 2", "0 1 0 1 0 5 0\nSECTION\n0 2");
+    assert_eq!(of(&sections), (1, 0));
+    // A note from before an edit is none of these.
+    let path = here();
+    let text = beside("4 1.0 5 0");
+    let old = avl_diagnostics(&text, Some(&path));
+    let uri = path_to_uri(&path).unwrap();
+    let now = beside("4 1.0 4 0");
+    assert!(even_fixes(&now, &uri, &path, ALL, &old).is_empty());
 }

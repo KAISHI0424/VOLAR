@@ -1233,7 +1233,8 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// `damping` adds the roll damping and each control's rolling moment
 /// (`--damping`, T3020), and `autorotation` the roll rates that a dropped wing
 /// settles at (`--autorotation`, T3401), `induced` the drag of the wake
-/// (`--induced-drag`, T3727), and `extend` carries the polars on past
+/// (`--induced-drag`, T3727), `speeds` with that the speed and the sink rate of
+/// each angle's glide (`--speed-polar`, T3987), and `extend` carries the polars on past
 /// their last angles (`--extend-polars`, T3466), and `refine` looks for the
 /// largest lift between them (`--refine`, T3489). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
@@ -1242,14 +1243,16 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// result then has a curve for each of several (T3058). `at_cl` is `--at-cl`'s
 /// text, the lift whose angle is looked for (T3751), or several as `alphas`
 /// takes them (T3757), and `at_speed` `--at-speed`'s in the same way (T3813).
+/// `other_drag` is `--other-drag`'s number (T3980), or `CDo` for the run
+/// case's, and counts with `induced` alone.
 /// `run_text` and `mass_text` are the companion files'
 /// open editors, as in [`RunOptions`].
 pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    ([damping, autorotation, induced], [extend, refine]): ([bool; 3], [bool; 2]),
-    [cm_zero, x_cg, control, at_cl, at_speed]: [Option<&str>; 5],
+    ([damping, autorotation, induced, speeds], [extend, refine]): ([bool; 4], [bool; 2]),
+    [cm_zero, x_cg, control, at_cl, at_speed, other_drag]: [Option<&str>; 6],
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -1301,6 +1304,17 @@ pub fn stall(
             return failure(format!("{what} must be a number, not {x:?}."), stale);
         }
     }
+    let other_drag = match other_drag.map(str::trim).filter(|_| induced) {
+        Some(cd) if cd.eq_ignore_ascii_case("cdo") => Some("--other-drag".to_string()),
+        Some(cd) if cd.parse().is_ok_and(|cd| f64::is_finite(cd) && cd >= 0.0) => {
+            Some(format!("--other-drag={cd}"))
+        }
+        Some(cd) => {
+            let what = "a number of zero or more, or CDo for the run case's";
+            return failure(format!("The other drag must be {what}, not {cd:?}."), stale);
+        }
+        None => None,
+    };
     let list = |text: &str| text.split(',').map(str::trim).collect::<Vec<_>>().join(",");
     let mut extra = vec![format!("--alpha={}", list(alphas)), polars];
     if section_polars {
@@ -1314,7 +1328,11 @@ pub fn stall(
     }
     if induced {
         extra.push("--induced-drag".to_string());
+        if speeds {
+            extra.push("--speed-polar".to_string());
+        }
     }
+    extra.extend(other_drag);
     if extend {
         extra.push("--extend-polars".to_string());
     }

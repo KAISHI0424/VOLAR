@@ -1125,6 +1125,238 @@ test("T3727: the lower plot has the drag of the sections and the wake, and the g
   assert.ok(!(s.stallLines(s.stallCurve(older).points[2]) as string[]).some((l) => l.startsWith("CDind")));
 });
 
+test("T3980: the lower plot's drag and glide count the drag of what has no strips", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDvis: number; CDind: number })[] };
+  const r = read("stall-drag.json") as Dragged;
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const best = { "CL/CD": 14, alpha: 5, at_end: null };
+  const [plain, whole] = [best, { ...best, other_drag: 0.02 }].map((b) => s.stallCurve({ ...r, best_glide: b }));
+  for (const [k, p] of r.points.entries()) {
+    assert.ok(p.CL !== null);
+    assert.strictEqual(whole.points[k].roll[drag], p.CDvis + p.CDind + 0.02);
+    assert.strictEqual(whole.points[k].roll[glide], p.CL / (p.CDvis + p.CDind + 0.02));
+    assert.strictEqual(plain.points[k].roll[drag], p.CDvis + p.CDind);
+  }
+  // The words of a state have it between the two drags and their sum's.
+  const named = (curve: typeof whole, roll: string) =>
+    (s.stallLines(curve.points[2], roll) as string[]).filter((l) => /^(CDvis|CDind|other drag|CD|CL\/CD) /.test(l));
+  for (const name of [drag, glide]) {
+    const [with_, without] = [named(whole, name), named(plain, name)];
+    assert.strictEqual(with_[2], "other drag 0.02");
+    assert.deepStrictEqual(
+      [...with_.slice(0, 2), ...with_.slice(3)].map((l) => l.split(" ")[0]),
+      without.map((l) => l.split(" ")[0]),
+    );
+    assert.deepStrictEqual(with_.slice(0, 2), without.slice(0, 2));
+    assert.notStrictEqual(with_[3], without[2]);
+  }
+});
+
+test("T3982: the best glide's label says how fast to fly it and how fast the airplane sinks", async () => {
+  const s = await media("stall.js");
+  type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };
+  const r = read("stall-drag.json") as Dragged;
+  // With more drag at the first angle the best glide is at the second, 5 deg.
+  r.points[0].CDind = 0.5;
+  const roll = s.DRAGS.glide as string;
+  const best = { "CL/CD": 20, alpha: 5, at_end: null };
+  const wide = { width: 900, height: 500 };
+  const labels = (glide: object, size = wide) => {
+    const curve = s.stallCurve({ ...r, best_glide: glide });
+    const { svg } = s.stallSvg(curve, size, s.stallAxes(curve), roll) as { svg: string };
+    return [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  };
+  const [plain] = labels(best);
+  assert.match(plain, /^best glide \S+ at 5 deg$/);
+  const flown = { ...best, speed: 17.23456, sink: 0.86789 };
+  assert.deepStrictEqual(labels(flown), [`${plain}: speed 17.23, sinks at 0.868`]);
+  // Not another angle's speed, nor one half of the two.
+  for (const other of [{ alpha: 10 }, { speed: null }, { sink: undefined }]) {
+    assert.deepStrictEqual(labels({ ...flown, ...other }), [plain]);
+  }
+  // That between the angles has its own, or none.
+  const refined = { "CL/CD": 21.5, alpha: 6.05, from: 0, to: 10 };
+  const between = { ...flown, refined: { ...refined, speed: 16.5, sink: 0.7669 } };
+  assert.deepStrictEqual(labels(between), ["best glide 21.5 at 6.05 deg: speed 16.5, sinks at 0.767"]);
+  assert.deepStrictEqual(labels({ ...flown, refined }), ["best glide 21.5 at 6.05 deg"]);
+  // In fewer words without room.
+  const curve = s.stallCurve({ ...r, best_glide: flown });
+  assert.deepStrictEqual(labels(flown, { width: 210, height: 500 }), [s.SHORT.glide(s.bestGlide(curve))]);
+});
+
+test("T3987: the sink rate of the glide is a plot of its own, with a ring at the least", async () => {
+  const s = await media("stall.js");
+  const { drag, glide, sink } = s.DRAGS as Record<"drag" | "glide" | "sink", string>;
+  const r = read("stall-drag.json");
+  // A sink rate and a speed at every angle but the first, which does not lift.
+  const sinks = [null, 0.9, 0.7, 0.8, 1.2];
+  const points = r.points.map((p, k) => ({ ...p, sink: sinks[k], speed: sinks[k] === null ? null : 20 - k }));
+  const least = { sink: 0.7, speed: 18, alpha: 10, "CL/CD": 19, at_end: null };
+  const answer = { ...r, points, least_sink: least };
+  const curve = s.stallCurve(answer);
+  assert.ok(s.rolls(curve).includes(sink) && !s.rolls(s.stallCurve(r)).includes(sink));
+  assert.deepStrictEqual(
+    curve.points.map((p: { roll: Record<string, number> }) => p.roll[sink]),
+    sinks,
+  );
+  const draw = (one: unknown, roll: string, width = 900) =>
+    s.stallSvg(one, { width, height: 500 }, s.stallAxes(one), roll) as {
+      svg: string;
+      points: { x: number; y: number; state: number; roll?: boolean }[];
+    };
+  const labels = (svg: string) => [...svg.matchAll(/<text class="glide-text"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  const { svg, points: drawn } = draw(curve, sink);
+  const low = drawn.filter((p) => p.roll === true);
+  assert.deepStrictEqual(
+    low.map((p) => p.state),
+    [1, 2, 3, 4],
+  );
+  assert.deepStrictEqual(labels(svg), ["least sink rate 0.7 at 10 deg: speed 18"]);
+  const at = low[1];
+  assert.ok(svg.includes(`<circle class="peak" cx="${at.x.toFixed(2)}" cy="${at.y.toFixed(2)}" r="6"/>`));
+  assert.ok(low.every((p) => p.y <= at.y));
+  assert.deepStrictEqual(labels(draw(curve, sink, 210).svg), ["0.7 at 10 deg"]);
+  // Nearer to no lift the airplane falls fast: the scale ends at four times the least, unless limits are typed.
+  const steep = s.stallCurve({ ...answer, points: points.map((p, j) => (j === 1 ? { ...p, sink: 50 } : p)) });
+  assert.deepStrictEqual([s.rollAxis(curve, sink).max, s.rollAxis(steep, sink).max], [1.25, 1.25]);
+  const shown = draw(steep, sink).points.filter((p) => p.roll === true);
+  assert.deepStrictEqual(
+    shown.map((p) => p.state),
+    [2, 3, 4],
+  );
+  // The label stands in its plot, though the ring is near the lower edge.
+  const flat = s.stallCurve({
+    ...answer,
+    points: points.map((p) => ({ ...p, sink: p.alpha === 10 ? 0.01 : 0.03 })),
+    least_sink: { ...least, sink: 0.01 },
+  });
+  const under = s.stallSvg(flat, { width: 900, height: 420 }, s.stallAxes(flat), sink);
+  const [, words_y] = /<text class="glide-text" x="[^"]+" y="([^"]+)"/.exec(under.svg) ?? [];
+  assert.ok(Number(words_y) < under.areas[1].box.bottom, `${words_y}`);
+  // None under another plot, at an end of the angles or from half an answer.
+  for (const roll of [drag, "Cm"]) {
+    assert.deepStrictEqual(labels(draw(curve, roll).svg), []);
+  }
+  for (const other of [{ ...least, at_end: "largest" }, { ...least, speed: null }, null, undefined]) {
+    assert.deepStrictEqual(labels(draw(s.stallCurve({ ...answer, least_sink: other }), sink).svg), []);
+  }
+  // A state's words: the sink rate, the speed, the path and the longest stay.
+  const words = (k: number) => (s.stallLines(curve.points[k], sink) as string[]).join("\n");
+  assert.match(words(2), /\nsink 0\.7\nspeed 18\nglides down at \S+ deg\nstays up longest: speed 18, sinks at 0\.7\n/);
+  assert.match(words(3), /\nsink 0\.8\nspeed 17\nglides down at \S+ deg\n/);
+  assert.doesNotMatch(words(0), /sink|speed/);
+  assert.doesNotMatch((s.stallLines(curve.points[3], glide) as string[]).join("\n"), /sink|speed/);
+});
+
+test("T3991: the ring of the least sink rate stands between the angles where the program found it there", async () => {
+  const s = await media("stall.js");
+  const { glide, sink } = s.DRAGS as Record<"glide" | "sink", string>;
+  const r = read("stall-drag.json");
+  const sinks = [null, 0.9, 0.7, 0.8, 1.2];
+  const points = r.points.map((p, k) => ({ ...p, sink: sinks[k], speed: sinks[k] === null ? null : 20 - k }));
+  const fine = { sink: 0.68, speed: 18.5, alpha: 8.05, "CL/CD": 20, from: 5, to: 15 };
+  const given = { sink: 0.7, speed: 18, alpha: 10, "CL/CD": 19, at_end: null };
+  const draw = (least: unknown) => {
+    const curve = s.stallCurve({ ...r, points, least_sink: least });
+    const { svg, points: drawn } = s.stallSvg(curve, { width: 900, height: 500 }, s.stallAxes(curve), sink) as {
+      svg: string;
+      points: { x: number; y: number; state: number; roll?: boolean }[];
+    };
+    const ring = [...svg.matchAll(/<circle class="(peak|fine)" cx="([^"]+)" cy="([^"]+)" r="[62]"\/>/g)];
+    const lower = Math.min(...drawn.filter((p) => p.roll === true).map((p) => p.y));
+    return {
+      label: /<text class="glide-text"[^>]*>([^<]*)</.exec(svg)?.[1],
+      rings: ring.filter((m) => Number(m[3]) >= lower).map(([, name, x, y]) => [name, Number(x), Number(y)]),
+      at: (state: number) => drawn.find((p) => p.roll === true && p.state === state),
+      hover: (k: number, roll: string) => s.stallLines(curve.points[k], roll) as string[],
+    };
+  };
+  const between = draw({ ...given, refined: fine });
+  assert.strictEqual(between.label, "least sink rate 0.68 at 8.05 deg: speed 18.5");
+  const [left, right] = [between.at(1), between.at(2)];
+  assert.ok(left !== undefined && right !== undefined);
+  const x = left.x + ((8.05 - r.points[1].alpha) / (10 - r.points[1].alpha)) * (right.x - left.x);
+  const y = right.y + ((0.7 - 0.68) / (0.9 - 0.7)) * (right.y - left.y);
+  assert.deepStrictEqual(
+    between.rings.map(([name]) => name),
+    ["peak", "fine"],
+  );
+  for (const [, cx, cy] of between.rings) {
+    assert.ok(Math.abs(Number(cx) - x) < 0.011 && Math.abs(Number(cy) - y) < 0.011, `${cx} ${x}, ${cy} ${y}`);
+  }
+  // The state of the angles given says both, under the glide too.
+  const [plain, more] = [
+    "stays up longest: speed 18, sinks at 0.7",
+    "longer still at 8.05 deg: speed 18.5, sinks at 0.68",
+  ];
+  for (const roll of [glide, sink]) {
+    const lines = between.hover(2, roll);
+    assert.strictEqual(lines.indexOf(more), lines.indexOf(plain) + 1);
+    assert.ok(lines.includes(plain) && ![0, 1, 3, 4].some((k) => between.hover(k, roll).includes(more)));
+  }
+  // Without it, or with half of it, the ring stays at the angle given; at an end of the angles there is none.
+  for (const refined of [undefined, null, { ...fine, speed: null }, { ...fine, alpha: undefined }]) {
+    const alone = draw({ ...given, refined });
+    assert.strictEqual(alone.label, "least sink rate 0.7 at 10 deg: speed 18");
+    assert.deepStrictEqual(alone.rings, [["peak", Number(right.x.toFixed(2)), Number(right.y.toFixed(2))]]);
+    assert.ok(!alone.hover(2, sink).some((l) => l.startsWith("longer still")));
+  }
+  assert.strictEqual(draw({ ...given, at_end: "least", refined: fine }).label, undefined);
+});
+
+test("T3986: under the glide the state that stays up longest says so", async () => {
+  const s = await media("stall.js");
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const r = read("stall-drag.json");
+  const least = { sink: 0.86789, speed: 17.23456, alpha: 10, "CL/CD": 19, at_end: null };
+  const words = (sink: unknown, k: number, roll: string | null = glide) =>
+    s.stallLines(s.stallCurve({ ...r, least_sink: sink }).points[k], roll) as string[];
+  const line = "stays up longest: speed 17.23, sinks at 0.868";
+  for (const k of r.points.keys()) {
+    const [told, plain] = [words(least, k), words(undefined, k)];
+    assert.ok(!plain.includes(line) && (r.points[k].alpha === 10) === told.includes(line));
+    assert.deepStrictEqual(
+      told.filter((l) => l !== line),
+      plain,
+    );
+  }
+  const k = r.points.findIndex((p) => p.alpha === 10);
+  const [at, path] = [line, "glides down at "].map((w) => words(least, k).findIndex((l) => l.startsWith(w)));
+  assert.ok(path >= 0 && at === path + 1);
+  // Under the glide only, and with both numbers only.
+  for (const roll of [null, "Cm", drag]) {
+    assert.ok(!words(least, k, roll).includes(line));
+  }
+  for (const half of [{ ...least, speed: null }, { ...least, sink: undefined }, null]) {
+    assert.deepStrictEqual(words(half, k), words(undefined, k));
+  }
+});
+
+test("T3978: the glide says which CDo of the run case it leaves out", async () => {
+  const s = await media("stall.js");
+  const { drag, glide } = s.DRAGS as { drag: string; glide: string };
+  const best = { "CL/CD": 14, alpha: 5, at_end: null };
+  const [plain, told] = [best, { ...best, left_out_CDo: 0.0175 }].map((b) =>
+    s.stallCurve({ ...read("stall-drag.json"), best_glide: b }),
+  );
+  const words = (curve: typeof told, roll: string | null) => s.stallLines(curve.points[2], roll) as string[];
+  const line = "without the run case's CDo of 0.0175";
+  assert.deepStrictEqual(
+    words(told, glide).filter((l) => l !== line),
+    words(plain, glide),
+  );
+  // Right after the path that it makes too shallow, and with the glide only.
+  const [at, path] = [line, "glides down at "].map((w) => words(told, glide).findIndex((l) => l.startsWith(w)));
+  assert.ok(path >= 0 && at === path + 1);
+  for (const roll of [null, "Cm", drag]) {
+    assert.deepStrictEqual(words(told, roll), words(plain, roll));
+  }
+  // The numbers are the same.
+  const rolls = (curve: typeof told) => curve.points.map((p: { roll: unknown }) => p.roll) as unknown[];
+  assert.deepStrictEqual(rolls(told), rolls(plain));
+});
+
 test("T3733: the best glide has a ring and a label in the lower plot, but none at the first or last angle", async () => {
   const s = await media("stall.js");
   type Dragged = Omit<Result, "points"> & { points: (Point & { CDind: number | null })[] };

@@ -113,3 +113,73 @@ fn the_named_component_gives_the_wing_its_load_back() {
         "{plain:?} {one:?}"
     );
 }
+
+/// The wing of the recipe: inner panel to y = 3 with 30 strips, and an outer one
+/// of 2 at `dihedral` degrees with `strips` strips, a flap over its chord's last
+/// quarter.
+fn with_outer_panel(dihedral: f64, strips: u32) -> String {
+    let (z, y) = dihedral.to_radians().sin_cos();
+    let (y, z) = (3.0 + 2.0 * y, 2.0 * z);
+    let flap = "CONTROL\nflap 1 0.75 0 0 0 1\n";
+    let of = |name: &str, n: u32, lines: &str| {
+        format!("SURFACE\n{name}\n6 1 {n} 0\nCOMPONENT\n1\nYDUPLICATE\n0\n{lines}")
+    };
+    format!(
+        "W\n0\n0 0 0\n10 1 10\n0 0 0\n{}{}",
+        of("In", 30, "SECTION\n0 0 0 1 2\nSECTION\n0 3 0 1 2\n"),
+        of(
+            "Out",
+            strips,
+            &format!("SECTION\n0 3 0 1 2\n{flap}SECTION\n0 {y} {z} 1 2\n{flap}")
+        )
+    )
+}
+
+/// T3968: the two numbers of the recipe's paragraph on the strips at a joint,
+/// and that the note and its JSON come with the wide strips and not with the
+/// even ones.
+#[test]
+fn uneven_strips_at_a_joint_cost_what_the_recipe_says() {
+    let dir = folder();
+    let solved = |dihedral: f64, strips: u32, flap: &str| {
+        std::fs::write(dir.join("j.avl"), with_outer_panel(dihedral, strips)).unwrap();
+        let v = parsed(&dir, &["check", "--json", "j.avl"]);
+        let said = volar(&dir, &["check", "j.avl"]);
+        let uneven = v.get("uneven_joints").map(|j| j[0].clone());
+        assert_eq!(said.contains(" times as wide as "), uneven.is_some());
+        if let Some(j) = &uneven {
+            assert_eq!(j["surfaces"], json!(["In", "Out"]));
+            let widths = [0, 1].map(|k| j["widths"][k].as_f64().unwrap());
+            assert!((widths[0] - 0.1).abs() < 1e-12 && (widths[1] - 0.5).abs() < 1e-12);
+            let note = "j.avl: note: the strips of Out are 5.0 times as wide as those of In where \
+                        the two meet (0.5 and 0.1), which puts the load beside the joint off";
+            // T3975: 2 over strips of 0.1.
+            assert_eq!(j["strips"], json!(20));
+            assert!(
+                said.contains(&format!("{note}; `Nspan` 20 on Out, or a ")),
+                "{said}"
+            );
+        }
+        assert_eq!(uneven.is_some(), strips == 4);
+        let c = parsed(&dir, &["solve", "j.avl", "--alpha=3", flap, "--json", "-q"]);
+        let c = c.get("cases").map_or(c.clone(), |all| all[0].clone());
+        let last = c["surfaces"][0]["strips"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        let of = |v: &Value| v.as_f64().unwrap();
+        (of(&c["totals"]["CL"]), of(&last["c_cl"]))
+    };
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A winglet: the load of the wing's last strip.
+    let less = 1.0 - solved(80.0, 4, "--control=flap=0").1 / solved(80.0, 20, "--control=flap=0").1;
+    let words = format!("the wing's last strip carries {:.0} % less", 100.0 * less);
+    assert!(page.contains(&words), "{words}");
+    // A flapped outer panel: the wing's lift.
+    let more = solved(0.0, 4, "--control=flap=10").0 / solved(0.0, 20, "--control=flap=10").0 - 1.0;
+    let words = format!("the wing has {:.0} % more lift", 100.0 * more);
+    assert!(page.contains(&words), "{words}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

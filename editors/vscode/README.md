@@ -113,7 +113,10 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   winglet or the parts of a T-tail, get a note when they have different
   `COMPONENT` numbers, or none: AVL then weakens what they do to each other,
   and a wing in panels loses lift. The quick fix gives them one number. The
-  results panel says so too, under the forces.
+  results panel says so too, under the forces. Where the strips of two such
+  surfaces differ by more than three times in width at the joint, the one with the
+  wide strips gets a note too, and a quick fix that raises its `Nspan` until they
+  are as narrow as the other's there.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
 - A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
@@ -648,9 +651,18 @@ Every model has the pitching moment `Cm` about the run case's reference point:
 where it rises with alpha past stall, the airplane pitches up. Two more are the
 drag `CD`, that of the sections and of the wake together, and the glide `CL/CD`
 it leaves, as `volar stall --induced-drag` works them out: the largest `CL/CD`,
-with a ring and a label, is how many meters the airplane glides per meter of
-height (hover a state for how steep its path is), and past stall it falls fast. **look between the angles** finds it to
-0.05 degrees.
+with a ring and a label (with a mass, a gravity and a density also the speed to fly
+it at and how fast the airplane sinks there), is how many meters the airplane glides per meter of
+height (hover a state for how steep its path is, and which stays up longest), and past stall it falls fast. **look between the angles** finds it to
+0.05 degrees. **other drag** counts what has no strips, such as a fuselage or a
+landing gear: type its drag coefficient, `0.02`, or `CDo` for the run case's. While
+it is empty, a state under `CL/CD` says which `CDo` of the run case is left out.
+**sink rate of the glide** is how fast the airplane loses height at each angle, in the
+units of the run case, with a ring at the least, where it stays up longest (**look between the angles** finds
+that to 0.05 degrees too); hover a
+state for the speed to fly there. Its scale ends at four times the least, for with
+hardly any lift the airplane falls fast; type **lower limits** for more. It is `volar stall --speed-polar`'s and needs a mass
+and a gravity in the run case or the mass file.
 
 **hold Cm at 0 with** draws a second curve: the lift with the control picked
 turned at each angle until the pitching moment is zero, as `volar stall

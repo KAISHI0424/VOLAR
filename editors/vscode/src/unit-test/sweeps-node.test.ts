@@ -304,7 +304,21 @@ test("T3332: the tooltip says what the base case leaves out", () => {
     sweepDescription({ ...ok, dropped_trims, left_out, case_notes })?.trims,
     `trims alpha\n${message}\nfar outside\nno body's`,
   );
-  for (const none of [{}, { left_out: null }, { left_out: {} }, { case_notes: [] }, { case_notes: null }]) {
+  // T3969: and last the model's surfaces that weaken each other.
+  const split_wings = ["In and Out meet"];
+  assert.strictEqual(
+    sweepDescription({ ...ok, dropped_trims, case_notes, split_wings })?.trims,
+    "trims alpha\nfar outside\nno body's\nIn and Out meet",
+  );
+  for (const none of [
+    {},
+    { left_out: null },
+    { left_out: {} },
+    { case_notes: [] },
+    { case_notes: null },
+    { split_wings: [] },
+    { split_wings: null },
+  ]) {
     assert.deepStrictEqual(sweepDescription({ ...ok, ...none }), plain);
   }
   const f = "/w/m.sweep.toml";

@@ -60,18 +60,27 @@ suite("Stall curve panel", () => {
     const uri = vscode.Uri.file(path.join(dir, "test.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
-    /** The program's own points at `alphas`: alpha and CL. */
-    const volar = (alphas: string, ...more: string[]) => {
+    const answer = (alphas: string, ...more: string[]) => {
       const program = path.join(
         path.dirname(api.serverPath ?? ""),
         `volar${process.platform === "win32" ? ".exe" : ""}`,
       );
       const args = ["stall", "test.avl", "--json", "--quiet", `--alpha=${alphas}`, ...more];
-      const { points } = JSON.parse(
+      return JSON.parse(
         execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
-      ) as { points: { alpha: number; CL: number }[] };
-      return points.map((p) => [p.alpha, p.CL]);
+      ) as {
+        points: { alpha: number; CL: number; sink?: number }[];
+        best_glide: { "CL/CD": number; alpha: number; speed: number; sink: number };
+        least_sink: {
+          alpha: number;
+          speed: number;
+          sink: number;
+          refined?: { alpha: number; speed: number; sink: number };
+        };
+      };
     };
+    /** The program's own points at `alphas`: alpha and CL. */
+    const volar = (alphas: string, ...more: string[]) => answer(alphas, ...more).points.map((p) => [p.alpha, p.CL]);
 
     const first = drawn("the plot", (d) => d.states.length > 0);
     assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri), true);
@@ -162,7 +171,7 @@ suite("Stall curve panel", () => {
     const pitching = drawn("the pitching moment", (d) => d.roll === "Cm");
     panel.type("lower", "Cm");
     const { rolls: moments, choices: offered } = await pitching;
-    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "Cm"]);
+    assert.deepStrictEqual(offered, ["", "Clp", "p'b/2V right", "CD", "CL/CD", "sink", "Cm"]);
     assert.ok(moments.length === 7 && moments[3][1] < moments[0][1], String(moments));
 
     // T3727: the glide under it, solved with `--induced-drag`, and the drag
@@ -177,6 +186,63 @@ suite("Stall curve panel", () => {
     for (const [k, [, CD]] of drags.entries()) {
       assert.ok(CD > 0 && Math.abs(lifts[k][1] / CD - glides[k][1]) < 1e-9 * Math.abs(glides[k][1]) + 1e-12);
     }
+
+    // T3980: the drag of a fuselage in both, as typed, kept for the glide, then none.
+    const fuselage = drawn("the drag with another", (d) => d.otherDrag === "0.02" && d.rolls[0]?.[1] !== drags[0][1]);
+    panel.type("otherDrag", "0.02");
+    for (const [k, [, CD]] of (await fuselage).rolls.entries()) {
+      assert.ok(Math.abs(CD - drags[k][1] - 0.02) < 1e-15, `${CD}`);
+    }
+    const slower = drawn("the glide with it", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
+    panel.type("lower", "CL/CD");
+    for (const [k, [, glide]] of (await slower).rolls.entries()) {
+      assert.ok(Math.abs(lifts[k][1] / (drags[k][1] + 0.02) - glide) < 1e-9 * Math.abs(glide) + 1e-12);
+    }
+    // T3982: with more the best glide is between the angles, with its speed and sink rate.
+    const slowest = drawn("the best glide's label", (d) => d.otherDrag === "0.05" && d.glide !== "");
+    panel.type("otherDrag", "0.05");
+    const { glide: flownAs, place } = await slowest;
+    const farthest = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05").best_glide;
+    const four = (x: number, n = 4) => Number(x.toPrecision(n));
+    const name = `best glide ${four(farthest["CL/CD"])} at ${farthest.alpha} deg`;
+    const full = `${name}: speed ${four(farthest.speed)}, sinks at ${four(farthest.sink, 3)}`;
+    assert.strictEqual(farthest.alpha, 4);
+    assert.ok(
+      flownAs === full || (place.width < 640 && full.includes(flownAs)),
+      `${flownAs}, ${place.width} pixels wide`,
+    );
+    // T3987: and the sink rate at each angle, which only `--speed-polar` solves.
+    const sinking = drawn("the sink rate", (d) => d.roll === "sink" && d.rolls.length > 0);
+    panel.type("lower", "sink");
+    const polar = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", "--speed-polar");
+    const { rolls: sinkRates, glide: longest, place: room } = await sinking;
+    assert.deepStrictEqual(
+      sinkRates,
+      polar.points.map((p) => [p.alpha, p.sink]),
+    );
+    const { alpha, sink, speed } = polar.least_sink;
+    const least = `least sink rate ${four(sink)} at ${alpha} deg: speed ${four(speed)}`;
+    assert.ok(longest === least || (room.width < 640 && longest !== "" && least.includes(longest)), longest);
+    // T3991: the ring goes to the one between the angles, where there is one.
+    const nearer = drawn("the least sink rate between the angles", (d) => d.refine && d.rolls.length > 0);
+    panel.type("refine", "on");
+    const { glide: finest, place: space } = await nearer;
+    const finerSink = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", "--refine").least_sink.refined;
+    assert.ok(finerSink !== undefined && finerSink.alpha !== alpha && finerSink.sink < sink);
+    const label = `least sink rate ${four(finerSink.sink)} at ${four(finerSink.alpha)} deg: speed ${four(finerSink.speed)}`;
+    assert.ok(finest === label || (space.width < 640 && finest !== "" && label.includes(finest)), finest);
+    const without = drawn("the angles given alone", (d) => !d.refine && d.rolls.length > 0);
+    panel.type("refine", "");
+    await without;
+    const gliding2 = drawn("the glide once more", (d) => d.roll === "CL/CD" && d.rolls.length > 0);
+    panel.type("lower", "CL/CD");
+    await gliding2;
+    const noDrag = drawn("a drag that is no number", (d) => d.otherDrag === "much");
+    panel.type("otherDrag", "much");
+    assert.match((await noDrag).note, /^The other drag must be a number of zero or more, or CDo /);
+    const ownDrag = drawn("the glide without it", (d) => d.otherDrag === "" && d.rolls.length > 0);
+    panel.type("otherDrag", "");
+    assert.deepStrictEqual((await ownDrag).rolls, glides);
 
     // T3020: the damping under it, solved with `--damping`, then a control's
     // roll from the same numbers, and the lift alone again.

@@ -123,13 +123,32 @@ impl RefinedGlide {
     }
 }
 
-/// The best glide in steps of 0.05 degrees (T3735):
-/// [`StallTable::fine_angles_glide`] solved as a sweep of their own.
+/// What [`StallTable::least_sink`] finds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeastSink {
+    /// The index of its state.
+    pub state: usize,
+    /// Its `CL/CD`.
+    pub glide: f64,
+    /// Its speed and how fast it sinks ([`StallTable::glide_speed`]).
+    pub speed: f64,
+    /// How fast it sinks.
+    pub sink: f64,
+    /// Which end of the angles given it is at, as [`StallTable::best_glide`]
+    /// says it.
+    pub end: Option<&'static str>,
+}
+
+/// The best glide in steps of 0.05 degrees (T3735),
+/// [`StallTable::fine_angles_glide`] solved as a sweep of their own, or the
+/// one that sinks the least (T3989), of [`StallTable::fine_angles_sink`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RefinedGlide {
-    /// The largest `CL / (CDvis + CDind)` of these states, and its angle
-    /// (radians).
+    /// The `CL / (CDvis + CDind)` of that state, the largest or the one of the
+    /// least sink rate, and its angle (radians).
     pub best: (f64, f64),
+    /// The lift coefficient there.
+    pub cl: f64,
     /// The deflection (degrees) there of the control that holds the moment.
     pub trim: Option<f64>,
     /// The first and the last of the angles (radians).
@@ -178,6 +197,10 @@ fn beyond(end: &str) -> &'static str {
 /// The column with `--induced-drag` (T3726), after that of [`trim_column`].
 pub const INDUCED: &str = "CDind";
 
+/// The columns with `--speed-polar` (T3985), after [`INDUCED`]: the speed of the
+/// steady glide at each angle and how fast it sinks.
+pub const SPEED_POLAR: [&str; 2] = ["speed", "sink"];
+
 /// The columns with `--autorotation` (T3382), before the message: for the
 /// right wing dropped and then the left, the steady `p'b/2V` and the one from
 /// which the roll drives itself.
@@ -200,6 +223,12 @@ pub fn trim_column(name: &str) -> String {
 pub struct StallWanted<'a> {
     /// The induced drag of the strips' lift (T3726).
     pub induced: bool,
+    /// With [`Self::induced`] the drag coefficient, on `Sref`, of what has no
+    /// strips, which the best glide counts too (T3972).
+    pub other_drag: Option<f64>,
+    /// With [`Self::induced`] the speed at which a lift coefficient of 1
+    /// carries the weight ([`crate::stall_at_speed::unit_lift_speed`]).
+    pub unit_lift_speed: Option<f64>,
     /// The roll damping and the controls' rolling moments (T3010).
     pub damping: bool,
     /// The steady roll rates a dropped wing settles at (T3382).
@@ -362,6 +391,9 @@ pub struct StallTable {
     /// With [`StallWanted::induced`] too the best glide in fine steps (T3735),
     /// where there are angles given on both sides of [`Self::best_glide`]'s.
     pub refined_glide: Option<RefinedGlide>,
+    /// As [`Self::refined_glide`], but of [`Self::least_sink`] (T3989): the
+    /// glide of these fine steps that loses height the most slowly.
+    pub refined_sink: Option<RefinedGlide>,
     /// The state that carries each lift of [`StallWanted::at_cl`] (T3749), in
     /// their order.
     pub at_cl: Vec<AtLift>,
@@ -400,6 +432,19 @@ pub struct StallTable {
     /// lift ([`strip_induced_drag`]), when asked for (T3726); `None` for a
     /// state that did not solve.
     pub cdind: Option<Vec<Option<f64>>>,
+    /// What the best glide counts besides, as it was given
+    /// ([`StallWanted::other_drag`]).
+    pub other_drag: Option<f64>,
+    /// The run case's `CDo` that the best glide leaves out (T3978): `None`
+    /// without the drag, with [`Self::other_drag`], and where it is zero.
+    pub left_out_cdo: Option<f64>,
+    /// The speed at which the weight needs a lift coefficient of 1
+    /// ([`crate::stall_at_speed::unit_lift_speed`]), for the best glide's
+    /// (T3981). Left `None` by [`stall_table`], which knows no weight.
+    pub unit_lift_speed: Option<f64>,
+    /// Whether the table has the columns [`SPEED_POLAR`] (T3985), which need
+    /// that speed. Left `false` by [`stall_table`].
+    pub speed_polar: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -849,6 +894,12 @@ pub fn stall_table(
         refined: None,
         refined_least: None,
         refined_glide: None,
+        refined_sink: None,
+        other_drag: wanted.other_drag,
+        left_out_cdo: (wanted.induced && wanted.other_drag.is_none() && point.cdref != 0.0)
+            .then_some(point.cdref),
+        unit_lift_speed: wanted.unit_lift_speed.filter(|_| wanted.induced),
+        speed_polar: false,
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1074,28 +1125,60 @@ pub fn stall_table(
         Some(found)
     });
     // T3735: the best glide, with the drag of each state's own sections.
-    let glide = table.fine_angles_glide().and_then(|fine| {
-        let (sweep, trims, own) = swept(&fine);
+    let glides = |fine: &[f64]| -> Vec<Option<RefinedGlide>> {
+        let (sweep, trims, own) = swept(fine);
         let glide = |k: usize| {
             let d = sweep.points[k].solution.as_ref().ok()?;
             let cdvis = strip_drag(sections_of(&table.sections, &own, k), &weights, d);
             let cdind = strip_induced_drag((file, mesh), &d.cl, point.mach);
             let cdind: Vec<Option<f64>> = cdind.into_iter().map(Some).collect();
             let of = |cd: &[Option<f64>]| airplane_drag((file, mesh), cd);
-            let drag = of(&cdvis) + of(&cdind);
-            (drag > 0.0).then(|| airplane_lift((file, mesh), &d.cl) / drag)
+            let drag = of(&cdvis) + of(&cdind) + table.other_drag.unwrap_or(0.0);
+            let cl = airplane_lift((file, mesh), &d.cl);
+            (drag > 0.0).then(|| (cl / drag, cl))
         };
-        let glides = (0..fine.len()).filter_map(|k| Some((k, glide(k)?)));
-        let (k, best) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
-        Some(RefinedGlide {
-            best: (best, fine[k]),
-            trim: trims[k],
-            range: (fine[0], fine[fine.len() - 1]),
-            stalled: stalled_from(fine[0], false),
-        })
+        let (range, stalled) = (
+            (fine[0], fine[fine.len() - 1]),
+            stalled_from(fine[0], false),
+        );
+        let states = (0..fine.len()).map(|k| {
+            glide(k).map(|(glide, cl)| RefinedGlide {
+                best: (glide, fine[k]),
+                cl,
+                trim: trims[k],
+                range,
+                stalled,
+            })
+        });
+        states.collect()
+    };
+    // The one of the fine angles with the largest `of`. Angles given downwards
+    // can leave strips stalled where these, solved upwards, have none (T3989):
+    // while the last of them is the best it goes on up from there.
+    let finest = |angles: Option<Vec<f64>>, of: &dyn Fn(&RefinedGlide) -> Option<f64>| {
+        let mut angles = angles?;
+        loop {
+            let states = glides(&angles).into_iter().flatten();
+            let rated = states.filter_map(|g| Some((of(&g)?, g)));
+            let (_, best) = rated.reduce(|a, b| if b.0 > a.0 { b } else { a })?;
+            let last = best.range.1;
+            let on = table
+                .fine_about(last, None)
+                .filter(|on| best.best.1 == last && on[on.len() - 1] > last);
+            match on {
+                Some(on) => angles = on,
+                None => return Some(best),
+            }
+        }
+    };
+    let glide = finest(table.fine_angles_glide(), &|g| Some(g.best.0));
+    // T3989: the least sink rate.
+    let slowest = finest(table.fine_angles_sink(), &|g| {
+        let (_, sink) = table.glide_speed(Some(g.cl).filter(|cl| *cl > LIFTS)?, g.best.0)?;
+        Some(-sink)
     });
     (table.refined, table.refined_least) = (whole, least);
-    table.refined_glide = glide;
+    (table.refined_glide, table.refined_sink) = (glide, slowest);
     if let Some(trimmed) = &mut table.trimmed {
         trimmed.refined = within;
     }
@@ -1309,7 +1392,7 @@ impl StallTable {
     /// stalled (and [`Self::stalled_down`] in a column after it where any strip of the table is), whether the state continues the branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift. [`trim_column`] with
-    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
+    /// [`Self::trimmed`], [`INDUCED`] with [`Self::cdind`], [`SPEED_POLAR`] with [`Self::speed_polar`], the columns of [`Self::roll`] and then [`AUTOROTATION`] and [`SPIN_YAW`] come before the message; a
     /// side whose rolls all die out has empty cells, and one whose steady
     /// roll was not found only the rate from which it is driven.
     #[must_use]
@@ -1328,6 +1411,8 @@ impl StallTable {
                 .chain(SPIN_YAW)
                 .map(str::to_string)
         }));
+        let speeds = self.speed_polar.then_some(SPEED_POLAR).into_iter();
+        let names = speeds.flatten().map(str::to_string).chain(names);
         let names = self.cdind.iter().map(|_| INDUCED.to_string()).chain(names);
         let trim = self.trimmed.iter();
         let names = trim
@@ -1348,6 +1433,8 @@ impl StallTable {
             let trim = self.trimmed.iter();
             let trim = trim.map(|t| t.deflections[k]);
             let trim = trim.chain(self.cdind.iter().map(|cd| cd[k]));
+            let flown = self.speed_polar.then(|| self.flown(k).unzip());
+            let trim = trim.chain(flown.into_iter().flat_map(|(speed, sink)| [speed, sink]));
             let trim: String = trim.map(|x| cell(x) + ",").collect();
             let mut more: String =
                 self.roll
@@ -1870,6 +1957,14 @@ impl StallTable {
             .then(|| self.fine_about(self.sweep.points[k].alpha, None))?
     }
 
+    /// Those about [`Self::least_sink`] (T3989), as
+    /// [`Self::fine_angles_glide`].
+    #[must_use]
+    pub fn fine_angles_sink(&self) -> Option<Vec<f64>> {
+        let least = self.least_sink().filter(|least| least.end.is_none())?;
+        self.fine_about(self.sweep.points[least.state].alpha, None)
+    }
+
     /// Whether no strip is stalled at state `k`, upside down with `down`;
     /// `None` for one that did not solve.
     fn none_stalled(&self, k: usize, down: bool) -> Option<bool> {
@@ -1926,20 +2021,74 @@ impl StallTable {
     }
 
     /// The best glide with `--induced-drag` (T3734): the state of the largest
-    /// `CL / (CDvis + CDind)` above zero, the first of equal ones, that number,
+    /// `CL / (CDvis + CDind)` above zero, [`Self::other_drag`] added to the
+    /// drag, the first of equal ones, that number,
     /// and which end of the angles given it is at, as [`Self::clmax_at_end`]
     /// says it. `None` without the drag or a state that lifts: a flat wing's
     /// rounding noise at 0 degrees is no lift.
     #[must_use]
     pub fn best_glide(&self) -> Option<(usize, f64, Option<&'static str>)> {
-        let cdind = self.cdind.as_ref()?;
-        let glides = (0..self.cl.len()).filter_map(|k| {
-            let drag = self.cdvis[k]? + cdind[k]?;
-            let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
-            (drag > 0.0).then_some((k, cl / drag))
-        });
-        let (k, glide) = glides.reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        let (k, glide) = (self.glides()).reduce(|a, b| if b.1 > a.1 { b } else { a })?;
         Some((k, glide, self.end_of(self.sweep.points[k].alpha)))
+    }
+
+    /// The states that lift, each with its `CL/CD` (T3734).
+    fn glides(&self) -> impl Iterator<Item = (usize, f64)> {
+        (0..self.cl.len()).filter_map(|k| Some((k, self.glide(k)?)))
+    }
+
+    /// The `CL/CD` of state `k`; `None` where it does not lift.
+    fn glide(&self, k: usize) -> Option<f64> {
+        let cdind = self.cdind.as_ref()?[k]?;
+        let drag = self.cdvis[k]? + cdind + self.other_drag.unwrap_or(0.0);
+        let cl = self.cl[k].filter(|cl| *cl > LIFTS)?;
+        (drag > 0.0).then_some(cl / drag)
+    }
+
+    /// The speed of the steady glide of state `k` and how fast it sinks
+    /// ([`Self::glide_speed`]); `None` where it does not lift.
+    #[must_use]
+    pub fn flown(&self, k: usize) -> Option<(f64, f64)> {
+        self.glide_speed(self.cl[k]?, self.glide(k)?)
+    }
+
+    /// The steady glide that loses height the most slowly (T3984), of the
+    /// states of [`Self::best_glide`]: the first of equal ones. `None` without
+    /// a weight ([`Self::unit_lift_speed`]) too.
+    #[must_use]
+    pub fn least_sink(&self) -> Option<LeastSink> {
+        let sinks = self.glides().filter_map(|(k, glide)| {
+            let (speed, sink) = self.flown(k)?;
+            Some(LeastSink {
+                state: k,
+                glide,
+                speed,
+                sink,
+                end: self.end_of(self.sweep.points[k].alpha),
+            })
+        });
+        sinks.reduce(|a, b| if b.sink < a.sink { b } else { a })
+    }
+
+    /// The speed of a steady glide of `CL/CD` `glide` at the lift coefficient
+    /// `cl`, and how fast it sinks (T3981): lift and drag together carry the
+    /// weight, on a path `atan(CD/CL)` steep. `None` without a weight.
+    #[must_use]
+    pub fn glide_speed(&self, cl: f64, glide: f64) -> Option<(f64, f64)> {
+        // The force on the weight's line over the lift, `1 / cos(path)`.
+        let over = (1.0 + 1.0 / (glide * glide)).sqrt();
+        let speed = self.unit_lift_speed? / (cl * over).sqrt();
+        Some((speed, speed / (glide * over)))
+    }
+
+    /// The JSON of a glide in fine steps with its [`Self::glide_speed`].
+    fn refined_json(&self, r: &RefinedGlide) -> Value {
+        let mut v = r.json();
+        if let Some((speed, sink)) = self.glide_speed(r.cl, r.best.0) {
+            v["speed"] = number(speed);
+            v["sink"] = number(sink);
+        }
+        v
     }
 
     /// With `--at-cl` a line for each of its lifts (T3749) and with
@@ -1951,7 +2100,9 @@ impl StallTable {
     }
 
     /// With `--induced-drag` the line of [`Self::best_glide`] (T3734), for
-    /// stderr, and that of [`Self::refined_glide`] (T3735).
+    /// stderr, that of [`Self::refined_glide`] (T3735), the better one's speed
+    /// ([`Self::glide_speed`]), those of [`Self::least_sink`] and
+    /// [`Self::refined_sink`], and one for [`Self::left_out_cdo`].
     #[must_use]
     pub fn glide_lines(&self) -> Vec<String> {
         let Some((k, glide, end)) = self.best_glide() else {
@@ -1969,10 +2120,17 @@ impl StallTable {
             let beyond = beyond(end);
             format!(", at the {end} angle given: it may be better {beyond}")
         });
+        let other = (self.other_drag).map(|cd| {
+            format!(
+                ", with a CD of {} for what has no strips",
+                volar_io::text::six_digits(cd)
+            )
+        });
         let mut lines = vec![format!(
-            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}",
+            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}",
             self.sweep.points[k].alpha.to_degrees(),
             held.unwrap_or_default(),
+            other.unwrap_or_default(),
             end.unwrap_or_default()
         )];
         lines.extend(self.refined_glide.map(|r| {
@@ -1985,6 +2143,48 @@ impl StallTable {
                 r.best.0,
                 r.best.1.to_degrees(),
                 held_by(r.trim).unwrap_or_default()
+            )
+        }));
+        let (cl, glide) = match self.refined_glide {
+            Some(r) => (Some(r.cl), r.best.0),
+            None => (self.cl[k], glide),
+        };
+        let flown = cl.and_then(|cl| self.glide_speed(cl, glide));
+        lines.extend(flown.map(|(speed, sink)| {
+            let [speed, sink] = [speed, sink].map(volar_io::text::six_digits);
+            format!(
+                "the run case's weight flies that best glide at speed {speed} and sinks at {sink}"
+            )
+        }));
+        lines.extend(self.least_sink().map(|least| {
+            let [speed, sink] = [least.speed, least.sink].map(volar_io::text::six_digits);
+            let end = least.end.map(|end| {
+                let beyond = beyond(end);
+                format!(", at the {end} angle given: it may be less {beyond}")
+            });
+            format!(
+                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}",
+                self.sweep.points[least.state].alpha.to_degrees(),
+                end.unwrap_or_default()
+            )
+        }));
+        lines.extend(self.refined_sink.and_then(|r| {
+            let (speed, sink) = self.glide_speed(r.cl, r.best.0)?;
+            let [speed, sink] = [speed, sink].map(volar_io::text::six_digits);
+            let late = if r.stalled { LATE } else { "" };
+            Some(format!(
+                "in steps of 0.05 deg from alpha {:.4} to {:.4} deg it stays up longest at speed \
+                 {speed}, sinking at {sink} at {:.4} deg{}{late}",
+                r.range.0.to_degrees(),
+                r.range.1.to_degrees(),
+                r.best.1.to_degrees(),
+                held_by(r.trim).unwrap_or_default()
+            ))
+        }));
+        lines.extend(self.left_out_cdo.map(|cd| {
+            format!(
+                "the run case's CDo of {} is not counted in the best glide: --other-drag counts it",
+                volar_io::text::six_digits(cd)
             )
         }));
         lines
@@ -2224,6 +2424,12 @@ impl StallTable {
                 if let Some(cd) = &self.cdind {
                     point[INDUCED] = json!(cd[k].map(number));
                 }
+                if self.speed_polar {
+                    let (speed, sink) = self.flown(k).unzip();
+                    for (name, x) in SPEED_POLAR.into_iter().zip([speed, sink]) {
+                        point[name] = json!(x.map(number));
+                    }
+                }
                 if let Some(spins) = &self.spins {
                     let sides = spins[k].as_ref();
                     let faster = self.faster_rolls.as_ref().and_then(|f| f[k].as_ref());
@@ -2288,7 +2494,35 @@ impl StallTable {
                 json!({"CL/CD": number(glide), "alpha": number(alphas[k]), "at_end": end})
             }));
             if let Some(r) = &self.refined_glide {
-                v["best_glide"]["refined"] = r.json();
+                v["best_glide"]["refined"] = self.refined_json(r);
+            }
+            let flown = self.best_glide().and_then(|(k, ..)| self.flown(k));
+            if let Some((speed, sink)) = flown {
+                v["best_glide"]["speed"] = number(speed);
+                v["best_glide"]["sink"] = number(sink);
+            }
+            if let Some(best) = v["best_glide"].as_object_mut() {
+                let drags = [
+                    ("other_drag", self.other_drag),
+                    ("left_out_CDo", self.left_out_cdo),
+                ];
+                for (key, cd) in drags {
+                    if let Some(cd) = cd {
+                        best.insert(key.into(), number(cd));
+                    }
+                }
+            }
+        }
+        if let Some(least) = self.least_sink() {
+            v["least_sink"] = json!({
+                "sink": number(least.sink),
+                "speed": number(least.speed),
+                "alpha": number(alphas[least.state]),
+                "CL/CD": number(least.glide),
+                "at_end": least.end,
+            });
+            if let Some(r) = &self.refined_sink {
+                v["least_sink"]["refined"] = self.refined_json(r);
             }
         }
         // One lift is an object, several are a list (T3753).

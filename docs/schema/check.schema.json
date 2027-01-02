@@ -906,6 +906,42 @@
             "additionalProperties": false
           }
         },
+        "uneven_joints": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Only when two surfaces that meet at their ends have strips there that differ by more than three times in width (T3968), which puts the load beside the joint off: one object per pair",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surfaces": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The two surfaces, the one with the narrow strips first"
+              },
+              "widths": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The width of the strip of each at the joint, in the file's lengths"
+              },
+              "strips": {
+                "type": "integer",
+                "minimum": 2,
+                "description": "The `Nspan` of the second surface whose strips are as narrow there as the first one's; left out where its sections have strips of their own, or where that would pass one of AVL's limits"
+              }
+            },
+            "required": ["surfaces", "widths"],
+            "additionalProperties": false
+          }
+        },
         "empty_surfaces": {
           "type": "array",
           "items": {

@@ -448,6 +448,12 @@ it feels from the next one is smoothed away. `volar check` names such panels, an
 a winglet or the parts of a T-tail likewise; the same `COMPONENT` number in each
 joins them, and the commands that solve say so on stderr. A wing of aspect ratio 10 in three panels has 26 % less lift without it.
 
+Give such panels strips of much the same width where they meet, too. With strips
+five times as wide on a winglet as on the wing, the wing's last strip carries 8 %
+less than with even ones; with strips as wide on a wing's flapped outer panel, the
+wing has 5 % more lift. `volar check` notes strips that differ by more than three
+times, as on the fuselage under the fin of `d81.avl`.
+
 ## Is a large deflection still a straight line?
 
 AVL takes each deflection as a straight-line change and leaves out part of it
@@ -2895,7 +2901,24 @@ the lift spread along the span as without a stall, and at 20 degrees it gives
 half of the `CDind` here ([stall.md](stall.md#induced-drag)).
 
 The drag is that of the wing and the tails alone. A body and a landing gear add to it,
-and so does the elevator that holds each angle (`--cm-zero elevator`).
+and `--other-drag=0.02` counts a drag coefficient of 0.02 for them in the best glide
+(`--other-drag` alone takes the run case's `CDo`). The airplane then glides 14.05 to 1
+instead of 23.43, and has to fly slower for it, at 1.7 degrees instead of -1.65:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --refine --other-drag=0.02 -o glide.csv --force
+```
+
+A pilot flies speeds and not angles. With the mass of the run case, or of a mass file,
+`--speed-polar` gives each angle's glide its speed and its sink rate, in the columns
+`speed` and `sink`; the least `sink` is the glide that stays up longest, which the
+command names too:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control elevator=0 --induced-drag --other-drag=0.02 --speed-polar -o speeds.csv
+```
+
+The elevator that holds each angle changes the glide too (`--cm-zero elevator`).
 
 ## How much stall margin do the flaps leave?
 

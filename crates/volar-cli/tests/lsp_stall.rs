@@ -366,6 +366,39 @@ fn the_curve_is_volar_stall_json() {
             }
         }
     }
+    // T3987: each angle's speed and sink rate, with the wake's drag alone.
+    let got = flown(json!({"inducedDrag": true, "speedPolar": true}));
+    let want = m.cli(&[alphas, "--induced-drag", "--speed-polar"]);
+    assert!(want.0["points"][0]["sink"].is_number());
+    assert_eq!(named(got["result"].clone()), want.0);
+    assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+    let got = flown(json!({"speedPolar": true}));
+    assert_eq!(named(got["result"].clone()), m.cli(&[alphas]).0);
+    // T3980: the drag of what has no strips, a number or the run case's CDo.
+    for (typed, option) in [
+        (" 0.02 ", "--other-drag=0.02"),
+        ("0", "--other-drag=0"),
+        ("CDo", "--other-drag"),
+        ("cdo", "--other-drag"),
+    ] {
+        let got = flown(json!({"inducedDrag": true, "otherDrag": typed}));
+        let want = m.cli(&[alphas, "--induced-drag", option]);
+        assert_eq!(named(got["result"].clone()), want.0);
+        assert!(want.0["best_glide"]["other_drag"].is_number(), "{typed}");
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(want.1)));
+    }
+    for typed in ["much", "-0.02", "nan", "inf", ""] {
+        let got = flown(json!({"inducedDrag": true, "otherDrag": typed}));
+        assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+        let words = format!(
+            "The other drag must be a number of zero or more, or CDo for the run case's, not \
+             {typed:?}."
+        );
+        assert_eq!(got["error"], json!(words));
+    }
+    // Without the wake's drag there is no glide that it could count in.
+    let got = flown(json!({"otherDrag": "0.02"}));
+    assert_eq!(named(got["result"].clone()), m.cli(&[alphas]).0);
     for (speed, words) in [
         ("fast", "The speed must be a number, not \"fast\"."),
         (

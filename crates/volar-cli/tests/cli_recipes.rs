@@ -400,7 +400,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 220);
+    assert_eq!(list.len(), 222);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -2795,6 +2795,21 @@ fn glide_recipe() {
     let path = (1.0 / glide).atan().to_degrees();
     let path = format!("That is a path {path:.2} degrees down.");
     assert!(words.contains(&path), "{path}");
+    // T3972: with a fuselage's drag, here and in docs/stall.md.
+    let other = part.split("```console\n").nth(2).unwrap();
+    let other = other.lines().next().unwrap().strip_prefix("$ ").unwrap();
+    let json = run(&dir, &other.replace("-o glide.csv --force", "--json -q"));
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let less = &json["best_glide"]["refined"];
+    assert_eq!(json["best_glide"]["other_drag"], 0.02);
+    let (less, at) = (number(less, "CL/CD"), number(less, "alpha"));
+    let said = format!("glides {less:.2} to 1 instead of {glide:.2}");
+    assert!(words.contains(&said), "{said}");
+    let said = format!("at {at} degrees instead of {alpha}:");
+    assert!(words.contains(&said), "{said}");
+    let said = format!("says {less:.2} at {at:.4} deg.");
+    let stall = volar_testdata::doc_text("docs/stall.md");
+    assert!(stall.contains(&said), "{said}");
     let python = python();
     assert!(python.is_some() || std::env::var_os("CI").is_none());
     if let Some(python) = python {

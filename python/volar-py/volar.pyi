@@ -788,6 +788,8 @@ class _SweepPoints(_SweepPointsBase, total=False):
     # Only when the base run case's center of gravity lies far outside the
     # airplane, or its inertias are no solid body's and the sweep has modes.
     case_notes: list[_SweepLeftOut]
+    # Only when surfaces of the model that meet stand in different components.
+    split_wings: list[_SplitWing]
     # Only when fast = true changes nothing in the sweep.
     idle_fast: str
     # Only when the sweep has extend_polars = true.
@@ -932,6 +934,14 @@ class _SplitWing(TypedDict):
     components: list[int]
     component: int
 
+# Surfaces that meet with strips of very different width, the narrow ones first.
+class _UnevenJointBase(TypedDict):
+    surfaces: list[str]
+    widths: list[float]
+
+class _UnevenJoint(_UnevenJointBase, total=False):
+    strips: int
+
 class _CheckBase(TypedDict):
     file: str
     status: Literal["loaded", "error"]
@@ -957,6 +967,7 @@ class _Check(_CheckBase, total=False):
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
     split_wings: list[_SplitWing]
+    uneven_joints: list[_UnevenJoint]
 
 class _MassQuantity(TypedDict):
     name: str
@@ -1076,6 +1087,8 @@ class _CheckSweep(_CheckSweepBase, total=False):
     # Only when a passing sweep's base run case's center of gravity lies far outside
     # the airplane, or its inertias are no solid body's and the sweep has modes.
     case_notes: list[_SweepLeftOut]
+    # Only when surfaces of a passing sweep's model that meet stand in different components.
+    split_wings: list[_SplitWing]
     # Only when fast = true changes nothing in a passing sweep.
     idle_fast: str
     # Only when a passing sweep has extend_polars = true.
@@ -1368,15 +1381,41 @@ _BestGlideAt = TypedDict(
 _FineGlideAt = TypedDict("_FineGlideAt", {"CL/CD": float, "alpha": float, "from": float, "to": float})
 
 class _FineGlide(_FineGlideAt, total=False):
+    # Of a run case or a mass file with a mass, a gravity and a density.
+    speed: float
+    sink: float
     trim: float
     from_stalled: Literal[True]
 
 # With refine=True, and at no end of the angles.
 class _BestGlide(_BestGlideAt, total=False):
+    speed: float
+    sink: float
+    refined: _FineGlide
+    other_drag: float
+    # Without other_drag: the run case's CDo, where it is not zero.
+    left_out_CDo: float
+
+# Of a run case or a mass file with a mass, a gravity and a density, where an
+# angle lifts: the glide that loses height the most slowly.
+_LeastSinkAt = TypedDict(
+    "_LeastSinkAt",
+    {
+        "sink": float,
+        "speed": float,
+        "alpha": float,
+        "CL/CD": float,
+        "at_end": Optional[Literal["least", "largest", "only"]],
+    },
+)
+
+# With refine=True, and at no end of the angles.
+class _LeastSink(_LeastSinkAt, total=False):
     refined: _FineGlide
 
 class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]
+    least_sink: _LeastSink
 
 # With at_cl=: the angle that carries this lift, or None and why in `message`;
 # `CDind` with induced_drag, `trim` with cm_zero. A list for a list of lifts.
@@ -1628,6 +1667,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: Literal[False] = False,
+        other_drag: None = None,
+        speed_polar: Literal[False] = False,
         damping: Literal[False] = False,
         autorotation: Literal[False] = False,
         cm_zero: None = None,
@@ -1649,6 +1690,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1670,6 +1713,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1691,6 +1736,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool = False,
         autorotation: _Rolls,
         cm_zero: Optional[_Held] = None,
@@ -1712,6 +1759,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: _Held,
@@ -1734,6 +1783,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1756,6 +1807,8 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
         induced_drag: bool = False,
+        other_drag: Optional[float] = None,
+        speed_polar: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,

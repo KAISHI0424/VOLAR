@@ -170,7 +170,9 @@ which the form shows under "Run case" and the Sweeps view in its tooltip;
 `null` otherwise), `"case_notes"` (T3940: an array of such objects, when that
 case's center of gravity lies far outside the airplane or, with mode columns,
 no solid body has its inertias, shown at the same two places; empty without
-any), `"exact_points"` (T3397: that `fast` is for the
+any), `"split_wings"` (T3969: an array of the notes of `volar sweep` on surfaces of
+the model that meet but stand in different components, which the form shows under
+"Model (.avl)" and the Sweeps view in its tooltip), `"exact_points"` (T3397: that `fast` is for the
 sensitivities alone, because the base run case trims, the sweep has section
 polars or (T3421) an output column has every point go through AVL's trim loop,
 such as a mode's, which the form shows under "Fast path"; `null` otherwise), `"extended_polars"`
@@ -281,7 +283,9 @@ file has no csv key: name a CSV file under Output`, `NAME is not written yet: ru
 missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
-summary without a click.
+summary without a click. It also looks at the file once a second (T3995):
+a watcher hears nothing of what was written before it had started, and on
+a network drive maybe nothing at all.
 
 `volar/sweepFirst` (T2702) is behind the line under that summary, "Where does
 OUTPUT reach VALUE": the same parameters with `column`, `value` (as typed, a
@@ -642,7 +646,10 @@ largest lift between the angles (T3489), and `"control": "NAME=LIST"` for
 `--control`, whose result has a curve per deflection where the list has several
 (T3058), and `"atCl": TEXT` for `--at-cl`, the angle that carries a lift
 (T3751), or a list of them, with spaces allowed around its commas (T3757), and
-`"atSpeed": TEXT` for `--at-speed`, the same for one or more speeds (T3813). Without a
+`"atSpeed": TEXT` for `--at-speed`, the same for one or more speeds (T3813). `"otherDrag": TEXT` beside
+`"inducedDrag"` is `--other-drag`'s number, the drag of what has no strips, or `CDo`
+for the run case's (T3980), and `"speedPolar": true` beside it is `--speed-polar`, the
+speed and the sink rate of each angle's glide (T3987). Without a
 `NAME.polars` the answer's `needsPolars` is the name of the one missing, which
 `volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json

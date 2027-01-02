@@ -2511,6 +2511,20 @@ test("T3940: the run case says what is odd about it, after what it leaves out", 
   }
 });
 
+test("T3969: the model's field names its surfaces that weaken each other", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const model = (said: object) => f.fieldsOf({ ...full, ...said }).fields.find((x) => x.id === "sweep.model");
+  const plain = model({ split_wings: [] });
+  assert.ok(plain);
+  const split_wings = ["In and Out meet at their ends", "Fin and Rudder meet at their ends"];
+  assert.deepStrictEqual(model({ split_wings }), { ...plain, info: split_wings.join("\n") });
+  // Nothing to say, and an older server.
+  for (const nothing of [[], null, undefined]) {
+    assert.deepStrictEqual(model({ split_wings: nothing }), plain);
+  }
+});
+
 test("T2994: the section polars' file with its options, written together", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };

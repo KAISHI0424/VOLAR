@@ -1039,6 +1039,14 @@ impl Server {
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
+                            // T3973: more strips for the wide ones at a joint.
+                            .chain(split_wings::even_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             // T3646: a flat plate for the leftover points.
                             .chain(bare_sections::leftover_fixes(
                                 doc.text(),
@@ -1881,8 +1889,10 @@ impl Server {
             // T3466: with the polars carried on, T3489: the largest lift refined.
             // T3727: the lower plot's numbers: roll damping, a dropped wing's
             // roll and the drag of the wake.
-            let lower = match ["damping", "autorotation", "inducedDrag"].map(flag) {
-                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+            // T3987: and with that the speed and the sink rate of each glide.
+            let lower = ["damping", "autorotation", "inducedDrag", "speedPolar"].map(flag);
+            let lower = match lower {
+                [Some(a), Some(b), Some(c), Some(d)] => Some([a, b, c, d]),
                 _ => None,
             };
             let largest = flag("extendPolars").zip(flag("refine"));
@@ -1893,8 +1903,10 @@ impl Server {
                 let given = r.params.get(key);
                 given.map_or(Some(None), |text| text.as_str().map(Some))
             };
-            let texts = match ["cmZero", "cg", "control", "atCl", "atSpeed"].map(text) {
-                [Some(a), Some(b), Some(c), Some(d), Some(e)] => Some([a, b, c, d, e]),
+            // T3980: and `--other-drag`'s.
+            let texts = ["cmZero", "cg", "control", "atCl", "atSpeed", "otherDrag"].map(text);
+            let texts = match texts {
+                [Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)] => Some([a, b, c, d, e, f]),
                 _ => None,
             };
             let (

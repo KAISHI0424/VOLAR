@@ -46,6 +46,7 @@ The file loads (exit code 0):
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 | `split_wings` | array | Only when surfaces that meet at their ends, such as a wing's panels, a wing and its winglet or the parts of a T-tail, stand in different components (T3964), so that AVL's vortex cores weaken what they do to each other: per group `surfaces`, `components` (each one's `COMPONENT`, or its place in the file without one) and `component`, the number that joins them when each has it (the text output's `note: ... meet at their ends` line) |
+| `uneven_joints` | array | Only when two surfaces that meet at their ends have strips there that differ by more than three times in width (T3968), as far as AVL's own cosine spacing goes: per pair `surfaces`, the one with the narrow strips first, `widths`, in the file's lengths, and `strips`, the `Nspan` that evens them, where the other's `SURFACE` line sets its strips and AVL has room for as many (the text output's `note: the strips of ...` line) |
 
 `summary` holds the numbers AVL prints, under AVL's names:
 
@@ -244,6 +245,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 | `left_out` | object | Only when a sweep that passes has a base run case without a line for a value that the `.avl` file gives and the sweep does not set (T3324): the case's `line` in the run file and the text's note as `message` |
 | `case_notes` | array of objects | Only when a sweep that passes has a base run case whose center of gravity lies far outside the airplane, by the coordinates that the sweep does not set, or whose moments of inertia no solid body has while the sweep has mode columns (T3940): a `line` and `message` each, as `left_out` has them |
+| `split_wings` | array of objects | Only when, in a sweep that passes, surfaces of the model that meet at their ends stand in different components (T3969): a group each, as `volar check --json` of the model has them |
 | `idle_fast` | string | Only when a sweep that passes has `fast = true` and nothing to use it for (T3406): the text's note |
 | `extended_polars` | object | Only when a sweep that passes has `extend_polars = true` (T3679): `above` and `below`, the angles in degrees past which a section polar is made up (null when none is), and `left`, how many polars end before their section stalls and stay as they are, as `volar stall --json` gives them |
 | `no_flap_table` | object | Only when a sweep that passes has a column `stall_margin`, `stalled_strips` or `made_up_strips` and turns strips with a polar by a degree or more with controls that the side file has no flap table for (T3770): `controls`, their names, and `note`, what the text output says of them, as `volar stall --json` has it |
@@ -1152,7 +1154,9 @@ the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
 null without a solution (`CL_lattice` is then at the control's own deflection). With `--induced-drag` (T3726)
-also `CDind`, the induced drag of the decambered strips' lift, null without a solution. With `--damping`
+also `CDind`, the induced drag of the decambered strips' lift, null without a solution. With `--speed-polar`
+(T3985) also `speed` and `sink`, the speed of the steady glide there and how fast it loses height, null where
+no lift carries the weight. With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
 object of each control's rolling moment per degree, and (T3703) the yawing moments of the same roll and
 controls, `Cnp` and `Cn_d`, and (T3706) both moments of a yaw rate, `Clr` and `Cnr`; null and an object of nulls without a solution. With
@@ -1190,7 +1194,16 @@ angles given, so that the glide may be better beyond, else null. With `--refine`
 too (T3735), and null there, it has `refined`: the best `CL/CD` in steps of 0.05
 degrees and its `alpha`, `from` and `to`, the ends of those angles, with
 `--cm-zero` the control's deflection, `trim`, and `from_stalled`, true where strips
-are stalled at `from` already.
+are stalled at `from` already. With `--other-drag` (T3972) each of these `CL/CD`
+counts the drag of what has no strips too, and `other_drag` is its coefficient.
+Where the run case or the mass file gives a mass, a gravity and a density, `speed`
+(T3981) is that of the steady glide there, in the units of the run case, and `sink`
+how fast it loses height; `refined` has its own two. Then `least_sink` (T3984) is
+the glide of these angles that loses height the most slowly: `sink`, `speed`,
+`alpha`, `CL/CD` and `at_end`, as in `best_glide`, and with `--refine` (T3989) its
+own `refined` with the same keys: the least sink rate in steps of 0.05 degrees.
+Without `--other-drag`, `left_out_CDo` (T3978) is the run case's `CDo` where that is not zero,
+which none of these `CL/CD` counts.
 `--at-cl` also gives `at_CL` (T3749), in each deflection's or place's object with a
 table over these: `CL`, the lift asked for, `alpha`, the angle between those given
 at which the strips on their polars carry it, `CDvis`, `Cm` and with
@@ -1384,6 +1397,8 @@ always there, empty when none is. `no_wake_lag` (T2766) is there only when
 --json` above (the text `--dry-run` notes it on stderr), and so is `left_out`
 (T3324), for a base run case without what the `.avl` file gives, `case_notes`
 (T3940), for one with a center of gravity or inertias that can't be right,
+`split_wings` (T3969), the model's surfaces that weaken each other by standing in
+different components,
 `idle_fast` (T3406), the text's note where `fast = true` changes nothing,
 `extended_polars` (T3679), the angles past which `extend_polars = true` makes
 the section polars up, `no_flap_table` (T3770), the flaps that the stall
@@ -1432,7 +1447,7 @@ object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
 run case's trims the sweep drops, as the dry run lists them, with the dry
-run's `no_wake_lag` (T2766), `left_out` (T3324), `case_notes` (T3940), `idle_fast`, `extended_polars`,
+run's `no_wake_lag` (T2766), `left_out` (T3324), `case_notes` (T3940), `split_wings` (T3969), `idle_fast`, `extended_polars`,
 `no_flap_table` (T3794) and `polar_warnings` (T3934) when there is one. `moved_by_cores` (T3794) is there
 where `volar sweep` notes on stderr that the vortex cores of a wake move the
 neutral point under a column of the short period: the `point`, always 1, and the

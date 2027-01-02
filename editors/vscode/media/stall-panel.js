@@ -56,6 +56,9 @@ const atCl = element("atCl");
 /** T3813: the speeds whose angle is looked for ("" none). */
 const atSpeed = element("atSpeed");
 
+/** T3980: the drag of what has no strips, in the lower plot's drag and glide ("" none). */
+const otherDrag = element("otherDrag");
+
 /** T3466: whether the polars are carried on past their last angles. */
 const extend = element("extend");
 /** T3489: whether the largest lift is looked for between the angles. */
@@ -89,6 +92,7 @@ const again = () =>
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
+    speedPolar: roll === DRAGS.sink,
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -96,6 +100,7 @@ const again = () =>
     cg: cg.value,
     atCl: atCl.value,
     atSpeed: atSpeed.value,
+    otherDrag: otherDrag.value,
     extendPolars: extend.checked,
     refine: refine.checked,
   });
@@ -104,6 +109,7 @@ angles.addEventListener("change", again);
 cg.addEventListener("change", again);
 atCl.addEventListener("change", again);
 atSpeed.addEventListener("change", again);
+otherDrag.addEventListener("change", again);
 extend.addEventListener("change", again);
 refine.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
@@ -183,6 +189,7 @@ lower.addEventListener("change", () => {
     [
       ["Clp", damped()],
       [SPINS.right, spun()],
+      [DRAGS.sink, roll === DRAGS.sink],
       [DRAGS.drag, dragged()],
     ].find(([, asked]) => asked) ?? [];
   if (curve === null || (first !== undefined && !names.includes(first))) {
@@ -216,6 +223,7 @@ function chooseLower() {
     [SPINS.left]: "dropped left wing's roll p'b/2V",
     [DRAGS.drag]: "drag CD",
     [DRAGS.glide]: "glide CL/CD",
+    [DRAGS.sink]: "sink rate of the glide",
     ...(trims === null ? {} : { [trims]: `${curve.held.control} that holds Cm at 0` }),
   };
   lower.replaceChildren(
@@ -287,6 +295,8 @@ function draw() {
   cg.value = message?.cg ?? "";
   atCl.value = message?.atCl ?? "";
   atSpeed.value = message?.atSpeed ?? "";
+  otherDrag.value = message?.otherDrag ?? "";
+  element("other").hidden = !dragged();
   extend.checked = message?.extendPolars === true;
   refine.checked = message?.refine === true;
   chooseHolder();
@@ -336,6 +346,7 @@ function draw() {
     damping: damped(),
     autorotation: spun(),
     inducedDrag: dragged(),
+    speedPolar: roll === DRAGS.sink,
     cmZero: holder.value,
     stops: stops.map((box) => box.value),
     turned: turned.value,
@@ -348,6 +359,7 @@ function draw() {
     cg: cg.value,
     atCl: atCl.value,
     atSpeed: atSpeed.value,
+    otherDrag: otherDrag.value,
     carried: texts(".carried-text"),
     marks: plot.querySelectorAll("circle.carried").length,
     extendPolars: extend.checked,
@@ -373,6 +385,7 @@ function draw() {
     drives: plot.querySelectorAll(".drives").length,
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
+    glide: texts(".glide-text").join(""),
     held: texts(".held-text").join(""),
     first: texts(".first-text").join("; "),
     onset: texts(".onset-text").join("; "),

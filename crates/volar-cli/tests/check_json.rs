@@ -41,6 +41,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
         .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: the wake of ")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: the strips of ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: iYsym and ")))
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
@@ -167,6 +168,25 @@ fn compare(dir: &Path, name: &str) -> bool {
             "{note}"
         );
     }
+    // T3968: the text has a note per pair of `uneven_joints`.
+    let uneven = v["uneven_joints"].as_array().map_or(&[][..], |j| j);
+    let notes: Vec<&str> = (all.lines())
+        .filter(|l| l.contains(" times as wide as those of "))
+        .collect();
+    assert_eq!(notes.len(), uneven.len(), "{name}");
+    for (note, j) in notes.iter().zip(uneven) {
+        let [fine, wide] = [0, 1].map(|k| j["surfaces"][k].as_str().unwrap());
+        let more = match j.get("strips") {
+            Some(n) => format!("; `Nspan` {n} on {wide}, or "),
+            None => format!("; more strips on {wide}, or "),
+        };
+        assert!(note.contains(&more), "{note}");
+        assert!(
+            note.starts_with(&format!("{name}: note: the strips of {wide} are "))
+                && note.contains(&format!(" as those of {fine} where ")),
+            "{note}"
+        );
+    }
     // T3321: `run` when `<name>.run` is beside the file (its lines:
     // check_run.rs).
     let beside = format!("{}.run", name.strip_suffix(".avl").unwrap_or(name));
@@ -185,6 +205,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "no_wake_lag",
                 "wake_cores",
                 "split_wings",
+                "uneven_joints",
                 "empty_surfaces",
                 "idle_controls",
                 "misread_controls",

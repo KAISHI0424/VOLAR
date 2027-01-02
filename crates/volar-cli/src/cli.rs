@@ -2358,6 +2358,18 @@ pub enum Command {
         /// the largest CL/CD of the angles
         #[arg(long)]
         induced_drag: bool,
+        /// Count the drag of what has no strips, such as a fuselage or a
+        /// landing gear, in the best glide too: the run case's CDo, or CD, on
+        /// Sref, the same at every angle. Leave out of it what the sections'
+        /// polars have; CDvis and CDind stay as they are
+        #[arg(long, value_name = "CD", num_args = 0..=1, require_equals = true, value_parser = drag, requires = "induced_drag")]
+        other_drag: Option<Option<f64>>,
+        /// Add the speed of the steady glide at every angle and its sink rate,
+        /// the columns speed and sink, with the run case's mass, gravity and
+        /// density or the mass file's: a glider's speed polar, in the units
+        /// of the run case. Empty where no lift carries the weight
+        #[arg(long, requires = "induced_drag")]
+        speed_polar: bool,
         /// Add the roll damping Clp and each control's rolling moment per
         /// degree, Cl_d(NAME), at every angle, in the stability axes of
         /// volar derivs: past stall both fall as strips stall. Then the
@@ -2405,7 +2417,7 @@ pub enum Command {
         /// the tables over deflections or --cg. With the stops of --cm-zero
         /// also the largest CL that the control holds between them, with a
         /// stall upside down the least CL, and with --induced-drag the best
-        /// glide
+        /// glide and the least sink rate
         #[arg(long)]
         refine: bool,
         /// Also look for the angle of attack at which the strips on their
@@ -3052,6 +3064,12 @@ fn positive(s: &str) -> Result<f64, String> {
         Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
         _ => Err("must be a finite number above zero".into()),
     }
+}
+
+/// A drag coefficient, for `volar stall --other-drag`.
+fn drag(s: &str) -> Result<f64, String> {
+    let cd = finite(s).ok().filter(|cd| *cd >= 0.0);
+    cd.ok_or_else(|| "must be a finite number of zero or more".into())
 }
 
 /// A finite number of zero or more, for `volar loads --q`: what

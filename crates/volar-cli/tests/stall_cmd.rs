@@ -1666,6 +1666,8 @@ fn the_force_options_do_not_apply() {
         let alphas = [0.0, 0.1, 0.3];
         let all = StallWanted {
             induced: true,
+            other_drag: None,
+            unit_lift_speed: None,
             damping: true,
             autorotation: true,
             faster_rolls: true,

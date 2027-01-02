@@ -183,6 +183,22 @@ fn planes_note(text: &str, f: &volar_io::avl::AvlFile) -> Option<Key> {
     Some((k as u32, start as u32, info, note))
 }
 
+/// T3968: `volar check`'s notes on the strips where two surfaces meet, on the
+/// name of the surface with the wide ones, the line under its `SURFACE`.
+fn uneven_notes(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool) -> Vec<Key> {
+    let dir = path.parent().unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(f, dir, latin1);
+    let uneven = mesh.map_or(Vec::new(), |m| m.uneven_joints(f, dir));
+    let of = |j: volar_geom::split_wings::UnevenJoint| {
+        let named = |w: &[&str]| w[0].trim_end() == "SURFACE" && w[1].trim() == j.names[1];
+        let lines: Vec<&str> = text.lines().collect();
+        let row = 1 + lines.windows(2).position(named).unwrap();
+        let info = DiagnosticSeverity::INFORMATION;
+        (row as u32, 0, info, j.to_string())
+    };
+    uneven.into_iter().map(of).collect()
+}
+
 fn expected(path: &Path) -> Vec<Key> {
     let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
@@ -216,6 +232,12 @@ fn expected(path: &Path) -> Vec<Key> {
             .chain(misread_notes(&text, &f))
             .chain(bare_notes(&f, path.parent().unwrap()))
             .chain(wake_hints(
+                path,
+                &text,
+                &f,
+                volar_io::text::decode(&bytes).latin1,
+            ))
+            .chain(uneven_notes(
                 path,
                 &text,
                 &f,

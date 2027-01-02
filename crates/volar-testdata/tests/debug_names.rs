@@ -109,8 +109,8 @@ const FINE: &[(&str, Forms, &str)] = &[
     ),
     (
         "volar-lsp/src/run.rs",
-        &[("x", 1)],
-        "the JSON value of a faulty request",
+        &[("cd", 1), ("x", 1)],
+        "x: the JSON value of a faulty request; cd: a text in quotes",
     ),
     (
         "volar-py/src/lib.rs",

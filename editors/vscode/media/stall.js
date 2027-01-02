@@ -24,21 +24,25 @@ const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 /** T3401: the lower plot's names of the steady p'b/2V with the right and the left wing dropped (`volar stall --autorotation`). */
 export const SPINS = { right: "p'b/2V right", left: "p'b/2V left" };
 
-/** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`. */
-export const DRAGS = { drag: "CD", glide: "CL/CD" };
+/** T3727: the lower plot's names of the wing's whole drag, that of the sections and of the wake, and of the glide it leaves, both with `volar stall --induced-drag`; T3987: and of how fast it loses height in that glide, with `--speed-polar`. */
+export const DRAGS = { drag: "CD", glide: "CL/CD", sink: "sink" };
 
-/** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. */
-const dragOf = (p) => {
+/** T3727: a state's drag and glide by the names of {@link DRAGS}; none without `CDind`. T3980: `other` is the drag of what has no strips. */
+const dragOf = (p, other) => {
   if (p.CDind === undefined) {
     return {};
   }
   const [CL, sections, wake] = [number(p.CL), number(p.CDvis), number(p.CDind)];
-  const drag = sections === null || wake === null ? null : sections + wake;
-  return { [DRAGS.drag]: drag, [DRAGS.glide]: CL === null || drag === null || drag <= 0 ? null : CL / drag };
+  const drag = sections === null || wake === null ? null : sections + wake + other;
+  return {
+    [DRAGS.drag]: drag,
+    [DRAGS.glide]: CL === null || drag === null || drag <= 0 ? null : CL / drag,
+    ...(p.sink === undefined ? {} : { [DRAGS.sink]: number(p.sink) }),
+  };
 };
 
 /** T3020: a state's numbers for the lower plot: `Clp` and `Cl_d(NAME)` per control with `volar stall --damping`, (T3704) the yawing moments `Cnp` and `Cn_d(NAME)`, (T3706) `Clr` and `Cnr` of a yaw rate, those of {@link SPINS}, (T3060) `Cm`, and (T3727) those of {@link DRAGS}. */
-const rollOf = (p) => ({
+const rollOf = (p, other = 0) => ({
   ...(p.Clp === undefined ? {} : { Clp: number(p.Clp) }),
   ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
   ...(p.Cnp === undefined ? {} : { Cnp: number(p.Cnp) }),
@@ -48,7 +52,7 @@ const rollOf = (p) => ({
     ? {}
     : Object.fromEntries(Object.entries(SPINS).map(([side, name]) => [name, number(p.autorotation?.[side]?.rate)]))),
   ...(p.Cm === undefined ? {} : { Cm: number(p.Cm) }),
-  ...dragOf(p),
+  ...dragOf(p, other),
 });
 
 /** T3401: the p'b/2V from which a roll drives itself, by the names of {@link SPINS}; null where every roll dies out. */
@@ -135,12 +139,28 @@ export function drivenRanges({ points }) {
   }, []);
 }
 
+/** T3987: the glide `least` of the answer that sinks the least, `{alpha, speed, sink}`, or null. */
+const sinkOf = (least) =>
+  [least?.alpha, least?.speed, least?.sink].some((v) => number(v) === null)
+    ? null
+    : { alpha: least.alpha, speed: least.speed, sink: least.sink };
+
+/** T3987: that to mark: none at the first or the last angle, for it may sink less past them. T3991: that between the angles, `fine`, where the program looked for it. */
+const leastSink = (least) => {
+  const [given, fine] = [sinkOf(least), sinkOf(least?.refined)];
+  if (given === null || least.at_end !== null) {
+    return null;
+  }
+  return fine === null ? given : { ...fine, fine: true };
+};
+
 /**
  * T3733: the largest glide `CL/CD` of `curve`, `{alpha, glide}`, or null: none
  * at the first or the last angle, for it may be larger past them. T3735: that
- * between the angles, `fineGlide`, where the program looked for it.
+ * between the angles, `fineGlide`, where the program looked for it. T3982: with
+ * the `speed` to fly it at and the `sink` rate where the program has a weight.
  */
-export function bestGlide({ points, fineGlide = null }) {
+export function bestGlide({ points, fineGlide = null, glideFlown = null }) {
   if (fineGlide !== null) {
     return fineGlide;
   }
@@ -149,18 +169,23 @@ export function bestGlide({ points, fineGlide = null }) {
     .filter((g) => g.glide !== null);
   const best = glides.reduce((a, b) => (a === null || b.glide > a.glide ? b : a), null);
   const lies = (over) => glides.some((g) => (g.alpha - best.alpha) * over > 0);
-  return best !== null && best.glide > 0 && lies(-1) && lies(1) ? best : null;
+  if (best === null || best.glide <= 0 || !lies(-1) || !lies(1)) {
+    return null;
+  }
+  return best.alpha === glideFlown?.alpha ? { ...best, ...glideFlown } : best;
 }
 
 /** T3481: the stops of the control whose deflections the lower plot `name` draws, `{min, max, peak}`, or null. */
 const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.control) ? held.stops : null);
 
-/** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0 and a control's stops; a control without any roll has room about it. */
+/** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0 and a control's stops; a control without any roll has room about it. T3987: that of the sink rate ends at four times the least, for it has none where the lift goes to zero. */
 export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
   const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
+  const drawn = curve.points.flatMap((p) => drawnAt(p, name));
+  const most = name === DRAGS.sink ? 4 * Math.min(...drawn) : Infinity;
   const values = [
-    ...curve.points.flatMap((p) => drawnAt(p, name)),
+    ...drawn.filter((v) => v <= most),
     ...(stops === null ? [] : [stops.min, stops.max]),
     ...(fine === null ? [] : [fine.glide]),
   ];
@@ -200,7 +225,8 @@ export function rollAxis(curve, name) {
  * carry the lifts asked for (`--at-cl`), `{CL, alpha, CDvis, CDind, Cm}` each,
  * without those that no angle has, and T3813: `flown` those of the speeds asked
  * for (`--at-speed`), with the `speed` too. T3735: `fineGlide` is the best glide between
- * the angles, `{alpha, glide}`, or null. T3058: `flaps` are the curves of `turned`,
+ * the angles, `{alpha, glide}`, or null, and T3982: with its `speed` and `sink`, and
+ * `glideFlown` those of the answer's best angle. T3058: `flaps` are the curves of `turned`,
  * {@link flapCurves}. Null when there are no states.
  */
 export function stallCurve(result, trimmed = null, turned = null) {
@@ -228,6 +254,14 @@ export function stallCurve(result, trimmed = null, turned = null) {
           stops:
             number(trimmed.stops?.min) === null || number(trimmed.stops.max) === null ? null : stops(trimmed.stops),
         };
+  // T3980: none where no angle lifts, which has no best glide.
+  const otherDrag = number(result?.best_glide?.other_drag);
+  const leftOut = number(result?.best_glide?.left_out_CDo);
+  /** T3986: at the angle of the least sink rate, `{speed, sink}`, and T3991 with `between` that between the angles. */
+  const slowest = sinkOf(result?.least_sink);
+  const slower = sinkOf(result?.least_sink?.refined);
+  const longest = (alpha) =>
+    slowest?.alpha === alpha ? { longest: { ...slowest, ...(slower === null ? {} : { between: slower }) } } : {};
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
     held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
@@ -246,7 +280,11 @@ export function stallCurve(result, trimmed = null, turned = null) {
             madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
             message: typeof p.message === "string" ? p.message : "",
-            roll: { ...rollOf(p), ...trimAt(k) },
+            ...(otherDrag === null ? {} : { otherDrag }),
+            ...(leftOut === null ? {} : { leftOut }),
+            ...longest(p.alpha),
+            ...(p.speed === undefined ? {} : { speed: number(p.speed) }),
+            roll: { ...rollOf(p, otherDrag ?? 0), ...trimAt(k) },
             from: drivenFrom(p),
             yaw: yawOf(p),
             faster: fasterOf(p),
@@ -273,6 +311,10 @@ export function stallCurve(result, trimmed = null, turned = null) {
   const ofFirst = result.refined?.of === "first_peak";
   const glide = result.best_glide?.refined ?? null;
   const [glides, glidesAt] = [number(glide?.["CL/CD"]), number(glide?.alpha)];
+  /** T3982: how the glide `best` of the answer is flown, `{speed, sink}`, or null. */
+  const flying = (best) =>
+    number(best?.speed) === null || number(best.sink) === null ? null : { speed: best.speed, sink: best.sink };
+  const coarse = flying(result.best_glide);
   return {
     points,
     peak: ofFirst ? given : (best ?? given),
@@ -286,7 +328,9 @@ export function stallCurve(result, trimmed = null, turned = null) {
     turnedDown: turnedIn(result.roll_reversals_down),
     least: top(result.refined_least) ?? top(result.CLmin),
     fineLeast,
-    fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides },
+    fineGlide: glides === null || glidesAt === null ? null : { alpha: glidesAt, glide: glides, ...flying(glide) },
+    leastSink: leastSink(result.least_sink),
+    glideFlown: coarse === null ? null : { alpha: number(result.best_glide.alpha), ...coarse },
     rollsDown: number(result.autorotation_down_from),
     held,
     carried: carriedAt(result.at_CL),
@@ -380,6 +424,11 @@ export const carriedTexts = (states, holds = false) => {
 };
 /** T3733: the best glide, and its angle. */
 export const glideText = (best) => `best glide ${hoverNumber(best.glide, 4)} at ${hoverNumber(best.alpha, 4)} deg`;
+/** T3982: with its speed and how fast the airplane sinks there, where the program has a weight. */
+export const flownTexts = (best) =>
+  best.speed === undefined
+    ? []
+    : [`${glideText(best)}: speed ${hoverNumber(best.speed, 4)}, sinks at ${hoverNumber(best.sink, 3)}`];
 /** T3439: the same in fewer words, for a narrow plot. */
 export const SHORT = {
   peak: (peak) => `CL ${hoverNumber(peak.CL, 4)} at ${hoverNumber(peak.alpha, 4)} deg`,
@@ -394,6 +443,25 @@ export const SHORT = {
   turned: (alpha) => `other way from ${hoverNumber(alpha, 4)} deg`,
   turnedDown: (alpha) => `other way from ${hoverNumber(alpha, 4)} deg down`,
   rollsDown: (alpha) => `rolls from ${hoverNumber(alpha, 4)} deg down`,
+};
+
+/** What the lower plot `roll` of `curve` marks with a ring: `alpha`, the `value` there, the `texts` of its label, the longest first, and whether it is between the angles solved (`fine`); or null. */
+const markOf = (curve, roll) => {
+  if (roll === DRAGS.sink && (curve.leastSink ?? null) !== null) {
+    const { alpha, speed, sink, fine = false } = curve.leastSink;
+    const at = `${hoverNumber(sink, 4)} at ${hoverNumber(alpha, 4)} deg`;
+    const texts = [`least sink rate ${at}: speed ${hoverNumber(speed, 4)}`, `least sink rate ${at}`, at];
+    return { alpha, value: sink, texts, fine };
+  }
+  const glide = roll === DRAGS.glide ? bestGlide(curve) : null;
+  return glide === null
+    ? null
+    : {
+        alpha: glide.alpha,
+        value: glide.glide,
+        texts: [...flownTexts(glide), glideText(glide), SHORT.glide(glide)],
+        fine: (curve.fineGlide ?? null) !== null,
+      };
 };
 
 /**
@@ -805,8 +873,13 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       return spot === null ? [] : [{ words, spot }];
     };
     const last = texts.at(-1);
+    /** T3987: whether the words are no wider than the plot they stand in. */
+    const fits = (words) => wide(words) <= box.right - box.left;
     const [{ words, spot } = {}] = [
-      ...texts.flatMap((words) => free(words, [...curves, ...uprights])).slice(0, 1),
+      ...texts
+        .filter(fits)
+        .flatMap((words) => free(words, [...curves, ...uprights]))
+        .slice(0, 1),
       ...free(last, curves),
       ...(spare ? [] : [{ words: last, spot: at(wide(last)) }]),
     ];
@@ -842,11 +915,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     const left = past(end) && !past(!end) ? !end : end;
     return label(cls, texts, left ? "end" : "start", wanted(left));
   };
-  // T3733: the best glide, where the lower plot draws it.
-  const glide = roll === DRAGS.glide ? bestGlide(curve) : null;
-  if (glide !== null && inside(glide.alpha, glide.glide, z)) {
+  // T3733: the best glide, where the lower plot draws it, and T3987: the least sink rate.
+  const marked = markOf(curve, roll);
+  if (marked !== null && inside(marked.alpha, marked.value, z)) {
     const to = height(lower, z);
-    const [cx, cy] = [across(glide.alpha), to(glide.glide)];
+    const [cx, cy] = [across(marked.alpha), to(marked.value)];
     const over = {
       box: lower,
       curves: curve.points
@@ -859,8 +932,15 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     };
     below.markup.push(
       `<circle class="peak" cx="${px(cx)}" cy="${px(cy)}" r="6"/>`,
-      ...((curve.fineGlide ?? null) === null ? [] : [`<circle class="fine" cx="${px(cx)}" cy="${px(cy)}" r="2"/>`]),
-      label("glide-text", [glideText(glide), SHORT.glide(glide)], "middle", () => ({ x: cx, y: cy + 24 }), false, over),
+      ...(marked.fine ? [`<circle class="fine" cx="${px(cx)}" cy="${px(cy)}" r="2"/>`] : []),
+      label(
+        "glide-text",
+        marked.texts,
+        "middle",
+        () => ({ x: cx, y: cy + 24 < lower.bottom - 4 ? cy + 24 : cy - 14 }),
+        false,
+        over,
+      ),
     );
   }
   const labels = [];
@@ -978,6 +1058,22 @@ const rollOfYaw = (name) => (name.startsWith("Cn_d(") ? [name.replace("Cn_d(", "
 const pathLines = (glide) =>
   glide > 0 ? [`glides down at ${hoverNumber((Math.atan(1 / glide) * 180) / Math.PI, 3)} deg`] : [];
 
+/** T3986: that this glide loses height the most slowly of the angles, where the program has a weight, and T3991 which one between them does. */
+const longestLines = (at) => {
+  const flown = ({ speed, sink }) => `speed ${hoverNumber(speed, 4)}, sinks at ${hoverNumber(sink, 3)}`;
+  if (at === undefined) {
+    return [];
+  }
+  const { between } = at;
+  return [
+    `stays up longest: ${flown(at)}`,
+    ...(between === undefined ? [] : [`longer still at ${hoverNumber(between.alpha, 4)} deg: ${flown(between)}`]),
+  ];
+};
+
+/** T3978: what the glide does not count, where the run case has a `CDo`. */
+const leftOutLines = (cd) => (cd === undefined ? [] : [`without the run case's CDo of ${hoverNumber(cd)}`]);
+
 /** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot, unless that is the Cm every state has, and T3451: with the deflection that holds the moment, for a state in trim. */
 export function stallLines(p, roll = null) {
   const of = (label, v) => (v === null ? [] : [`${label} ${hoverNumber(v)}`]);
@@ -988,11 +1084,15 @@ export function stallLines(p, roll = null) {
     ...of("the lattice's CL", p.lattice),
     ...of("CDvis", p.CDvis),
     ...of("CDind", p.CDind ?? null),
+    ...of("other drag", p.otherDrag ?? null),
     ...(p.trim === undefined ? of("Cm", p.roll.Cm ?? null) : []),
     ...(roll === null || roll === "Cm" || roll.startsWith("trim(")
       ? []
       : [...new Set(["Clp", ...rollOfYaw(roll), roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
-    ...(roll === DRAGS.glide ? pathLines(p.roll[roll] ?? 0) : []),
+    ...(roll === DRAGS.sink ? of("speed", p.speed ?? null) : []),
+    ...(roll === DRAGS.glide || roll === DRAGS.sink
+      ? [...pathLines(p.roll[DRAGS.glide] ?? 0), ...longestLines(p.longest), ...leftOutLines(p.leftOut)]
+      : []),
     ...((p.trim?.deg ?? null) === null ? [] : [`${p.trim.control} ${hoverNumber(p.trim.deg)} deg holds Cm at 0`]),
     ...spinLines(p, roll),
     ...(p.stalled > 0 || !p.stalledDown
