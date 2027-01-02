@@ -1080,16 +1080,7 @@ impl Prepared {
         let mut args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         args.extended = extend_polars;
         let at_cl = lifts(at_cl)?;
-        if let Some(cd) = other_drag {
-            if !induced_drag {
-                return Err(PyValueError::new_err("other_drag needs induced_drag=True"));
-            }
-            if !(cd.is_finite() && cd >= 0.0) {
-                return Err(PyValueError::new_err(
-                    "other_drag must be a finite number of zero or more",
-                ));
-            }
-        }
+        check_other_drag(induced_drag, other_drag)?;
         let unit_lift_speed = induced_drag
             .then(|| volar_cli::stall_at_speed::unit_lift_speed(&self.model.case, self.case))
             .flatten();
@@ -1814,6 +1805,7 @@ fn stall_deflections<'py>(
     let head = format!("run case {case} of {name}");
     args.extend(py, &mut polars, &head)?;
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
+    let unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&m.case, case);
     let sweep = |prepared: &RustPrepared, point: &OperatingPoint| {
         volar_cli::stall_table::stall_table(
             prepared,
@@ -1826,6 +1818,9 @@ fn stall_deflections<'py>(
                 cm_zero,
                 stops,
                 refine: args.refined,
+                induced: args.glide.is_some(),
+                other_drag: args.glide.flatten(),
+                unit_lift_speed,
                 ..StallWanted::default()
             },
         )
@@ -1902,6 +1897,16 @@ fn stall_deflections<'py>(
             "alpha_refined_stops",
             column(&|r| r.refined_stops.map(|c| c.1)),
         )?;
+    }
+    // T3996: with a row that has one, as the program's columns.
+    for (k, name) in volar_cli::stall_deflections::GLIDES.iter().enumerate() {
+        if rows.iter().any(|r| r.glides[k].is_some()) {
+            d.set_item(name, column(&|r| r.glides[k].map(|g| g.0)))?;
+            d.set_item(
+                format!("alpha_{name}"),
+                column(&|r| r.glides[k].map(|g| g.1)),
+            )?;
+        }
     }
     d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
     d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
@@ -2077,6 +2082,87 @@ fn refined_items(
     let peak = |r| peak_dict(py, &r, &angle);
     d.set_item("refined", table.refined.map(peak).transpose()?)?;
     d.set_item("refined_least", table.refined_least.map(peak).transpose()?)
+}
+
+/// With `induced_drag=True` in `d`: `best_glide` and `least_sink` (T3734,
+/// T3984), as `volar stall --json` has them, `angle` turning their angles from
+/// radians into the caller's.
+fn glide_items(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    table: &volar_cli::stall_table::StallTable,
+    angle: impl Fn(f64) -> f64,
+) -> PyResult<()> {
+    if table.cdind.is_none() {
+        return Ok(());
+    }
+    let points = &table.sweep.points;
+    let flown = |d: &Bound<'_, PyDict>, cl: Option<f64>, glide: f64| {
+        if let Some((speed, sink)) = cl.and_then(|cl| table.glide_speed(cl, glide)) {
+            d.set_item("speed", speed)?;
+            d.set_item("sink", sink)?;
+        }
+        PyResult::Ok(())
+    };
+    let refined = |r: &volar_cli::stall_table::RefinedGlide| {
+        let fine = PyDict::new(py);
+        fine.set_item("CL/CD", r.best.0)?;
+        fine.set_item("alpha", angle(r.best.1))?;
+        fine.set_item("from", angle(r.range.0))?;
+        fine.set_item("to", angle(r.range.1))?;
+        flown(&fine, Some(r.cl), r.best.0)?;
+        if let Some(trim) = r.trim {
+            fine.set_item("trim", trim)?;
+        }
+        if r.stalled {
+            fine.set_item("from_stalled", true)?;
+        }
+        PyResult::Ok(fine)
+    };
+    let best = table.best_glide().map(|(k, glide, end)| {
+        let d = PyDict::new(py);
+        d.set_item("CL/CD", glide)?;
+        d.set_item("alpha", angle(points[k].alpha))?;
+        d.set_item("at_end", end)?;
+        flown(&d, table.cl[k], glide)?;
+        if let Some(cd) = table.other_drag {
+            d.set_item("other_drag", cd)?;
+        }
+        if let Some(cd) = table.left_out_cdo {
+            d.set_item("left_out_CDo", cd)?;
+        }
+        if let Some(r) = &table.refined_glide {
+            d.set_item("refined", refined(r)?)?;
+        }
+        PyResult::Ok(d)
+    });
+    d.set_item("best_glide", best.transpose()?)?;
+    if let Some(least) = table.least_sink() {
+        let d_sink = PyDict::new(py);
+        d_sink.set_item("sink", least.sink)?;
+        d_sink.set_item("speed", least.speed)?;
+        d_sink.set_item("alpha", angle(points[least.state].alpha))?;
+        d_sink.set_item("CL/CD", least.glide)?;
+        d_sink.set_item("at_end", least.end)?;
+        if let Some(r) = &table.refined_sink {
+            d_sink.set_item("refined", refined(r)?)?;
+        }
+        d.set_item("least_sink", d_sink)?;
+    }
+    Ok(())
+}
+
+/// The refusals of `other_drag=` (T3979).
+fn check_other_drag(induced_drag: bool, other_drag: Option<f64>) -> PyResult<()> {
+    match other_drag {
+        Some(_) if !induced_drag => {
+            Err(PyValueError::new_err("other_drag needs induced_drag=True"))
+        }
+        Some(cd) if !(cd.is_finite() && cd >= 0.0) => Err(PyValueError::new_err(
+            "other_drag must be a finite number of zero or more",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// With `at_cl=` in `d` the state that carries that lift (T3750), as `volar
@@ -2393,60 +2479,7 @@ fn stall_dict<'py>(
         d.set_item(key, onset.transpose()?)?;
     }
     d.set_item("CLmax_at_end", table.clmax_at_end())?;
-    if table.cdind.is_some() {
-        let flown = |d: &Bound<'py, PyDict>, cl: Option<f64>, glide: f64| {
-            if let Some((speed, sink)) = cl.and_then(|cl| table.glide_speed(cl, glide)) {
-                d.set_item("speed", speed)?;
-                d.set_item("sink", sink)?;
-            }
-            PyResult::Ok(())
-        };
-        let refined = |r: &volar_cli::stall_table::RefinedGlide| {
-            let fine = PyDict::new(py);
-            fine.set_item("CL/CD", r.best.0)?;
-            fine.set_item("alpha", r.best.1)?;
-            fine.set_item("from", r.range.0)?;
-            fine.set_item("to", r.range.1)?;
-            flown(&fine, Some(r.cl), r.best.0)?;
-            if let Some(trim) = r.trim {
-                fine.set_item("trim", trim)?;
-            }
-            if r.stalled {
-                fine.set_item("from_stalled", true)?;
-            }
-            PyResult::Ok(fine)
-        };
-        let best = table.best_glide().map(|(k, glide, end)| {
-            let d = PyDict::new(py);
-            d.set_item("CL/CD", glide)?;
-            d.set_item("alpha", points[k].alpha)?;
-            d.set_item("at_end", end)?;
-            flown(&d, table.cl[k], glide)?;
-            if let Some(cd) = table.other_drag {
-                d.set_item("other_drag", cd)?;
-            }
-            if let Some(cd) = table.left_out_cdo {
-                d.set_item("left_out_CDo", cd)?;
-            }
-            if let Some(r) = &table.refined_glide {
-                d.set_item("refined", refined(r)?)?;
-            }
-            PyResult::Ok(d)
-        });
-        d.set_item("best_glide", best.transpose()?)?;
-        if let Some(least) = table.least_sink() {
-            let d_sink = PyDict::new(py);
-            d_sink.set_item("sink", least.sink)?;
-            d_sink.set_item("speed", least.speed)?;
-            d_sink.set_item("alpha", points[least.state].alpha)?;
-            d_sink.set_item("CL/CD", least.glide)?;
-            d_sink.set_item("at_end", least.end)?;
-            if let Some(r) = &table.refined_sink {
-                d_sink.set_item("refined", refined(r)?)?;
-            }
-            d.set_item("least_sink", d_sink)?;
-        }
-    }
+    glide_items(py, &d, table, |a| a)?;
     Ok(d)
 }
 
@@ -4054,7 +4087,12 @@ fn strip_polars<'py>(
 /// gives each strip's numbers and where stall starts; the strips past or near
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. `induced_drag=True` adds `CDind`, the induced drag of
-/// the strips' lift (`volar stall --induced-drag`). `damping=True` adds `volar stall --damping`'s
+/// the strips' lift (`volar stall --induced-drag`), and the dicts `best_glide` and
+/// (with a mass, a gravity and a density) `least_sink` of `Prepared.stall`, their angles in
+/// degrees; `other_drag=CD` counts the drag coefficient of what has no strips
+/// in them. In the tables below they are the columns `best_glide` and
+/// `least_sink`, with `refine=True` also `refined_glide` and `refined_sink`,
+/// and their angles `alpha_best_glide` and so on, where a row has them. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
 /// degree, `Cl_d(NAME)`, the yawing moments `Cnp` and `Cn_d(NAME)` of the
 /// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
@@ -4113,7 +4151,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, other_drag = None, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4128,6 +4166,7 @@ fn stall_polar<'py>(
     kappa: Option<f64>,
     trim_with_polars: bool,
     induced_drag: bool,
+    other_drag: Option<f64>,
     damping: bool,
     autorotation: Rolls,
     cm_zero: Option<Held>,
@@ -4150,6 +4189,7 @@ fn stall_polar<'py>(
     all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
     let at_cl = lifts(at_cl)?;
     let at_speed = speeds(at_speed)?;
+    check_other_drag(induced_drag, other_drag)?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
     let varied = several.next();
@@ -4161,7 +4201,6 @@ fn stall_polar<'py>(
     let one_only = [
         (damping, "damping"),
         (autorotation != Rolls::None, "autorotation"),
-        (induced_drag, "induced_drag"),
         (!at_cl.0.is_empty(), "at_cl"),
         (!at_speed.0.is_empty(), "at_speed"),
     ];
@@ -4205,6 +4244,7 @@ fn stall_polar<'py>(
     let mut args = SideArgs::new(Some(side.clone()), karman_tsien, (kappa, None), None)?;
     args.extended = extend_polars;
     args.refined = refine;
+    args.glide = induced_drag.then_some(other_drag);
     std::fs::File::open(&path)
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
@@ -4328,8 +4368,8 @@ fn stall_polar<'py>(
         .map_err(|e| PyValueError::new_err(e.replacen("--at-speed", "at_speed", 1)))?;
     let wanted = StallWanted {
         induced: induced_drag,
-        other_drag: None,
-        unit_lift_speed: None,
+        other_drag,
+        unit_lift_speed: volar_cli::stall_at_speed::unit_lift_speed(&m.case, case),
         damping,
         autorotation: autorotation != Rolls::None,
         faster_rolls: autorotation == Rolls::All,
@@ -4395,6 +4435,7 @@ fn stall_polar<'py>(
     if refine {
         refined_items(py, &d, &table, f64::to_degrees)?;
     }
+    glide_items(py, &d, &table, f64::to_degrees)?;
     at_cl_item(py, &d, &table, at_cl.1, f64::to_degrees)?;
     let level = ("at_speed", &table.at_speed[..]);
     at_lift_item(py, &d, level, at_speed.1, f64::to_degrees)?;
@@ -5766,6 +5807,8 @@ struct SideArgs {
     extended: bool,
     /// Their `refine` in a table over deflections or places (T3488).
     refined: bool,
+    /// And their `induced_drag` there, with its `other_drag` (T3996).
+    glide: Option<Option<f64>>,
     /// `solve`'s `decamber` (T3640), which reads the side file's flap tables.
     decamber: bool,
 }
@@ -5800,6 +5843,7 @@ impl SideArgs {
             wave_drag,
             extended: false,
             refined: false,
+            glide: None,
             decamber: false,
         })
     }

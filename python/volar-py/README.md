@@ -413,7 +413,7 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `trim_with_polars=True` trims the run case with the polars here as well, and
-`induced_drag=True` adds the column `CDind` and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
+`induced_drag=True` adds the column `CDind`, with `best_glide` and `least_sink` (and `other_drag=`) as above, and `damping=True` `volar stall --damping`'s columns `Clp`, `Cl_d(NAME)`, `Cnp`, `Cn_d(NAME)`, `Clr` and `Cnr`,
 `autorotation=True` those of `--autorotation` (`"all"` the faster rates too), and `cm_zero="elevator"` the
 column `trim(elevator)` of `--cm-zero elevator`, which holds `Cm` at zero, and
 with its stops, `cm_zero=("elevator", -25, 15)`, the program's `stops`;

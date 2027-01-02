@@ -9248,8 +9248,8 @@ def test_induced_drag_past_stall(monkeypatch):
         radians = [math.radians(a) for a in degrees]
         whole = setup.stall(radians, polars="wing.polars", induced_drag=True)
         without = setup.stall(radians, polars="wing.polars")
-    assert list(got) == list(rows[0])
-    assert [n for n in got if n != "CDind"] == list(plain)
+    assert list(got) == [*rows[0], "best_glide"]
+    assert [n for n in got if n not in ("CDind", "best_glide")] == list(plain)
     assert [n for n in whole if n not in ("CDind", "best_glide")] == list(without)
     want = np.array([float(r["CDind"] or "nan") for r in rows])
     assert np.isnan(want).tolist() == [False, False, False, True] and want[1] > 0.02
@@ -9283,8 +9283,59 @@ def test_induced_drag_past_stall(monkeypatch):
         warnings.simplefilter("ignore")
         assert setup.stall([-0.1, 0.0], polars="wing.polars", induced_drag=True)["best_glide"] is None
     for more, what in [({"controls": {"aileron": [0, 1]}}, "one deflection of aileron"), ({"cg": [0.1, 0.2]}, "one cg")]:
-        with pytest.raises(ValueError, match=f"induced_drag needs {what}"):
-            volar.stall_polar("wing.avl", 20, induced_drag=True, **more)
+        with pytest.raises(ValueError, match=f"damping needs {what}"):
+            volar.stall_polar("wing.avl", 20, damping=True, induced_drag=True, **more)
+
+
+@pytest.mark.parametrize("weight", [True, False])
+def test_the_glides_of_stall_polar(tmp_path, monkeypatch, weight):
+    """T3996: `induced_drag=True` of `volar.stall_polar`: `best_glide` and
+    `least_sink` are those of `volar stall --json`, bit for bit, and over
+    deflections or places of the center of gravity the columns of its CSV,
+    with other drag and fine steps too; its refusals."""
+    monkeypatch.chdir(tmp_path)
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, name)
+    shutil.copy(ROOT / "tests/data/polars/stall.polars", "test.polars")
+    shutil.copy(ROOT / "tests/data/polars/stall.csv", "stall.csv")
+    run = (ROOT / "tests/data/polars/test.run").read_text()
+    mass = " mass      =   1.00000     Munit"
+    assert run.count(mass) == 1
+    pathlib.Path("test.run").write_text(run if weight else run.replace(mass, " mass      =   0.00000"))
+    degrees = [float(a) for a in range(-6, 9, 2)]
+    args = ["test.avl", "--alpha=-6:8:8", "--induced-drag"]
+    pairs = lambda *names: [column for name in names for column in (name, f"alpha_{name}")]
+    full = 0
+    for given, of in [({}, []), ({"other_drag": 0.02, "refine": True}, ["--other-drag=0.02", "--refine"])]:
+        printed = json.loads(subprocess.check_output([VOLAR, "stall", *args, *of, "--json", "-q"], text=True))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            one = volar.stall_polar("test.avl", degrees, induced_drag=True, **given)
+        for key in ["best_glide", "least_sink"]:
+            assert one.get(key) == printed.get(key) and (key in one) == (key == "best_glide" or weight), key
+        assert ("refined" in one["best_glide"]) == bool(of)
+        names = [n for n in ["best_glide", "refined_glide", "least_sink", "refined_sink"]
+                 if (of or "refined" not in n) and (weight or "sink" not in n)]
+        for more, options in [
+            ({"controls": {"flap": [0, 5]}}, ["--control=flap=0,5"]),
+            ({"cg": [0.3, 0.5], "cm_zero": "elevator"}, ["--cg=0.3,0.5", "--cm-zero=elevator"]),
+        ]:
+            rows, _, _ = stall_csv(*args, *of, *options)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                got = volar.stall_polar("test.avl", degrees, induced_drag=True, **given, **more)
+            assert list(got) == list(rows[0])
+            assert [n for n in got if "glide" in n or "sink" in n] == pairs(*names)
+            for name in pairs(*names):
+                want = [float(row[name] or "nan") for row in rows]
+                assert got[name].tolist() == pytest.approx(want, rel=0, abs=0, nan_ok=True), name
+                full += sum(not math.isnan(x) for x in want)
+    assert full > (40 if weight else 20)
+    with pytest.raises(ValueError, match="^other_drag needs induced_drag=True$"):
+        volar.stall_polar("test.avl", 0, other_drag=0.02)
+    for bad in [-0.01, math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^other_drag must be a finite number of zero or more$"):
+            volar.stall_polar("test.avl", 0, controls={"flap": [0, 5]}, induced_drag=True, other_drag=bad)
 
 
 def test_the_best_glide_with_other_drag(monkeypatch):

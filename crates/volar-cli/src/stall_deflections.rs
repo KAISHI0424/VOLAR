@@ -28,17 +28,13 @@ const HEADER: [&str; 8] = [
 ];
 
 /// The columns of the glides with `--induced-drag` (T3992), each after
-/// [`HEADER`]'s but the last ones where a row has it: the best `CL/CD`, the same
+/// the others but the last ones where a row has it: the best `CL/CD`, the same
 /// in steps of 0.05 degrees with `--refine`, and with a weight the least sink
-/// rate and that one in fine steps, each with its angle (degrees).
-const GLIDES: [&str; 4] = [
-    "best_glide,alpha_best_glide,",
-    "refined_glide,alpha_refined_glide,",
-    "least_sink,alpha_least_sink,",
-    "refined_sink,alpha_refined_sink,",
-];
+/// rate and that one in fine steps, each with its angle (degrees) in the
+/// column `alpha_NAME`.
+pub const GLIDES: [&str; 4] = ["best_glide", "refined_glide", "least_sink", "refined_sink"];
 
-/// The `GLIDES` of the table `t` at the angles `alphas` (degrees).
+/// The [`GLIDES`] of the table `t` at the angles `alphas` (degrees).
 fn glides_of(t: &StallTable, alphas: &[f64]) -> [Option<(f64, f64)>; 4] {
     let sinks = |r: &RefinedGlide| Some(t.glide_speed(r.cl, r.best.0)?.1);
     [
@@ -92,7 +88,7 @@ pub struct DeflectionRow {
     /// That lift in fine steps (T3491), with its angle (degrees); `None`
     /// without `--refine` as well.
     pub refined_stops: Option<(f64, f64)>,
-    /// The glides of `GLIDES` (T3992).
+    /// The glides of [`GLIDES`] (T3992).
     pub glides: [Option<(f64, f64)>; 4],
     /// The angle (degrees) where stall starts and its strip, from 1.
     pub start: Option<(f64, usize)>,
@@ -233,7 +229,8 @@ impl StallDeflections {
         let refined_stops = if finer { refined_stops } else { "" };
         let glides: [bool; 4] = std::array::from_fn(|k| rows.iter().any(|r| r.glides[k].is_some()));
         let glide_names: String = (GLIDES.iter().zip(glides))
-            .filter_map(|(names, shown)| shown.then_some(*names))
+            .filter(|(_, shown)| *shown)
+            .map(|(name, _)| format!("{name},alpha_{name},"))
             .collect();
         let name = csv_cell(&self.control);
         let start = format!("{name},{largest}{first}{refined}{least}{refined_least}");
