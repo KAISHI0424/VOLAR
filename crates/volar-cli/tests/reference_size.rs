@@ -58,7 +58,7 @@ fn check_names_the_reference_values() {
             .collect();
         let listed = (!want.is_empty()).then_some(Value::Array(listed));
         assert_eq!(v.get("reference_doubts"), listed.as_ref(), "{values}");
-        let out = volar(&["solve", "v.avl", "--alpha=2", "--beta=3", "--json"]);
+        let out = volar(&["solve", "v.avl", "-q", "--alpha=2", "--beta=3", "--json"]);
         let v: Value = serde_json::from_str(&out).unwrap();
         let of = |name: &str| v["cases"][0]["totals"][name].as_f64().unwrap();
         lift.push((of("CL"), of("Cl")));
@@ -111,5 +111,103 @@ fn check_names_a_far_reference_point() {
     let want = cm + normal * (500.0 - 0.5) / 0.9;
     assert!((far / want - 1.0).abs() < 1e-9, "{far} {want}");
     assert!(cm.abs() < 1.0 && far > 100.0, "{cm} {far}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4054: the commands that solve say it on stderr, once, and not with `-q`;
+/// their answers are the same. A run case's own center of gravity stands in
+/// for the file's point, so the point is named only without one.
+#[test]
+fn the_commands_that_solve_name_them_too() {
+    let dir = std::env::temp_dir().join(format!("volar-refc-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["sd7037.dat", "vanilla.run"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let polars = volar_testdata::workspace_root().join("tests/data/polars");
+    for name in ["stall.csv", "stall.polars"] {
+        std::fs::copy(polars.join(name), dir.join(name)).unwrap();
+    }
+    let text = std::fs::read_to_string(runs_dir().join("vanilla.avl")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let half = text.replace(" 9.0     0.9     10.0", "4 0.9 10");
+    let both = half.replace("\n0.50     0.0     0.0", "\n500 0 0");
+    assert!(half != text && both != half);
+    std::fs::write(dir.join("good.avl"), text).unwrap();
+    std::fs::write(dir.join("half.avl"), half).unwrap();
+    std::fs::write(dir.join("both.avl"), both).unwrap();
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"half.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> (Vec<u8>, Vec<String>) {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&dir).args(args).output().unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {err}");
+        let notes = err
+            .lines()
+            .filter(|l| l.contains(": Sref ") || l.contains(": Xref "));
+        (out.stdout, notes.map(str::to_string).collect())
+    };
+    let size = "note: Sref is 4, half the area of surface `Wing` (8, both sides): with half the \
+                area, every coefficient comes out twice as large";
+    let point = "both.avl: note: Xref is 500, 495.3 behind the model (x 0 to 4.7), and every \
+                 moment is about that point: is it in other units?";
+    let stall = ["--polars=stall.polars", "--alpha=0,2"];
+    let mut seen = 0;
+    for command in [
+        &["solve"][..],
+        &["derivs"],
+        &["hinge"],
+        &["trim"],
+        &["shear"],
+        &["modes"],
+        &["stall", stall[0], stall[1]],
+    ] {
+        for (model, with_run) in [
+            ("good", false),
+            ("good", true),
+            ("half", false),
+            ("both", false),
+            ("both", true),
+        ] {
+            let file = format!("{model}.avl");
+            let mut args: Vec<&str> = command.to_vec();
+            args.insert(1, &file);
+            // These two need a run case.
+            let needs = ["modes", "stall"].contains(&command[0]);
+            if needs && !with_run {
+                continue;
+            }
+            if command[0] == "trim" {
+                args.push("--cl=0.4");
+            }
+            if with_run {
+                args.push("--run=vanilla.run");
+            }
+            let (out, notes) = run(&args);
+            let mut want = Vec::new();
+            if model != "good" {
+                want.push(format!("{file}: {size}"));
+            }
+            if model == "both" && !with_run {
+                want.push(point.to_string());
+            }
+            assert_eq!(notes, want, "{args:?}");
+            args.push("-q");
+            assert_eq!(run(&args), (out, vec![]), "{args:?}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 29);
+    // An option that moves the center of gravity stands in for the point too.
+    let (_, notes) = run(&["trim", "both.avl", "--cl=0.4", "--cg=0.5"]);
+    assert_eq!(notes, [format!("both.avl: {size}")]);
+    let (_, notes) = run(&["sweep", "s.toml", "-o", "s.csv"]);
+    assert_eq!(notes, [format!("half.avl: {size}")]);
+    let (_, notes) = run(&["sweep", "s.toml", "-o", "q.csv", "-q"]);
+    assert_eq!(notes, [""; 0]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1750,6 +1750,21 @@ impl StallTable {
         Some(format!("no solution at alpha {angles}: {}", self.why(why)))
     }
 
+    /// [`Self::unsolved`] beside [`Self::held_line`], which has the reason of one
+    /// angle: the same reason is not said again, nor that angle alone.
+    #[must_use]
+    pub fn unsolved_line(&self, alphas: &[f64]) -> Option<String> {
+        let line = self.unsolved(alphas)?;
+        let Some((_, why)) = self.held_until() else {
+            return Some(line);
+        };
+        match line.strip_suffix(&format!(": {why}")) {
+            Some(_) if self.failed() == 1 => None,
+            Some(angles) => Some(angles.to_string()),
+            None => Some(line),
+        }
+    }
+
     /// How many states did not solve.
     #[must_use]
     pub fn failed(&self) -> usize {

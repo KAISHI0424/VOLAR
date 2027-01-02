@@ -1671,8 +1671,9 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
 /// [`warning_lines`] of a command that solves `file`, then (T3114) one
 /// `<name>: note: ...` line per surface without vortex elements, in `volar
 /// check`'s words, as its loads of 0 look like results, (T3215) per control
-/// that is on such surfaces only, and (T3966) per wing whose panels AVL's
-/// vortex cores weaken. `name` is the file's path.
+/// that is on such surfaces only, (T3966) per wing whose panels AVL's vortex
+/// cores weaken, and (T4054) per doubt on `Sref` and `Bref`, by which every
+/// coefficient is divided. `name` is the file's path.
 pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut out = warning_lines(name, file, latin1);
     let idle = IdleControl::of(file);
@@ -1681,7 +1682,9 @@ pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let splits = volar_geom::split_wings::SplitWing::of(file, dir, latin1);
     let splits = splits.iter().map(ToString::to_string);
     let empty = EmptySurfaces::of(file).notes(file);
-    for note in empty.into_iter().chain(idle).chain(splits) {
+    let sizes = ReferenceDoubt::of_size(file);
+    let sizes = sizes.iter().map(ToString::to_string);
+    for note in empty.into_iter().chain(idle).chain(splits).chain(sizes) {
         out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
     }
     out

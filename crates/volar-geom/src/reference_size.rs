@@ -61,8 +61,10 @@ impl ReferenceDoubt {
         all
     }
 
-    /// Those of the point.
-    fn of_point(file: &AvlFile, dir: &Path) -> Vec<Self> {
+    /// Those of the point, for what takes it from the file and not from a run
+    /// case.
+    #[must_use]
+    pub fn of_point(file: &AvlFile, dir: &Path) -> Vec<Self> {
         let Some(model) = sides(file, dir) else {
             return Vec::new();
         };
@@ -78,7 +80,8 @@ impl ReferenceDoubt {
     }
 
     /// Those of the area and the span: none, one, or both halves.
-    fn of_size(file: &AvlFile) -> Vec<Self> {
+    #[must_use]
+    pub fn of_size(file: &AvlFile) -> Vec<Self> {
         let h = &file.header;
         let Some(Size {
             span,

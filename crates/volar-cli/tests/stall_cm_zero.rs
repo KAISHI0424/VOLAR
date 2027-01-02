@@ -294,7 +294,11 @@ fn what_no_deflection_holds_and_the_rolls_about_the_trim() {
         "{row}"
     );
     assert!(
-        err.ends_with("no state solved\nvolar stall: 1 of 1 states did not solve\n"),
+        err.ends_with(
+            "no state solved\nvolar stall: no solution at alpha 6: no deflection up to 60 deg holds \
+             the pitching moment at zero: Cm 0.1693 is left at 0.00 deg\nvolar stall: 1 of 1 states \
+             did not solve\n"
+        ),
         "{err}"
     );
 
@@ -779,13 +783,14 @@ fn a_deflection_nearer_the_last_one_solves() {
         "{last}"
     );
     // T3530: and where the flap holds the moment, and why not further.
-    let about = |alphas: &str| -> Vec<String> {
+    const HELD: &str = ": flap holds the pitching ";
+    let about = |alphas: &str, what: &str| -> Vec<String> {
         let mut c = Command::cargo_bin("volar").unwrap();
         c.current_dir(&d)
             .args(["stall", "test.avl", "-q", "--polars=deep.polars"])
             .args([alphas, "--cm-zero=flap"]);
         let err = String::from_utf8(c.output().unwrap().stderr).unwrap();
-        let lines = err.lines().filter(|l| l.contains(" holds the pitching "));
+        let lines = err.lines().filter(|l| l.contains(what));
         lines.map(str::to_string).collect()
     };
     let line = |held: &str, why: &str| {
@@ -799,16 +804,27 @@ fn a_deflection_nearer_the_last_one_solves() {
     );
     let other = jumps.replace("0.0047 to -0.0087 at 0.09", "0.0014 to -0.0119 at -0.10");
     assert_eq!(
-        about("--alpha=9.6:9.7:2"),
+        about("--alpha=9.6:9.7:2", HELD),
         line("at alpha 9.6000 deg; at 9.7000 deg", &jumps)
     );
     // The angles about the largest lift, and the one before them where the
     // sweep ends with them.
     assert_eq!(
-        about("--alpha=9.5:10:6"),
+        about("--alpha=9.5:10:6", HELD),
         line("from alpha 9.9000 to 10.0000 deg; at 9.8000 deg", &other)
     );
-    assert_eq!(about("--alpha=0:6:4"), [""; 0]);
+    assert_eq!(about("--alpha=0:6:4", HELD), [""; 0]);
+    // T4031: the other angles without a solution are named as well, one that
+    // the line above has with its reason not again.
+    let none = ": no solution at alpha ";
+    assert_eq!(about("--alpha=9.6:9.7:2", none), [""; 0]);
+    assert_eq!(
+        about("--alpha=9.5:10:6", none),
+        [
+            "volar stall: no solution at alpha 9.5, 9.7, 9.8: no deflection up to 60 deg holds the \
+             pitching moment at zero: Cm jumps from 0.0116 to -0.0016 at 0.45 deg"
+        ]
+    );
     // T3538: the same in the JSON, and no key with stops or where it holds all.
     let json = |alphas: &str, held: &str| -> Value {
         let mut c = Command::cargo_bin("volar").unwrap();

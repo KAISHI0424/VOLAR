@@ -138,6 +138,21 @@ pub(crate) fn left_out_notes(
     }
 }
 
+/// T4054: on stderr, `volar check`'s note for a reference point of the `.avl`
+/// file `path` far outside the model, where no run case gives a center of
+/// gravity in its place and no option either (`x_cg`, for its x).
+pub(crate) fn far_point_notes(path: &Path, file: &AvlFile, run: &RunFile, x_cg: bool) {
+    if !matches!(run, RunFile::Missing) {
+        return;
+    }
+    let dir = path.parent().unwrap_or(Path::new(""));
+    for doubt in volar_geom::reference_size::ReferenceDoubt::of_point(file, dir) {
+        if !(x_cg && doubt.values() == ["Xref"]) {
+            volar_cli::tell_line!("{}: note: {doubt}", path.display());
+        }
+    }
+}
+
 /// Runs `volar solve` (or `volar derivs`, T379): the listing on stdout; the
 /// file's warnings and any error on stderr. Exit code 1 when the file
 /// can't be read or is refused, when the run case doesn't exist, when
@@ -260,6 +275,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         ];
         let given: Vec<Parameter> = given.into_iter().flatten().collect();
         left_out_notes(&run_path, &file, &case, &given, listings.quiet);
+        if !listings.quiet {
+            far_point_notes(path, &file, &run, given.contains(&Parameter::XCg));
+        }
     }
     let mesh = match Mesh::from_avl(&file, dir, latin1) {
         Ok(m) => m,
