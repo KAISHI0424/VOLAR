@@ -3144,7 +3144,8 @@ def test_sweeps_say_which_rows_have_no_stall_state(tmp_path):
         with pytest.warns(UserWarning) as told:
             run(path)
         assert [str(w.message) for w in told] == notes
-    with pytest.warns(UserWarning, match="^1 row has no stall state, hence NaN in stall_margin; row 1, at alpha "):
+    one = "^1 row has no stall state, hence NaN in stall_margin; row 1, no solution at alpha 12.000 deg, nor at "
+    with pytest.warns(UserWarning, match=one):
         volar.sweep_csv(path, points=[[12.0]])
     volar.sweep_csv(path, points=[[4.0]])  # a warning would be an error here
     path.write_text(text.replace('"deep.polars"\n', '"deep.polars"\nextend_polars = true\n'))
