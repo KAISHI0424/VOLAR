@@ -57,7 +57,7 @@ New options:
   call says which flap setting glides best.
 - `volar.stall_polar(..., each=True)`: with several deflections of a control or
   places of the center of gravity the list `each` has every angle of each one, and
-  `damping`, `autorotation` and `speed_polar` are allowed.
+  `damping`, `autorotation`, `speed_polar`, `at_cl` and `at_speed` are allowed.
 - `volar.stall_polar` and `Prepared.stall`: `own_speed=True` reads the polars of each
   angle at the Reynolds and Mach numbers of the speed that the airplane flies at
   there, not at the run case's, and gives these speeds as the array `own_speed`. Without it a

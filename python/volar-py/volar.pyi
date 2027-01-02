@@ -2789,6 +2789,8 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
+    at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
     each: bool = False,
 ) -> dict[str, Any]: ...
 # With several places of the center of gravity: a row for each, under `X_cg`.
@@ -2816,6 +2818,8 @@ def stall_polar(
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,
     refine: bool = False,
+    at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
     each: bool = False,
 ) -> dict[str, Any]: ...
 @overload

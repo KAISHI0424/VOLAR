@@ -9647,6 +9647,8 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
                 assert np.array_equal(got[key], value, equal_nan=value.dtype == np.float64), (at, key)
             elif isinstance(value, dict):
                 same(got[key], value, (at, key))
+            elif key in ("at_CL", "at_speed"):
+                assert got[key] == value and value, (at, key)
             else:
                 assert repr(got[key]) == repr(value), (at, key)
 
@@ -9661,6 +9663,9 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
         {"induced_drag": True, "other_drag": 0.02, "refine": True, "own_speed": True, "speed_polar": True},
         {"cm_zero": ("elevator", -20.0, 20.0), "refine": True},
         {"extend_polars": True, "autorotation": True},
+        # T4020: the second lift is above what the wing carries.
+        {"at_cl": [0.5, 9.0], "induced_drag": True, "own_speed": True},
+        {"at_cl": 0.5},
     ]:
         controls = {} if "cm_zero" in more else held
         table = solve(controls={**controls, "flap": [0.0, 10.0]}, each=True, **more)
@@ -9673,7 +9678,7 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
             for x, each in zip([0.3, 0.6], places["each"]):
                 same(each, solve(controls=controls, cg=x, **more), (x, *more))
         assert "each" not in each
-        if not {"damping", "autorotation"} & set(more):
+        if not {"damping", "autorotation", "at_cl"} & set(more):
             columns = {name: value for name, value in more.items() if name != "speed_polar"}
             without = solve(controls={**controls, "flap": [0.0, 10.0]}, **columns)
             assert [*without, "each"] == list(table)
@@ -9694,8 +9699,13 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
     for one in [{}, {"controls": {"flap": [5.0]}}, {"cg": [0.3]}]:
         with pytest.raises(ValueError, match=whole):
             solve(each=True, **one)
-    with pytest.raises(ValueError, match="^at_cl needs one deflection of flap: the table over 2 has no column for it$"):
-        solve(each=True, controls={"flap": [0.0, 5.0]}, at_cl=0.5)
+    gives = "has no column for it, but each=True gives every curve$"
+    for more in [{"at_cl": 0.5}, {"at_speed": [30.0]}]:
+        (name,) = more
+        with pytest.raises(ValueError, match=f"^{name} needs one deflection of flap: the table over 2 {gives}"):
+            solve(controls={"flap": [0.0, 5.0]}, **more)
+        with pytest.raises(ValueError, match=f"^{name} needs one cg: the table over 2 places {gives}"):
+            solve(cg=[0.3, 0.6], **more)
     text = pathlib.Path("test.avl").read_text().replace("\r\n", "\n")
     half = text.replace("\n 0       0       0.0\n", "\n 1       0       0.0\n").replace("\nYDUPLICATE\n0.0\n", "\n")
     assert half != text
@@ -10103,6 +10113,51 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     assert re.search(outside, str(e.value))
     with pytest.raises(ValueError, match="wing.polars: line 4: flap tables are only read by"):
         volar.solve("wing.avl", polars="wing.polars")
+
+
+def test_the_speed_of_each_of_several_settings(tmp_path, monkeypatch):
+    """T4020: with `each=True` every deflection's and every place's curve has the
+    `at_speed` of its own call, and a warning for the polars read past their
+    edges at a speed."""
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+
+    # The lower Reynolds number above the tail's at 14 and 18 m/s.
+    header, *rows = pathlib.Path("glider.csv").read_text().splitlines()
+    at = header.split(",").index("re")
+    cells = [row.split(",") for row in rows]
+    low = [["6e5" if k == at and float(c) < 1e6 else c for k, c in enumerate(row)] for row in cells]
+    pathlib.Path("glider.csv").write_text("\n".join([header, *map(",".join, low)]) + "\n")
+
+    def curve(**more):
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            return volar.stall_polar("glider.avl", [-4.0, 0.0, 4.0, 8.0], **more), [str(w.message) for w in said]
+
+    held = {"elevator": 0.0}
+    for asked in [{"at_speed": [18.0, 14.0, 2.0]}, {"at_speed": 14.0, "at_cl": 0.5, "induced_drag": True}]:
+        for several, ones in [
+            ({"controls": {**held, "flap": [0.0, 2.0]}}, [{"controls": {**held, "flap": f}} for f in (0.0, 2.0)]),
+            ({"controls": held, "cg": [0.3, 0.5]}, [{"controls": held, "cg": x} for x in (0.3, 0.5)]),
+        ]:
+            table, said = curve(**several, **asked, each=True)
+            alone = [curve(**one, **asked) for one in ones]
+            for each, (one, _) in zip(table["each"], alone):
+                assert each["at_speed"] == one["at_speed"] and each.get("at_CL") == one.get("at_CL")
+                assert list(each) == list(one)
+            first = [each["at_speed"] for each in table["each"]]
+            assert first[0] != first[1]
+            if isinstance(asked["at_speed"], list):
+                assert [at["alpha"] is None for at in first[0]] == [False, False, True]
+            assert not {"at_speed", "at_CL"} & set(table)
+            past = [note for note in said if " at speed " in note]
+            mine = [note for _, notes in alone for note in notes if " at speed " in note]
+            assert len(past) >= 1 and len(mine) == 2, (said, mine)
+            tail = lambda note: note[note.index("section polars read") :]
+            assert {tail(note) for note in past} == {tail(note) for note in mine}
 
 
 def test_a_strip_past_its_polar_is_named_with_its_surface(tmp_path, monkeypatch):

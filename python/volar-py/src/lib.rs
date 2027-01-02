@@ -1811,7 +1811,8 @@ fn stall_deflections<'py>(
     let reynolds = stall_reynolds(m, case, &polars)?;
     let head = format!("run case {case} of {name}");
     // T4003: what the curves of each setting have and the table has no column for.
-    let (damping, rolls) = args.each.unwrap_or((false, Rolls::None));
+    let wanted = args.each.clone().unwrap_or_default();
+    let (damping, rolls) = (wanted.damping, wanted.rolls);
     let half = volar_cli::stall_table::half_refusal(&m.case.avl, damping, rolls != Rolls::None);
     if let Some(why) = half {
         return Err(PyValueError::new_err(format!("{head}: {why}")));
@@ -1839,6 +1840,8 @@ fn stall_deflections<'py>(
                 other_drag: args.glide.flatten(),
                 unit_lift_speed,
                 own_speed: args.own_speed,
+                at_cl: &wanted.at_cl.0,
+                at_speed: &wanted.at_speed.0,
                 ..StallWanted::default()
             },
         )?;
@@ -1864,6 +1867,7 @@ fn stall_deflections<'py>(
         }),
     });
     let mut notes = all.notes(StallTable::clamp_note);
+    notes.extend(all.notes(StallTable::speed_clamp_note));
     notes.extend(all.bare_flap_note());
     let velocity = own_speeds(&m.case, case, true).ok().flatten();
     notes.extend(velocity.and_then(|v| all.other_speed_note(v, "own_speed=True")));
@@ -1950,7 +1954,11 @@ fn stall_deflections<'py>(
     }
     if args.each.is_some() {
         let each = all.tables.iter().map(|table| match table {
-            Ok(table) => curve_dict(py, table, alphas, args.refined).map(Some),
+            Ok(table) => {
+                let d = curve_dict(py, table, alphas, args.refined)?;
+                at_lift_items(py, &d, table, (wanted.at_cl.1, wanted.at_speed.1))?;
+                Ok(Some(d))
+            }
             Err(_) => Ok(None),
         });
         d.set_item("each", each.collect::<PyResult<Vec<_>>>()?)?;
@@ -1958,9 +1966,22 @@ fn stall_deflections<'py>(
     Ok(d)
 }
 
+/// What the curve of each setting of `stall_polar`'s `each` has and the table
+/// over them has no column for.
+#[derive(Clone, Default)]
+struct Each {
+    damping: bool,
+    rolls: Rolls,
+    /// `at_cl` (T4020), and whether it came as a list.
+    at_cl: (Vec<f64>, bool),
+    /// `at_speed` the same.
+    at_speed: (Vec<volar_cli::stall_at_speed::AtSpeed>, bool),
+}
+
 /// `autorotation` of the stall functions: False, True or "all" (T3513).
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 enum Rolls {
+    #[default]
     None,
     First,
     All,
@@ -4178,7 +4199,7 @@ fn strip_polars<'py>(
 /// `refined_stops` and `alpha_refined_stops`. `at_cl=0.8` is `volar stall
 /// --at-cl 0.8`: the angle that carries this lift, with the drag and the
 /// moment there, as the dict `at_CL` of `Prepared.stall`, in degrees, or a
-/// list of them for a list of lifts; not in the tables below. `at_speed=30`
+/// list of them for a list of lifts; not in the tables below, but in each of `each`. `at_speed=30`
 /// is `volar stall --at-speed 30`: the same at the lift coefficient of level
 /// flight at that speed (at the run case's bank angle), from the mass, gravity
 /// and density of the run case or the mass file and in the mass file's units,
@@ -4194,8 +4215,8 @@ fn strip_polars<'py>(
 /// it, with the places under `X_cg`; one where the run case does not trim has
 /// NaN and its `message`. `each=True` adds the list `each` to either table: per
 /// row the dict that one call for that setting alone gives, an array per
-/// angle, or None for a row without a curve; `damping`, `autorotation` and `speed_polar` are
-/// then allowed too. Raises OSError when a file
+/// angle, or None for a row without a curve; `damping`, `autorotation`, `speed_polar`,
+/// `at_cl` and `at_speed` are then allowed too. Raises OSError when a file
 /// is missing, and ValueError with `volar stall`'s message when a file, the run case or a
 /// name is refused.
 #[pyfunction]
@@ -4254,21 +4275,17 @@ fn stall_polar<'py>(
         (damping && !each, "damping"),
         (autorotation != Rolls::None && !each, "autorotation"),
         (speed_polar && !each, "speed_polar"),
-        (!at_cl.0.is_empty(), "at_cl"),
-        (!at_speed.0.is_empty(), "at_speed"),
+        (!at_cl.0.is_empty() && !each, "at_cl"),
+        (!at_speed.0.is_empty() && !each, "at_speed"),
     ];
     let one_only = one_only
         .into_iter()
         .find(|(on, _)| *on)
         .map(|(_, what)| what);
-    // T4003: where the curves of each setting have it.
-    let but = match one_only {
-        Some("damping" | "autorotation" | "speed_polar") => ", but each=True gives every curve",
-        _ => "",
-    };
     if let (Some((name, list)), Some(what)) = (varied, one_only) {
         return Err(PyValueError::new_err(format!(
-            "{what} needs one deflection of {name}: the table over {} has no column for it{but}",
+            "{what} needs one deflection of {name}: the table over {} has no column for it, \
+             but each=True gives every curve",
             list.len()
         )));
     }
@@ -4284,7 +4301,8 @@ fn stall_polar<'py>(
         }
         if let Some(what) = one_only {
             return Err(PyValueError::new_err(format!(
-                "{what} needs one cg: the table over {} places has no column for it{but}",
+                "{what} needs one cg: the table over {} places has no column for it, \
+                 but each=True gives every curve",
                 places.len()
             )));
         }
@@ -4308,7 +4326,6 @@ fn stall_polar<'py>(
     args.extended = extend_polars;
     args.refined = refine;
     args.glide = induced_drag.then_some(other_drag);
-    args.each = each.then_some((damping, autorotation));
     std::fs::File::open(&path)
         .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
     let loaded =
@@ -4401,6 +4418,16 @@ fn stall_polar<'py>(
             .twisted(&m.deldes);
         Ok((point, prepared))
     };
+    let level = volar_cli::stall_at_speed::case_lifts(&at_speed.0, &m.case, case, &run_name)
+        .map_err(|e| PyValueError::new_err(e.replacen("--at-speed", "at_speed", 1)))?;
+    if each {
+        args.each = Some(Each {
+            damping,
+            rolls: autorotation,
+            at_cl: at_cl.clone(),
+            at_speed: (level.clone(), at_speed.1),
+        });
+    }
     if let Some(places) = places {
         let states: Vec<_> = py.detach(|| {
             let states = places.iter().map(|&x| {
@@ -4433,8 +4460,6 @@ fn stall_polar<'py>(
         );
     }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
-    let level = volar_cli::stall_at_speed::case_lifts(&at_speed.0, &m.case, case, &run_name)
-        .map_err(|e| PyValueError::new_err(e.replacen("--at-speed", "at_speed", 1)))?;
     let wanted = StallWanted {
         induced: induced_drag,
         other_drag,
@@ -4465,10 +4490,21 @@ fn stall_polar<'py>(
     let (mut table, _) = tables.into_iter().next().expect("one state has one table");
     table.speed_polar = speed_polar;
     let d = curve_dict(py, &table, &degrees, refine)?;
-    at_cl_item(py, &d, &table, at_cl.1, f64::to_degrees)?;
-    let level = ("at_speed", &table.at_speed[..]);
-    at_lift_item(py, &d, level, at_speed.1, f64::to_degrees)?;
+    at_lift_items(py, &d, &table, (at_cl.1, at_speed.1))?;
     Ok(d)
+}
+
+/// `at_CL` and `at_speed` of `volar.stall_polar`'s `table`, where they were
+/// asked for; whether each was asked for as a list.
+fn at_lift_items(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    table: &volar_cli::stall_table::StallTable,
+    (cls, speeds): (bool, bool),
+) -> PyResult<()> {
+    at_cl_item(py, d, table, cls, f64::to_degrees)?;
+    let level = ("at_speed", &table.at_speed[..]);
+    at_lift_item(py, d, level, speeds, f64::to_degrees)
 }
 
 /// `volar.stall_polar`'s dict of `table` at the angles `degrees`, without the
@@ -5902,9 +5938,8 @@ struct SideArgs {
     own_speed: Option<f64>,
     /// And their `speed_polar` (T4019).
     speed_polar: bool,
-    /// `stall_polar`'s `each` (T4003): every setting's own curve too, with its
-    /// `damping` and `autorotation`.
-    each: Option<(bool, Rolls)>,
+    /// `stall_polar`'s `each` (T4003): every setting's own curve too.
+    each: Option<Each>,
     /// `solve`'s `decamber` (T3640), which reads the side file's flap tables.
     decamber: bool,
 }
