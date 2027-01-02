@@ -471,12 +471,23 @@ mod run {
                 cd: vec![0.01; 63],
                 cm: vec![0.0; 63],
             };
-            let section = volar_aero::decamber::StripSection::new(set).unwrap();
+            // T4057: one strip's stall a hair's breadth off its mirror
+            // image's, for which the whole wing has to be followed.
+            let mut other = set.clone();
+            other.cl[44] += 1e-9;
+            let [section, other] =
+                [set, other].map(|s| volar_aero::decamber::StripSection::new(s).unwrap());
             let sections = vec![Some(section); mesh.strips.len()];
-            let state = |deg: u8, start: &[f64], follow: bool| {
+            let straight = OperatingPoint {
+                beta: 0.0,
+                wrot: volar_geom::Vec3::new(0.0, 0.0, 0.0),
+                delcon: vec![0.0; mesh.n_controls],
+                ..points[0].clone()
+            };
+            let state = |at: &OperatingPoint, sections: &[_], deg: u8, start: &[f64], follow| {
                 let p = OperatingPoint {
                     alpha: f64::from(deg) * dtr,
-                    ..points[0].clone()
+                    ..at.clone()
                 };
                 let cl0 = prep.strip_cl0(&mesh, &p, &d);
                 let s = camber.matrix(&mesh, volar_aero::vinfab(p.alpha, p.beta).v, p.wrot);
@@ -484,24 +495,52 @@ mod run {
                     follow,
                     ..volar_aero::decamber::DecamberOptions::default()
                 };
-                volar_aero::decamber::decamber(&cl0, &s, &sections, start, opts)
+                volar_aero::decamber::decamber(&cl0, &s, sections, start, opts)
             };
-            let mut start = vec![0.0; mesh.strips.len()];
-            let mut first = 0;
-            while let Ok(r) = state(first, &start, false) {
-                start = r.delta;
-                first += 1;
-            }
-            let followed = best(3, || {
-                let r = state(first, &start, true);
-                drop(r.unwrap_or_else(|e| panic!("{name} at {first} deg: {e}")));
-                std::thread::sleep(slowdown);
-            });
+            let first_past = |at: &OperatingPoint, sections: &[_]| {
+                let mut start = vec![0.0; mesh.strips.len()];
+                let mut first = 0;
+                while let Ok(r) = state(at, sections, first, &start, false) {
+                    start = r.delta;
+                    first += 1;
+                }
+                (first, start)
+            };
+            let time = |at: &OperatingPoint, sections: &[_], (first, start): &(u8, Vec<f64>)| {
+                best(3, || {
+                    let r = state(at, sections, *first, start, true);
+                    drop(r.unwrap_or_else(|e| panic!("{name} at {first} deg: {e}")));
+                    std::thread::sleep(slowdown);
+                })
+            };
+            let past = first_past(&points[0], &sections);
+            let followed = time(&points[0], &sections, &past);
+            let first = past.0;
             println!(
                 "{name}: the first state past Newton's reach, {first} deg, {:.1} ms",
                 followed * 1e3
             );
             ratios.insert(format!("{name}.follow_vs_exact"), followed / exact);
+            // T4057: without sideslip the path is that of one half (T4056).
+            // The fin and the body's upright strips have no mirror image:
+            // no polar there, as it mostly is.
+            let mut lying = sections.clone();
+            for (section, strip) in lying.iter_mut().zip(&mesh.strips) {
+                if strip.le.y == 0.0 {
+                    *section = None;
+                }
+            }
+            let past = first_past(&straight, &lying);
+            let mut uneven = lying.clone();
+            uneven[0] = Some(other);
+            let [half, whole] = [&lying, &uneven].map(|s| time(&straight, s, &past));
+            println!(
+                "{name}: without sideslip at {} deg, {:.1} ms by one half, {:.1} ms by both",
+                past.0,
+                half * 1e3,
+                whole * 1e3
+            );
+            ratios.insert(format!("{name}.follow_half_vs_whole"), half / whole);
         }
         // T1605 (plan B8a): the AIC matrix after the fin moves, by
         // updating its rows and columns over a full assembly.
@@ -823,7 +862,7 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 30);
+        assert_eq!(b.len(), 31);
         for what in ["states", "trims", "chains"] {
             assert!(b.contains_key(&format!("b737.five_places_{what}_vs_one")));
         }
@@ -839,6 +878,7 @@ mod tests {
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
         assert!(b.contains_key("b737.follow_vs_exact"));
+        assert!(b["b737.follow_half_vs_whole"] < 1.0);
         assert!(b.contains_key("b737.hinge_setup_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
