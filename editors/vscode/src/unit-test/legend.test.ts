@@ -63,6 +63,15 @@ test("colours at the minimum, middle and maximum, exact", async () => {
   assert.throws(() => l.colourAt("grey", 0), /unknown colour map grey/);
 });
 
+/** The lifts of the sweep that hung an Apple Mac, and others as close, large, small and negative. */
+const ROUND_OFF = [
+  [2.916169601958001, 2.9161696019580017],
+  [1, 1 + Number.EPSILON],
+  [-3.0000000000000013, -3],
+  [1e9, 1e9 + 2 ** -22],
+  [5e-17, 5e-17 * (1 + 4 * Number.EPSILON)],
+];
+
 test("tick labels for 4 ranges, exact", async () => {
   const l = await legend();
   const labels = (min: number, max: number) => l.ticks(min, max).map((k) => k.label);
@@ -73,6 +82,12 @@ test("tick labels for 4 ranges, exact", async () => {
   assert.deepStrictEqual(labels(250, 1300), ["400", "600", "800", "1000", "1200"]);
   assert.deepStrictEqual(labels(3, 3), ["3"]);
   assert.deepStrictEqual(labels(1, 0), []);
+  // T4016: values a few units in the last place apart, whose ticks never ended.
+  for (const [min, max] of ROUND_OFF) {
+    assert.strictEqual(labels(min, max).length, 1, `${min} ${max}`);
+    assert.match(l.legendSvg({ title: "CL", min, max }), /^<(g|svg)/);
+  }
+  assert.ok(labels(1, 1 + 1e-10).length >= 3, "close, and not round-off");
   assert.strictEqual(l.endLabel(1.23456), "1.235");
   assert.strictEqual(l.endLabel(-0.000123456), "-0.0001235");
   // T2556: b737's least strip cl is rounding noise on its fin.
