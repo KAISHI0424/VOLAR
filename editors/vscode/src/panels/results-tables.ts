@@ -1720,6 +1720,10 @@ export function allCasesTables(
                 .map(({ answer }) => obj(answer?.result).kappa),
             )
           : {}),
+        // T4038: with a case past it, what to do about it.
+        ...(solved.some(({ values }) => Number(values[quantities.indexOf(PAST_MCR)]) > 0)
+          ? { more: THREE_CHECKS }
+          : {}),
       },
     ],
     error: null,

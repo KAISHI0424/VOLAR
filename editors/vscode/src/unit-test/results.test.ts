@@ -582,14 +582,28 @@ test("T3903: each check's table leads to what to do about it, and its copies sta
   const slow = structuredClone(fast) as unknown as { result: { cases: { critical_mach_strips: number[] }[] } };
   slow.result.cases[0].critical_mach_strips = [];
   assert.deepStrictEqual(led(slow as unknown as RunAnswer), []);
+  // T4038: and the All cases table, when its column is shown and a case has any.
+  const all = (answers: (RunAnswer | null)[], columns = ["CL", "past Mcr"]) =>
+    allCasesTables(
+      answers.map((answer, i) => ({ n: i + 1, answer })),
+      "avl",
+      undefined,
+      [],
+      columns,
+    );
+  const more = (r: Results) => r.tables.map((t) => t.more);
+  const under = slow as unknown as RunAnswer;
+  assert.deepStrictEqual(more(all([under, fast])), [THREE_CHECKS]);
+  assert.deepStrictEqual(more(all([under, plain, null])), [undefined]);
+  assert.deepStrictEqual(more(all([fast], ["CL"])), [undefined]);
   // The page has the heading, whose link GitHub spells in small letters with hyphens.
   const [page, heading] = THREE_CHECKS.url.split("/VOLAR/blob/main/")[1].split("#");
   const text = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", page), "utf8");
   const headings = [...text.matchAll(/^## (.+?)\r?$/gm)].map((m) => m[1].toLowerCase().replace(/ /g, "-"));
   assert.strictEqual(headings.filter((h) => h === heading).length, 1, heading);
   // The copied and the saved tables are those without the link.
-  for (const a of [checked, fast]) {
-    const r = resultTables(a, 1);
+  for (const r of [resultTables(checked, 1), resultTables(fast, 1), all([under, fast])]) {
+    assert.ok(more(r).some((m) => m !== undefined));
     const bare = { ...r, tables: r.tables.map((t) => ({ ...t, more: undefined })) };
     assert.strictEqual(resultsCsv(r), resultsCsv(bare));
     assert.strictEqual(resultsMarkdown(r), resultsMarkdown(bare));
