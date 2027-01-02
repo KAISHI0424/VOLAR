@@ -885,6 +885,17 @@
             "null"
           ]
         },
+        "from": {
+          "description": "The angle, in degrees, of the state that this one was solved from (T4035): an earlier angle, or the next solved one where on_branch is false and the earlier ones lead to none; null for the strips as drawn and without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "warning": {
           "description": "Past a strip's largest lift: which of several possible solutions this is",
           "oneOf": [
@@ -1027,6 +1038,7 @@
         "Cm",
         "stalled",
         "on_branch",
+        "from",
         "warning",
         "message"
       ],

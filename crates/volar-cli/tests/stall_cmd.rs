@@ -533,6 +533,8 @@ fn the_json_has_the_same_numbers() {
         assert!((cm - sum).abs() <= 1e-12, "{cm} {sum}");
         assert_eq!(row["stalled"], json!(want.stalled(k)));
         assert_eq!(row["on_branch"], json!(p.on_branch));
+        let from = p.from.map(|a| a.to_degrees().round());
+        assert_eq!(row["from"], json!(from));
         assert_eq!(row["warning"], json!(p.warning));
         assert_eq!(row["message"], Value::Null);
     }
@@ -749,6 +751,7 @@ fn a_state_without_a_solution_keeps_its_row() {
             "Cm": null,
             "stalled": null,
             "on_branch": null,
+            "from": null,
             "warning": null,
             "message": e.to_string(),
         })

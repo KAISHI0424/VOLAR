@@ -1150,7 +1150,8 @@ case's reference point, nose up, from the strips' lift, profile and induced
 drag at their quarter chords and their polars' `cm`, T3060), `stalled` (the strips past their polar's largest lift,
 from 1; where a strip of the sweep is past its polar's least lift, stalled upside down, also
 `stalled_down`, those strips, T3552), `on_branch` (whether the state continues the one before it, or is
-the nearest solution found or, where that way leads to none, one from the next solved angle, T4033), `warning` (past a strip's largest lift, which of
+the nearest solution found or, where that way leads to none, one from the next solved angle, T4033), `from` (the angle in degrees of the
+state it was solved from, null for the strips as drawn, T4035), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. With `--cm-zero`
 (T3448) also `trim`, the control's deflection in degrees at which `Cm` is zero,
 null without a solution (`CL_lattice` is then at the control's own deflection). With `--induced-drag` (T3726)

@@ -937,7 +937,10 @@ impl Prepared {
     /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag), `Cm`
     /// (the pitching moment about the setup's reference point, from the
     /// strips' lift, drag and polars' cm) and `on_branch` (False for the nearest solution found,
-    /// off the branch of the state before, and for one from the next solved angle); per angle and strip `cl`, `cd`
+    /// off the branch of the state before, and for one from the next solved angle), and
+    /// `from_alpha`, the angle of the state that each was solved from (a later one where it
+    /// comes back from the next solved angle; NaN from the strips as drawn and without a
+    /// solution); per angle and strip `cl`, `cd`
     /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
     /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
     /// per strip `alpha_stall`, the angle of its polar's largest lift. A
@@ -2463,6 +2466,9 @@ fn stall_dict<'py>(
     d.set_item("Cm", column(pitch))?;
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
+    let from = |p: &volar_aero::decamber::StallPoint| p.from.filter(|_| p.solution.is_ok());
+    let from = points.iter().map(|p| from(p).unwrap_or(f64::NAN));
+    d.set_item("from_alpha", column(from.collect()))?;
     d.set_item("cl", rows(&cl)?)?;
     d.set_item("cd", rows(&cd)?)?;
     d.set_item("decambering", rows(&delta)?)?;

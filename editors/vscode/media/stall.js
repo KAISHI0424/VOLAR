@@ -281,6 +281,7 @@ export function stallCurve(result, trimmed = null, turned = null) {
   /** The deflection at the angle of state `k`. */
   const trimAt = (k) =>
     held !== null && held.points[k]?.alpha === states[k].alpha ? { [trimName(control)]: held.points[k].trim.deg } : {};
+  const later = (k, from) => number(from) !== null && states.slice(k + 1).some((p) => p?.alpha === from);
   const points = states.flatMap((p, k) =>
     number(p?.alpha) === null
       ? []
@@ -295,6 +296,8 @@ export function stallCurve(result, trimmed = null, turned = null) {
             stalledDown: Array.isArray(p.stalled_down) ? p.stalled_down.length : 0,
             madeUp: Array.isArray(p.made_up) ? p.made_up.length : 0,
             onBranch: p.on_branch !== false,
+            // T4035: the later angle that a state off the branch comes back from.
+            ...(p.on_branch === false && later(k, p.from) ? { back: p.from } : {}),
             message: typeof p.message === "string" ? p.message : "",
             ...(otherDrag === null ? {} : { otherDrag }),
             ...(leftOut === null ? {} : { leftOut }),
@@ -1192,6 +1195,7 @@ export function stallLines(p, roll = null) {
     ...(p.stalledDown ? [`${p.stalledDown} strip${p.stalledDown === 1 ? "" : "s"} stalled upside down`] : []),
     ...(p.madeUp === 0 ? [] : [`${p.madeUp} strip${p.madeUp === 1 ? "" : "s"} past the polar's end, made up`]),
     ...(p.onBranch ? [] : ["does not continue the state before it"]),
+    ...(p.back === undefined ? [] : [`comes back from the state at ${hoverNumber(p.back)} deg`]),
   ];
 }
 

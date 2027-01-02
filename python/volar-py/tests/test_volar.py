@@ -8444,6 +8444,10 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
+    # T4035: in radians, as the angles; NaN for the first, from the strips as drawn.
+    start = [math.nan if p["from"] is None else math.radians(p["from"]) for p in want["points"]]
+    assert got["from_alpha"].tolist() == pytest.approx(start, rel=1e-15, nan_ok=True)
+    assert math.isnan(start[0]) and not any(map(math.isnan, start[1:]))
     for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
         assert got[key].shape == (n, strips), key
     assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_

@@ -372,6 +372,23 @@ test("T3433: a label's place is the wanted one, else the nearest free one, else 
   assert.ok(!s.crosses([0, 15], [15, 30], box) && s.crosses([0, 15], [30, 16], box));
 });
 
+test("T4035: a state that comes back from a later angle says from which", async () => {
+  const s = await media("stall.js");
+  const r = result();
+  const words = (from: unknown, on = false) => {
+    Object.assign(r.points[2], { on_branch: on, from });
+    return (s.stallLines(s.stallCurve(r).points[2]) as string[]).slice(-2);
+  };
+  const [before, at, after] = [1, 2, 3].map((k) => r.points[k].alpha);
+  const apart = "does not continue the state before it";
+  assert.deepStrictEqual(words(after), [apart, `comes back from the state at ${after} deg`]);
+  // Nearest to an earlier one, from the strips as drawn, an older program's answer, and on the branch.
+  for (const from of [before, at, null, undefined]) {
+    assert.strictEqual(words(from)[1], apart, `${from}`);
+  }
+  assert.ok(!words(after, true).some((l) => l.includes("state")));
+});
+
 test("T3009: a state without a solution, and one off the branch", async () => {
   const s = await media("stall.js");
   const r = result();

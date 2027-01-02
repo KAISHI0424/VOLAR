@@ -1449,6 +1449,9 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _OwnSpeed, _AtCl):
     CDvis: _Floats
     Cm: _Floats
     on_branch: npt.NDArray[np.bool_]
+    # The angle (radians) of the state each was solved from; NaN from the strips
+    # as drawn and without a solution.
+    from_alpha: _Floats
     cl: _Floats
     cd: _Floats
     decambering: _Floats

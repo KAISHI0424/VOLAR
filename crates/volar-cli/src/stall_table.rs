@@ -2808,6 +2808,11 @@ impl StallTable {
     #[must_use]
     pub fn json(&self, mesh: &Mesh, alphas: &[f64]) -> Value {
         let down = self.starts_down();
+        // The angle as it was given, for the one of a state.
+        let given = |a: f64| {
+            let k = self.sweep.points.iter().position(|p| p.alpha == a)?;
+            Some(number(alphas[k]))
+        };
         let points: Vec<Value> = self
             .sweep
             .points
@@ -2823,6 +2828,8 @@ impl StallTable {
                     "Cm": self.cm[k].map(number),
                     "stalled": self.stalled(k),
                     "on_branch": p.solution.is_ok().then_some(p.on_branch),
+                    // T4035: that of a later angle where it comes back from it.
+                    "from": p.from.filter(|_| p.solution.is_ok()).and_then(given),
                     "warning": p.warning,
                     "message": p.solution.as_ref().err().map(|e| self.why(e)),
                 });

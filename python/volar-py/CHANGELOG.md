@@ -285,6 +285,7 @@ Messages:
   outside its tables, the message names the strip by its surface and place too:
   `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do
   not settle.
+- `Prepared.stall` has `from_alpha`, the angle of the state that each one was solved from.
 - `volar.stall_polar`: `best_glide` and `least_sink` have `no_solution`, `"below"`,
   `"above"` or `"both"`, where the next angle on that side has no solution, so that
   the glide may be better there.
