@@ -8,6 +8,7 @@ Start with [VOLAR from Python, step by step](python.md) or the command line's [r
 |---|---|
 | [Python, step by step](python.md) | from installing the package to a solve, a polar, a trim, modes and a sweep |
 | [Recipes](cli-recipes.md) | worked examples of common jobs on the command line, each run by a test |
+| [Notes on a model](model-notes.md) | what `volar check` finds odd in a model, what it costs and what puts it right |
 | [Every command](cli.md) | the options of each `volar` command |
 | [Exit codes](cli-exit-codes.md) | what 0, 1 and 2 mean for each command |
 | [JSON output](cli-json.md) | the keys of every `--json`, for scripts |
