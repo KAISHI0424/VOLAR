@@ -1236,7 +1236,9 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// (`--induced-drag`, T3727), `speeds` with that the speed and the sink rate of
 /// each angle's glide (`--speed-polar`, T3987), and `extend` carries the polars on past
 /// their last angles (`--extend-polars`, T3466), and `refine` looks for the
-/// largest lift between them (`--refine`, T3489). `cm_zero` names the control that holds
+/// largest lift between them (`--refine`, T3489), and `own_speed` reads each
+/// angle's polars at the speed that the airplane glides at there
+/// (`--own-speed`, T4008). `cm_zero` names the control that holds
 /// the pitching moment at zero at every angle (`--cm-zero`, T3451); the answer's
 /// `controls` are the names there are. `x_cg` is `--cg`'s text (T3456).
 /// `control` is `--control`'s, a control's name, `=` and its deflections: the
@@ -1251,7 +1253,7 @@ pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
     (case, alphas, section_polars): (usize, &str, bool),
-    ([damping, autorotation, induced, speeds], [extend, refine]): ([bool; 4], [bool; 2]),
+    ([damping, autorotation, induced, speeds], [extend, refine, own_speed]): ([bool; 4], [bool; 3]),
     [cm_zero, x_cg, control, at_cl, at_speed, other_drag]: [Option<&str>; 6],
     text: &str,
     run_text: Option<&str>,
@@ -1338,6 +1340,9 @@ pub fn stall(
     }
     if refine {
         extra.push("--refine".to_string());
+    }
+    if own_speed {
+        extra.push("--own-speed".to_string());
     }
     extra.extend(cm_zero.map(|control| format!("--cm-zero={control}")));
     extra.extend(x_cg.map(|x| format!("--cg={x}")));

@@ -470,6 +470,71 @@ fn the_curve_is_volar_stall_json() {
     assert!(off["result"].get("refined").is_none());
     assert!(request(&mut s, deep(json!({"refine": 1}))).is_err());
 
+    // T4008: each angle's polars at its own speed: with polars at two Reynolds
+    // numbers and a weight that the glide flies slowly with.
+    let recipes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/recipes");
+    for (from, to) in [
+        ("glider.run", "test.run"),
+        ("glider.polars", "test.polars"),
+        ("glider.csv", "glider.csv"),
+    ] {
+        std::fs::copy(recipes.join(from), m.0.join(to)).unwrap();
+    }
+    let mut glides = |more: Value| {
+        let mut params = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:10:3"});
+        let more = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(more);
+        request(&mut s, params)
+    };
+    let plain = glides(json!({"ownSpeed": false})).unwrap();
+    assert_eq!(named(plain["result"].clone()), m.cli(&["--alpha=0:10:3"]).0);
+    for (more, args) in [
+        (json!({"ownSpeed": true}), &[][..]),
+        (
+            json!({"ownSpeed": true, "cmZero": "elevator", "refine": true}),
+            &["--cm-zero=elevator", "--refine"],
+        ),
+        (
+            json!({"ownSpeed": true, "control": "flap=0,10"}),
+            &["--control=flap=0,10"],
+        ),
+    ] {
+        let got = glides(more).unwrap();
+        let (want, said) = m.cli(&[&["--alpha=0:10:3", "--own-speed"], args].concat());
+        assert_eq!(named(got["result"].clone()), want);
+        assert_eq!((&got["ok"], &got["error"]), (&json!(true), &json!(said)));
+        // A line per deflection has no room for its speeds.
+        let words = "polars read at each state's own speed, from ";
+        assert_eq!(said.contains(words), want["points"].is_array(), "{said}");
+        if args.is_empty() {
+            let points = want["points"].as_array().unwrap();
+            for (own, plain) in points
+                .iter()
+                .zip(plain["result"]["points"].as_array().unwrap())
+            {
+                let speed = own["own_speed"].as_f64().unwrap();
+                assert!(speed > 9.0 && speed < 20.0, "{own}");
+                assert_ne!(own["CDvis"], plain["CDvis"]);
+            }
+        }
+    }
+    assert!(glides(json!({"ownSpeed": "yes"})).is_err());
+    // Without a weight there is no such speed, as the program says.
+    std::fs::write(
+        m.0.join("test.run"),
+        (std::fs::read_to_string(recipes.join("glider.run")).unwrap())
+            .replace(" mass      =   80.0000 ", " mass      =   0.00000 "),
+    )
+    .unwrap();
+    let got = glides(json!({"ownSpeed": true})).unwrap();
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let (_, said) = m.cli(&["--alpha=0:10:3", "--own-speed"]);
+    assert!(said.contains("--own-speed: "), "{said}");
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("--own-speed: "), "{error}");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/polars");
+    std::fs::copy(data.join("stall.polars"), m.0.join("test.polars")).unwrap();
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);

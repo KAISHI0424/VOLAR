@@ -1895,8 +1895,12 @@ impl Server {
                 [Some(a), Some(b), Some(c), Some(d)] => Some([a, b, c, d]),
                 _ => None,
             };
-            let largest = flag("extendPolars").zip(flag("refine"));
-            let rolls = lower.zip(largest.map(|(extend, refine)| [extend, refine]));
+            // T4008: and each angle's polars at its own speed.
+            let sections = match ["extendPolars", "refine", "ownSpeed"].map(flag) {
+                [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+                _ => None,
+            };
+            let rolls = lower.zip(sections);
             // T3451, T3456, T3058, T3751: a control's name, `volar stall
             // --cg`'s text, `--control`'s, `--at-cl`'s and `--at-speed`'s, or none.
             let text = |key| {

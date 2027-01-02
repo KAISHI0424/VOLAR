@@ -297,6 +297,7 @@ export function stallCurve(result, trimmed = null, turned = null) {
             ...(leftOut === null ? {} : { leftOut }),
             ...longest(p.alpha),
             ...(p.speed === undefined ? {} : { speed: number(p.speed) }),
+            ...(number(p.own_speed) === null ? {} : { ownSpeed: p.own_speed }),
             roll: { ...rollOf(p, otherDrag ?? 0), ...trimAt(k) },
             from: drivenFrom(p),
             yaw: yawOf(p),
@@ -1165,6 +1166,8 @@ export function stallLines(p, roll = null) {
     ...(p.at === undefined ? [] : [`${p.at.control} ${hoverNumber(p.at.deg)} deg`]),
     ...of("CL", p.CL),
     ...of("the lattice's CL", p.lattice),
+    // T4008: the speed whose Reynolds numbers this state's polars were read at.
+    ...of("polars at speed", p.ownSpeed ?? null),
     ...of("CDvis", p.CDvis),
     ...of("CDind", p.CDind ?? null),
     ...of("other drag", p.otherDrag ?? null),

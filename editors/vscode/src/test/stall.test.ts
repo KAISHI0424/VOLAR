@@ -642,6 +642,75 @@ suite("Stall curve panel", () => {
     }
   });
 
+  // T4008: with polars at two Reynolds numbers and a weight.
+  test("T4008: each angle's polars at the speed that the airplane glides at", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.stall && api.serverPath !== undefined);
+    const panel = api.stall;
+    const recipes = path.resolve(__dirname, "../../../../tests/data/recipes");
+    for (const [from, to] of [
+      ["glider.run", "test.run"],
+      ["glider.polars", "test.polars"],
+      ["glider.csv", "glider.csv"],
+    ]) {
+      fs.copyFileSync(path.join(recipes, from), path.join(dir, to));
+    }
+    const program = path.join(path.dirname(api.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
+    const states = (...more: string[]) => {
+      const args = ["stall", "test.avl", "--json", "--quiet", "--alpha=0:8:3", ...more];
+      const { points } = JSON.parse(
+        execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      ) as { points: { alpha: number; CL: number; own_speed?: number }[] };
+      return { speeds: points.map((p) => p.own_speed), drawn: points.map((p) => [p.alpha, p.CL]) };
+    };
+    const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const first = drawn("the plot", (d) => d.states.length > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri), true);
+    assert.strictEqual((await first).ownSpeed, false);
+    const three = drawn("three angles", (d) => d.states.length === 3);
+    panel.type("angles", "0:8:3");
+    const plain = await three;
+    assert.deepStrictEqual(plain.states, states().drawn);
+
+    const own = drawn("each at its own speed", (d) => d.ownSpeed && d.states.length === 3);
+    panel.type("ownSpeed", "on");
+    const glided = await own;
+    const want = states("--own-speed");
+    assert.deepStrictEqual(glided.states, want.drawn);
+    assert.notDeepStrictEqual(glided.states, plain.states);
+    assert.match(glided.note, /^polars read at each state's own speed, from /m);
+    const hovered = next(panel.onDidHover, "the hover box");
+    panel.hover(1);
+    const speed = Number(Number(want.speeds[1]).toPrecision(5));
+    assert.ok((await hovered)?.includes(`polars at speed ${speed}`), `${speed}`);
+
+    // A page restored after a reload keeps it, and so does the curve in trim.
+    panel["shown"] = undefined;
+    panel["ownSpeed"] = false;
+    const told = drawn("the page's word of it", (d) => d.limits.x === "0 8 4");
+    panel.type("x", "0 8 4");
+    await told;
+    const trimmed = drawn("the curve in trim", (d) => d.ownSpeed && d.trimmed.length === 3);
+    panel.type("held", "elevator");
+    assert.deepStrictEqual(
+      (await trimmed).trimmed.map(([alpha, CL]) => [alpha, CL]),
+      states("--own-speed", "--cm-zero=elevator").drawn,
+    );
+    const back = drawn("the run case's speed", (d) => !d.ownSpeed && d.trimmed.length === 0 && d.states.length === 3);
+    panel.type("held", "");
+    panel.type("ownSpeed", "");
+    assert.deepStrictEqual((await back).states, plain.states);
+
+    // Without a weight the program says what it needs.
+    const run = path.join(dir, "test.run");
+    fs.writeFileSync(run, fs.readFileSync(run, "utf8").replace(" mass      =   80.0000 ", " mass      =   0.00000 "));
+    const refused = drawn("the refusal", (d) => d.ownSpeed && d.states.length === 0);
+    panel.type("ownSpeed", "on");
+    assert.match((await refused).note, /^--own-speed: /m);
+  });
+
   // T3066: every refused line of the side file is marked at once, as volar
   // check says it; the marks follow the model's own editor.
   test("T3066: a section polars file is checked as it is typed", async () => {

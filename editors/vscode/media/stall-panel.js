@@ -64,6 +64,8 @@ const otherDrag = element("otherDrag");
 const extend = element("extend");
 /** T3489: whether the largest lift is looked for between the angles. */
 const refine = element("refine");
+/** T4008: whether each angle's polars are read at the speed of its own glide. */
+const ownSpeed = element("ownSpeed");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
@@ -104,6 +106,7 @@ const again = () =>
     otherDrag: otherDrag.value,
     extendPolars: extend.checked,
     refine: refine.checked,
+    ownSpeed: ownSpeed.checked,
   });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
@@ -113,6 +116,7 @@ atSpeed.addEventListener("change", again);
 otherDrag.addEventListener("change", again);
 extend.addEventListener("change", again);
 refine.addEventListener("change", again);
+ownSpeed.addEventListener("change", again);
 stops.forEach((box) => box.addEventListener("change", again));
 deflections.addEventListener("change", again);
 turned.addEventListener("change", () => {
@@ -301,6 +305,7 @@ function draw() {
   element("other").hidden = !dragged();
   extend.checked = message?.extendPolars === true;
   refine.checked = message?.refine === true;
+  ownSpeed.checked = message?.ownSpeed === true;
   chooseHolder();
   chooseTurned();
   chooseLower();
@@ -366,6 +371,7 @@ function draw() {
     marks: plot.querySelectorAll("circle.carried").length,
     extendPolars: extend.checked,
     refine: refine.checked,
+    ownSpeed: ownSpeed.checked,
     fines: plot.querySelectorAll("circle.fine").length,
     madeUp: plot.querySelectorAll("path.stall.made-up[d], path.held.made-up[d], path.flap.made-up[d]").length > 0,
     states: points

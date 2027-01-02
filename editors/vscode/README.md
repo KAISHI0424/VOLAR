@@ -699,6 +699,13 @@ states drawn, often a little above the line. The least lift of a wing that stall
 upside down gets one as well. With an elevator's stops the largest
 lift within them has a dot too, there and in the plot of the deflections.
 
+**each angle at its own speed** reads the airfoils' polars at the Reynolds numbers
+of the speed that the airplane glides at with each angle, as `volar stall
+--own-speed` does, instead of the run case's velocity: slow near the stall, fast at
+a small lift. Hover a state for that speed. It matters for a side file with polars
+at several Reynolds numbers, and needs a mass, a gravity and a density in the run
+case or the mass file.
+
 **lift coefficient** answers at which angle the wing carries a given CL, as
 `volar stall --at-cl` does: a full dot at that angle, before the stall, with thin
 lines to it from both axes and its profile drag and moment beside it. The curve

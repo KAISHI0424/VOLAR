@@ -2197,6 +2197,30 @@ test("T4002: each deflection has its line of the roll damping and of a dropped w
   assert.deepStrictEqual(s.rollAxis(other, "p'b/2V right"), s.rollAxis(curve, "p'b/2V right"));
 });
 
+test("T4008: a state says the speed that its polars were read at, where it has one", async () => {
+  const s = await media("stall.js");
+  const plain = read("stall-drag.json") as Result & { points: { own_speed?: number | null }[] };
+  const own = { ...plain, points: plain.points.map((p, k) => ({ ...p, own_speed: [19.8123, null, 12.5][k] })) };
+  const [before, curve] = [s.stallCurve(plain), s.stallCurve(own)];
+  const said = (k: number, roll: string | null = null) => s.stallLines(curve.points[k], roll) as string[];
+  const were = (k: number, roll: string | null = null) => s.stallLines(before.points[k], roll) as string[];
+  for (const [k, words] of ["polars at speed 19.812", null, "polars at speed 12.5", null].entries()) {
+    for (const roll of [null, "CL/CD"]) {
+      const lines = said(k, roll);
+      assert.deepStrictEqual(
+        lines.filter((l) => l.startsWith("polars at speed")),
+        words === null ? [] : [words],
+      );
+      // And nothing else of it changes.
+      assert.deepStrictEqual(
+        lines.filter((l) => l !== words),
+        were(k, roll),
+      );
+    }
+  }
+  assert.ok(said(0).indexOf("polars at speed 19.812") < said(0).findIndex((l) => l.startsWith("CDvis")));
+});
+
 test("T4000: each deflection has its line of the sink rate, over the angles and over the speed", async () => {
   const s = await media("stall.js");
   type State = { alpha: number; CL: number | null; speed: number | null; sink: number | null };
