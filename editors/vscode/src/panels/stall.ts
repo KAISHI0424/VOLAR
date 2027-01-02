@@ -226,6 +226,8 @@ export class StallPanel extends PlotPanel {
     const glide = {
       ...(this.inducedDrag ? { inducedDrag: true } : {}),
       ...(this.inducedDrag && otherDrag !== "" ? { otherDrag } : {}),
+      // T4000: each deflection's line has its speeds too.
+      ...(this.inducedDrag && this.speedPolar ? { speedPolar: true } : {}),
     };
     const params = {
       ...same,
@@ -233,7 +235,6 @@ export class StallPanel extends PlotPanel {
       ...glide,
       ...(this.damping ? { damping: true } : {}),
       ...(this.autorotation ? { autorotation: true } : {}),
-      ...(this.inducedDrag && this.speedPolar ? { speedPolar: true } : {}),
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);

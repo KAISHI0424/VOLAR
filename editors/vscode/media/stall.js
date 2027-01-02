@@ -185,12 +185,14 @@ export function bestGlide({ points, fineGlide = null, glideFlown = null }) {
 /** T3481: the stops of the control whose deflections the lower plot `name` draws, `{min, max, peak}`, or null. */
 const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.control) ? held.stops : null);
 
-/** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0 and a control's stops; a control without any roll has room about it. T3987: that of the sink rate ends at four times the least, for it has none where the lift goes to zero. */
+/** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0 and a control's stops; a control without any roll has room about it. T3987: that of the sink rate ends at four times the least, for it has none where the lift goes to zero, and T4000: no lower than twice the least of any deflection's line. */
 export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
   const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
-  const drawn = [curve, ...(curve.flaps ?? [])].flatMap(({ points }) => points.flatMap((p) => drawnAt(p, name)));
-  const most = sinking(name) ? 4 * Math.min(...drawn) : Infinity;
+  const each = [curve, ...(curve.flaps ?? [])].map(({ points }) => points.flatMap((p) => drawnAt(p, name)));
+  const drawn = each.flat();
+  const leasts = each.filter((values) => values.length > 0).map((values) => Math.min(...values));
+  const most = sinking(name) ? Math.max(4 * Math.min(...leasts), 2 * Math.max(...leasts)) : Infinity;
   const values = [
     ...drawn.filter((v) => v <= most),
     ...(stops === null ? [] : [stops.min, stops.max]),
@@ -474,11 +476,17 @@ const marksOf = (curve, roll) => {
   return marks;
 };
 
-/** T3990: the axis of the speeds under the speed polar: from 0, where the line of the best glide starts, over the states whose sink rate is on the axis `z`. */
-const speedAxis = ({ points }, z) =>
+/** T3990: the axis of the speeds under the speed polar: from 0, where the line of the best glide starts, over the states whose sink rate is on the axis `z`, T4000: those of a control's deflections too. */
+const speedAxis = ({ points, flaps = [] }, z) =>
   axisAdjust(
     0,
-    Math.max(...points.filter((p) => (p.roll[DRAGS.polar] ?? Infinity) <= z.max).map((p) => p.speed), 1e-9),
+    Math.max(
+      ...[points, ...flaps.map((one) => one.points)]
+        .flat()
+        .filter((p) => (p.roll[DRAGS.polar] ?? Infinity) <= z.max)
+        .map((p) => p.speed),
+      1e-9,
+    ),
   );
 
 /**
@@ -806,10 +814,11 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const [points, trims] = [lifted(curve.points, {}), lifted(held?.points ?? [], { held: true })];
   // T3058: the lines of a control's deflections, each with its number right of its last state.
   const bent = flaps.map((one, flap) => lifted(one.points, { flap }));
-  /** Where the numbers of the lines through `bent`, a list of states per deflection, stand in plot `b`. */
+  /** Where the numbers of the lines through `bent`, a list of states per deflection, stand in plot `b`: at the last state, T4000: or the fastest of a speed polar, whose stalled ends lie close together. */
   const numbered = (bent, b) => {
+    const fastest = (states) => states.filter(({ x }) => x === Math.max(...states.map((p) => p.x)));
     const ends = bent.flatMap((states, flap) =>
-      states.slice(-1).map(({ x, y }) => {
+      (polar && b === lower ? fastest(states) : states).slice(-1).map(({ x, y }) => {
         const words = flapText(flaps[flap].at);
         return { x: x + 6, y: y + 4, width: LETTER * words.length, words };
       }),

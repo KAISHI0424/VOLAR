@@ -267,6 +267,16 @@ suite("Stall curve panel", () => {
       assert.strictEqual(has(`it stays up longest at speed`), 1, compared);
       assert.strictEqual(has(`sinking at ${sinks} at alpha ${longer.alpha.toFixed(4)} deg`), 1, compared);
     }
+    // T4000: and the sink rate of each, from a question of its own, with the speed polar from the same answer.
+    const bySink = drawn("the sink rate at each deflection", (d) => d.roll === "sink" && d.flapTexts.length === 4);
+    panel.type("lower", "sink");
+    assert.deepStrictEqual((await bySink).flapTexts, ["0°", "10°", "0°", "10°"]);
+    const bySpeed = drawn("the speed polars", (d) => d.roll === "sink(speed)" && d.flaps.length === 2);
+    panel.type("lower", "sink(speed)");
+    assert.deepStrictEqual((await bySpeed).flapTexts, ["0°", "10°", "0°", "10°"]);
+    const glidesAgain = drawn("the glide at each again", (d) => d.roll === "CL/CD" && d.flapTexts.length === 4);
+    panel.type("lower", "CL/CD");
+    await glidesAgain;
     const unturned = drawn("no deflections again", (d) => d.turned === "" && d.flaps.length === 0);
     panel.type("turned", "");
     await unturned;

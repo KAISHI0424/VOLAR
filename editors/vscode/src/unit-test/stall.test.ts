@@ -2134,6 +2134,74 @@ test("T3058: a line per deflection at the program's numbers, each with its angle
   }
 });
 
+test("T4000: each deflection has its line of the sink rate, over the angles and over the speed", async () => {
+  const s = await media("stall.js");
+  type State = { alpha: number; CL: number | null; speed: number | null; sink: number | null };
+  type Row = { deflection: number; points: State[] };
+  const flaps = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "../../tests/data/plots/test/stall-flaps-drag.json"), "utf8"),
+  ) as { deflections: Row[] };
+  const turned = (rows: Row[]) => ({ control: "flap", to: "0,10,20", result: { ...flaps, deflections: rows } });
+  const curve = s.stallCurve(flaps.deflections[0], null, turned(flaps.deflections));
+  const end = (axis: { max: number }) => axis.max;
+  for (const [roll, of] of [
+    ["sink", (p: State) => p.alpha],
+    ["sink(speed)", (p: State) => p.speed ?? NaN],
+  ] as [string, (p: State) => number][]) {
+    for (const size of [SIZE, { width: 360, height: 420 }]) {
+      const axes = { ...s.stallAxes(curve), roll: s.rollAxis(curve, roll) };
+      const { svg, points, areas } = s.stallSvg(curve, size, axes, roll);
+      const { box, x, y } = areas[1];
+      const lines = [...svg.matchAll(/<path class="flap" d="([^"]*)"\/>/g)].slice(4).map((m) => m[1] as string);
+      const numbers = [...svg.matchAll(/<text class="flap-text" x="([^"]+)" y="([^"]+)">([^<]+)<\/text>/g)].slice(3);
+      assert.deepStrictEqual([lines.length, numbers.map((m) => m[3])], [3, ["0°", "10°", "20°"]], roll);
+      flaps.deflections.forEach(({ deflection, points: states }, k) => {
+        const solved = states.filter((p) => p.sink !== null);
+        const steps = [...lines[k].matchAll(/[ML] (\S+) (\S+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+        assert.deepStrictEqual([steps.length, solved.length], [solved.length, 5 - k]);
+        const below = (points as { x: number; y: number; flap?: number }[]).filter(
+          (p) => p.flap === k && p.y > areas[0].box.bottom,
+        );
+        solved.forEach((p, i) => {
+          const at = box.left + ((of(p) - x.min) / (x.max - x.min)) * (box.right - box.left);
+          const up = box.bottom - (((p.sink ?? NaN) - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+          near(steps[i][0], at, 0.01, `${roll} at ${deflection}: across`);
+          near(steps[i][1], up, 0.01, `${roll} at ${deflection}`);
+          // Every one is on the axes, and the mouse finds it.
+          assert.ok(at <= box.right + 0.01 && up >= box.top - 0.01, `${roll} at ${deflection}: ${i}`);
+          near(below[i].x, at, 0.01, "found across");
+          near(below[i].y, up, 0.01, "found");
+        });
+        const end = roll === "sink" ? steps[steps.length - 1][0] : Math.max(...steps.map(([at]) => at));
+        near(Number(numbers[k][1]), end + 6, 0.02, "its number");
+      });
+      const boxes = numbers.map((m) => ({ x: Number(m[1]), y: Number(m[2]), right: Number(m[1]) + 6.2 * m[3].length }));
+      for (const [k, a] of boxes.entries()) {
+        for (const b of boxes.slice(k + 1)) {
+          assert.ok(Math.abs(a.y - b.y) > 12 || a.right < b.x || b.right < a.x, `${roll}: the numbers stand apart`);
+        }
+      }
+    }
+  }
+  // A setting that flies faster than the run case, or sinks far more: both axes still hold its least.
+  const times = (speed: number, sink: number) =>
+    flaps.deflections.map((row, k) => ({
+      ...row,
+      points: row.points.map((p) =>
+        k === 0 || p.speed === null || p.sink === null ? p : { ...p, speed: p.speed * speed, sink: p.sink * sink },
+      ),
+    }));
+  const fast = s.stallCurve(flaps.deflections[0], null, turned(times(3, 1)));
+  const roll = s.rollAxis(fast, "sink(speed)");
+  const speeds = s.stallSvg(fast, SIZE, { ...s.stallAxes(fast), roll }, "sink(speed)").areas[1].x;
+  assert.ok(end(speeds) >= 3 * 0.4586 && end(speeds) < 2.5, String(end(speeds)));
+  const alone = s.rollAxis(s.stallCurve(flaps.deflections[0]), "sink");
+  assert.strictEqual(end(s.rollAxis(curve, "sink")), end(alone), "the least sets the axis");
+  const steep = s.rollAxis(s.stallCurve(flaps.deflections[0], null, turned(times(1, 10))), "sink");
+  // Those at up to twice the least of the steepest, 0.626: 0.419 is the largest.
+  assert.strictEqual(end(steep), 0.5);
+});
+
 test("T3998: the plot below has each deflection's line of the drag, the glide and the moment", async () => {
   const s = await media("stall.js");
   const read = (name: string) =>

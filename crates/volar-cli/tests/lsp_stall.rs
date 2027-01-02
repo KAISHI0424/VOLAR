@@ -638,12 +638,13 @@ fn the_plots_input_is_what_volar_gives() {
     // T3058: the same angles at three deflections of the flap.
     let got = rounded(m.cli(&["--alpha", "0:20:5", "--control=flap=0,10,20"]).0);
     kept(got, "test", "stall-flaps.json", 5);
-    // T3998: and with the drag of the wake.
+    // T3998: and with the drag of the wake, T4000: and each glide's speed.
     let flaps = [
         "--alpha",
         "0:20:5",
         "--control=flap=0,10,20",
         "--induced-drag",
+        "--speed-polar",
     ];
     let got = rounded(m.cli(&flaps).0);
     kept(got, "test", "stall-flaps-drag.json", 5);
