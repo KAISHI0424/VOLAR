@@ -382,15 +382,19 @@ suite("Renamed models", () => {
       return editor?.document.uri.fsPath === at("test.avl").fsPath ? editor.selection.active.line + 1 : undefined;
     };
     const shown: (number | undefined)[] = [];
-    /** What is said when the files `names` are deleted in one step. */
-    const gone = async (...names: string[]) => {
+    const ours = () => said.filter((m) => m.startsWith("VOLAR: "));
+    /**
+     * Deletes the files `names` in one step: `want` is said. T4015: all of it is
+     * waited for, so that no late message is taken for the next step's.
+     */
+    const gone = async (want: string[], ...names: string[]) => {
       said.length = 0;
       Object.assign(vscode.window, {
         showWarningMessage: (m: string, ...buttons: string[]) => {
-          const ours = m.startsWith("VOLAR: ");
+          const own = m.startsWith("VOLAR: ");
           said.push(m);
-          shown.push(...(ours ? [cursor()] : []));
-          return Promise.resolve(ours && presses-- > 0 ? buttons[0] : undefined);
+          shown.push(...(own ? [cursor()] : []));
+          return Promise.resolve(own && presses-- > 0 ? buttons[0] : undefined);
         },
       });
       try {
@@ -401,30 +405,30 @@ suite("Renamed models", () => {
           names.map((name) => fs.existsSync(at(name).fsPath)),
           names.map(() => false),
         );
-        for (const end = Date.now() + 10_000; presses > 0; await new Promise((r) => setTimeout(r, 20))) {
+        const waits = () => presses > 0 || ours().length < want.length;
+        for (const end = Date.now() + 10_000; waits(); await new Promise((r) => setTimeout(r, 20))) {
           assert.ok(Date.now() < end, `${presses} presses left: ${said.join("; ")}`);
         }
       } finally {
         Object.assign(vscode.window, { showWarningMessage });
       }
-      return said.filter((m) => m.startsWith("VOLAR: "));
+      assert.deepStrictEqual(ours(), want);
     };
-    assert.deepStrictEqual(await gone("free.dat"), []);
+    await gone([], "free.dat");
     const line = (n: number) => `test.avl, line ${n}, still names sd7037.dat, which is deleted.`;
     assert.strictEqual(lines.length, 2);
     const all = `VOLAR: ${lines.map(line).join(" ")}`;
     presses = lines.length;
-    assert.deepStrictEqual(await gone("sd7037.dat"), [all, ...lines.slice(1).map((n) => `VOLAR: ${line(n)}`)]);
+    await gone([all, ...lines.slice(1).map((n) => `VOLAR: ${line(n)}`)], "sd7037.dat");
     for (const end = Date.now() + 10_000; cursor() !== lines.at(-1); await new Promise((r) => setTimeout(r, 20))) {
       assert.ok(Date.now() < end, `the last line is not shown: ${cursor()}`);
     }
     assert.deepStrictEqual(shown, [undefined, ...lines.slice(0, -1)]);
     assert.deepStrictEqual(kept.map(read), texts);
     // The polars file goes with its table: only the sweep file is left that names the model.
-    assert.deepStrictEqual(await gone("stall.csv", "test.polars", "test.avl"), [
-      "VOLAR: a.sweep.toml, line 3, still names test.avl, which is deleted.",
-    ]);
+    const sweep = "VOLAR: a.sweep.toml, line 3, still names test.avl, which is deleted.";
+    await gone([sweep], "stall.csv", "test.polars", "test.avl");
     assert.notStrictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, at("a.sweep.toml").fsPath);
-    assert.deepStrictEqual(await gone("a.sweep.toml", "test.run"), []);
+    await gone([], "a.sweep.toml", "test.run");
   });
 });
