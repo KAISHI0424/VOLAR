@@ -766,11 +766,26 @@ fn a_state_without_a_solution_keeps_its_row() {
         last,
         [
             "volar stall: no state solved",
+            "volar stall: no solution at alpha 20, 30: strip 1 (Wing, y 0.0214): effective alpha \
+             22.0626 deg is outside its polar's range -4 to 8 deg",
             "volar stall: 2 of 2 states did not solve; for angles past a \
              polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
              #past-the-end-of-the-polars"
         ]
     );
+    // T4031: more than three angles in a row by their ends, one alone by itself.
+    let said = |alphas: &str, more: &[&str]| {
+        let (_, _, err) = run(&dir, &[&["test.avl", "--alpha", alphas], more].concat());
+        let line = err.lines().find(|l| l.contains(": no solution at "));
+        let line = line?.strip_prefix("volar stall: no solution at alpha ")?;
+        Some(line.split_once(": ")?.0.to_string())
+    };
+    let at = |angles: &str| Some(angles.to_string());
+    assert_eq!(said("0,28,29,30.5,32", &[]), at("28 to 32"));
+    assert_eq!(said("28,29,30,0,34", &[]), at("28, 29, 30, 34"));
+    assert_eq!(said("34,32,0,28,30,32,34", &[]), at("34, 32, 28 to 34"));
+    assert_eq!(said("28,30", &["-q"]), None);
+    assert_eq!(said("0,10", &[]), None);
     let (_, text, _) = run(&dir, &[&none[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!((&v["CLmax"], &v["onset"]), (&Value::Null, &Value::Null));

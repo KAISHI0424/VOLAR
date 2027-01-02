@@ -99,18 +99,6 @@ pub struct DeflectionRow {
     pub message: Option<String>,
 }
 
-/// The angles of `alphas` (degrees) without a solution, and the first one's
-/// reason, or `None` when every state solved.
-fn unsolved(table: &StallTable, alphas: &[f64]) -> Option<String> {
-    let failures = table.sweep.points.iter().zip(alphas);
-    let failures: Vec<(f64, String)> = failures
-        .filter_map(|(p, a)| Some((*a, table.why(p.solution.as_ref().err()?))))
-        .collect();
-    let (_, why) = failures.first()?;
-    let angles: Vec<String> = failures.iter().map(|(a, _)| a.to_string()).collect();
-    Some(format!("no solution at alpha {}: {why}", angles.join(", ")))
-}
-
 impl StallDeflections {
     /// The sweeps `one` gives at each of `deflections` (degrees) of
     /// `control`, side by side.
@@ -161,7 +149,7 @@ impl StallDeflections {
                 glides: glides_of(t, alphas),
                 start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
                 failed: Some(t.failed()),
-                message: unsolved(t, alphas),
+                message: t.unsolved(alphas),
             },
             Err(e) => DeflectionRow {
                 clmax: None,
@@ -282,7 +270,7 @@ impl StallDeflections {
                     out.extend(glides.map(|line| format!("{at}: {line}")));
                     let rolls = t.reversal_lines().into_iter().chain(t.spin_summary());
                     out.extend(rolls.map(|line| format!("{at}: {line}")));
-                    out.extend(unsolved(t, alphas).map(|e| format!("{at}: {e}")));
+                    out.extend(t.unsolved(alphas).map(|e| format!("{at}: {e}")));
                 }
                 Err(e) => out.push(format!("{at}: {e}")),
             }

@@ -544,7 +544,8 @@ fn the_empty_cells() {
     );
     assert!(err.contains(&note), "{note}{err}");
     let line = "volar stall: a dropped wing drives its roll on, but no rate where it settles was \
-                found\nvolar stall: 1 of 3 states did not solve; for angles past a \
+                found\nvolar stall: no solution at alpha 60: strip 1 (Wing, y 0.0171): effective \
+                alpha 37.5068 deg is outside its polar's range -40 to 30 deg\nvolar stall: 1 of 3 states did not solve; for angles past a \
                 polar's end see https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md\
                 #past-the-end-of-the-polars\n";
     assert!(err.ends_with(line), "{err}");

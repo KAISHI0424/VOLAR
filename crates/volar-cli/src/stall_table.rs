@@ -1730,6 +1730,26 @@ impl StallTable {
         e.with_strips(&|i| self.strip_names[i].clone())
     }
 
+    /// The angles of `alphas` (degrees, as swept) without a solution, and the
+    /// first one's reason; `None` when every state solved. More than three of
+    /// them in a row are given by the first and the last (T4031).
+    #[must_use]
+    pub fn unsolved(&self, alphas: &[f64]) -> Option<String> {
+        let failures = self.sweep.points.iter().enumerate();
+        let failures = failures.filter_map(|(k, p)| Some((k, p.solution.as_ref().err()?)));
+        let failures: Vec<(usize, &DecamberError)> = failures.collect();
+        let (_, why) = failures.first()?;
+        let angles = failures.chunk_by(|a, b| a.0 + 1 == b.0).map(|run| {
+            let angle = |(k, _): &(usize, _)| alphas[*k].to_string();
+            match run {
+                [first, _, _, .., last] => format!("{} to {}", angle(first), angle(last)),
+                few => few.iter().map(angle).collect::<Vec<_>>().join(", "),
+            }
+        });
+        let angles = angles.collect::<Vec<_>>().join(", ");
+        Some(format!("no solution at alpha {angles}: {}", self.why(why)))
+    }
+
     /// How many states did not solve.
     #[must_use]
     pub fn failed(&self) -> usize {
