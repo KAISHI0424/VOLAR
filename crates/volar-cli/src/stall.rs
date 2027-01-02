@@ -19,7 +19,7 @@ use volar_cli::extend_polars::{extended, own_ends};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
 use volar_cli::stall_deflections::StallDeflections;
-use volar_cli::stall_table::{PAST_THE_END, StallTable, StallWanted, stall_table};
+use volar_cli::stall_table::{PAST_THE_END, StallTable, StallWanted, half_refusal, stall_table};
 use volar_cli::strip_polars::no_side_file;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -189,18 +189,14 @@ fn table(
         varied = Some((i, wanted, &list.0));
     }
     // What a table with a row per deflection or per place has no column for;
-    // T3999: the JSON has each row's own states, with their speeds.
+    // the JSON has each row's own states (T3999, T4001).
     let more_columns = [
-        (state.damping, "--damping", ""),
-        (state.autorotation, "--autorotation", ""),
-        (
-            state.speed_polar && !json,
-            "--speed-polar",
-            ", but --json does",
-        ),
+        (state.damping, "--damping"),
+        (state.autorotation, "--autorotation"),
+        (state.speed_polar, "--speed-polar"),
     ];
-    let more_columns = more_columns.into_iter().find(|(on, ..)| *on);
-    let more_columns = more_columns.map(|(_, option, but)| (option, but));
+    let more_columns = more_columns.into_iter().find(|(on, _)| *on && !json);
+    let more_columns = more_columns.map(|(_, option)| option);
     if let Some((i, name, list)) = varied {
         if deflections.iter().any(|(j, _)| *j == i) {
             return Err(Some(format!(
@@ -208,9 +204,9 @@ fn table(
                 list.len()
             )));
         }
-        if let Some((option, but)) = more_columns {
+        if let Some(option) = more_columns {
             return Err(Some(format!(
-                "{option} needs one deflection of {name}: the table over {} has no column for it{but}",
+                "{option} needs one deflection of {name}: the table over {} has no column for it, but --json does",
                 list.len()
             )));
         }
@@ -225,9 +221,9 @@ fn table(
                 list.len()
             )));
         }
-        if let Some((option, but)) = more_columns {
+        if let Some(option) = more_columns {
             return Err(Some(format!(
-                "{option} needs one --cg: the table over {} places has no column for it{but}",
+                "{option} needs one --cg: the table over {} places has no column for it, but --json does",
                 places.len()
             )));
         }
@@ -434,6 +430,12 @@ fn table(
             add_lists_json(v, &criticals(table), point.mach);
         }
     };
+    // T4001: once, not on every row.
+    if (varied.is_some() || places.is_some())
+        && let Some(why) = half_refusal(file, state.damping, state.autorotation)
+    {
+        return Err(Some(in_case(why)));
+    }
     let all = if let Some((i, name, list)) = varied {
         Some(StallDeflections::sweep(name, list, |deg| {
             let mut point = point.clone();
@@ -469,6 +471,7 @@ fn table(
         let mut notes = all.notes(StallTable::clamp_note);
         notes.extend(all.notes(StallTable::speed_clamp_note));
         notes.extend(all.bare_flap_note());
+        notes.extend(all.notes(|t| t.spin_note(state.alphas)));
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
             volar_cli::tell_line!("volar stall: warning: {note}");

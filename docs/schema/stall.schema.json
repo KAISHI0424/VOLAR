@@ -188,77 +188,16 @@
       "type": "string"
     },
     "autorotation_down_from": {
-      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
-      "$ref": "#/$defs/number"
+      "$ref": "#/$defs/autorotation_down_from"
     },
     "autorotation_from": {
-      "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
-      "oneOf": [
-        {
-          "$ref": "#/$defs/number"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/autorotation_from"
     },
     "roll_reversals": {
-      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
-      "type": "object",
-      "properties": {
-        "Clp": {
-          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/roll_reversal"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "Cl_d": {
-          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/roll_reversal"
-          }
-        }
-      },
-      "required": [
-        "Clp",
-        "Cl_d"
-      ],
-      "additionalProperties": false
+      "$ref": "#/$defs/roll_reversals"
     },
     "roll_reversals_down": {
-      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
-      "type": "object",
-      "properties": {
-        "Clp": {
-          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/roll_reversal_down"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "Cl_d": {
-          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/roll_reversal_down"
-          }
-        }
-      },
-      "required": [
-        "Clp",
-        "Cl_d"
-      ],
-      "additionalProperties": false
+      "$ref": "#/$defs/roll_reversals_down"
     },
     "control": {
       "description": "Only with several deflections of one control (--control NAME=LIST, T3049): its name; points, CLmax and onset are then in each of the deflections",
@@ -341,6 +280,79 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "autorotation_down_from": {
+      "description": "Only with --autorotation, for a wing that stalls upside down (T3424): the largest angle given from which on down a dropped wing settles at a steady roll at every angle given; not where the lift is up there, nor where every angle given has such a roll",
+      "$ref": "#/$defs/number"
+    },
+    "autorotation_from": {
+      "description": "Only with --autorotation (T3417): the least angle given from which on a dropped wing settles at a steady roll at every angle given, to one side or the other; null when the largest angle given has no such roll",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "roll_reversals": {
+      "description": "Only with --damping (T3708): from which angles on a roll drives itself and each control rolls the other way than below stall, going up from the unstalled angle nearest to 0",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
+    "roll_reversals_down": {
+      "description": "Only with --damping, for a wing that stalls upside down (T3712): roll_reversals going down from that unstalled angle, at the angles where the lift is down; not where nothing turns round there",
+      "type": "object",
+      "properties": {
+        "Clp": {
+          "description": "Where the points' Clp is above 0; null when it is at none of the angles",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/roll_reversal_down"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "By the control's name, where the points' Cl_d has the other sign than at that unstalled angle; without the controls that never turn round and those with less than a tenth of the strongest one's roll there",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/roll_reversal_down"
+          }
+        }
+      },
+      "required": [
+        "Clp",
+        "Cl_d"
+      ],
+      "additionalProperties": false
+    },
     "least_sink": {
       "description": "Only with --induced-drag, where the run case or the mass file gives a mass, a gravity and a density and an angle lifts (T3984): the steady glide of the angles given that loses height the most slowly",
       "type": "object",
@@ -1484,6 +1496,18 @@
         "at_speed": {
           "$ref": "#/$defs/at_speed"
         },
+        "autorotation_down_from": {
+          "$ref": "#/$defs/autorotation_down_from"
+        },
+        "autorotation_from": {
+          "$ref": "#/$defs/autorotation_from"
+        },
+        "roll_reversals": {
+          "$ref": "#/$defs/roll_reversals"
+        },
+        "roll_reversals_down": {
+          "$ref": "#/$defs/roll_reversals_down"
+        },
         "best_glide": {
           "$ref": "#/$defs/best_glide"
         },
@@ -1580,6 +1604,18 @@
         },
         "at_speed": {
           "$ref": "#/$defs/at_speed"
+        },
+        "autorotation_down_from": {
+          "$ref": "#/$defs/autorotation_down_from"
+        },
+        "autorotation_from": {
+          "$ref": "#/$defs/autorotation_from"
+        },
+        "roll_reversals": {
+          "$ref": "#/$defs/roll_reversals"
+        },
+        "roll_reversals_down": {
+          "$ref": "#/$defs/roll_reversals_down"
         },
         "best_glide": {
           "$ref": "#/$defs/best_glide"

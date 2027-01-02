@@ -280,6 +280,8 @@ impl StallDeflections {
                     let glides = t.glide_lines().into_iter();
                     let glides = glides.filter(|line| Some(line) != same.as_ref());
                     out.extend(glides.map(|line| format!("{at}: {line}")));
+                    let rolls = t.reversal_lines().into_iter().chain(t.spin_summary());
+                    out.extend(rolls.map(|line| format!("{at}: {line}")));
                     out.extend(unsolved(t, alphas).map(|e| format!("{at}: {e}")));
                 }
                 Err(e) => out.push(format!("{at}: {e}")),

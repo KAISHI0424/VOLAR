@@ -2378,7 +2378,8 @@ pub enum Command {
         /// volar derivs: past stall both fall as strips stall. Then the
         /// yawing moments of the same roll and controls, Cnp and Cn_d(NAME),
         /// with the strips' drag, and both moments of a yaw rate, Clr and
-        /// Cnr. For a whole airplane (iYsym 0)
+        /// Cnr. For a whole airplane (iYsym 0); with several deflections or
+        /// places only with --json
         #[arg(long)]
         damping: bool,
         /// Add the steady roll rate p'b/2V that a dropped wing settles at
@@ -2387,7 +2388,8 @@ pub enum Command {
         /// yawing moment in that roll (Cn_right, Cn_left; nose right
         /// positive); no value where every roll dies out. Quasi-steady: a steady roll at a
         /// constant angle, without a section's stall lag or a yaw rate. For
-        /// a whole airplane (iYsym 0)
+        /// a whole airplane (iYsym 0); with several deflections or places
+        /// only with --json
         #[arg(long)]
         autorotation: bool,
         /// Have this control hold the pitching moment (Cm, about the run

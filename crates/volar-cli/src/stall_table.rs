@@ -640,6 +640,25 @@ pub(crate) fn csv_cell(text: &str) -> String {
     }
 }
 
+/// Why the roll damping (`damping`) or the steady rolls (`autorotation`) have no
+/// answer for `file`: it is half an airplane with its image (`iYsym`). `None`
+/// for a whole one, or with neither.
+#[must_use]
+pub fn half_refusal(file: &AvlFile, damping: bool, autorotation: bool) -> Option<String> {
+    let what = match (damping, autorotation) {
+        (true, _) => "the roll damping",
+        (false, true) => "autorotation",
+        (false, false) => return None,
+    };
+    let half = file.header.iysym;
+    (half != 0).then(|| {
+        format!(
+            "{what} needs both halves of the airplane, and the file has one and its image \
+             (iYsym {half})"
+        )
+    })
+}
+
 /// The sweep of `alphas` (radians, in the order given: up and back down
 /// follows the stalled branch down) about the state `point`, the strips'
 /// polars read at the Reynolds numbers `reynolds` and those of the flap
@@ -663,16 +682,8 @@ pub fn stall_table(
     alphas: &[f64],
     wanted: StallWanted,
 ) -> Result<StallTable, String> {
-    let what = match wanted {
-        StallWanted { damping: true, .. } => "the roll damping",
-        _ => "autorotation",
-    };
-    if (wanted.damping || wanted.autorotation) && file.header.iysym != 0 {
-        return Err(format!(
-            "{what} needs both halves of the airplane, and the file has one and its image \
-             (iYsym {})",
-            file.header.iysym
-        ));
+    if let Some(why) = half_refusal(file, wanted.damping, wanted.autorotation) {
+        return Err(why);
     }
     let at = (point.mach, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;

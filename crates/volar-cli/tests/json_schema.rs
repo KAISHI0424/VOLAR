@@ -3943,6 +3943,23 @@ fn stall_output() {
             }
         }
     }
+    // T4001: and each one's rolls, with the angles where they turn round.
+    for (more, row) in [
+        (&["--control=flap=0,10"][..], "/deflections/1"),
+        (&["--cg=0.4,0.5"], "/places/1"),
+    ] {
+        let rolls = trimmed(&[&["--alpha=0,16", "--damping", "--autorotation"], more].concat());
+        for (key, wrong) in [
+            ("roll_reversals", json!({"Clp": null})),
+            ("autorotation_from", json!("16")),
+        ] {
+            let at = format!("{row}/{key}");
+            assert!(rolls.pointer(&at).is_some(), "{at}");
+            let mut bad = rolls.clone();
+            *bad.pointer_mut(&at).unwrap() = wrong;
+            assert!(check_against(&bad, &s).is_some(), "{at}");
+        }
+    }
     let mut bad = fine;
     bad["best_glide"]["refined"] = Value::Null;
     assert!(check_against(&bad, &s).is_some());
