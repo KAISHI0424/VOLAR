@@ -2540,6 +2540,107 @@ fn fresh_takes_each_case_by_itself() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T4043: the programs run with `--quiet`, which leaves out what they say about
+/// the side file: each answer that takes it has those lines, in the program's
+/// words and before its others, once; none without the polars, and none with
+/// polars in order.
+#[test]
+fn every_answer_with_the_polars_says_what_they_cant_be() {
+    use volar_lsp::run::{BODE_METHOD, LOCUS_METHOD, METHOD, RESPONSE_METHOD, ROOTS_METHOD};
+    let dir = std::env::temp_dir().join(format!("volar-lsp-doubts-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "test.run", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    // A cambered section on the fin, its drag in counts.
+    let rows = [(-10.0, -1.0), (0.0, 0.0), (10.0, 1.0)];
+    let rows = rows.map(|(a, cl)| format!("1e6,0,{a},{cl},80,-0.05\n"));
+    let fin = format!("re,mach,alpha,cl,cd,cm\n{}", rows.concat());
+    std::fs::write(dir.join("fin.csv"), fin).unwrap();
+    let side = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+    let lines = "V-stab, 1, fin.csv\nV-stab, 2, fin.csv\n";
+    std::fs::write(dir.join("test.polars"), format!("{side}{lines}")).unwrap();
+
+    let (mut s, uri) = server_at(&dir.join("test.avl"));
+    let mut ask = |method: &str, more: Value| -> Vec<String> {
+        let mut p = json!({"textDocument": {"uri": uri}, "sectionPolars": true});
+        if method != ROOTS_METHOD {
+            p["case"] = json!(1);
+        }
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s.handle_request(Request::new(RequestId::from(9), method.to_string(), p));
+        let got = got.response_result.unwrap();
+        assert!(got["result"].is_object(), "{method}: {got}");
+        let said = got["error"].as_str().unwrap_or_default();
+        said.lines().map(String::from).collect()
+    };
+    let doubts = |lines: &[String]| -> Vec<String> {
+        let ours = lines
+            .iter()
+            .filter(|l| l.contains(": warning: test.polars:"));
+        ours.cloned().collect()
+    };
+    let program = |args: &[&str]| -> Vec<String> {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .args([&args[..1], &["test.avl"], &args[1..]].concat())
+            .args(["--case=1", "--json", "--polars=test.polars"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        doubts(&err.lines().map(String::from).collect::<Vec<_>>())
+    };
+    let speeds = json!({"parameter": "speed", "range": "20:40:2"});
+    let moved = json!({"control": "elevator"});
+    let mut step = moved.clone();
+    step["step"] = json!("1");
+    let asked = [
+        (METHOD, json!({}), &["solve"][..]),
+        (
+            METHOD,
+            json!({"trimCl": 0.3, "derivatives": true, "modes": true}),
+            &["trim", "--cl=0.3"],
+        ),
+        (ROOTS_METHOD, json!({}), &["modes"]),
+        (
+            LOCUS_METHOD,
+            json!({"sweep": speeds}),
+            &["locus", "--speed=20:40:2"],
+        ),
+        (
+            RESPONSE_METHOD,
+            json!({"input": step}),
+            &["response", "--control=elevator", "--step=1"],
+        ),
+        (
+            BODE_METHOD,
+            json!({"input": moved}),
+            &["bode", "--control=elevator"],
+        ),
+    ];
+    for (method, more, args) in &asked {
+        let want = program(args);
+        assert_eq!(want.len(), 2, "{args:?}: {want:?}");
+        let got = ask(method, more.clone());
+        assert_eq!(got[..2], want, "{args:?}");
+        assert_eq!(doubts(&got), want, "{args:?}");
+        let mut without = more.clone();
+        without["sectionPolars"] = json!(false);
+        assert_eq!(doubts(&ask(method, without)), [""; 0], "{args:?}");
+    }
+    std::fs::write(dir.join("test.polars"), side).unwrap();
+    for (method, more, args) in &asked {
+        assert_eq!(doubts(&ask(method, more.clone())), [""; 0], "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3002: `volar/run` with `"sectionPolars": true` gives every command the
 /// NAME.polars beside the file: the result, the derivatives (at a trim's
 /// state too), the modes and the shear are those commands' JSON with

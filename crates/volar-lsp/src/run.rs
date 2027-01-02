@@ -378,6 +378,15 @@ pub fn run_case_opts(
     } else {
         failure(std::mem::take(&mut errors).join("\n"), false)
     };
+    if solve_args.iter().any(|a| a.starts_with("--polars")) && answer["result"].is_object() {
+        let command = if trim.is_some() { "trim" } else { "solve" };
+        let said = with_polar_warnings(command, avl, answer["error"].as_str().unwrap_or(""));
+        answer["error"] = if said.is_empty() {
+            Value::Null
+        } else {
+            json!(said)
+        };
+    }
     // T3914: the rest at the place the trim put the center of gravity at.
     let found = answer["result"]["cases"][0]["reference"]["xyz"][0].as_f64();
     if let (Some(_), Some(x)) = (opts.trim_static_margin, found) {
@@ -653,6 +662,20 @@ pub fn force_options(v: Option<&Value>) -> Option<Vec<String>> {
 /// The options themselves, `--trailing-legs` and so on.
 fn force_args(names: &[String]) -> impl Iterator<Item = String> + '_ {
     names.iter().map(|n| format!("--{n}"))
+}
+
+/// T4042, T4043: what `--quiet` leaves out about the side file beside `avl`, in
+/// the words of `volar COMMAND`, before the other lines of its `stderr`: no mark
+/// of the `.avl` file says it.
+fn with_polar_warnings(command: &str, avl: &Path, stderr: &str) -> String {
+    let side = volar_io::case::companion_path(avl, "polars");
+    let name = side.file_name().unwrap_or_default().to_string_lossy();
+    let doubts = volar_aero::polar_doubt::side_file_warnings(avl, &side, &name);
+    let doubts = doubts
+        .iter()
+        .map(|w| format!("volar {command}: warning: {w}"));
+    let lines: Vec<String> = doubts.chain(stderr.lines().map(str::to_string)).collect();
+    lines.join("\n")
 }
 
 /// T3002: `--polars=NAME.polars` for the side file beside NAME.avl, named
@@ -974,7 +997,10 @@ pub fn roots(
         Err(e) => return failure(e, stale),
     };
     let solved = result["cases"].as_array().is_some_and(|c| !c.is_empty());
-    let error = with_skipped(&stderr, &result);
+    let mut error = with_skipped(&stderr, &result);
+    if section_polars && result.is_object() && polars_args(avl).is_some() {
+        error = with_polar_warnings("modes", avl, &error);
+    }
     json!({
         "schema": 1,
         "ok": solved,
@@ -1097,6 +1123,10 @@ fn case_json(
     let (_, result, stderr) = match volar_json(cli, command, avl, case, &args) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
+    };
+    let stderr = match section_polars && result.is_object() && polars_args(avl).is_some() {
+        true => with_polar_warnings(command, avl, &stderr),
+        false => stderr,
     };
     json!({
         "schema": 1,
@@ -1357,13 +1387,7 @@ pub fn stall(
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
-    // T4042: what `--quiet` leaves out about the polars, no mark of the `.avl` file says.
-    let side = volar_io::case::companion_path(avl, "polars");
-    let name = side.file_name().unwrap_or_default().to_string_lossy();
-    let doubts = volar_aero::polar_doubt::side_file_warnings(avl, &side, &name);
-    let doubts = doubts.iter().map(|w| format!("volar stall: warning: {w}"));
-    let told: Vec<String> = doubts.chain(stderr.lines().map(str::to_string)).collect();
-    let stderr = told.join("\n");
+    let stderr = with_polar_warnings("stall", avl, &stderr);
     let solves = |curve: &Value| {
         let states = curve["points"].as_array();
         states.is_some_and(|p| p.iter().any(|p| p["CL"].is_number()))
