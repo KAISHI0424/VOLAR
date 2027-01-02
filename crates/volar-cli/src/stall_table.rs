@@ -295,6 +295,44 @@ pub fn glide_speed(unit_lift_speed: f64, cl: f64, glide: f64) -> (f64, f64) {
     (speed, speed / (glide * over))
 }
 
+/// How much slower or faster than the polars' speed a glide is flown before
+/// [`other_speed_note`] says it: the Reynolds numbers differ as much.
+const OTHER_SPEED: f64 = 1.5;
+
+/// That the best glide or the least sink rate of a table of `tables` is flown
+/// at another speed, by more than half, than the run case's `velocity`, at
+/// whose Reynolds numbers the polars were read (T4009); `option` names what
+/// reads them at each angle's own. `None` without a weight, with the option,
+/// and where every polar has one Reynolds number, whose numbers it leaves.
+pub fn other_speed_note<'a>(
+    tables: impl IntoIterator<Item = &'a StallTable>,
+    velocity: f64,
+    option: &str,
+) -> Option<String> {
+    let speeds = (tables.into_iter())
+        .filter(|t| t.several_reynolds && t.own_speeds.is_none())
+        .flat_map(|t| {
+            let best = t.best_glide().and_then(|(k, ..)| Some(t.flown(k)?.0));
+            [best, t.least_sink().map(|least| least.speed)]
+        });
+    let speeds: Vec<f64> = speeds.flatten().collect();
+    let other = |v: &f64| *v * OTHER_SPEED < velocity || *v > velocity * OTHER_SPEED;
+    if !speeds.iter().any(other) {
+        return None;
+    }
+    let least = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = speeds.iter().copied().fold(0.0, f64::max);
+    let [from, to] = [least, most].map(volar_io::text::six_digits);
+    let at = match from == to {
+        true => from.to_string(),
+        false => format!("{from} to {to}"),
+    };
+    Some(format!(
+        "the polars are read at the run case's velocity {velocity}, but the best glide and the \
+         least sink rate are flown at {at}: {option} reads them at each angle's own speed"
+    ))
+}
+
 /// The control that holds the pitching moment at zero over a sweep (T3448).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trimmed {
@@ -486,6 +524,8 @@ pub struct StallTable {
     pub speed_polar: bool,
     /// The speeds of the states' polars, when asked for (T4005).
     pub own_speeds: Option<OwnSpeeds>,
+    /// Whether the side file has polars at several Reynolds numbers.
+    pub several_reynolds: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -1046,6 +1086,7 @@ pub fn stall_table(
             .then_some(point.cdref),
         unit_lift_speed: wanted.unit_lift_speed.filter(|_| wanted.induced),
         speed_polar: false,
+        several_reynolds: reads_reynolds(polars.0),
         own_speeds: (wanted.own_speed.zip(overs.clone()))
             .map(|(velocity, over)| OwnSpeeds { velocity, over }),
         at_cl: Vec::new(),

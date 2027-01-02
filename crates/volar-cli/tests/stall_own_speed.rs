@@ -358,3 +358,76 @@ fn what_the_speed_needs_and_nothing_gives_is_told() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T4009: where the glide is flown at another speed than the polars are read
+/// at, by more than half, a warning says so, whatever the table.
+#[test]
+fn a_glide_far_from_the_run_cases_velocity_is_told_of_the_option() {
+    let dir = folder("note", true);
+    let base = ["--alpha=-2:14:9", "--control=elevator=0", "--induced-drag"];
+    let told = |err: &str| -> Vec<String> {
+        let notes = err.lines().filter(|l| l.contains("--own-speed"));
+        notes.map(str::to_string).collect()
+    };
+    let (mut said, mut silent) = (0, 0);
+    for velocity in [8.0, 20.0, 27.0, 35.0, 50.0, 58.0, 70.0] {
+        edited(&dir, "flown.run", "velocity", &velocity.to_string());
+        for more in [
+            &["--run=flown.run"][..],
+            &["--run=flown.run", "--control=flap=0,5"],
+            &["--run=flown.run", "--cg=0.5,0.7"],
+        ] {
+            let (v, err) = stall(&dir, &[&base[..], more].concat());
+            let rows = ["deflections", "places"].map(|key| v[key].as_array());
+            let tables: Vec<&Value> = match rows.into_iter().flatten().next() {
+                Some(rows) => rows.iter().collect(),
+                None => vec![&v],
+            };
+            let speeds = tables.iter().flat_map(|t| {
+                let of = |key: &str| t[key]["speed"].as_f64().unwrap();
+                [of("best_glide"), of("least_sink")]
+            });
+            let speeds: Vec<f64> = speeds.collect();
+            assert_eq!(speeds.len(), 2 * tables.len());
+            let least = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+            let most = speeds.iter().copied().fold(0.0, f64::max);
+            let notes = told(&err);
+            if velocity > 1.5 * least || most > 1.5 * velocity {
+                let six = volar_io::text::six_digits;
+                let want = format!(
+                    "volar stall: warning: the polars are read at the run case's velocity \
+                     {velocity}, but the best glide and the least sink rate are flown at {} to \
+                     {}: --own-speed reads them at each angle's own speed",
+                    six(least),
+                    six(most)
+                );
+                assert_eq!(notes, [want], "{more:?}");
+                said += 1;
+                // Not where they are read there, or where no glide is asked for.
+                let (_, own) = stall(&dir, &[&base[..], more, &["--own-speed"]].concat());
+                assert_eq!(told(&own), [""; 0]);
+                let (_, lift) = stall(&dir, &[&base[..2], more].concat());
+                assert_eq!(told(&lift), [""; 0]);
+            } else {
+                assert_eq!(notes, [""; 0], "{more:?} {velocity} {speeds:?}");
+                silent += 1;
+            }
+        }
+    }
+    assert!(said >= 9 && silent >= 6, "{said} {silent}");
+    // No weight, and one Reynolds number: nothing another speed would change.
+    edited(&dir, "flown.run", "velocity", "70");
+    std::fs::copy(dir.join("flown.run"), dir.join("vanilla.run")).unwrap();
+    assert_eq!(told(&stall(&dir, &base).1).len(), 1);
+    edited(&dir, "light.run", "mass", "0");
+    let (v, err) = stall(&dir, &[&base[..], &["--run=light.run"]].concat());
+    assert!(v["best_glide"]["CL/CD"].is_number() && v["best_glide"].get("speed").is_none());
+    assert_eq!(told(&err), [""; 0]);
+    let one = folder("note-one", false);
+    std::fs::copy(dir.join("vanilla.run"), one.join("vanilla.run")).unwrap();
+    let (v, err) = stall(&one, &base);
+    assert!(v["least_sink"]["speed"].as_f64().unwrap() < 46.0);
+    assert_eq!(told(&err), [""; 0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&one).unwrap();
+}

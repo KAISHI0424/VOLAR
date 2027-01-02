@@ -331,6 +331,13 @@ impl StallDeflections {
         most.bare_flap_note()
     }
 
+    /// [`crate::stall_table::other_speed_note`] of all the tables in one.
+    #[must_use]
+    pub fn other_speed_note(&self, velocity: f64, option: &str) -> Option<String> {
+        let tables = self.tables.iter().filter_map(|t| t.as_ref().ok());
+        crate::stall_table::other_speed_note(tables, velocity, option)
+    }
+
     /// The notes `of` gives of each deflection's table at its largest lift.
     #[must_use]
     pub fn notes_at_clmax(&self, of: impl Fn(&StallTable) -> Vec<String>) -> Vec<String> {

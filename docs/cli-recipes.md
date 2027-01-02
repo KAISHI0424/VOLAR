@@ -2920,7 +2920,7 @@ $ volar stall test-polars.avl --polars stall.polars --alpha=-8:20:29 --control e
 
 Slow flight also means smaller Reynolds numbers, where an airfoil lifts less and drags
 more. The table reads its polars at the one velocity of the run case, here 30 m/s, though
-this 80 kg glider never flies that fast. `--own-speed` reads them, where the side file
+this 80 kg glider never flies that fast, which a warning says too. `--own-speed` reads them, where the side file
 has polars at several Reynolds numbers, at the speed that the glider flies at with each
 angle:
 

@@ -1596,6 +1596,7 @@ fn stall_tables(
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
+    use volar_cli::stall_table::other_speed_note;
     let solved = |((_, point), prepared): (&(String, OperatingPoint), &&RustPrepared)| {
         let model = (&m.case.avl, &m.mesh);
         let mut table = volar_cli::stall_table::stall_table(
@@ -1619,12 +1620,15 @@ fn stall_tables(
     let tables: Vec<_> = py.detach(|| states.par_iter().zip(prepared).map(solved).collect());
     let degrees: Vec<f64> = alphas.iter().map(|a| a.to_degrees()).collect();
     let mut out = Vec::with_capacity(states.len());
+    // T4009: what `own_speed=True` would read the polars with, where it can.
+    let velocity = own_speeds(&m.case, case, true).ok().flatten();
     for (table, (at, point)) in tables.into_iter().zip(states) {
         let table = table.map_err(|e| PyValueError::new_err(format!("{head}: {at}{e}")))?;
         let notes = [
             table.clamp_note(),
             table.speed_clamp_note(),
             table.bare_flap_note(),
+            velocity.and_then(|v| other_speed_note([&table], v, "own_speed=True")),
             table.spin_note(&degrees),
             table.held_line(),
             table.other_line(),
@@ -1849,6 +1853,8 @@ fn stall_deflections<'py>(
     });
     let mut notes = all.notes(StallTable::clamp_note);
     notes.extend(all.bare_flap_note());
+    let velocity = own_speeds(&m.case, case, true).ok().flatten();
+    notes.extend(velocity.and_then(|v| all.other_speed_note(v, "own_speed=True")));
     if args.karman_tsien {
         let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
             .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;

@@ -9533,6 +9533,22 @@ def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
     printed = list(csv.DictReader(io.StringIO(printed)))
     for key in ("CLmax", "alpha_stall", "best_glide"):
         assert np.array_equal(rows[key], [float(row[key]) for row in printed]), key
+    # T4009: without the option a warning names it, as the command's does.
+    for more, control, solve in [
+        ([], "elevator=0", lambda: volar.stall_polar("glider.avl", degrees, **given)),
+        ([], "elevator=0", lambda: setup.stall(radians, polars="glider.polars", induced_drag=True)),
+        ([], "flap=0,10", lambda: volar.stall_polar("glider.avl", degrees, controls={"flap": [0.0, 10.0]}, induced_drag=True)),
+        (["--own-speed"], "elevator=0", lambda: volar.stall_polar("glider.avl", degrees, own_speed=True, **given)),
+    ]:
+        args[3] = "--control=" + control
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            solve()
+        caught = [str(w.message) for w in caught if "at each angle's own speed" in str(w.message)]
+        told = subprocess.run([VOLAR, *args[:4], *args[4:5], *more], text=True, capture_output=True).stderr.splitlines()
+        told = [line.split("warning: ")[1] for line in told if "at each angle's own speed" in line]
+        assert len(told) == (not more), told
+        assert caught == ["run case 1 of glider.avl: " + t.replace("--own-speed", "own_speed=True") for t in told]
     run = pathlib.Path("glider.run").read_text()
     for line, lacks in [
         (" mass      =   80.0000", "the speed at each angle needs the airplane's mass and gravity: run case 1 of"),
