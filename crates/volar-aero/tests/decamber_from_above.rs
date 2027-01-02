@@ -10,6 +10,8 @@
 //! - So do the sweeps that hold the moment and that read the polars at each
 //!   state's own speed, each state at its own deflection and speed.
 //! - Without `follow`, nothing is tried again.
+//! - T4034: `raised_to` a single angle has the state of the sweep that goes
+//!   three degrees further, also where none of those below it leads there.
 
 use volar_aero::decamber::{
     DecamberOptions, Decambered, HeldMoment, HeldSweep, OwnSpeed, StallPoint, StallSweep,
@@ -18,7 +20,7 @@ use volar_aero::decamber::{
 };
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_aero::polar::{SpanPolars, read_side_file};
-use volar_aero::strip_stall::polars_of_strips;
+use volar_aero::strip_stall::{polars_of_strips, raised_to};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_testdata::{runs_dir, workspace_root};
@@ -284,4 +286,43 @@ fn and_where_each_state_has_its_own_speed_or_trim() {
             None => assert!(answer.deflections.iter().all(Option::is_none)),
         }
     }
+}
+
+#[test]
+fn a_single_state_is_the_sweep_s() {
+    let g = glider();
+    let m = (&g.prep, &g.mesh, &g.camber);
+    let mut back = 0;
+    for (flap, re) in [(10.0, 6e5), (12.0, 2e5)] {
+        let base = g.with_flap(flap);
+        let of = g.sections(re, &base.delcon);
+        for degrees in 2..=9 {
+            let alphas = radians(0..=degrees + 3);
+            let sweep = stall_sweep(m.0, m.1, m.2, &base, &alphas, &of, opts(true));
+            let wanted = &sweep.points[usize::try_from(degrees).unwrap()];
+            let point = OperatingPoint {
+                alpha: wanted.alpha,
+                ..base.clone()
+            };
+            let what = format!("flap {flap}, {degrees} deg");
+            match (raised_to(m.0, (m.1, m.2), &of, &point), &wanted.solution) {
+                (Ok((found, warning)), Ok(d)) => {
+                    assert_eq!(&found, d, "{what}");
+                    let (own, all) = (warning.unwrap(), wanted.warning.as_ref().unwrap());
+                    let rest = own.strip_prefix(all.as_str());
+                    let rest = rest.unwrap_or_else(|| panic!("{what}: {own}"));
+                    let way = "; on the way from 0 there is no solution at ";
+                    assert!(rest.is_empty() || rest.starts_with(way), "{what}: {own}");
+                    back += usize::from(own.contains("comes back along the branch from"));
+                }
+                (Err(e), Err(own)) => {
+                    let words = format!("alpha {degrees}.000 deg");
+                    assert!(e.contains(&words), "{what}: {e} {own}");
+                }
+                (got, want) => panic!("{what}: {got:?} {want:?}"),
+            }
+        }
+    }
+    // 2, 7 and 8 deg, and 5 and 6.
+    assert_eq!(back, 5);
 }

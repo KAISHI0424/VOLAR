@@ -259,7 +259,8 @@ Numbers that change:
   angles before it from the next solved one too, as on a glider with its flap down,
   whose stall curve had holes. Every other angle has the same numbers.
 - `volar.solve` with `decamber=True`, and the stall columns of a sweep, have a state
-  too where only angles on the way from 0 degrees have none, as on a glider with its
+  too where only angles on the way from 0 degrees have none, or where it is reached only
+  from an angle up to three degrees further on, as on a glider with its
   flap down; they gave an error or NaN.
 
 Messages:

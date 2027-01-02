@@ -11,7 +11,7 @@ pub use volar_io::sweep::STALL_COLUMNS;
 use crate::compress::karman_tsien_polar;
 use crate::decamber::{
     DecamberOptions, Decambered, FlapTable, StallPoint, StripCamber, StripSection,
-    flapped_sections, lattice_slope, stall_margins, stall_sweep_while,
+    flapped_sections, lattice_slope, stall_margins, stall_sweep, stall_sweep_while,
 };
 use crate::polar::{SpanPolars, strip_weights};
 use crate::side_flaps::SideFlap;
@@ -34,6 +34,19 @@ pub fn approach(alpha: f64) -> Vec<f64> {
         out.push(alpha);
     }
     out
+}
+
+/// How many degrees past an angle without a solution [`raised_to`] looks for
+/// one to come back from. Of the 15 such angles of the recipes' glider with its
+/// flap at 5 to 15 deg and its strips at Reynolds numbers of 2e5 to 2e6, none
+/// is further from the next one with a solution.
+const PAST: i32 = 3;
+
+/// The whole degrees (radians) past `alpha`, on from 0 ([`PAST`]).
+fn past(alpha: f64) -> impl Iterator<Item = f64> {
+    let (way, last) = (1f64.copysign(alpha), alpha.to_degrees().abs());
+    let first = (last + 1e-6).floor() + 1.0;
+    (0..PAST).map(move |k| (way * (first + f64::from(k))).to_radians())
 }
 
 /// Each strip's section polar at the Mach number `mach` and the Reynolds
@@ -120,7 +133,9 @@ fn degree_runs(degrees: &[f64]) -> String {
 /// A state on the way may have no solution where the one at `point` has
 /// (T4024), as with a strip of the tail past its polar's end behind a lowered
 /// flap: the next ones then go on from the last one that has, and the message
-/// names those without (T4025).
+/// names those without (T4025). A state that has none that way either is tried
+/// from the next whole degree past it that has one, up to three
+/// degrees further on (T4034), as [`stall_sweep`] does with its angles.
 ///
 /// # Errors
 /// Where the state at `point` has no solution, the message of the first state
@@ -138,13 +153,10 @@ pub fn raised_to(
         follow: true,
         ..DecamberOptions::default()
     };
-    let last = |alphas: &[f64], go_on: fn(&StallPoint) -> bool| {
-        let sweep = stall_sweep_while(prep, mesh, camber, point, alphas, sections, opts, go_on);
-        let n = sweep.points.len();
-        let none = sweep.points.iter().filter(|p| p.solution.is_err());
+    // T4025: a stalled state says over which angles it was reached.
+    let told = |state: StallPoint, way: &[StallPoint]| {
+        let none = way.iter().filter(|p| p.solution.is_err());
         let none: Vec<f64> = none.map(|p| p.alpha.to_degrees()).collect();
-        let last = sweep.points.into_iter().next_back().expect("a state");
-        // T4025: a stalled state says over which angles it was reached.
         let over = (!none.is_empty()).then(|| {
             format!(
                 "; on the way from 0 there is no solution at {} deg, so another way may end on \
@@ -152,9 +164,16 @@ pub fn raised_to(
                 degree_runs(&none)
             )
         });
-        let warning = last.warning.map(|w| w + &over.unwrap_or_default());
-        let state = last.solution.map(|solution| (solution, warning));
-        (n, state.map_err(|e| (last.alpha, e)))
+        let warning = state.warning.map(|w| w + &over.unwrap_or_default());
+        let found = state.solution.map(|solution| (solution, warning));
+        found.map_err(|e| (state.alpha, e))
+    };
+    let last = |alphas: &[f64], go_on: fn(&StallPoint) -> bool| {
+        let sweep = stall_sweep_while(prep, mesh, camber, point, alphas, sections, opts, go_on);
+        let mut way = sweep.points;
+        let n = way.len();
+        let last = way.pop().expect("a state");
+        (n, told(last, &way))
     };
     // The first state without a solution ends the way: the search for one is
     // the slow part, and past a polar's end none of the next ones has any.
@@ -163,12 +182,35 @@ pub fn raised_to(
         Ok(state) => return Ok(state),
         Err(e) => e,
     };
+    let wanted = [&alphas[..n - 1], &alphas[alphas.len() - 1..]].concat();
     if n < alphas.len() {
         // Only where the wanted state has one is the whole way worth it.
-        let wanted = [&alphas[..n - 1], &alphas[alphas.len() - 1..]].concat();
         if let (_, Ok(state)) = last(&wanted, |_| true) {
             return Ok(last(&alphas, |_| true).1.unwrap_or(state));
         }
+    }
+    // T4034: from past it, where there is a state near it to come back from.
+    let back = |way: &[f64]| {
+        let beyond: Vec<f64> = way.iter().copied().chain(past(point.alpha)).collect();
+        let sweep = stall_sweep(prep, mesh, camber, point, &beyond, sections, opts);
+        let mut points = sweep.points;
+        let state = points.swap_remove(way.len() - 1);
+        (state, points)
+    };
+    if let (
+        found @ StallPoint {
+            solution: Ok(_), ..
+        },
+        _,
+    ) = back(&wanted)
+    {
+        // The whole way, as `volar stall` goes it; on it the angles without a
+        // solution from the ones before them.
+        let (whole, _) = back(&alphas);
+        let found = if whole.solution.is_ok() { whole } else { found };
+        let up = &alphas[..alphas.len() - 1];
+        let way = stall_sweep_while(prep, mesh, camber, point, up, sections, opts, |_| true);
+        return Ok(told(found, &way.points).expect("a solution"));
     }
     // T4028: a whole degree on the way is an angle that nobody asked for.
     let (at, wanted) = (at.to_degrees(), point.alpha.to_degrees());
@@ -201,7 +243,7 @@ pub fn least_margin(
 
 #[cfg(test)]
 mod tests {
-    use super::{approach, degree_runs};
+    use super::{approach, degree_runs, past};
 
     /// T4025: up and down, one alone, two apart.
     #[test]
@@ -213,6 +255,23 @@ mod tests {
             (&[2.0, 4.0, 6.0], "2, 4, 6"),
         ] {
             assert_eq!(degree_runs(degrees), words);
+        }
+    }
+
+    /// T4034: the next three whole degrees further on, none the angle itself.
+    #[test]
+    fn degrees_past() {
+        for (alpha, want) in [
+            (0.0, [1, 2, 3]),
+            (5.0, [6, 7, 8]),
+            (5.25, [6, 7, 8]),
+            (4.999_999_999_999, [6, 7, 8]),
+            (-2.5, [-3, -4, -5]),
+            (-7.0, [-8, -9, -10]),
+        ] {
+            let alpha = f64::to_radians(alpha);
+            let want = want.map(|d| f64::from(d).to_radians());
+            assert_eq!(past(alpha).collect::<Vec<_>>(), want, "{alpha}");
         }
     }
 

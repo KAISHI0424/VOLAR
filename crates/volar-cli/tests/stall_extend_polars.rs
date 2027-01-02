@@ -262,7 +262,7 @@ fn states_without_a_solution_on_the_way_are_passed() {
     std::fs::write(
         d.join("way.sweep.toml"),
         "[sweep]\nmodel = \"glider.avl\"\npolars = \"glider.polars\"\n\n[[parameter]]\npath = \
-         \"alpha\"\nvalues = [2.0, 4.0, 6.0, 8.0]\n\n[[parameter]]\npath = \"flap\"\nvalues = \
+         \"alpha\"\nvalues = [2.0, 4.0, 5.0, 6.0, 8.0]\n\n[[parameter]]\npath = \"flap\"\nvalues = \
          [10.0]\n\n[[parameter]]\npath = \"elevator\"\nvalues = [0.0]\n\n[output]\ncolumns = \
          [\"stall_margin\", \"stalled_strips\"]\n",
     )
@@ -279,10 +279,10 @@ fn states_without_a_solution_on_the_way_are_passed() {
     let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
     let (margin, count) = (at("stall_margin"), at("stalled_strips"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     assert_eq!(rows[0][margin], "NaN", "{csv}");
 
-    for (row, deg) in rows[1..].iter().zip([4, 6, 8]) {
+    for (row, deg) in rows[1..].iter().zip([4, 5, 6, 8]) {
         let alpha = format!("--alpha={deg}");
         let solve = ["solve", "glider.avl", "--decamber", "--json", &alpha];
         let (code, json, err) = volar(&[&solve[..], &held].concat());
@@ -293,8 +293,9 @@ fn states_without_a_solution_on_the_way_are_passed() {
             assert!(!want[key].is_null(), "{deg}: {key}");
             assert_eq!(got[key], want[key], "{deg}: {key}");
         }
-        // T4025: and over which angles the way went.
-        let none = if deg == 4 { "0 to 3" } else { "0 to 3, 5" };
+        // T4025: and over which angles the way went. T4034: 5 deg is tried from
+        // 6 and its warning says so.
+        let none = if deg <= 5 { "0 to 3" } else { "0 to 3, 5" };
         let words = format!(
             "{}; on the way from 0 there is no solution at {none} deg, so another way may end on \
              another branch",
