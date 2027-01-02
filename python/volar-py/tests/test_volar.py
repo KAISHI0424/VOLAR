@@ -8797,14 +8797,14 @@ def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
             warnings.simplefilter("always")
             call()
         assert all(w.category is UserWarning for w in caught)
-        return [str(w.message) for w in caught if " holds the pitching moment " in str(w.message)]
+        return [str(w.message) for w in caught if "flap holds the pitching moment " in str(w.message)]
 
     seen = []
     for degrees in [[9.6, 9.7], [9.5, 9.6, 9.7, 9.8, 9.9, 10.0], [0.0, 2.0, 4.0]]:
         args = ["stall", "test.avl", "--polars=deep.polars", "--cm-zero=flap", "-q"]
         args.append("--alpha=" + ",".join(f"{a:g}" for a in degrees))
         err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
-        said = [line for line in err.splitlines() if " holds the pitching moment " in line]
+        said = [line for line in err.splitlines() if "flap holds the pitching moment " in line]
         want = [line.replace("volar stall: ", "run case 1 of test.avl: ") for line in said]
         assert told(lambda: volar.stall_polar("test.avl", degrees, cm_zero="flap", **side)) == want
         radians = [math.radians(a) for a in degrees]
