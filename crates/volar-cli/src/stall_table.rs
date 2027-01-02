@@ -333,6 +333,40 @@ pub fn other_speed_note<'a>(
     ))
 }
 
+/// From which Mach number on [`own_mach_note`] is worth a word: the lift then
+/// grows by more than 2 % over that of slow air, and how far a state's may be
+/// off before it says so.
+const COMPRESSIBLE: f64 = 0.2;
+const OTHER_MACH: f64 = 0.05;
+
+/// That the states of `tables` keep the run case's `mach`, where their own
+/// speeds ([`StallWanted::own_speed`]) would have another (T4007), with that
+/// of the slowest and the fastest: the same air, so as the speeds. `None`
+/// without such speeds, in slow air, and where the Mach numbers hardly differ.
+pub fn own_mach_note<'a>(
+    tables: impl IntoIterator<Item = &'a StallTable>,
+    mach: f64,
+) -> Option<String> {
+    let over = (tables.into_iter())
+        .filter_map(|t| t.own_speeds.as_ref())
+        .flat_map(|own| own.over.iter().flatten().copied());
+    let over: Vec<f64> = over.collect();
+    let least = mach * over.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = mach * over.iter().copied().fold(0.0, f64::max);
+    let off = (mach - least).max(most - mach) > OTHER_MACH;
+    (!over.is_empty() && mach.max(most) > COMPRESSIBLE && off).then(|| {
+        let [from, to] = [least, most].map(|m| format!("{m:.2}"));
+        let at = match from == to {
+            true => from,
+            false => format!("{from} to {to}"),
+        };
+        format!(
+            "every angle keeps the run case's Mach number {mach}, where the states' own speeds \
+             would be at Mach {at}"
+        )
+    })
+}
+
 /// The control that holds the pitching moment at zero over a sweep (T3448).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trimmed {

@@ -793,7 +793,7 @@
           ]
         },
         "own_speed": {
-          "description": "Only with --own-speed (T4005): the speed at whose Reynolds numbers the polars are read at this angle, the one of its steady glide, in the units of the run case; null where no lift carries the weight and the run case's velocity stands in",
+          "description": "Only with --own-speed (T4005): the speed at whose Reynolds numbers the polars are read at this angle, the one of its steady glide, in the units of the run case; null where no lift carries the weight and the run case's velocity stands in. The Mach number stays the run case's",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

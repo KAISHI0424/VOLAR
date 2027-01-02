@@ -482,6 +482,7 @@ fn table(
         notes.extend(all.notes(StallTable::speed_clamp_note));
         notes.extend(all.bare_flap_note());
         notes.extend(velocity.and_then(|v| all.other_speed_note(v, "--own-speed")));
+        notes.extend(all.own_mach_note(point.mach));
         notes.extend(all.notes(|t| t.spin_note(state.alphas)));
         notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
@@ -520,6 +521,9 @@ fn table(
     }
     let other_speed = |v| volar_cli::stall_table::other_speed_note([&table], v, "--own-speed");
     if let Some(note) = velocity.and_then(other_speed) {
+        volar_cli::tell_line!("volar stall: warning: {note}");
+    }
+    if let Some(note) = volar_cli::stall_table::own_mach_note([&table], point.mach) {
         volar_cli::tell_line!("volar stall: warning: {note}");
     }
     if let Some(note) = table.spin_note(state.alphas) {

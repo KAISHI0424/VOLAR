@@ -1596,7 +1596,7 @@ fn stall_tables(
     let head = format!("run case {case} of {}", m.case.avl_path.display());
     let own = args.extended.then(|| polars.clone());
     args.extend(py, &mut polars, &head)?;
-    use volar_cli::stall_table::other_speed_note;
+    use volar_cli::stall_table::{other_speed_note, own_mach_note};
     let solved = |((_, point), prepared): (&(String, OperatingPoint), &&RustPrepared)| {
         let model = (&m.case.avl, &m.mesh);
         let mut table = volar_cli::stall_table::stall_table(
@@ -1629,6 +1629,7 @@ fn stall_tables(
             table.speed_clamp_note(),
             table.bare_flap_note(),
             velocity.and_then(|v| other_speed_note([&table], v, "own_speed=True")),
+            own_mach_note([&table], point.mach),
             table.spin_note(&degrees),
             table.held_line(),
             table.other_line(),
@@ -1855,6 +1856,7 @@ fn stall_deflections<'py>(
     notes.extend(all.bare_flap_note());
     let velocity = own_speeds(&m.case, case, true).ok().flatten();
     notes.extend(velocity.and_then(|v| all.other_speed_note(v, "own_speed=True")));
+    notes.extend(all.own_mach_note(point.mach));
     if args.karman_tsien {
         let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
             .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;

@@ -431,3 +431,99 @@ fn a_glide_far_from_the_run_cases_velocity_is_told_of_the_option() {
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&one).unwrap();
 }
+
+/// T4007: the Mach number is the run case's at every angle, and a warning
+/// says which ones the speeds have where that matters.
+#[test]
+fn the_mach_number_that_stays_is_told() {
+    let dir = folder("mach", true);
+    let base = ["--alpha=-2:14:9", "--control=elevator=0", "--run=fast.run"];
+    let told = |err: &str| -> Vec<String> {
+        let notes = err.lines().filter(|l| l.contains("Mach number"));
+        let notes = notes.filter(|l| !l.contains("tables' edges"));
+        notes.map(str::to_string).collect()
+    };
+    let (mut said, mut silent) = (0, 0);
+    for mach in [0.0, 0.03, 0.1, 0.15, 0.3, 0.5] {
+        edited(&dir, "fast.run", "Mach", &mach.to_string());
+        for more in [&[][..], &["--control=flap=0,5"], &["--cg=0.5,0.7"]] {
+            let (v, err) = stall(&dir, &[&base[..], &["--own-speed"], more].concat());
+            let rows = ["deflections", "places"].map(|key| v[key].as_array());
+            let tables: Vec<&Value> = match rows.into_iter().flatten().next() {
+                Some(rows) => rows.iter().collect(),
+                None => vec![&v],
+            };
+            let machs: Vec<f64> = (tables.iter().flat_map(|t| points(t)))
+                .filter_map(|p| Some(p["own_speed"].as_f64()? / VELOCITY * mach))
+                .collect();
+            assert!(machs.len() >= 6, "{more:?}");
+            let least = machs.iter().copied().fold(f64::INFINITY, f64::min);
+            let most = machs.iter().copied().fold(0.0, f64::max);
+            let notes = told(&err);
+            let off = most - mach > 0.05 || mach - least > 0.05;
+            if (most > 0.2 || mach > 0.2) && off {
+                let want = format!(
+                    "volar stall: warning: every angle keeps the run case's Mach number {mach}, \
+                     where the states' own speeds would be at Mach {least:.2} to {most:.2}"
+                );
+                assert_eq!(notes, [want], "{more:?}");
+                said += 1;
+                let (_, plain) = stall(&dir, &[&base[..], more].concat());
+                assert_eq!(told(&plain), [""; 0]);
+            } else {
+                assert_eq!(notes, [""; 0], "{more:?} {mach} {machs:?}");
+                silent += 1;
+            }
+        }
+    }
+    assert!(said >= 6 && silent >= 6, "{said} {silent}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4007: the b737 at Mach 0.7 and 250 m/s, its weight by hand.
+#[test]
+fn a_b737_is_told_of_its_mach_numbers() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-stall-own-speed-b737-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = workspace_root().join("reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data");
+    let side = data.join("polars-b737/b737.polars");
+    std::fs::copy(side, dir.join("b737.polars")).unwrap();
+    for f in ["root.csv", "tip.csv"] {
+        std::fs::copy(data.join("polars").join(f), dir.join(f)).unwrap();
+    }
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["stall", "b737.avl", "--alpha=0,4", "--own-speed", "--json"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {err}"));
+    // The speed that carries 77146 kg on 1260 square feet.
+    let area = 1260.0 * 0.3048 * 0.3048;
+    let machs: Vec<f64> = (points(&v).iter())
+        .map(|p| {
+            let cl = p["CL"].as_f64().unwrap();
+            let level = (2.0 * 77146.0 * 9.81 / (0.38 * area * cl)).sqrt();
+            let own = p["own_speed"].as_f64().unwrap();
+            // The drag carries a little of the weight.
+            assert!(own < level && own > 0.98 * level, "{own} {level}");
+            own / 250.0 * 0.7
+        })
+        .collect();
+    assert!(machs[0] > machs[1] + 0.1, "{machs:?}");
+    let note = format!(
+        "volar stall: warning: every angle keeps the run case's Mach number 0.7, where the states' \
+         own speeds would be at Mach {:.2} to {:.2}",
+        machs[1], machs[0]
+    );
+    assert!(err.lines().any(|l| l == note), "{note}\n{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -9550,6 +9550,21 @@ def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
         assert len(told) == (not more), told
         assert caught == ["run case 1 of glider.avl: " + t.replace("--own-speed", "own_speed=True") for t in told]
     run = pathlib.Path("glider.run").read_text()
+    # T4007: the Mach number stays, which the command warns of too.
+    still_air = " Mach      =   0.00000"
+    assert run.count(still_air) == 1
+    pathlib.Path("glider.run").write_text(run.replace(still_air, " Mach      =   0.30000"))
+    for control, controls in [("elevator=0", {"elevator": 0.0}), ("flap=0,10", {"flap": [0.0, 10.0]})]:
+        args[3] = "--control=" + control
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            volar.stall_polar("glider.avl", degrees, controls=controls, induced_drag=True, own_speed=True)
+        told = subprocess.run([VOLAR, *args, "--own-speed"], text=True, capture_output=True).stderr.splitlines()
+        told = [line.split("warning: ")[1] for line in told if "keeps the run case's Mach number 0.3, " in line]
+        assert len(told) == 1
+        assert [str(w.message) for w in caught if "keeps the run case's Mach" in str(w.message)] == [
+            "run case 1 of glider.avl: " + told[0]
+        ]
     for line, lacks in [
         (" mass      =   80.0000", "the speed at each angle needs the airplane's mass and gravity: run case 1 of"),
         (" velocity  =   30.0000", "the Reynolds numbers go with the speed from the run case's, and run case 1 of"),
