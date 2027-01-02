@@ -11200,6 +11200,22 @@ def test_check_names_half_a_wing(tmp_path):
     assert got == [{"surface": "WING", "side": "right", "y": [0.0, 1.0]}]
 
 
+def test_check_names_the_reference_values_of_half_a_wing(tmp_path):
+    """`reference_doubts` is there only for values of another size."""
+    text = (RUNS / "ellip.avl").read_text()
+    assert "reference_doubts" not in volar.check(RUNS / "ellip.avl")
+    lines = text.splitlines()
+    data = [k for k, line in enumerate(lines) if line.strip() and line.strip()[0] not in "#!"]
+    values = lines[data[3]].split()
+    assert float(values[2]) == 2.0
+    lines[data[3]] = f"{values[0]} {values[1]} 1.0"
+    model = tmp_path / "ellip.avl"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["reference_doubts"]
+    assert got["values"] == ["Bref"]
+    assert got["message"].startswith("Bref is 1, half the span of the surfaces (2): ")
+
+
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
     """`misread_controls` is there only for such a file."""
     monkeypatch.chdir(ROOT / "tests/data/names-in-names")

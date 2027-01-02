@@ -1070,6 +1070,36 @@
           "minItems": 1,
           "description": "Only when a surface is on one side only, without YDUPLICATE and without a surface across from it, in a file without iYsym (T4047): one object per surface"
         },
+        "reference_doubts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "Sref",
+                    "Bref"
+                  ]
+                },
+                "minItems": 1,
+                "description": "The values it is about"
+              },
+              "message": {
+                "type": "string",
+                "description": "The note in words, as the text output has it"
+              }
+            },
+            "required": [
+              "values",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when Sref or Bref belongs to half the wing, or both belong to a wing of another size, as in other units (T4049): one object per doubt"
+        },
         "misread_controls": {
           "type": "array",
           "items": {

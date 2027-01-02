@@ -7,6 +7,7 @@ use volar_geom::bare_sections::BareSections;
 use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
 use volar_geom::lone_halves::LoneHalf;
 use volar_geom::mesh::NoWakeLag;
+use volar_geom::reference_size::ReferenceDoubt;
 use volar_geom::turned_fins::TurnedFin;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -524,6 +525,12 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 };
                 v["lone_halves"] = halves.iter().map(of).collect();
             }
+            let sizes = ReferenceDoubt::of(file);
+            if !sizes.is_empty() {
+                let of =
+                    |d: &ReferenceDoubt| json!({"values": d.values(), "message": d.to_string()});
+                v["reference_doubts"] = sizes.iter().map(of).collect();
+            }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
             }
@@ -830,6 +837,8 @@ pub fn run(
             let empty = empty.chain(turned.iter().map(ToString::to_string));
             let halves = LoneHalf::of(&file);
             let empty = empty.chain(halves.iter().map(ToString::to_string));
+            let sizes = ReferenceDoubt::of(&file);
+            let empty = empty.chain(sizes.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
@@ -1732,7 +1741,7 @@ mod tests {
 
     #[test]
     fn json_report_exact() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
+        let src = "T\n0\n0 0 0\n2 1 2\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
                    SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
         let f = parse_avl(src).unwrap();
         assert_eq!(

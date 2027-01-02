@@ -58,6 +58,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   fix copies the airfoil of the section beside it.
 - A fin in the plane of symmetry with a cambered airfoil, or set at an angle,
   gets a note on those sections' numbers: it pushes the airplane sideways.
+- `Sref` or `Bref` of half the wing, or both in other units than the model, get a
+  note on the number: AVL divides every coefficient by them.
 - A surface on one side only, with no other half across from it, gets a note: a
   `YDUPLICATE` may be missing. The quick fix writes it. The surface's tooltip in
   the VOLAR Model tree and the 3D view has these two notes too.

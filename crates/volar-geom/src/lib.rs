@@ -25,6 +25,7 @@ pub mod overlap;
 pub mod placement;
 pub mod plate;
 pub mod quality;
+pub mod reference_size;
 pub mod section;
 pub mod solids;
 pub mod spacing;

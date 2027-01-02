@@ -46,6 +46,8 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: surface `")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: Sref ")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: Bref ")))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -107,6 +109,20 @@ fn compare(dir: &Path, name: &str) -> bool {
     let empty = v.get("empty_surfaces").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: surface `");
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
+    // T4049: a line for each of `reference_doubts`.
+    let start = format!("{name}: note: ");
+    let sizes = all.lines().filter_map(|l| l.strip_prefix(&start));
+    let sizes: Vec<&str> =
+        (sizes.filter(|l| l.starts_with("Sref ") || l.starts_with("Bref "))).collect();
+    let doubts = v
+        .get("reference_doubts")
+        .unwrap_or(none)
+        .as_array()
+        .unwrap();
+    let doubts: Vec<&str> = (doubts.iter())
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(sizes, doubts, "{name}");
     // T4047: a line for each of `lone_halves`, with its side and its place.
     let (halves, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains(" side only ("));
     let half = v.get("lone_halves").unwrap_or(none).as_array().unwrap();
@@ -232,6 +248,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "bare_sections",
                 "turned_fins",
                 "lone_halves",
+                "reference_doubts",
                 "slopes_off",
                 "run",
             ];

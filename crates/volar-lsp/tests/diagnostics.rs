@@ -157,6 +157,85 @@ fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes
 }
 
+/// T4049: and on reference values of half a wing, at each of them.
+fn reference_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::reference_size::ReferenceDoubt::of(f);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    // The fourth line that is no comment, the title included.
+    let mut rows = (text.lines().enumerate())
+        .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with(['#', '!']));
+    let (row, line) = rows.nth(3).unwrap();
+    let mut from = 0;
+    let places: Vec<u32> = (line.split_whitespace().take(3))
+        .map(|n| {
+            let at = from + line[from..].find(n).unwrap();
+            from = at + n.len();
+            at as u32
+        })
+        .collect();
+    let of = |d: &volar_geom::reference_size::ReferenceDoubt| {
+        let at = |v: &&str| if *v == "Sref" { places[0] } else { places[2] };
+        let (note, values) = (d.to_string(), d.values());
+        (values.iter())
+            .map(|v| (row as u32, at(v), info, note.clone()))
+            .collect::<Vec<Key>>()
+    };
+    all.iter().flat_map(of).collect()
+}
+
+#[test]
+fn reference_values_of_half_a_wing_are_marked() {
+    let model = |refs: &str| {
+        format!(
+            "T\n0\n0 0 0\n# Sref Cref Bref\n{refs}\n0 0 0\nSURFACE\nW\n4 1 8 1\nYDUPLICATE\n0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n"
+        )
+    };
+    let marks = |refs: &str| -> Vec<(u32, u32, u32, String)> {
+        let all = volar_lsp::diagnostics::avl_diagnostics(&model(refs), None);
+        (all.into_iter())
+            .map(|d| {
+                let lsp_types::Range { start, end } = d.range;
+                assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+                assert_eq!(start.line, end.line);
+                (start.line, start.character, end.character, d.message)
+            })
+            .collect()
+    };
+    assert_eq!(marks("8 1 8"), []);
+    let of = |m: &(u32, u32, u32, String)| (m.0, m.1, m.2);
+    let got = marks("\t4.0, 1  4.00 ! half");
+    assert_eq!(
+        got.iter().map(of).collect::<Vec<_>>(),
+        [(4, 1, 4), (4, 9, 13)]
+    );
+    assert!(
+        got[0]
+            .3
+            .starts_with("Sref is 4, half the area of surface `W` (8, both sides)")
+    );
+    assert!(
+        got[1]
+            .3
+            .starts_with("Bref is 4, half the span of the surfaces (8)")
+    );
+    // Both of one note in other units.
+    let got = marks("8e4 100 800");
+    assert_eq!(
+        got.iter().map(of).collect::<Vec<_>>(),
+        [(4, 0, 3), (4, 8, 11)]
+    );
+    assert_eq!(got[0].3, got[1].3);
+    assert!(
+        got[0]
+            .3
+            .ends_with("(area 8, span 8): are they in other units?")
+    );
+}
+
 /// T4047: and on a surface that is on one side only, on its numbers.
 fn half_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
     let info = DiagnosticSeverity::INFORMATION;
@@ -279,6 +358,7 @@ fn expected(path: &Path) -> Vec<Key> {
             .chain(bare_notes(&f, path.parent().unwrap()))
             .chain(turned_notes(&f, path.parent().unwrap()))
             .chain(half_notes(&f))
+            .chain(reference_notes(&text, &f))
             .chain(wake_hints(
                 path,
                 &text,

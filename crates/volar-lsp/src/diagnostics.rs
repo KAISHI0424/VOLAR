@@ -74,6 +74,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(bare_sections(text, &file, dir))
                 .chain(turned_fins(text, &file, dir))
                 .chain(lone_halves(text, &file))
+                .chain(reference_doubts(text, &file))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -174,6 +175,48 @@ fn bare_sections(text: &str, file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<D
             .collect()
     };
     all.iter().flat_map(of).collect()
+}
+
+/// T4049: `volar check`'s note on reference values that belong to half the wing
+/// or to other units ([`volar_geom::reference_size::ReferenceDoubt`]), on each
+/// value that it is about.
+fn reference_doubts(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
+    use crate::layout::{Data, Role, roles};
+    let doubts = volar_geom::reference_size::ReferenceDoubt::of(file);
+    if doubts.is_empty() {
+        return Vec::new();
+    }
+    let rows = roles(text);
+    let Some(row) = rows.iter().find(|r| r.role == Role::Data(Data::RefDims)) else {
+        return Vec::new();
+    };
+    // The bytes of the line's numbers: Sref, Cref and Bref.
+    let line = row.line.text;
+    let separator = |c: char| c.is_whitespace() || c == ',';
+    let mut numbers = Vec::new();
+    let mut at = 0;
+    for part in line.split(separator) {
+        if !part.is_empty() {
+            numbers.push(at..at + part.len());
+        }
+        at += part.len() + 1;
+    }
+    let mut marks = Vec::new();
+    for doubt in &doubts {
+        let note = doubt.to_string();
+        for value in doubt.values() {
+            let place = if *value == "Sref" { 0 } else { 2 };
+            let Some(span) = numbers.get(place).cloned() else {
+                continue;
+            };
+            let column = row.line.column + line[..span.start].chars().count();
+            let info = DiagnosticSeverity::INFORMATION;
+            let mut d = diagnostic(text, row.line.number, column, info, &note);
+            d.range.end.character = d.range.start.character + span.len() as u32;
+            marks.push(d);
+        }
+    }
+    marks
 }
 
 /// T4047: `volar check`'s note on a surface that is on one side only
