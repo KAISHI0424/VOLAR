@@ -292,11 +292,8 @@ fn options_shown_once(ran: &Ran, page: &str, dir: &Path) {
         }
     }
 
-    let peak = ran
-        .iter()
-        .find(|(l, _)| l.contains(" --refine "))
-        .unwrap()
-        .1;
+    let peak = &ran["volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 \
+                     --control elevator=0 --refine -o test-peak.csv"];
     let said = String::from_utf8_lossy(&peak.stderr);
     assert!(page.contains("CL of 1.23973 at 12.85 degrees, not 1.23951 at 13:"));
     assert!(

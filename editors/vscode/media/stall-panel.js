@@ -238,6 +238,11 @@ function chooseLower() {
     ),
   );
 }
+// T4010: the option that the program's warning names, one click away.
+element("speeds").addEventListener("click", () => {
+  ownSpeed.checked = true;
+  again();
+});
 element("polars").addEventListener("click", () => vscode.postMessage({ type: "polars" }));
 const svgNow = () =>
   stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible, roll: drawnRoll() }, themeColours());
@@ -329,6 +334,7 @@ function draw() {
   const missing = message?.needsPolars ?? "";
   element("start").hidden = missing === "";
   element("polars").textContent = missing === "" ? "" : "New polars file";
+  element("slow").hidden = ownSpeed.checked || !words.includes(": --own-speed reads them ");
   points = [];
   areas = [];
   let errors = [];
@@ -403,6 +409,7 @@ function draw() {
     note: note.textContent,
     links: [...note.querySelectorAll("a")].map((a) => a.href),
     start: element("polars").textContent,
+    offersSpeeds: !element("slow").hidden,
     limits,
     errors,
     notes: plot.querySelectorAll(".note").length,
@@ -483,6 +490,8 @@ window.addEventListener("message", ({ data: m }) => {
     box.dispatchEvent(new Event("change"));
   } else if (m.type === "polars") {
     element("polars").click();
+  } else if (m.type === "speeds") {
+    element("speeds").click();
   } else if (m.type === "hover") {
     // For tests: the mouse on a state (from 0).
     vscode.postMessage({ type: "hovered", lines: show(points.findIndex((p) => p.state === m.state)) });

@@ -703,6 +703,27 @@ suite("Stall curve panel", () => {
     panel.type("ownSpeed", "");
     assert.deepStrictEqual((await back).states, plain.states);
 
+    // T4010: with the glide drawn the program names the option, and a button ticks it.
+    assert.strictEqual(plain.offersSpeeds || glided.offersSpeeds, false);
+    const offered = drawn("the glide with the warning", (d) => d.roll === "CL/CD" && d.rolls.length === 3);
+    panel.type("lower", "CL/CD");
+    const warned = await offered;
+    assert.match(warned.note, /^warning: the polars are read at the run case's velocity 30, .*: --own-speed reads /m);
+    assert.deepStrictEqual([warned.ownSpeed, warned.offersSpeeds], [false, true]);
+    const taken = drawn("the button's answer", (d) => d.ownSpeed && d.rolls.length === 3);
+    panel.takeSpeeds();
+    const now = await taken;
+    assert.deepStrictEqual([now.offersSpeeds, now.states], [false, want.drawn]);
+    assert.doesNotMatch(now.note, /--own-speed/);
+    const away = drawn("the run case's speed again", (d) => !d.ownSpeed && d.offersSpeeds);
+    panel.type("ownSpeed", "");
+    await away;
+    const lift = drawn("the lift only", (d) => d.roll === "" && d.states.length === 3 && !d.offersSpeeds);
+    panel.type("lower", "");
+    panel.type("x", "auto");
+    panel.type("angles", "0:8:3");
+    await lift;
+
     // Without a weight the program says what it needs.
     const run = path.join(dir, "test.run");
     fs.writeFileSync(run, fs.readFileSync(run, "utf8").replace(" mass      =   80.0000 ", " mass      =   0.00000 "));
