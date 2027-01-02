@@ -522,8 +522,9 @@ mod run {
             );
             ratios.insert(format!("{name}.follow_vs_exact"), followed / exact);
             // T4057: without sideslip the path is that of one half (T4056).
-            // The fin and the body's upright strips have no mirror image:
-            // no polar there, as it mostly is.
+            // The fin and the body's upright strips have no mirror image, but
+            // rest (T4064); followed too they would take ten times as long,
+            // so the whole wing goes without them.
             let mut lying = sections.clone();
             for (section, strip) in lying.iter_mut().zip(&mesh.strips) {
                 if strip.le.y == 0.0 {
@@ -531,9 +532,8 @@ mod run {
                 }
             }
             let past = first_past(&straight, &lying);
-            let mut uneven = lying.clone();
-            uneven[0] = Some(other);
-            let [half, whole] = [&lying, &uneven].map(|s| time(&straight, s, &past));
+            lying[0] = Some(other);
+            let [half, whole] = [&sections, &lying].map(|s| time(&straight, s, &past));
             println!(
                 "{name}: without sideslip at {} deg, {:.1} ms by one half, {:.1} ms by both",
                 past.0,

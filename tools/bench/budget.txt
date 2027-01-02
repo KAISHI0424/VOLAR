@@ -44,10 +44,10 @@
 #                   found through the polar's rows (T1590), over an exact
 #                   state (b737 only: 320-350 of 25 ms; 120 with the
 #                   strips' inverse made anew at every row)   12.5-15
-#   follow_half_vs_whole  the first such state without sideslip, polars on all
-#                   strips but the upright ones, over the same with one strip's
-#                   stall a hair's breadth off its mirror image's (T4057,
-#                   2027-01-02)                                     0.29-0.34
+#   follow_half_vs_whole  the first such state without sideslip, over the same
+#                   with one strip's stall a hair's breadth off its mirror
+#                   image's and no polars on the upright strips (T4057; with
+#                   them followed too, as before T4064, 11)   0.29-0.34
 #   hinge_setup_vs_fresh  the setup after a hinge line moves (T3039: the
 #                   first setup's matrices and factors, new unit solutions)
 #                   over a fresh one (b737 only: 30-33 of 212 ms)            0.14-0.16

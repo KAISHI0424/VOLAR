@@ -26,7 +26,9 @@
 //!
 //! The mirror-image strips of a symmetric wing at a symmetric state move
 //! together, so one half's path is the whole wing's at a quarter of the
-//! products' size (T4056).
+//! products' size (T4056). A fin in the plane of symmetry has no lift then,
+//! and what both halves do to it cancels: its strips stay as they are and are
+//! not followed (T4064).
 
 use crate::decamber::StripSection;
 use crate::linsolve::Lu;
@@ -167,7 +169,8 @@ impl Followed {
     }
 
     /// One strip of each pair; `None` without a pair, or where the strips are
-    /// not each other's mirror images in every number.
+    /// not each other's mirror images in every number. A fin's strips, in the
+    /// plane of symmetry, are left out where they rest (T4064).
     fn half(
         (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
         start: &[f64],
@@ -182,17 +185,40 @@ impl Followed {
                 && own(i) == own(j)
         };
         let n = cl0.len();
-        let all: Vec<usize> = (0..n).filter(|&i| own(i).is_some()).collect();
         let mut mate: Vec<usize> = (0..n).collect();
-        for (k, &i) in all.iter().enumerate() {
-            if mate[i] == i
-                && let Some(&j) = (all[k + 1..].iter()).find(|&&j| mate[j] == j && alike(i, j))
-            {
-                (mate[i], mate[j]) = (j, i);
+        let pair = |of: &[usize], mate: &mut [usize]| {
+            for (k, &i) in of.iter().enumerate() {
+                if mate[i] == i
+                    && let Some(&j) = (of[k + 1..].iter()).find(|&&j| mate[j] == j && alike(i, j))
+                {
+                    (mate[i], mate[j]) = (j, i);
+                }
             }
-        }
+        };
+        // Without lift or decambering, and its polar has none there either.
+        let idle = |i: usize| {
+            let lift = |s| Some(Strip::at(s, (i, None), s.curve.zero_lift)?.lift());
+            near(0.0, cl0[i]) && near(0.0, start[i]) && {
+                let lift = own(i).and_then(lift);
+                lift.is_some_and(|cl| near(0.0, cl))
+            }
+        };
+        let (idle, moving): (Vec<usize>, Vec<usize>) =
+            (0..n).filter(|&i| own(i).is_some()).partition(|&i| idle(i));
+        pair(&moving, &mut mate);
+        // What two mirror images do to a fin's strip cancels, so it stays so
+        // while they move together, and does nothing to them.
+        let cancel = |k: usize, mate: &[usize], of: &[usize]| {
+            of.iter().all(|&i| near(s[k][i], -s[k][mate[i]]))
+        };
+        let (rest, idle): (Vec<usize>, Vec<usize>) =
+            idle.into_iter().partition(|&k| cancel(k, &mate, &moving));
+        pair(&idle, &mut mate);
+        let mut all = [moving, idle].concat();
+        all.sort_unstable();
         let mirrored = |i: usize, j: usize| near(s[i][j], s[mate[i]][mate[j]]);
-        let same = all.iter().all(|&i| all.iter().all(|&j| mirrored(i, j)));
+        let same = all.iter().all(|&i| all.iter().all(|&j| mirrored(i, j)))
+            && rest.iter().all(|&k| cancel(k, &mate, &all));
         if !same || all.iter().all(|&i| mate[i] == i) {
             return None;
         }
@@ -227,7 +253,28 @@ struct Strip<'a> {
     piece: usize,
 }
 
-impl Strip<'_> {
+impl<'a> Strip<'a> {
+    /// The strip `index` and its mate at that angle; `None` for a polar of a
+    /// single row.
+    fn at(
+        section: &'a StripSection,
+        (index, mate): (usize, Option<usize>),
+        angle: f64,
+    ) -> Option<Self> {
+        let rows = &section.turned().alpha;
+        if rows.len() < 2 || rows.len() != section.turned().cl.len() {
+            return None;
+        }
+        let above = rows.partition_point(|a| a.to_radians() <= angle);
+        Some(Self {
+            section,
+            index,
+            mate,
+            angle,
+            piece: above.clamp(1, rows.len() - 1) - 1,
+        })
+    }
+
     /// Row `k`'s angle, radians.
     fn row(&self, k: usize) -> f64 {
         self.section.turned().alpha[k].to_radians()
@@ -374,19 +421,7 @@ fn follow(
     let mut strips: Vec<Strip> = Vec::new();
     for &(index, mate) in &followed.strips {
         let section = sections[index].as_ref()?;
-        let rows = &section.turned().alpha;
-        if rows.len() < 2 || rows.len() != section.turned().cl.len() {
-            return None;
-        }
-        let angle = from(index, section);
-        let above = rows.partition_point(|a| a.to_radians() <= angle);
-        strips.push(Strip {
-            section,
-            index,
-            mate,
-            angle,
-            piece: above.clamp(1, rows.len() - 1) - 1,
-        });
+        strips.push(Strip::at(section, (index, mate), from(index, section))?);
     }
     let m = strips.len();
     // What a strip's decambering, and its mate's, does to another.
@@ -1032,6 +1067,161 @@ mod tests {
         let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
         assert_eq!(Followed::half((&cl0, &s, &sections), &start), None);
         assert_eq!(Followed::half((&[], &[], &[]), &[]), None);
+    }
+
+    /// T4064: two strips of a fin between the halves of [`mirrored`]'s wing,
+    /// without lift: what the strips `i` and `7 - i` of the wing do to them
+    /// and they to the wing has the other sign on the other side.
+    #[allow(clippy::type_complexity)]
+    fn with_fin(n: usize) -> (Vec<Option<StripSection>>, Vec<f64>, Vec<Vec<f64>>, Vec<f64>) {
+        let (mut sections, mut cl0, mut s, mut start) = mirrored(n, false);
+        for (i, row) in s.iter_mut().enumerate() {
+            let by = 0.1 * (i as f64 - 3.5);
+            row.splice(4..4, [by, 2.0 * by]);
+        }
+        for k in [1.0, 3.0] {
+            let to = |i: usize| -0.07 * k * (i as f64 - 3.5);
+            let mut row: Vec<f64> = (0..8).map(to).collect();
+            let own = if k == 1.0 { [4.0, -0.4] } else { [-0.5, 4.2] };
+            row.splice(4..4, own);
+            s.insert(if k == 1.0 { 4 } else { 5 }, row);
+            sections.insert(4, Some(stalling(2)));
+            cl0.insert(4, 0.0);
+            start.insert(4, 0.0);
+        }
+        (sections, cl0, s, start)
+    }
+
+    /// T4064: a fin's strips are left out while they rest, and followed with
+    /// all the others where anything keeps them from it.
+    #[test]
+    fn a_fin_at_rest_is_left_out() {
+        let (sections, cl0, s, start) = with_fin(3);
+        let wing = [(0, Some(9)), (1, Some(8)), (2, Some(7)), (3, Some(6))];
+        let strips = wing.to_vec();
+        let want = Some(Followed { strips });
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), want);
+
+        for k in [4, 5] {
+            for (by, want) in [(1e-14, &want), (-1e-14, &want), (1e-10, &None)] {
+                let moved = |x: &[f64]| [&x[..k], &[x[k] + by], &x[k + 1..]].concat();
+                let half = Followed::half((&moved(&cl0), &s, &sections), &start);
+                assert_eq!(half, *want, "cl0[{k}] {by:e}");
+                let half = Followed::half((&cl0, &s, &sections), &moved(&start));
+                assert_eq!(half, *want, "start[{k}] {by:e}");
+                for i in (0..4).chain(6..10) {
+                    let mut other = s.clone();
+                    other[k][i] += by;
+                    let half = Followed::half((&cl0, &other, &sections), &start);
+                    assert_eq!(half, *want, "s[{k}][{i}] {by:e}");
+                }
+            }
+            // What one of its strips does to another, or to the wing, is
+            // nothing while it rests.
+            let mut other = s.clone();
+            other[k][9 - k] += 0.1;
+            other[2][k] += 0.1;
+            assert_eq!(Followed::half((&cl0, &other, &sections), &start), want);
+        }
+
+        // A cambered polar's lift, read on the straight line between its two
+        // rows about zero lift, is not quite zero there: no rest.
+        let mut cambered = sections.clone();
+        let mut polar = stalling(2).polar.clone();
+        polar.cl = polar
+            .alpha
+            .iter()
+            .map(|a| (0.1 * a - 0.04).min(1.2))
+            .collect();
+        cambered[5] = Some(StripSection::new(polar.clone()).unwrap());
+        assert_eq!(Followed::half((&cl0, &s, &cambered), &start), None);
+        // A symmetric one's is, also where it has no row at zero degrees.
+        polar.alpha = (-10..=30).map(|a| f64::from(a) - 0.5).collect();
+        polar.cl = polar.alpha.iter().map(|a| (0.1 * a).min(1.2)).collect();
+        cambered[5] = Some(StripSection::new(polar).unwrap());
+        assert_eq!(Followed::half((&cl0, &s, &cambered), &start), want);
+
+        // A stabilizer without lift is no fin: it moves with the wing. What it
+        // does to the fin has to cancel too.
+        let (mut sections, mut cl0, mut s, mut start) = with_fin(3);
+        for (i, row) in s.iter_mut().enumerate() {
+            let fin = i == 4 || i == 5;
+            row.extend(if fin { [0.05, -0.05] } else { [-0.03, -0.03] });
+        }
+        for own in [[4.4, -0.2], [-0.2, 4.4]] {
+            s.push([vec![-0.1; 4], vec![0.0; 2], vec![-0.1; 4], own.to_vec()].concat());
+            sections.push(Some(stalling(0)));
+            cl0.push(0.0);
+            start.push(0.0);
+        }
+        let strips = [&wing[..], &[(10, Some(11))]].concat();
+        let all = Some(Followed { strips });
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), all);
+        s[4][11] = 0.05;
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), None);
+
+        // A strip across the plane of symmetry pushes the fin, unless it does
+        // nothing to it.
+        let (mut sections, mut cl0, mut s, mut start) = with_fin(3);
+        for (i, row) in s.iter_mut().enumerate() {
+            let fin = i == 4 || i == 5;
+            row.push(if fin { 0.0 } else { -0.2 });
+        }
+        s.push([vec![-0.1; 4], vec![0.3; 2], vec![-0.1; 4], vec![4.5]].concat());
+        sections.push(Some(stalling(1)));
+        cl0.push(1.1);
+        start.push(-0.02);
+        let strips = [&wing[..], &[(10, None)]].concat();
+        let want = Some(Followed { strips });
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), want);
+        s[5][10] = 0.01;
+        assert_eq!(Followed::half((&cl0, &s, &sections), &start), None);
+    }
+
+    /// T4064: a fin at rest changes nothing of what the wing's halves pass,
+    /// and the whole wing's path with the fin on it, where it ends at a
+    /// solution, has the same one.
+    #[test]
+    fn a_fin_at_rest_moves_nothing() {
+        let (mut solved, mut alike) = (0, 0);
+        for n in 0..97 {
+            let (sections, cl0, s, start) = with_fin(n);
+            let mut bare = sections.clone();
+            (bare[4], bare[5]) = (None, None);
+            let run = |sections: &[Option<StripSection>], half: bool| {
+                let problem = (&cl0[..], &s[..], sections);
+                let half = half.then(|| Followed::half(problem, &start).unwrap());
+                let from = |i: usize, sec: &StripSection| {
+                    let cl = (0..10).filter(|&j| sections[j].is_some());
+                    let cl = cl.fold(cl0[i], |c, j| c + s[i][j] * start[j]);
+                    sec.curve.effective_alpha(cl, start[i])
+                };
+                let most = (BRANCH_PIECES, BRANCH_PIECES);
+                let mut passed = Passed::default();
+                let pieces = walk(problem, half.as_ref(), &start, &from, most, &mut passed);
+                (pieces.unwrap(), passed)
+            };
+            let [with, without] = [&sections, &bare].map(|s| run(s, true));
+            let all = run(&sections, false);
+            // Where the halves part, the whole wing is followed in both.
+            let (Some((far, x)), Some((_, y))) = (&with.1.best, &without.1.best) else {
+                continue;
+            };
+            solved += 1;
+            assert_eq!((x[4], x[5], y[4], y[5]), (0.0, 0.0, 0.0, 0.0), "{n}");
+            assert_eq!((with.0, x), (without.0, y), "{n}");
+            if let Some((other, z)) = &all.1.best
+                && other.broken == 0
+            {
+                assert!((far.change - other.change).abs() < 1e-10, "{n}");
+                for (a, b) in x.iter().zip(z) {
+                    assert!((a - b).abs() < 1e-11, "{n}: {a} {b}");
+                }
+                alike += 1;
+            }
+        }
+        println!("{solved} {alike}");
+        assert!(solved > 30 && alike > 30, "{solved} {alike}");
     }
 
     /// T4056: the path of one half is that of the whole wing: as many pieces,
