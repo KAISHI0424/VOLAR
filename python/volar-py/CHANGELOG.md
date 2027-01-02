@@ -52,12 +52,12 @@ New options:
   airplane loses height, and `least_sink` is the glide that loses it the most slowly;
   `refine=True` finds that one too between the angles given, and
   `speed_polar=True` gives both at every angle, the arrays `speed` and `sink`.
-  `volar.stall_polar` has `best_glide` and `least_sink` too, with `other_drag=`, and
+  `volar.stall_polar` has all of these too, with `other_drag=`, and the two glides
   over several deflections or places of the center of gravity as columns, so one
   call says which flap setting glides best.
 - `volar.stall_polar(..., each=True)`: with several deflections of a control or
   places of the center of gravity the list `each` has every angle of each one, and
-  `damping` and `autorotation` are allowed.
+  `damping`, `autorotation` and `speed_polar` are allowed.
 - `volar.stall_polar` and `Prepared.stall`: `own_speed=True` reads the polars of each
   angle at the Reynolds and Mach numbers of the speed that the airplane flies at
   there, not at the run case's, and gives these speeds as the array `own_speed`. Without it a

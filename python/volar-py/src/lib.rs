@@ -1092,16 +1092,9 @@ impl Prepared {
         let unit_lift_speed = (induced_drag || own_speed)
             .then(|| volar_cli::stall_at_speed::unit_lift_speed(&self.model.case, self.case))
             .flatten();
-        if speed_polar {
-            if !induced_drag {
-                return Err(PyValueError::new_err("speed_polar needs induced_drag=True"));
-            }
-            if unit_lift_speed.is_none() {
-                return Err(PyValueError::new_err(lacks_speed(
-                    &self.model.case,
-                    self.case,
-                )));
-            }
+        check_speed_polar(speed_polar, induced_drag)?;
+        if speed_polar && unit_lift_speed.is_none() {
+            return Err(lacks_speed(&self.model.case, self.case));
         }
         let own_speed = own_speeds(&self.model.case, self.case, own_speed)?;
         let one = xyz_ref.is_none() && deflections.is_none();
@@ -1849,6 +1842,7 @@ fn stall_deflections<'py>(
                 ..StallWanted::default()
             },
         )?;
+        table.speed_polar = args.speed_polar;
         if let Some(own) = &own {
             let at = (point.mach, &point.delcon[..]);
             let own = (&own.span, &own.flaps[..]);
@@ -4138,6 +4132,9 @@ fn strip_polars<'py>(
 /// in them. In the tables below they are the columns `best_glide` and
 /// `least_sink`, with `refine=True` also `refined_glide` and `refined_sink`,
 /// and their angles `alpha_best_glide` and so on, where a row has them.
+/// `speed_polar=True` adds the speed and the sink rate of the steady glide at every
+/// angle, the arrays `speed` and `sink` (`volar stall --speed-polar`), NaN where
+/// the wing does not lift; it needs `induced_drag=True` and a weight.
 /// `own_speed=True` reads the polars of each angle at the speed that the
 /// airplane flies at there, as `Prepared.stall` does (`volar stall
 /// --own-speed`), and adds these speeds as `own_speed`; the tables below are
@@ -4197,13 +4194,13 @@ fn strip_polars<'py>(
 /// it, with the places under `X_cg`; one where the run case does not trim has
 /// NaN and its `message`. `each=True` adds the list `each` to either table: per
 /// row the dict that one call for that setting alone gives, an array per
-/// angle, or None for a row without a curve; `damping` and `autorotation` are
+/// angle, or None for a row without a curve; `damping`, `autorotation` and `speed_polar` are
 /// then allowed too. Raises OSError when a file
 /// is missing, and ValueError with `volar stall`'s message when a file, the run case or a
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, other_drag = None, own_speed = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None, each = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, other_drag = None, speed_polar = false, own_speed = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None, each = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4219,6 +4216,7 @@ fn stall_polar<'py>(
     trim_with_polars: bool,
     induced_drag: bool,
     other_drag: Option<f64>,
+    speed_polar: bool,
     own_speed: bool,
     damping: bool,
     autorotation: Rolls,
@@ -4243,6 +4241,7 @@ fn stall_polar<'py>(
     let at_cl = lifts(at_cl)?;
     let at_speed = speeds(at_speed)?;
     check_other_drag(induced_drag, other_drag)?;
+    check_speed_polar(speed_polar, induced_drag)?;
     // T3052: the control with several deflections.
     let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
     let varied = several.next();
@@ -4254,6 +4253,7 @@ fn stall_polar<'py>(
     let one_only = [
         (damping && !each, "damping"),
         (autorotation != Rolls::None && !each, "autorotation"),
+        (speed_polar && !each, "speed_polar"),
         (!at_cl.0.is_empty(), "at_cl"),
         (!at_speed.0.is_empty(), "at_speed"),
     ];
@@ -4263,7 +4263,7 @@ fn stall_polar<'py>(
         .map(|(_, what)| what);
     // T4003: where the curves of each setting have it.
     let but = match one_only {
-        Some("damping" | "autorotation") => ", but each=True gives every curve",
+        Some("damping" | "autorotation" | "speed_polar") => ", but each=True gives every curve",
         _ => "",
     };
     if let (Some((name, list)), Some(what)) = (varied, one_only) {
@@ -4340,6 +4340,10 @@ fn stall_polar<'py>(
     let one = volar_cli::cli::CaseArg::One(case);
     volar_cli::modes_json::wanted_cases(one, n, &run_name).map_err(PyValueError::new_err)?;
     args.own_speed = own_speeds(&m.case, case, own_speed)?;
+    args.speed_polar = speed_polar;
+    if speed_polar && volar_cli::stall_at_speed::unit_lift_speed(&m.case, case).is_none() {
+        return Err(lacks_speed(&m.case, case));
+    }
     let names = m.case.avl.control_names();
     let name = path.display().to_string();
     let deflections = controls
@@ -4458,7 +4462,8 @@ fn stall_polar<'py>(
         &args,
         wanted,
     )?;
-    let (table, _) = tables.into_iter().next().expect("one state has one table");
+    let (mut table, _) = tables.into_iter().next().expect("one state has one table");
+    table.speed_polar = speed_polar;
     let d = curve_dict(py, &table, &degrees, refine)?;
     at_cl_item(py, &d, &table, at_cl.1, f64::to_degrees)?;
     let level = ("at_speed", &table.at_speed[..]);
@@ -5890,6 +5895,8 @@ struct SideArgs {
     glide: Option<Option<f64>>,
     /// Their `own_speed` (T4006): the run case's velocity.
     own_speed: Option<f64>,
+    /// And their `speed_polar` (T4019).
+    speed_polar: bool,
     /// `stall_polar`'s `each` (T4003): every setting's own curve too, with its
     /// `damping` and `autorotation`.
     each: Option<(bool, Rolls)>,
@@ -5929,6 +5936,7 @@ impl SideArgs {
             refined: false,
             glide: None,
             own_speed: None,
+            speed_polar: false,
             each: None,
             decamber: false,
         })
@@ -6180,17 +6188,26 @@ impl SolvedRun {
 /// Why no glide of run case `k` (from 1) has a speed (T3988), as `volar stall
 /// --speed-polar` says it; without a density there are no Reynolds numbers
 /// either, which the command refuses before.
-fn lacks_speed(case: &volar_io::case::Case, k: usize) -> String {
+fn lacks_speed(case: &volar_io::case::Case, k: usize) -> PyErr {
     let name = run_name(&case.avl_path, &case.run);
     let needs = "speed_polar: the speed of a glide needs the airplane's";
-    volar_cli::stall_at_speed::lacks_weight(case, k, &name).map_or_else(
+    let lacks = volar_cli::stall_at_speed::lacks_weight(case, k, &name);
+    PyValueError::new_err(lacks.map_or_else(
         || {
             format!(
                 "{needs} mass, gravity and a density above zero: run case {k} of {name} lacks one"
             )
         },
         |lacks| format!("{needs} mass and gravity: {lacks}"),
-    )
+    ))
+}
+
+/// Refuses `speed_polar` without `induced_drag`: no glide is known then.
+fn check_speed_polar(speed_polar: bool, induced_drag: bool) -> PyResult<()> {
+    if speed_polar && !induced_drag {
+        return Err(PyValueError::new_err("speed_polar needs induced_drag=True"));
+    }
+    Ok(())
 }
 
 /// With `wanted` the velocity of run case `k` (from 1) for `own_speed`

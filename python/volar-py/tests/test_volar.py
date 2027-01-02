@@ -9430,7 +9430,8 @@ def test_the_speed_of_the_best_glide(tmp_path, monkeypatch):
 
 def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
     """T3988: `speed_polar=True` is `volar stall --speed-polar`, bit for bit,
-    NaN without lift, for each deflection too; refused without a weight."""
+    NaN without lift, for each deflection too; refused without a weight. T4019:
+    `volar.stall_polar` has it, and in each curve of `each`."""
     import numpy as np
 
     monkeypatch.chdir(tmp_path)
@@ -9451,11 +9452,20 @@ def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
         plain = setup.stall(radians, **given)
         table = setup.stall(radians, speed_polar=True, **given)
         flaps = setup.stall(radians, deflections={"elevator": [0.0, -5.0]}, speed_polar=True, **given)
+        held = {"elevator": 0.0}
+        bare = volar.stall_polar("test.avl", degrees, controls=held, **given)
+        curve = volar.stall_polar("test.avl", degrees, controls=held, speed_polar=True, **given)
+        several = {"elevator": [0.0, -5.0]}
+        every = volar.stall_polar("test.avl", degrees, controls=several, speed_polar=True, each=True, **given)
+    assert [name for name in curve if name not in bare] == ["speed", "sink"]
     assert not {"speed", "sink"} & plain.keys()
     for key in ("speed", "sink"):
         of_command = [math.nan if p[key] is None else p[key] for p in printed["points"]]
         assert np.array_equal(table[key], of_command, equal_nan=True)
         assert np.array_equal(table[key], flaps[0][key], equal_nan=True)
+        assert np.array_equal(table[key], curve[key], equal_nan=True)
+        for one, same in zip(every["each"], flaps):
+            assert np.array_equal(one[key], same[key], equal_nan=True)
         assert not np.array_equal(table[key][3:], flaps[1][key][3:])
         assert np.array_equal(np.isnan(table[key]), ~(table["CL"] > 0)) and 0 < np.isnan(table[key]).sum() < 7
     # A steady glide: the path is as steep as the drag over the lift, and lift
@@ -9469,6 +9479,13 @@ def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
     assert min(table["sink"][up]) == table["least_sink"]["sink"]
     with pytest.raises(ValueError, match="^speed_polar needs induced_drag=True$"):
         setup.stall([0.0], polars="stall.polars", speed_polar=True)
+    with pytest.raises(ValueError, match="^speed_polar needs induced_drag=True$"):
+        volar.stall_polar("test.avl", 0.0, polars="stall.polars", speed_polar=True)
+    table_has_none = "the table over 2 has no column for it, but each=True gives every curve$"
+    with pytest.raises(ValueError, match="^speed_polar needs one deflection of elevator: " + table_has_none):
+        volar.stall_polar("test.avl", 0.0, controls=several, speed_polar=True, **given)
+    with pytest.raises(ValueError, match="^speed_polar needs one cg: " + table_has_none.replace("2", "2 places")):
+        volar.stall_polar("test.avl", 0.0, cg=[0.2, 0.5], speed_polar=True, **given)
     run = pathlib.Path("test.run").read_text()
     for line, lacks in [
         (" mass      =   1.00000     Munit", "mass and gravity: run case 1 of test.run has no mass above zero and "),
@@ -9479,6 +9496,8 @@ def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
         without = volar.load("test.avl").prepare(1)
         with pytest.raises(ValueError, match="^speed_polar: the speed of a glide needs the airplane's " + lacks):
             without.stall([0.0], speed_polar=True, **given)
+        with pytest.raises(ValueError, match="^speed_polar: the speed of a glide needs the airplane's " + lacks):
+            volar.stall_polar("test.avl", 0.0, controls=several, speed_polar=True, each=True, **given)
 
 
 def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
@@ -9607,7 +9626,7 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
     for more in [
         {},
         {"damping": True, "autorotation": "all"},
-        {"induced_drag": True, "other_drag": 0.02, "refine": True, "own_speed": True},
+        {"induced_drag": True, "other_drag": 0.02, "refine": True, "own_speed": True, "speed_polar": True},
         {"cm_zero": ("elevator", -20.0, 20.0), "refine": True},
         {"extend_polars": True, "autorotation": True},
     ]:
@@ -9623,7 +9642,8 @@ def test_each_angle_of_several_settings(tmp_path, monkeypatch):
                 same(each, solve(controls=controls, cg=x, **more), (x, *more))
         assert "each" not in each
         if not {"damping", "autorotation"} & set(more):
-            without = solve(controls={**controls, "flap": [0.0, 10.0]}, **more)
+            columns = {name: value for name, value in more.items() if name != "speed_polar"}
+            without = solve(controls={**controls, "flap": [0.0, 10.0]}, **columns)
             assert [*without, "each"] == list(table)
             for key, value in without.items():
                 assert repr(table[key]) == repr(value), key
