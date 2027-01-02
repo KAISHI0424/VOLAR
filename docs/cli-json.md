@@ -1156,8 +1156,8 @@ several possible solutions this is, else null) and `message`. With `--cm-zero`
 null without a solution (`CL_lattice` is then at the control's own deflection). With `--induced-drag` (T3726)
 also `CDind`, the induced drag of the decambered strips' lift, null without a solution. With `--speed-polar`
 (T3985) also `speed` and `sink`, the speed of the steady glide there and how fast it loses height, null where
-no lift carries the weight. With `--own-speed` (T4005) also `own_speed`, the speed at whose Reynolds numbers the
-polars are read there, null where no lift carries the weight and the run case's velocity stands in. With `--damping`
+no lift carries the weight. With `--own-speed` (T4005) also `own_speed`, the speed at whose Reynolds and Mach
+numbers (T4011) the polars are read there, null where no lift carries the weight and the run case's velocity stands in. With `--damping`
 (T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
 object of each control's rolling moment per degree, and (T3703) the yawing moments of the same roll and
 controls, `Cnp` and `Cn_d`, and (T3706) both moments of a yaw rate, `Clr` and `Cnr`; null and an object of nulls without a solution. With

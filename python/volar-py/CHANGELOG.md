@@ -59,8 +59,8 @@ New options:
   places of the center of gravity the list `each` has every angle of each one, and
   `damping` and `autorotation` are allowed.
 - `volar.stall_polar` and `Prepared.stall`: `own_speed=True` reads the polars of each
-  angle at the Reynolds numbers of the speed that the airplane flies at there, not
-  at the run case's, and gives these speeds as the array `own_speed`. Without it a
+  angle at the Reynolds and Mach numbers of the speed that the airplane flies at
+  there, not at the run case's, and gives these speeds as the array `own_speed`. Without it a
   warning names it where the best glide is flown far from the run case's velocity.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of

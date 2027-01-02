@@ -2378,7 +2378,9 @@ pub enum Command {
         /// weight, instead of the run case's velocity; the column own_speed
         /// has that speed. An angle that carries no weight keeps the run
         /// case's. Needs its velocity, mass, gravity and density. For a side
-        /// file with polars at several Reynolds numbers; others don't change
+        /// file with polars at several Reynolds numbers, or Mach numbers: at
+        /// those of the speeds too, while the lattice keeps the run case's.
+        /// Others don't change
         #[arg(long)]
         own_speed: bool,
         /// Add the roll damping Clp and each control's rolling moment per

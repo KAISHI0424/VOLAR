@@ -987,7 +987,8 @@ impl Prepared {
     /// `own_speed=True` reads the polars of each angle at the Reynolds
     /// numbers of the speed that the airplane flies at there, a steady glide
     /// that carries its weight, instead of the run case's (`volar stall
-    /// --own-speed`), for a side file with polars at several: the array
+    /// --own-speed`), for a side file with polars at several, and where they
+    /// have several Mach numbers at that speed's: the array
     /// `own_speed` has these speeds, NaN where the wing does not lift and the
     /// run case's velocity stands in.
     /// `damping=True` adds per angle the roll damping `Clp` about the

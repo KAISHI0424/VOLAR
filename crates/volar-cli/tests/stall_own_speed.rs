@@ -527,3 +527,191 @@ fn a_b737_is_told_of_its_mach_numbers() {
     assert!(err.lines().any(|l| l == note), "{note}\n{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The lift and the drag of the wing's polar at each of these Mach numbers, as
+/// parts of the one in tests/data/polars/stall.csv, at Re 1.5e5 and 6e5.
+const MACHS: [(f64, [f64; 2], [f64; 2]); 3] = [
+    (0.1, [0.95, 1.4], [1.15, 1.0]),
+    (0.3, [0.85, 1.5], [1.0, 1.1]),
+    (0.6, [0.7, 1.9], [0.8, 1.5]),
+];
+
+/// The polars of [`MACHS`] at Mach `mach`: on the line between the two beside
+/// it, or those of the last one.
+fn mixed(mach: f64) -> [[f64; 2]; 2] {
+    let j = (1..MACHS.len() - 1).find(|&j| mach < MACHS[j].0);
+    let j = j.unwrap_or(MACHS.len() - 1);
+    let (a, b) = (&MACHS[j - 1], &MACHS[j]);
+    let t = ((mach - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    let line = |a: [f64; 2], b: [f64; 2]| [0, 1].map(|i| (1.0 - t) * a[i] + t * b[i]);
+    [line(a.1, b.1), line(a.2, b.2)]
+}
+
+/// The wing's polars as `stall.csv`, one pair of tables for each of `sets`:
+/// its Mach number and what it has at the two Reynolds numbers.
+fn polars(dir: &Path, sets: &[(f64, [[f64; 2]; 2])]) {
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    let one = std::fs::read_to_string(polar).unwrap();
+    let mut text = String::from("re,mach,alpha,cl,cd,cm\n");
+    for (mach, of_re) in sets {
+        for (re, [lift, drag]) in ["1.5e5", "6e5"].iter().zip(of_re) {
+            for row in one.lines().skip(1) {
+                let of: Vec<&str> = row.split(',').collect();
+                let n = |k: usize| of[k].parse::<f64>().unwrap();
+                let (cl, cd) = (n(3) * lift, n(4) * drag);
+                text += &format!("{re},{mach},{},{cl},{cd},{}\n", of[2], of[5]);
+            }
+        }
+    }
+    std::fs::write(dir.join("stall.csv"), text).unwrap();
+}
+
+/// T4011: polars given at several Mach numbers are read at that of each
+/// state's own speed: the state is the one of a run case at the speed whose
+/// side file has the polars of that Mach number alone.
+#[test]
+fn each_state_has_the_polars_of_its_mach_number() {
+    let dir = folder("machs", true);
+    let all = MACHS.map(|(mach, a, b)| (mach, [a, b]));
+    edited(&dir, "fast.run", "Mach", "0.3");
+    let fast = std::fs::read_to_string(dir.join("fast.run")).unwrap();
+    std::fs::write(dir.join("vanilla.run"), fast).unwrap();
+    let (mut flown, mut past, mut elsewhere, mut beyond) = (0, 0, 0, 0);
+    for more in [
+        &["--control=elevator=0", "--damping"][..],
+        &["--cm-zero=elevator", "--other-drag=0.02"],
+        &["--control=elevator=0", "--extend-polars"],
+    ] {
+        let base = [
+            &["--alpha=-6:18:7", "--induced-drag", "--speed-polar"][..],
+            more,
+        ]
+        .concat();
+        polars(&dir, &all);
+        let (got, err) = stall(&dir, &[&base[..], &["--own-speed"]].concat());
+        let (still, _) = stall(&dir, &base);
+        for (k, point) in points(&got).iter().enumerate() {
+            let mut point = point.clone();
+            let own = point.as_object_mut().unwrap().remove("own_speed").unwrap();
+            let Some(own) = own.as_f64() else {
+                same(&point, &points(&still)[k], 1e-8, &format!("{more:?} {k}"));
+                continue;
+            };
+            let mach = own / VELOCITY * 0.3;
+            beyond += usize::from(mach > 0.6);
+            edited(&dir, "flown.run", "velocity", &own.to_string());
+            // Past the last table the strips have that one, of its own Mach number.
+            polars(&dir, &[(mach.min(0.6), mixed(mach))]);
+            let (want, _) = stall(&dir, &[&base[..], &["--run=flown.run"]].concat());
+            let mut want = points(&want)[k].clone();
+            for v in [&mut point, &mut want] {
+                v.as_object_mut().unwrap().remove("warning");
+            }
+            flown += 1;
+            let strips = |v: &Value| v["stalled"].as_array().unwrap().len();
+            if strips(&point) > 0 {
+                assert!(strips(&want) > 0);
+                past += 1;
+                let of = |v: &Value| v["CDind"].as_f64().unwrap();
+                if (of(&point) - of(&want)).abs() > 1e-4 {
+                    elsewhere += 1;
+                    continue;
+                }
+            }
+            same(
+                &point,
+                &want,
+                1e-6,
+                &format!("{more:?} {k} at {own}: {err}"),
+            );
+        }
+    }
+    assert!(
+        flown >= 15 && past >= 3 && beyond >= 1,
+        "{flown} {past} {beyond}"
+    );
+    assert!(elsewhere <= 1, "{elsewhere} of {past}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4011: one Mach number, a run case at Mach 0 and the Karman-Tsien rule,
+/// whose polars are all of Mach 0, leave the Mach number out of it.
+#[test]
+fn polars_of_one_mach_number_go_with_the_reynolds_number_alone() {
+    let dir = folder("one-mach", true);
+    let base = ["--alpha=-6:22:8", "--control=elevator=0", "--induced-drag"];
+    let own = [&base[..], &["--own-speed"]].concat();
+    let several = MACHS.map(|(mach, a, b)| (mach, [a, b]));
+    let first = several[0].1;
+    // In air at Mach 0 the polars of the least Mach number are read.
+    polars(&dir, &several);
+    let (got, err) = stall(&dir, &own);
+    polars(&dir, &[(0.1, first)]);
+    let (want, _) = stall(&dir, &own);
+    assert_eq!(points(&got), points(&want), "{err}");
+    // What is said of the Mach number tells the two kinds apart.
+    edited(&dir, "fast.run", "Mach", "0.3");
+    let fast = [&own[..], &["--run=fast.run"]].concat();
+    let said = |err: &str| -> Vec<String> {
+        let notes = err
+            .lines()
+            .filter(|l| l.contains("keeps the run case's Mach"));
+        notes.map(str::to_string).collect()
+    };
+    let (alone, err) = stall(&dir, &fast);
+    let keeps = "volar stall: warning: every angle keeps the run case's Mach number 0.3, where ";
+    let one = said(&err);
+    assert!(one.len() == 1 && one[0].starts_with(keeps), "{err}");
+    polars(&dir, &several);
+    let (each, err) = stall(&dir, &fast);
+    let machs: Vec<f64> = (points(&each).iter())
+        .filter_map(|p| Some(p["own_speed"].as_f64()? / VELOCITY * 0.3))
+        .collect();
+    let least = machs.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = machs.iter().copied().fold(0.0, f64::max);
+    assert_eq!(
+        said(&err),
+        [format!(
+            "volar stall: warning: the lattice keeps the run case's Mach number 0.3, where the \
+             states' own speeds would be at Mach {least:.2} to {most:.2}: only the polars are read \
+             at each angle's own"
+        )]
+    );
+    assert_ne!(points(&each), points(&alone));
+    // The rule takes the polars from Mach 0 to the lattice's.
+    polars(&dir, &[(0.0, first)]);
+    let (_, err) = stall(&dir, &[&fast[..], &["--karman-tsien"]].concat());
+    assert!(said(&err)[0].starts_with(keeps), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4011: polars at several Mach numbers and one Reynolds number go with the
+/// speed too, so the warning of T4009 names the option for them.
+#[test]
+fn several_mach_numbers_are_told_of_the_option() {
+    let dir = folder("note-mach", true);
+    let base = ["--alpha=-2:14:9", "--control=elevator=0", "--induced-drag"];
+    edited(&dir, "flown.run", "velocity", "70");
+    let text = std::fs::read_to_string(dir.join("flown.run")).unwrap();
+    std::fs::write(dir.join("vanilla.run"), text).unwrap();
+    edited(&dir, "fast.run", "Mach", "0.5");
+    let polar = workspace_root().join("tests/data/polars/stall.csv");
+    let one = std::fs::read_to_string(polar).unwrap();
+    let mut text = String::from("re,mach,alpha,cl,cd,cm\n");
+    for mach in ["0.1", "0.5"] {
+        for row in one.lines().skip(1) {
+            let of: Vec<&str> = row.split(',').collect();
+            text += &format!("6e5,{mach},{}\n", of[2..].join(","));
+        }
+    }
+    std::fs::write(dir.join("stall.csv"), text).unwrap();
+    let named = |more: &[&str]| {
+        let (_, err) = stall(&dir, &[&base[..], more].concat());
+        err.contains(": --own-speed reads them at each angle's own speed")
+    };
+    assert!(named(&["--run=fast.run"]));
+    assert!(!named(&["--run=fast.run", "--own-speed"]));
+    // In air at Mach 0 no speed changes them.
+    assert!(!named(&[]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
