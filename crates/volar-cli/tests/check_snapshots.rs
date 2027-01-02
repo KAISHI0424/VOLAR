@@ -73,6 +73,7 @@ fn snapshots_show_surfaces_bodies_and_warnings() {
          plane.avl: note: the wake of WING passes 0.367 from STAB, inside its vortex cores \
          (radius up to 1.47), so the downwash there depends on the mesh; strips of WING no \
          wider than 0.18 or `CORE` 0 0.51 1 keep them apart\n\
+         What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md\n\
          plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings\n\
          plane.run: 1 run case, 0 warnings\n--- stderr\n"
     ));

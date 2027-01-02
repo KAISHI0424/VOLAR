@@ -92,7 +92,11 @@ fn each_scenario_file() {
              wider than 0.18 or `CORE` 0 0.51 1 keep them apart\n";
         assert_eq!(
             after,
-            format!("{}\n{file}: {note}", want.join("\n")),
+            format!(
+                "{}\n{file}: {note}{}\n",
+                want.join("\n"),
+                volar_cli::check::NOTES_LINE
+            ),
             "{file}"
         );
         // The column points at the value itself on line 10.

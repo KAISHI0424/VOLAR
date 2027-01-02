@@ -12,4 +12,5 @@ sample.avl:52: warning: line ignored: END
     0 Design parameters
 sample.avl: loaded, 5 surfaces and 0 bodies (images included), 1 warning
 sample.avl: note: the wake of WING passes 0.219 from STAB, inside its vortex cores (radius up to 1.15), so the downwash there depends on the mesh; strips of WING no wider than 0.1 or `CORE` 0 0.77 1 keep them apart
+What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md
 --- stderr

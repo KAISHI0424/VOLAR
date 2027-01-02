@@ -72,7 +72,8 @@ fn vanilla_run_with(from: &str, to: &str) -> String {
 const VANILLA_LOADED: &str = "vanilla.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n\
      vanilla.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores \
      (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than \
-     0.045 or `CORE` 0 0.22 1 keep them apart\n";
+     0.045 or `CORE` 0 0.22 1 keep them apart\n\
+     What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md\n";
 
 #[test]
 fn b737_lists_its_run_cases() {
@@ -92,7 +93,8 @@ fn b737_lists_its_run_cases() {
         "b737.avl: loaded, 11 surfaces and 0 bodies (images included), 0 warnings\n\
          b737.avl: note: all 11 surfaces share COMPONENT 1, so --rate-terms finds no wake lag \
          between them; add --lag-pairs Wing:Stab,Wing:Fin\n\
-         {mass}b737.run: 1 run case, 0 warnings\n"
+         {}\n{mass}b737.run: 1 run case, 0 warnings\n",
+        volar_cli::check::NOTES_LINE
     )));
 }
 

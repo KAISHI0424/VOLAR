@@ -28,7 +28,7 @@ fn check_names_the_controls_and_the_lines() {
         .skip_while(|l| !l.starts_with("wing.avl: loaded, "))
         .collect();
     assert_eq!(
-        lines[1..6],
+        lines[1..7],
         [
             "wing.avl: note: control `flap` can't be set in a run file: AVL 3.52 takes its line \
              for that of `yawflap`, which has `flap` in it; another name avoids it"
@@ -37,6 +37,7 @@ fn check_names_the_controls_and_the_lines() {
              `roll -> roll` for one that holds `Cl roll mom`, which has `roll` in it; another \
              name avoids it"
                 .to_string(),
+            volar_cli::check::NOTES_LINE.to_string(),
             format!("wing.run:2: warning: run case 1 can't be trimmed: {OTHER}"),
             format!("wing.run:10: warning: `flap -> flap` is read as `yawflap -> yawflap`: {WHY}"),
             format!("wing.run:11: warning: `roll -> roll` is read as `roll -> Cl roll mom`: {WHY}"),

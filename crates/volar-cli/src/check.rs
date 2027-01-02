@@ -41,6 +41,11 @@ pub fn file_text(text: &str, latin1: bool) -> Vec<u8> {
         .unwrap_or_else(|| text.as_bytes().to_vec())
 }
 
+/// What `volar check` prints after its notes on a model (T4066): the page on
+/// them (T4061).
+pub const NOTES_LINE: &str =
+    "What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md";
+
 /// What `volar check` prints for a file that loads: one line per warning, in
 /// the order AVL meets them, a note if the file was read as Latin-1 (it is
 /// not UTF-8; see `volar_io::text`), AVL's own summary after `LOAD` (Mach,
@@ -849,13 +854,19 @@ pub fn run(
             // T3968: and those whose strips differ much in width there.
             let uneven = wakes.uneven.iter().map(ToString::to_string);
             let joints = splits.chain(uneven);
+            let mut noted = false;
             for note in empty.chain(planes).chain(lag).chain(cores).chain(joints) {
+                noted = true;
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = crate::output::out();
                 if out.write_all(&text).and_then(|()| out.flush()).is_err() {
                     return ExitCode::FAILURE;
                 }
+            }
+            // T4066: where they are explained.
+            if noted {
+                crate::say_line!("{NOTES_LINE}");
             }
             // The .mass file AVL's start-up reads beside the .avl file
             // (T298), before the .run file.

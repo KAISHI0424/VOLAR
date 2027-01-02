@@ -70,7 +70,8 @@ fn b737_is_told_which_pairs_to_name() {
     let lines: Vec<&str> = out.lines().collect();
     let at = lines.iter().position(|l| l.ends_with(want)).unwrap();
     assert!(lines[at - 1].contains(": loaded, "), "{out}");
-    assert!(lines[at + 1].starts_with("b737.mass: "), "{out}");
+    assert_eq!(lines[at + 1], volar_cli::check::NOTES_LINE);
+    assert!(lines[at + 2].starts_with("b737.mass: "), "{out}");
     let v: Value = serde_json::from_str(&volar(&dir, &["check", "--json", "b737.avl"])).unwrap();
     assert_eq!(
         v["no_wake_lag"],

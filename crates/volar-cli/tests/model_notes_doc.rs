@@ -163,6 +163,12 @@ fn every_note_stands_on_the_page_in_the_programs_words() {
             let said = models.volar(&["check", &file]);
             let line = format!("{file}: note: {note}");
             assert!(said.lines().any(|l| l == line), "{anchor}:\n{note}\n{said}");
+            // T4066: once after them, the page's address.
+            let address = "What these notes mean: \
+                https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md\n";
+            let last = said.rfind(": note: ").unwrap();
+            let (_, after) = said[last..].split_once('\n').unwrap();
+            assert_eq!((after, said.matches(address).count()), (address, 1));
             let json: Value =
                 serde_json::from_str(&models.volar(&["check", "--json", &file])).unwrap();
             for key in own {
@@ -199,6 +205,9 @@ fn every_note_stands_on_the_page_in_the_programs_words() {
     // The model as it is has the note on the wake alone.
     let said = models.volar(&["check", "own.avl"]);
     assert_eq!(said.matches(" note: ").count(), 1);
+    // And one without a note has no address.
+    let said = models.volar(&["check", "core.avl"]);
+    assert!(!said.contains("note"), "{said}");
 }
 
 /// T4062: each note's mark in the editor links to its section of the page; the

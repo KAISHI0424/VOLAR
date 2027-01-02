@@ -11,6 +11,7 @@ exit 0
     1 Design parameters
 supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings
 supra.avl: note: the wake of Inner Wing passes 1.53 from Stab, inside its vortex cores (radius up to 8.32), so the downwash there depends on the mesh; strips of Inner Wing no wider than 0.76 or `CORE` 0 0.38 1 keep them apart
+What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md
 supra.mass: mass 1.35785 kg, C.G. 0.0952429 0 0.0407305 m, 51 items, 0 warnings
 supra.run: 5 run cases, 0 warnings
 supra.run:3: note: run case 1 has mass 1.2502, Ixx 0.474178, Iyy 0.0957865 and Izz 0.566328, not supra.mass's 1.35785, 0.485764, 0.10082 and 0.582879; AVL 3.52 uses the run case's until `MSET 0`

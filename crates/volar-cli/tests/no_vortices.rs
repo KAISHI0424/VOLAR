@@ -255,7 +255,8 @@ fn no_strips_at_all() {
         half.contains("surface `Wing` is on the right side only"),
         "{half}"
     );
-    assert!(out.ends_with(&format!("{first}{half}")), "{out}");
+    let end = format!("{first}{half}{}\n", volar_cli::check::NOTES_LINE);
+    assert!(out.ends_with(&end), "{out}");
     let out = text(&volar(&dir, &["solve", file]).stdout);
     assert!(out.contains("  CLtot =   0.00000\n"), "{out}");
     assert!(out.contains("CDff  = 0.0000000"), "{out}");

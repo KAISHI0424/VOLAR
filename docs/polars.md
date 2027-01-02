@@ -260,6 +260,7 @@ $ volar check test.avl --polars xfoil.polars
     0 Design parameters
 test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
 test.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than 0.045 or `CORE` 0 0.22 1 keep them apart
+What these notes mean: https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md
 xfoil.polars: 4 of 6 sections have a polar (1 polar table)
 Wing    section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
 Wing    section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use volar_cli::check::NOTES_LINE;
 use volar_io::avl::{AvlFile, parse_avl_in};
 use volar_testdata::{outputs_dir, sample_cases, sample_path, workspace_root};
 
@@ -159,8 +160,13 @@ fn expected_report_read(dir: &Path, name: &str, f: &AvlFile, latin1: bool) -> Ve
             );
         }
     }
+    let bare = tail.ends_with(" as in AVL\n");
     out.extend(tail.bytes());
     out.extend(file_bytes(&notes, latin1));
+    // T4066: the page on them, once.
+    if bare || !notes.is_empty() {
+        out.extend(format!("{NOTES_LINE}\n").bytes());
+    }
     out
 }
 
@@ -387,6 +393,7 @@ fn every_sample_loads_with_avls_counts() {
             .rfind(|l| {
                 !l.starts_with(&format!("{run}:"))
                     && !l.starts_with(&format!("{mass}:"))
+                    && *l != NOTES_LINE
                     && !l.starts_with(&head)
                     && !l.starts_with(&planes)
                     && !l.starts_with(&wake)
@@ -444,7 +451,8 @@ fn body_files_are_found_next_to_the_avl_file() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "{}bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}",
+            "{}bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}\
+             {NOTES_LINE}\n",
             avl_summary("bfile/b01_good.avl"),
             half_note("bfile/b01_good.avl", "Wing", 5.0)
         )
@@ -713,7 +721,7 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n\
              s18_mixed.avl: note: surface `Tail`: the section at line 31 has no airfoil, though \
              the surface has cambered ones: AVL takes a flat plate there, and the camber fades \
-             away towards it (is an AFILE or NACA line missing?)\n{}{}",
+             away towards it (is an AFILE or NACA line missing?)\n{}{}{NOTES_LINE}\n",
             avl_summary("shape-warn/s18_mixed.avl"),
             half_note("s18_mixed.avl", "Wing", 1.0),
             half_note("s18_mixed.avl", "Tail", 1.0)
@@ -750,7 +758,8 @@ fn latin1_files_get_a_note() {
         said.text,
         format!(
             "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n{}\
-             l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}",
+             l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}\
+             {NOTES_LINE}\n",
             avl_summary("latin1/l01_short.avl"),
             half_note("l01_short.avl", name, 1.0)
         )
@@ -762,7 +771,8 @@ fn latin1_files_get_a_note() {
     let half = half_note("u01_utf8_short.avl", name, 1.0);
     assert_eq!(stdout.matches("note:").count(), 1, "{stdout}");
     assert!(!stdout.contains("warning:"), "{stdout}");
-    assert!(stdout.ends_with(&format!("0 warnings\n{half}")), "{stdout}");
+    let end = format!("0 warnings\n{half}{NOTES_LINE}\n");
+    assert!(stdout.ends_with(&end), "{stdout}");
 }
 
 /// T236: a Latin-1 file's names print in the file's own bytes, as AVL

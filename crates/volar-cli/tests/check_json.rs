@@ -45,6 +45,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
     let mass_line = format!("{}.mass:", name.strip_suffix(".avl").unwrap_or(name));
     txt.lines()
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
+        .filter(|l| *l != volar_cli::check::NOTES_LINE)
         .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: the wake of ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: the strips of ")))
