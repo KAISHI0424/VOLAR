@@ -2777,10 +2777,13 @@ def stall_polar(
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
     own_speed: bool = False,
+    damping: bool = False,
+    autorotation: _Rolls = False,
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
+    each: bool = False,
 ) -> dict[str, Any]: ...
 # With several places of the center of gravity: a row for each, under `X_cg`.
 @overload
@@ -2800,10 +2803,13 @@ def stall_polar(
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
     own_speed: bool = False,
+    damping: bool = False,
+    autorotation: _Rolls = False,
     cm_zero: Optional[_Held] = None,
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,
     refine: bool = False,
+    each: bool = False,
 ) -> dict[str, Any]: ...
 @overload
 def modes(

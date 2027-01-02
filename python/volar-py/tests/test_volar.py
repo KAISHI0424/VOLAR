@@ -9229,7 +9229,7 @@ def test_autorotation_past_stall(tmp_path, monkeypatch):
     assert np.isnan(got[names[0]][0]) and got["from_right"][0] == 0
     with pytest.raises(ValueError) as e:
         volar.stall_polar("wing.avl", 20, controls={"aileron": [0, 1]}, autorotation=True)
-    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it"
+    want = "autorotation needs one deflection of aileron: the table over 2 has no column for it, but each=True gives every curve"
     assert str(e.value) == want
 
 
@@ -9577,6 +9577,80 @@ def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
             volar.load("glider.avl").prepare(1).stall(0.0, polars="glider.polars", own_speed=True)
 
 
+def test_each_angle_of_several_settings(tmp_path, monkeypatch):
+    """T4003: `each=True` adds the dict of every setting's own call, bit for
+    bit, and allows what has no column in the table."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [-4.0, 6.0, 15.0]
+    held = {"elevator": 0.0}
+
+    def same(got, want, at):
+        assert list(got) == list(want), at
+        for key, value in want.items():
+            if isinstance(value, np.ndarray):
+                assert got[key].dtype == value.dtype, (at, key)
+                assert np.array_equal(got[key], value, equal_nan=value.dtype == np.float64), (at, key)
+            elif isinstance(value, dict):
+                same(got[key], value, (at, key))
+            else:
+                assert repr(got[key]) == repr(value), (at, key)
+
+    def solve(**more):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return volar.stall_polar("test.avl", degrees, polars="stall.polars", **more)
+
+    for more in [
+        {},
+        {"damping": True, "autorotation": "all"},
+        {"induced_drag": True, "other_drag": 0.02, "refine": True, "own_speed": True},
+        {"cm_zero": ("elevator", -20.0, 20.0), "refine": True},
+        {"extend_polars": True, "autorotation": True},
+    ]:
+        controls = {} if "cm_zero" in more else held
+        table = solve(controls={**controls, "flap": [0.0, 10.0]}, each=True, **more)
+        assert len(table["each"]) == 2 and list(table["flap"]) == [0.0, 10.0]
+        for deg, each in zip([0.0, 10.0], table["each"]):
+            assert np.array_equal(each["alpha"], degrees)
+            same(each, solve(controls={**controls, "flap": deg}, **more), (deg, *more))
+        if "own_speed" in more:
+            places = solve(controls=controls, cg=[0.3, 0.6], each=True, **more)
+            for x, each in zip([0.3, 0.6], places["each"]):
+                same(each, solve(controls=controls, cg=x, **more), (x, *more))
+        assert "each" not in each
+        if not {"damping", "autorotation"} & set(more):
+            without = solve(controls={**controls, "flap": [0.0, 10.0]}, **more)
+            assert [*without, "each"] == list(table)
+            for key, value in without.items():
+                assert repr(table[key]) == repr(value), key
+    assert not np.array_equal(table["each"][0]["CL"], table["each"][1]["CL"])
+
+    # A deflection outside a flap table has no curve.
+    shutil.copytree(ROOT / "tests/data/flap-tables", "flaps")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        outside = volar.stall_polar("flaps/wing.avl", [0.0, 4.0], controls={"flap": [0.0, 5.0, 40.0]}, each=True)
+    assert [each is None for each in outside["each"]] == [False, False, True]
+    assert outside["message"][:2] == [None, None] and "40" in outside["message"][2]
+    assert outside["each"][1]["CL"].max() == outside["CLmax"][1]
+
+    whole = "^each needs several deflections of one of controls, or several places for cg$"
+    for one in [{}, {"controls": {"flap": [5.0]}}, {"cg": [0.3]}]:
+        with pytest.raises(ValueError, match=whole):
+            solve(each=True, **one)
+    with pytest.raises(ValueError, match="^at_cl needs one deflection of flap: the table over 2 has no column for it$"):
+        solve(each=True, controls={"flap": [0.0, 5.0]}, at_cl=0.5)
+    text = pathlib.Path("test.avl").read_text().replace("\r\n", "\n")
+    half = text.replace("\n 0       0       0.0\n", "\n 1       0       0.0\n").replace("\nYDUPLICATE\n0.0\n", "\n")
+    assert half != text
+    pathlib.Path("test.avl").write_text(half)
+    with pytest.raises(ValueError, match="^run case 1 of test.avl: the roll damping needs both halves of the airplane"):
+        solve(each=True, controls={"flap": [0.0, 5.0]}, damping=True)
+
+
 def test_the_path_of_the_best_glide():
     """T3925: the README's expression gives its angle, which docs/stall.md
     and the recipe name for the same ratio too."""
@@ -9862,8 +9936,8 @@ def test_stall_over_places_of_the_center_of_gravity(tmp_path, monkeypatch):
         ({"cg": [1e160, 1e161]}, "run case 1 of test.run: Trim convergence failed"),
         ({"cg": []}, "the list of places cg is empty"),
         ({"cg": [0.2, math.nan]}, "cg must be finite"),
-        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it"),
-        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it"),
+        ({"cg": places, "damping": True}, "damping needs one cg: the table over 3 places has no column for it, but each=True gives every curve"),
+        ({"cg": places, "autorotation": True}, "autorotation needs one cg: the table over 3 places has no column for it, but each=True gives every curve"),
         (
             {"cg": places, "controls": {"flap": [0, 5]}},
             "only one of cg and controls may have several values: cg has 3, and flap has 2",

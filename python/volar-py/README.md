@@ -439,7 +439,9 @@ the stall, `first_peak` and `alpha_first_peak` are the peak at the stall itself.
 A `UserWarning` says when strips turned by a flap without a flap table in the side
 file stall by then: that `CLmax` isn't the flapped wing's.
 Where a row's wing stalls upside down, `CLmin` and `alpha_CLmin` are its least lift,
-and `refined_least` and `alpha_refined_least` with `refine=True`.
+and `refined_least` and `alpha_refined_least` with `refine=True`. `each=True` adds the
+list `each` with every angle of each row, the dict of one call for it, to draw the
+curves side by side; `damping` and `autorotation` need it here.
 
 A wing that drops past stall can have more than one steady roll rate at an
 angle. This lists all of them, to plot over the angle of attack:
