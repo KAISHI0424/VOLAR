@@ -254,7 +254,9 @@ suite("Stall curve panel", () => {
     const settings = drawn("the glide at each deflection", (d) => d.flaps.length === 2 && d.otherDrag === "0.05");
     panel.type("deflections", "0,10");
     panel.type("turned", "flap");
-    const { note: compared } = await settings;
+    const { note: compared, flapTexts: named } = await settings;
+    // T3998: a line for each below as well.
+    assert.deepStrictEqual(named, ["0°", "10°", "0°", "10°"]);
     for (const deg of [0, 10]) {
       const own = answer("0:12:4,8:0:3", "--induced-drag", "--other-drag=0.05", `--control=flap=${deg}`);
       const [farther, longer] = [own.best_glide, own.least_sink];

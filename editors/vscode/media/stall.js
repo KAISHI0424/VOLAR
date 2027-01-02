@@ -189,7 +189,7 @@ const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.con
 export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
   const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
-  const drawn = curve.points.flatMap((p) => drawnAt(p, name));
+  const drawn = [curve, ...(curve.flaps ?? [])].flatMap(({ points }) => points.flatMap((p) => drawnAt(p, name)));
   const most = sinking(name) ? 4 * Math.min(...drawn) : Infinity;
   const values = [
     ...drawn.filter((v) => v <= most),
@@ -595,7 +595,9 @@ export function labelSpot(want, width, box, lines, others) {
  * (`curve.carried`, `curve.flown`, and those of the curve in trim) has a full dot, with thin
  * lines to it from the lift and to its angle. T3058: the curves of a control's deflections (`curve.flaps`) are
  * lines with their deflection at the end, their states in `points` with `flap`,
- * the curve's index. T3990: the speed polar stands over an axis of its own, the
+ * the curve's index; T3998: so in the lower plot, where the program gives its
+ * number for them too (the moment, and with `--induced-drag` the drag and the
+ * glide). T3990: the speed polar stands over an axis of its own, the
  * speed, with a line from no speed and no sink rate, which touches the curve at
  * the best glide.
  */
@@ -742,6 +744,12 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
           : [],
       );
     const [at, starts] = [states(of, { roll: true, trims }), states(from, { from: true })];
+    // T3998: those of a control's deflections, unless the plot is that of the one that holds the moment.
+    const turned = flaps.map((one, flap) =>
+      one.points.flatMap((p, state) =>
+        of(p) !== null && inside(valueOf(p), of(p), z, under1) ? [{ x: placeLow(p), y: to(of(p)), state, flap }] : [],
+      ),
+    );
     const faster = curve.points.flatMap((p, state) =>
       (p.faster[roll] ?? [])
         .filter(({ rate }) => inside(p.alpha, rate, z))
@@ -777,17 +785,19 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
       ...(stops === null ? [] : [stops.min, stops.max])
         .filter((deg) => deg >= z.min && deg <= z.max)
         .map((deg) => `<path class="stop" d="M ${lower.left} ${px(to(deg))} H ${lower.right}"/>`),
-      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${drawn(trims ? "held" : "roll", of, to, curve.points, made, placeLow)}${tangent(to)}</g>`,
+      `<g clip-path="url(#lower)">${spun ? `<path class="from" d="${line(from, to)}"/>` : ""}${turned.map((_, k) => (turned[k].length === 0 ? "" : drawn("flap", of, to, flaps[k].points, madeUp, placeLow))).join("")}${drawn(trims ? "held" : "roll", of, to, curve.points, made, placeLow)}${tangent(to)}</g>`,
+      ...circles(turned.flat()),
       ...circles(starts),
       ...circles(faster),
       ...circles(at),
+      ...numbered(turned, lower).map(({ x, y, words }) => text("flap-text", x, y, words)),
       // T3493: the deflection there, on a stop where that is what ends it.
       ...(trims && between !== null && inside(between.alpha, between.trim, z)
         ? [`<circle class="fine" cx="${px(across(between.alpha))}" cy="${px(to(between.trim))}" r="2"/>`]
         : []),
     ];
     // The steady rate is the one that the mouse finds where both are.
-    return { points: [...at, ...faster, ...starts], markup };
+    return { points: [...at, ...faster, ...starts, ...turned.flat()], markup, turned };
   };
   const lifted = (states, kind) =>
     states.flatMap((p, state) =>
@@ -796,13 +806,18 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const [points, trims] = [lifted(curve.points, {}), lifted(held?.points ?? [], { held: true })];
   // T3058: the lines of a control's deflections, each with its number right of its last state.
   const bent = flaps.map((one, flap) => lifted(one.points, { flap }));
-  const ends = bent.flatMap((states, flap) =>
-    states.slice(-1).map(({ x, y }) => {
-      const words = flapText(flaps[flap].at);
-      return { x: x + 6, y: y + 4, width: LETTER * words.length, words };
-    }),
-  );
-  const rows = endRows(ends, box.bottom);
+  /** Where the numbers of the lines through `bent`, a list of states per deflection, stand in plot `b`. */
+  const numbered = (bent, b) => {
+    const ends = bent.flatMap((states, flap) =>
+      states.slice(-1).map(({ x, y }) => {
+        const words = flapText(flaps[flap].at);
+        return { x: x + 6, y: y + 4, width: LETTER * words.length, words };
+      }),
+    );
+    const rows = endRows(ends, b.bottom);
+    return ends.map((end, k) => ({ ...end, y: rows[k] }));
+  };
+  const ends = numbered(bent, box);
   const { peak, onset } = curve;
   const summit = (peak) =>
     peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
@@ -847,7 +862,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     [on, off]
       .filter((at) => at !== null)
       .map((at) => `<path class="rolls-from" d="M ${px(at)} ${px(b.top)} V ${px(b.bottom)}"/>`);
-  const below = lower === null ? { points: [], markup: [] } : under();
+  const below = lower === null ? { points: [], markup: [], turned: [] } : under();
   /** The line of `of` in pixels, cut where a state has none. */
   const pieces = (of, states = curve.points) =>
     states.reduce(
@@ -893,7 +908,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
   const taken = [
     ...dots.map((at) => ({ left: at.x - 5, right: at.x + 5, top: at.y - 5, bottom: at.y + 5 })),
     ...rings.map((at) => ({ left: at.x - 7, right: at.x + 7, top: at.y - 7, bottom: at.y + 7 })),
-    ...ends.map(({ x, width }, k) => labelBox({ x: x + width / 2, y: rows[k] }, width)),
+    ...ends.map(({ x, y, width }) => labelBox({ x: x + width / 2, y }, width)),
   ];
   /**
    * T3433, T3439: a label as near to the place that `at` wants for it as it is
@@ -970,10 +985,16 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
               .map((p, k) => [curve.points[k], p])
               .filter((ends) => ends.every((p) => p.roll[roll] !== null))
               .map((ends) => ends.map((p) => [placeLow(p), height(lower, z)(p.roll[roll])])),
+            ...below.turned.map((states) => states.map(({ x, y }) => [x, y])),
             ...(steep === null ? [] : [[0, under1.max].map((v) => [along(v), height(lower, z)(steep * v)])]),
           ],
     uprights: [],
-    taken: marks.map(({ cx, cy }) => ({ left: cx - 7, right: cx + 7, top: cy - 7, bottom: cy + 7 })),
+    taken: [
+      ...marks.map(({ cx, cy }) => ({ left: cx - 7, right: cx + 7, top: cy - 7, bottom: cy + 7 })),
+      ...(lower === null ? [] : numbered(below.turned, lower)).map(({ x, y, width }) =>
+        labelBox({ x: x + width / 2, y }, width),
+      ),
+    ],
   };
   for (const marked of marks) {
     const { cx, cy } = marked;
@@ -1051,7 +1072,7 @@ export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
     ...circles(bent.flat()),
     ...circles(trims),
     ...circles(points),
-    ...ends.map(({ x, words }, k) => text("flap-text", x, rows[k], words)),
+    ...ends.map(({ x, y, words }) => text("flap-text", x, y, words)),
     ...rings.map((at) => `<circle class="peak" cx="${px(at.x)}" cy="${px(at.y)}" r="6"/>`),
     ...fines.map((at) => `<circle class="fine" cx="${px(at.x)}" cy="${px(at.y)}" r="2"/>`),
     ...dots.map((at) => `<circle class="carried" cx="${px(at.x)}" cy="${px(at.y)}" r="4"/>`),

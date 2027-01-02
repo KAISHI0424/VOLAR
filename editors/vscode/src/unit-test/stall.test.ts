@@ -2134,6 +2134,73 @@ test("T3058: a line per deflection at the program's numbers, each with its angle
   }
 });
 
+test("T3998: the plot below has each deflection's line of the drag, the glide and the moment", async () => {
+  const s = await media("stall.js");
+  const read = (name: string) =>
+    JSON.parse(fs.readFileSync(path.resolve(ROOT, `../../tests/data/plots/test/${name}`), "utf8")) as unknown;
+  type State = { alpha: number; CL: number | null; CDvis: number; CDind: number; Cm: number };
+  const flaps = read("stall-flaps-drag.json") as { deflections: { deflection: number; points: State[] }[] };
+  const turned = { control: "flap", to: "0,10,20", result: flaps };
+  const plain = s.stallCurve(read("stall-drag.json"));
+  const curve = s.stallCurve(read("stall-drag.json"), null, turned);
+  const values: [string, (p: State) => number][] = [
+    ["CD", (p) => p.CDvis + p.CDind],
+    ["CL/CD", (p) => (p.CL ?? NaN) / (p.CDvis + p.CDind)],
+    ["Cm", (p) => p.Cm],
+  ];
+  for (const [roll, of] of values) {
+    for (const size of [SIZE, { width: 360, height: 420 }]) {
+      const axes = { ...s.stallAxes(curve), roll: s.rollAxis(curve, roll) };
+      const { svg, points, areas } = s.stallSvg(curve, size, axes, roll);
+      const { box, x, y } = areas[1];
+      const all = flaps.deflections.flatMap((d) => d.points.filter((p) => p.CL !== null).map(of));
+      assert.ok(Math.min(...all) >= y.min && Math.max(...all) <= y.max, `${roll}: all on the axis`);
+      const across = (alpha: number) => box.left + ((alpha - x.min) / (x.max - x.min)) * (box.right - box.left);
+      const up = (v: number) => box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+      // The key's, three of the lift, and three below.
+      const lines = [...svg.matchAll(/<path class="flap" d="([^"]*)"\/>/g)].slice(4).map((m) => m[1] as string);
+      const numbers = [...svg.matchAll(/<text class="flap-text" x="([^"]+)" y="([^"]+)">([^<]+)<\/text>/g)].slice(3);
+      assert.deepStrictEqual([lines.length, numbers.map((m) => m[3])], [3, ["0°", "10°", "20°"]], roll);
+      flaps.deflections.forEach(({ deflection, points: states }, k) => {
+        const solved = states.flatMap((p, state) => (p.CL === null ? [] : [{ p, state }]));
+        const steps = lines[k]
+          .split(/[ML] /)
+          .slice(1)
+          .map((p) => p.trim().split(" ").map(Number));
+        const below = (points as { x: number; y: number; flap?: number; state: number }[]).filter(
+          (p) => p.flap === k && p.y > areas[0].box.bottom,
+        );
+        assert.deepStrictEqual([steps.length, below.map((p) => p.state)], [solved.length, solved.map((o) => o.state)]);
+        solved.forEach(({ p, state }, i) => {
+          near(steps[i][0], across(p.alpha), 0.01, `${roll} at ${deflection}: alpha`);
+          near(steps[i][1], up(of(p)), 0.01, `${roll} at ${deflection}`);
+          near(below[i].y, up(of(p)), 0.01, "the mouse finds it there");
+          const lines = s.stallLines(s.stateAt(curve, below[i]), roll) as string[];
+          assert.strictEqual(lines[1], `flap ${deflection} deg`);
+          assert.ok(lines.includes(`${roll} ${Number(of(p).toPrecision(5))}`), `${lines.join("; ")}: ${state}`);
+        });
+        const [nx, ny] = [Number(numbers[k][1]), Number(numbers[k][2])];
+        near(nx, steps[steps.length - 1][0] + 6, 0.02, "its number");
+        assert.ok(ny > areas[0].box.bottom && ny <= box.bottom && nx + 6.2 * numbers[k][3].length <= size.width);
+      });
+    }
+  }
+  // The run case's own line stays at its heights on the same axes (the numbers at its right take width; wide enough
+  // for one row of names), and a number that the lines lack draws none.
+  const heights = (c: unknown): number[] => {
+    const axes = { x: s.stallAxes(plain).x, y: s.stallAxes(curve).y, roll: s.rollAxis(curve, "CL/CD") };
+    const { svg } = s.stallSvg(c, { width: 1200, height: 480 }, axes, "CL/CD") as { svg: string };
+    const line = /<path class="roll" d="([^"]*)"/.exec(svg)?.[1] ?? "";
+    return [...line.matchAll(/[ML] \S+ (\S+)/g)].map((m) => Number(m[1]));
+  };
+  assert.strictEqual(heights(plain).length, 5);
+  assert.deepStrictEqual(heights(curve), heights(plain));
+  const without = s.stallCurve(read("stall-drag.json"), null, { ...turned, result: atFlaps() });
+  const { svg } = s.stallSvg(without, SIZE, s.stallAxes(without), "CL/CD");
+  assert.strictEqual(svg.match(/<path class="flap"/g)?.length, 4);
+  assert.strictEqual(svg.match(/class="flap-text"/g)?.length, 3);
+});
+
 test("T3058: a state of a deflection's line says it, and the other lines are as before", async () => {
   const s = await media("stall.js");
   const flaps = atFlaps();
