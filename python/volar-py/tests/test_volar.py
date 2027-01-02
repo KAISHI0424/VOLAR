@@ -9480,6 +9480,72 @@ def test_the_speed_polar_of_a_glider(tmp_path, monkeypatch):
             without.stall([0.0], speed_polar=True, **given)
 
 
+def test_each_angle_at_its_own_speed(tmp_path, monkeypatch):
+    """T4006: `own_speed=True` is `volar stall --own-speed`, bit for bit, in
+    `volar.stall_polar`, its tables and `Prepared.stall`; refused without what
+    the speeds need."""
+    import numpy as np
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+    args = ["stall", "glider.avl", "--alpha=-12:12:7", "--control=elevator=0", "--induced-drag", "-q"]
+    degrees = [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0]
+
+    def points(*more):
+        printed = subprocess.check_output([VOLAR, *args, *more, "--json"], text=True)
+        return json.loads(printed)["points"]
+
+    def same(got, wanted, key):
+        wanted = [math.nan if p[key] is None else p[key] for p in wanted]
+        assert np.array_equal(got[key], wanted, equal_nan=True), key
+
+    own, still = points("--own-speed", "--damping"), points()
+    given = {"controls": {"elevator": 0.0}, "induced_drag": True}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        polar = volar.stall_polar("glider.avl", degrees, own_speed=True, damping=True, **given)
+        plain = volar.stall_polar("glider.avl", degrees, **given)
+        setup = volar.load("glider.avl").prepare(1)
+        radians = [math.radians(a) for a in degrees]
+        table = setup.stall(radians, polars="glider.polars", own_speed=True, damping=True, induced_drag=True)
+        deeper = setup.stall(
+            radians, polars="glider.polars", own_speed=True, induced_drag=True, extend_polars=True, speed_polar=True
+        )
+        rows = volar.stall_polar("glider.avl", degrees, controls={"flap": [0.0, 10.0]}, induced_drag=True, own_speed=True)
+    for key in ("own_speed", "CL", "CDvis", "CDind", "Cm", "Clp"):
+        same(polar, own, key)
+        same(table, own, key)
+    for key in ("CL", "CDvis"):
+        same(plain, still, key)
+    assert "own_speed" not in plain
+    lifts = polar["CL"] > 0
+    assert np.array_equal(np.isnan(polar["own_speed"]), ~lifts) and lifts.sum() == 6
+    assert np.all(np.abs(polar["CDvis"] - plain["CDvis"])[lifts] > 1e-4)
+    np.testing.assert_allclose(deeper["own_speed"][lifts], deeper["speed"][lifts], rtol=1e-9)
+    made_up = points("--own-speed", "--extend-polars")
+    assert [int(row.sum()) for row in deeper["made_up"]] == [len(p["made_up"]) for p in made_up]
+    args[3:4] = ["--control=flap=0,10"]
+    # An angle past the end of a polar does not solve: the exit code is 1.
+    printed = subprocess.run([VOLAR, *args, "--own-speed"], text=True, stdout=subprocess.PIPE).stdout
+    printed = list(csv.DictReader(io.StringIO(printed)))
+    for key in ("CLmax", "alpha_stall", "best_glide"):
+        assert np.array_equal(rows[key], [float(row[key]) for row in printed]), key
+    run = pathlib.Path("glider.run").read_text()
+    for line, lacks in [
+        (" mass      =   80.0000", "the speed at each angle needs the airplane's mass and gravity: run case 1 of"),
+        (" velocity  =   30.0000", "the Reynolds numbers go with the speed from the run case's, and run case 1 of"),
+    ]:
+        assert run.count(line) == 1, line
+        pathlib.Path("glider.run").write_text(run.replace(line, line.split("=")[0] + "= 0.0"))
+        with pytest.raises(ValueError, match="^own_speed: " + lacks):
+            volar.stall_polar("glider.avl", 0.0, own_speed=True)
+        with pytest.raises(ValueError, match="^own_speed: " + lacks):
+            volar.load("glider.avl").prepare(1).stall(0.0, polars="glider.polars", own_speed=True)
+
+
 def test_the_path_of_the_best_glide():
     """T3925: the README's expression gives its angle, which docs/stall.md
     and the recipe name for the same ratio too."""

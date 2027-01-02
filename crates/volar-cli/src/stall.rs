@@ -351,15 +351,10 @@ fn table(
         )));
     }
     let unit_lift_speed = volar_cli::stall_at_speed::unit_lift_speed(&case, k);
-    let velocity = match &case.run {
-        RunFile::Read { tables, .. } => tables.parval[k - 1][Parameter::Velocity as usize],
-        _ => 0.0,
-    };
-    if state.own_speed
-        && let Some(lacks) = volar_cli::stall_at_speed::lacks_own_speed(&case, k, &loaded.run_name)
-    {
-        return Err(Some(format!("--own-speed: {lacks}")));
-    }
+    let own_speed = (state.own_speed)
+        .then(|| volar_cli::stall_at_speed::own_speed(&case, k, &loaded.run_name))
+        .transpose()
+        .map_err(|lacks| format!("--own-speed: {lacks}"))?;
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let sweep = |prep: &Prepared, point: &OperatingPoint| {
         let mut table = stall_table(
@@ -373,7 +368,7 @@ fn table(
                 induced: state.induced,
                 other_drag: state.other_drag.map(|cd| cd.unwrap_or(point.cdref)),
                 unit_lift_speed,
-                own_speed: state.own_speed.then_some(velocity),
+                own_speed,
                 damping: state.damping,
                 autorotation: state.autorotation,
                 faster_rolls: json,

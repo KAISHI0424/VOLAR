@@ -111,7 +111,8 @@ angles given, `refined`, with `refine=True`; the path down is
 gear in that glide too, and with the mass, the gravity and the density of a run
 case or a mass file `best["speed"]` is how fast to fly it and `best["sink"]` how
 fast it loses height, and `least_sink` the glide that stays up longest (`speed_polar=True` has both at
-every angle, the arrays `speed` and `sink`: a glider's speed polar), `at_cl=0.8` adds `at_CL`, the
+every angle, the arrays `speed` and `sink`: a glider's speed polar). `own_speed=True` reads polars given at
+several Reynolds numbers at the speed of each angle instead of the run case's. `at_cl=0.8` adds `at_CL`, the
 angle that carries this lift with the drag and the moment there, and
 `damping=True` adds the roll damping `Clp` and each control's rolling moment
 per degree, `Cl_d(NAME)`, and the yawing moments `Cnp` and `Cn_d(NAME)` of the

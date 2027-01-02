@@ -984,6 +984,12 @@ impl Prepared {
     /// its own `refined`. `speed_polar=True` adds
     /// both at every angle, the arrays `speed` and `sink` (`volar stall
     /// --speed-polar`), NaN where the wing does not lift.
+    /// `own_speed=True` reads the polars of each angle at the Reynolds
+    /// numbers of the speed that the airplane flies at there, a steady glide
+    /// that carries its weight, instead of the run case's (`volar stall
+    /// --own-speed`), for a side file with polars at several: the array
+    /// `own_speed` has these speeds, NaN where the wing does not lift and the
+    /// run case's velocity stands in.
     /// `damping=True` adds per angle the roll damping `Clp` about the
     /// stability axis and each control's rolling moment per degree,
     /// `Cl_d(NAME)`, and the yawing moments of the same roll and controls
@@ -1053,7 +1059,7 @@ impl Prepared {
     /// `trim`, and `message`, None; where no angle carries it `alpha` is None
     /// and `message` says why. For a list of lifts it is a list of such
     /// dicts.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, other_drag = None, speed_polar = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, induced_drag = false, other_drag = None, speed_polar = false, own_speed = false, damping = false, autorotation = Rolls::None, cm_zero = None, extend_polars = false, refine = false, deflections = None, at_cl = None, xyz_ref = None))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -1068,6 +1074,7 @@ impl Prepared {
         induced_drag: bool,
         other_drag: Option<f64>,
         speed_polar: bool,
+        own_speed: bool,
         damping: bool,
         autorotation: Rolls,
         cm_zero: Option<Held>,
@@ -1081,7 +1088,7 @@ impl Prepared {
         args.extended = extend_polars;
         let at_cl = lifts(at_cl)?;
         check_other_drag(induced_drag, other_drag)?;
-        let unit_lift_speed = induced_drag
+        let unit_lift_speed = (induced_drag || own_speed)
             .then(|| volar_cli::stall_at_speed::unit_lift_speed(&self.model.case, self.case))
             .flatten();
         if speed_polar {
@@ -1095,6 +1102,7 @@ impl Prepared {
                 )));
             }
         }
+        let own_speed = own_speeds(&self.model.case, self.case, own_speed)?;
         let one = xyz_ref.is_none() && deflections.is_none();
         if self.prepared.force_options() != ForceOptions::default() {
             return Err(PyValueError::new_err(
@@ -1119,7 +1127,7 @@ impl Prepared {
             induced: induced_drag,
             other_drag,
             unit_lift_speed,
-            own_speed: None,
+            own_speed,
             damping,
             autorotation: autorotation != Rolls::None,
             faster_rolls: autorotation == Rolls::All,
@@ -1602,8 +1610,7 @@ fn stall_tables(
         if let Some(own) = &own {
             let at = (point.mach, &point.delcon[..]);
             let own = (&own.span, &own.flaps[..]);
-            let ends = volar_cli::extend_polars::own_ends(model, own, &reynolds, at)?;
-            table.own_ends = Some(ends);
+            table.carried_on(model, own, &reynolds, at)?;
         }
         Ok::<_, String>(table)
     };
@@ -1822,6 +1829,7 @@ fn stall_deflections<'py>(
                 induced: args.glide.is_some(),
                 other_drag: args.glide.flatten(),
                 unit_lift_speed,
+                own_speed: args.own_speed,
                 ..StallWanted::default()
             },
         )
@@ -2253,7 +2261,7 @@ fn peak_dict<'py>(
     Ok(d)
 }
 
-/// With `cm_zero` the array `trim(NAME)` in `d`, with `induced_drag` `CDind`, with `speed_polar` `speed` and `sink`, with `damping` `Clp`, `Cl_d(NAME)` per control,
+/// With `cm_zero` the array `trim(NAME)` in `d`, with `induced_drag` `CDind`, with `speed_polar` `speed` and `sink`, with `own_speed` the array of that name, with `damping` `Clp`, `Cl_d(NAME)` per control,
 /// `Cnp`, `Cn_d(NAME)` per control, `Clr` and `Cnr` in `d`, and
 /// with `autorotation` the rates of [`AUTOROTATION`] and the moments of [`SPIN_YAW`]: NaN for a state without
 /// them. With all of them (T3513) also the lists `faster_right` and `faster_left`, and
@@ -2265,8 +2273,8 @@ fn roll_items(
 ) -> PyResult<()> {
     use numpy::PyArray1;
     use volar_cli::stall_table::{
-        AUTOROTATION, DAMPING, INDUCED, RollDerivatives, SPEED_POLAR, SPIN_YAW, YAW, YAW_RATE,
-        control_column, trim_column, yaw_column,
+        AUTOROTATION, DAMPING, INDUCED, OWN_SPEED, RollDerivatives, SPEED_POLAR, SPIN_YAW, YAW,
+        YAW_RATE, control_column, trim_column, yaw_column,
     };
     if let Some(trimmed) = &table.trimmed {
         let cells = trimmed.deflections.iter().map(|x| x.unwrap_or(f64::NAN));
@@ -2284,6 +2292,10 @@ fn roll_items(
         for (name, cells) in SPEED_POLAR.into_iter().zip([speed, sink]) {
             d.set_item(name, PyArray1::from_vec(py, cells))?;
         }
+    }
+    if let Some(own) = &table.own_speeds {
+        let cells = (0..own.over.len()).map(|k| own.at(k).unwrap_or(f64::NAN));
+        d.set_item(OWN_SPEED, PyArray1::from_vec(py, cells.collect()))?;
     }
     if let Some(roll) = &table.roll {
         let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
@@ -4093,7 +4105,11 @@ fn strip_polars<'py>(
 /// degrees; `other_drag=CD` counts the drag coefficient of what has no strips
 /// in them. In the tables below they are the columns `best_glide` and
 /// `least_sink`, with `refine=True` also `refined_glide` and `refined_sink`,
-/// and their angles `alpha_best_glide` and so on, where a row has them. `damping=True` adds `volar stall --damping`'s
+/// and their angles `alpha_best_glide` and so on, where a row has them.
+/// `own_speed=True` reads the polars of each angle at the speed that the
+/// airplane flies at there, as `Prepared.stall` does (`volar stall
+/// --own-speed`), and adds these speeds as `own_speed`; the tables below are
+/// then of such angles. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
 /// degree, `Cl_d(NAME)`, the yawing moments `Cnp` and `Cn_d(NAME)` of the
 /// same roll and controls, `Clr` and `Cnr` of a yaw rate, and `autorotation=True` those of `volar stall
@@ -4152,7 +4168,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, other_drag = None, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, induced_drag = false, other_drag = None, own_speed = false, damping = false, autorotation = Rolls::None, cm_zero = None, cg = None, extend_polars = false, refine = false, at_cl = None, at_speed = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -4168,6 +4184,7 @@ fn stall_polar<'py>(
     trim_with_polars: bool,
     induced_drag: bool,
     other_drag: Option<f64>,
+    own_speed: bool,
     damping: bool,
     autorotation: Rolls,
     cm_zero: Option<Held>,
@@ -4276,6 +4293,7 @@ fn stall_polar<'py>(
     m.deldes = m.design_values(&path, &designs)?;
     let one = volar_cli::cli::CaseArg::One(case);
     volar_cli::modes_json::wanted_cases(one, n, &run_name).map_err(PyValueError::new_err)?;
+    args.own_speed = own_speeds(&m.case, case, own_speed)?;
     let names = m.case.avl.control_names();
     let name = path.display().to_string();
     let deflections = controls
@@ -4371,7 +4389,7 @@ fn stall_polar<'py>(
         induced: induced_drag,
         other_drag,
         unit_lift_speed: volar_cli::stall_at_speed::unit_lift_speed(&m.case, case),
-        own_speed: None,
+        own_speed: args.own_speed,
         damping,
         autorotation: autorotation != Rolls::None,
         faster_rolls: autorotation == Rolls::All,
@@ -5811,6 +5829,8 @@ struct SideArgs {
     refined: bool,
     /// And their `induced_drag` there, with its `other_drag` (T3996).
     glide: Option<Option<f64>>,
+    /// Their `own_speed` (T4006): the run case's velocity.
+    own_speed: Option<f64>,
     /// `solve`'s `decamber` (T3640), which reads the side file's flap tables.
     decamber: bool,
 }
@@ -5846,6 +5866,7 @@ impl SideArgs {
             extended: false,
             refined: false,
             glide: None,
+            own_speed: None,
             decamber: false,
         })
     }
@@ -6107,6 +6128,14 @@ fn lacks_speed(case: &volar_io::case::Case, k: usize) -> String {
         },
         |lacks| format!("{needs} mass and gravity: {lacks}"),
     )
+}
+
+/// With `wanted` the velocity of run case `k` (from 1) for `own_speed`
+/// (T4006); a ValueError where it or a weight is missing.
+fn own_speeds(case: &volar_io::case::Case, k: usize, wanted: bool) -> PyResult<Option<f64>> {
+    let name = run_name(&case.avl_path, &case.run);
+    let velocity = wanted.then(|| volar_cli::stall_at_speed::own_speed(case, k, &name));
+    (velocity.transpose()).map_err(|why| PyValueError::new_err(format!("own_speed: {why}")))
 }
 
 /// How messages name the run cases of the model at `path`: by its run file,

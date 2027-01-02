@@ -1417,6 +1417,11 @@ class _Glide(TypedDict, total=False):
     best_glide: Optional[_BestGlide]
     least_sink: _LeastSink
 
+# With own_speed=True: the speed at whose Reynolds numbers each angle's polars
+# are read.
+class _OwnSpeed(TypedDict, total=False):
+    own_speed: _Floats
+
 # With at_cl=: the angle that carries this lift, or None and why in `message`;
 # `CDind` with induced_drag, `trim` with cm_zero. A list for a list of lifts.
 class _AtLiftAlways(TypedDict):
@@ -1434,7 +1439,7 @@ class _AtLift(_AtLiftAlways, total=False):
 class _AtCl(TypedDict, total=False):
     at_CL: Union[_AtLift, list[_AtLift]]
 
-class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _AtCl):
+class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _OwnSpeed, _AtCl):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -1465,7 +1470,7 @@ class _AtSpeed(TypedDict, total=False):
     at_speed: Union[_AtSpeedLift, list[_AtSpeedLift]]
 
 # `volar.stall_polar`'s columns, one entry per angle.
-class _StallPolar(_MadeUpCount, _Refined, _AtCl, _AtSpeed):
+class _StallPolar(_MadeUpCount, _Refined, _OwnSpeed, _AtCl, _AtSpeed):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -1669,6 +1674,7 @@ class Prepared:
         induced_drag: Literal[False] = False,
         other_drag: None = None,
         speed_polar: Literal[False] = False,
+        own_speed: bool = False,
         damping: Literal[False] = False,
         autorotation: Literal[False] = False,
         cm_zero: None = None,
@@ -1692,6 +1698,7 @@ class Prepared:
         induced_drag: bool = False,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1715,6 +1722,7 @@ class Prepared:
         induced_drag: bool,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1738,6 +1746,7 @@ class Prepared:
         induced_drag: bool = False,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool = False,
         autorotation: _Rolls,
         cm_zero: Optional[_Held] = None,
@@ -1761,6 +1770,7 @@ class Prepared:
         induced_drag: bool = False,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: _Held,
@@ -1785,6 +1795,7 @@ class Prepared:
         induced_drag: bool = False,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -1809,6 +1820,7 @@ class Prepared:
         induced_drag: bool = False,
         other_drag: Optional[float] = None,
         speed_polar: bool = False,
+        own_speed: bool = False,
         damping: bool = False,
         autorotation: _Rolls = False,
         cm_zero: Optional[_Held] = None,
@@ -2633,6 +2645,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     induced_drag: Literal[False] = False,
+    own_speed: bool = False,
     damping: Literal[False] = False,
     autorotation: Literal[False] = False,
     cm_zero: None = None,
@@ -2658,6 +2671,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     damping: bool,
     autorotation: _Rolls = False,
     cm_zero: Optional[_Held] = None,
@@ -2683,6 +2697,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
     cm_zero: Optional[_Held] = None,
@@ -2708,6 +2723,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls,
     cm_zero: Optional[_Held] = None,
@@ -2733,6 +2749,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
     cm_zero: _Held,
@@ -2759,6 +2776,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     cm_zero: Optional[_Held] = None,
     cg: Optional[float] = None,
     extend_polars: bool = False,
@@ -2781,6 +2799,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    own_speed: bool = False,
     cm_zero: Optional[_Held] = None,
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,

@@ -55,6 +55,9 @@ New options:
   `volar.stall_polar` has `best_glide` and `least_sink` too, with `other_drag=`, and
   over several deflections or places of the center of gravity as columns, so one
   call says which flap setting glides best.
+- `volar.stall_polar` and `Prepared.stall`: `own_speed=True` reads the polars of each
+  angle at the Reynolds numbers of the speed that the airplane flies at there, not
+  at the run case's, and gives these speeds as the array `own_speed`.
 - `volar.stall_polar` and `Prepared.stall`: `at_cl=0.8` finds the angle that
   carries this lift, with the drag and the moment there (`at_CL`); a list of
   lifts gives a list. `volar.stall_polar(..., at_speed=30)` does so for the lift
