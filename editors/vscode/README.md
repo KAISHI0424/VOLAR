@@ -135,6 +135,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   design variables gets a note on the two flags: AVL lists wrong slopes of
   `CDff` and `e` then, and VOLAR prints AVL's numbers. The results panel's
   control derivatives have the right ones, with AVL's in the hover.
+- Every such note ends with a link to
+  [its section of the page on them](https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md):
+  what it costs on a sample airplane and what puts it right.
 - A model, mass, run or section polars file that is not in UTF-8 opens with `�` for its
   accented letters. A note says so once and its button, **Reopen as
   Latin-1**, shows and saves them as they are; on VS Code before 1.100 it

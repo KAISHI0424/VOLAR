@@ -201,6 +201,52 @@ fn every_note_stands_on_the_page_in_the_programs_words() {
     assert_eq!(said.matches(" note: ").count(), 1);
 }
 
+/// T4062: each note's mark in the editor links to its section of the page; the
+/// marks for what AVL warns of or refuses have no link.
+#[test]
+fn each_mark_in_the_editor_links_to_its_section() {
+    use lsp_types::{DiagnosticSeverity, NumberOrString};
+    let models = Models::new("links");
+    let page = doc_text("docs/model-notes.md");
+    let marks = |name: &str, text: &str| {
+        let path = models.0.join(format!("{name}.avl"));
+        volar_lsp::diagnostics::avl_diagnostics(text, Some(&path))
+    };
+    let texts = self::models();
+    for ((anchor, notes, _), made_by) in sections(&page).iter().zip(MADE_BY) {
+        for (note, model) in notes.iter().zip(made_by) {
+            let all = marks(model, &texts[model]);
+            let code = NumberOrString::String(anchor.clone());
+            let own = all.iter().filter(|d| d.message == *note);
+            let own: Vec<_> = own.collect();
+            assert!(!own.is_empty(), "{anchor}: {note}\n{all:?}");
+            for d in own {
+                assert_eq!(d.code.as_ref(), Some(&code), "{note}");
+                let to = d.code_description.as_ref().unwrap().href.as_str();
+                let base = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md";
+                assert_eq!(to, format!("{base}#{anchor}"));
+            }
+            // Nothing that is only a note is without its link.
+            for d in &all {
+                let plain = d.severity == Some(DiagnosticSeverity::WARNING);
+                assert_eq!(d.code.is_none(), plain, "{d:?}");
+                assert_eq!(d.code_description.is_none(), plain, "{d:?}");
+            }
+        }
+    }
+    let odd = format!("{}\nWHAT\n", texts["own"]);
+    let unread = odd.replace(" 9.0     0.9     10.0", " nine 0.9 10.0");
+    for (text, severity) in [
+        (odd, DiagnosticSeverity::WARNING),
+        (unread, DiagnosticSeverity::ERROR),
+    ] {
+        let all = marks("own", &text);
+        let mut of = all.iter().filter(|d| d.severity == Some(severity));
+        let first = of.next().unwrap();
+        assert!(first.code.is_none() && first.code_description.is_none());
+    }
+}
+
 #[test]
 fn the_table_has_what_each_mistake_costs() {
     let models = Models::new("costs");

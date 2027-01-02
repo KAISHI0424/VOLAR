@@ -36,7 +36,8 @@ pub(crate) fn core_hints(text: &str, file: &AvlFile, cores: &[WakeCore]) -> Vec<
             &c.to_string(),
         ))
     };
-    cores.iter().filter_map(hint).collect()
+    let hints = cores.iter().filter_map(hint);
+    crate::diagnostics::explained("a-wake-that-passes-close-to-a-tail", hints)
 }
 
 /// The quick fix of the hints on lines `first..=last` (from 0) of the `.avl`

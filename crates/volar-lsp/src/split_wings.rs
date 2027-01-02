@@ -35,7 +35,8 @@ pub(crate) fn split_hints(text: &str, file: &AvlFile, splits: &[SplitWing]) -> V
         return Vec::new();
     }
     let of = |split| (moved(file, split).into_iter()).map(move |(k, _)| (k, split.to_string()));
-    on_names(text, splits.iter().flat_map(of))
+    let hints = on_names(text, splits.iter().flat_map(of));
+    crate::diagnostics::explained("panels-of-one-wing-in-different-components", hints)
 }
 
 /// T3968: the notes on surfaces that meet with strips of very different width,
@@ -46,7 +47,8 @@ pub(crate) fn uneven_hints(text: &str, file: &AvlFile, uneven: &[UnevenJoint]) -
     }
     let all = avl_surfaces(file);
     let of = |j: &UnevenJoint| (all[j.surfaces[1]].surface, j.to_string());
-    on_names(text, uneven.iter().map(of))
+    let hints = on_names(text, uneven.iter().map(of));
+    crate::diagnostics::explained("strips-of-very-different-width", hints)
 }
 
 /// Each note on the name of the surface with that place in the file.

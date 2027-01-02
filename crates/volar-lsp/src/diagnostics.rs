@@ -67,13 +67,25 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             file.warnings
                 .iter()
                 .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
-                .chain(both_planes(text, &file))
-                .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
-                .chain(empty_surfaces(text, &file))
+                .chain(explained(
+                    "both-symmetry-planes-at-once",
+                    both_planes(text, &file),
+                ))
+                .chain(explained(
+                    "surfaces-that-find-no-wake-lag",
+                    mesh.and_then(|m| wake_lag_hint(text, m)),
+                ))
+                .chain(explained(
+                    "a-surface-without-vortex-elements",
+                    empty_surfaces(text, &file),
+                ))
                 .chain(control_notes(text, &file))
-                .chain(bare_sections(text, &file, dir))
-                .chain(turned_fins(text, &file, dir))
-                .chain(lone_halves(text, &file))
+                .chain(explained(
+                    "a-section-without-an-airfoil",
+                    bare_sections(text, &file, dir),
+                ))
+                .chain(explained("a-turned-fin", turned_fins(text, &file, dir)))
+                .chain(explained("half-a-wing", lone_halves(text, &file)))
                 .chain(crate::reference_size::reference_doubts(text, &file, dir))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
@@ -99,6 +111,26 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             &e.message,
         )],
     }
+}
+
+/// The page on the notes of `volar check` on a model (T4061).
+const NOTES_PAGE: &str = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md";
+
+/// T4062: `notes` with a link to the page's `section` on them: what such a
+/// mistake costs and what puts it right. An editor shows the section's name as
+/// the link, behind the message.
+pub(crate) fn explained(
+    section: &str,
+    notes: impl IntoIterator<Item = Diagnostic>,
+) -> Vec<Diagnostic> {
+    let page = format!("{NOTES_PAGE}#{section}").parse().ok();
+    let link = page.map(|href| lsp_types::CodeDescription { href });
+    let of = |note| Diagnostic {
+        code: Some(lsp_types::NumberOrString::String(section.to_string())),
+        code_description: link.clone(),
+        ..note
+    };
+    notes.into_iter().map(of).collect()
 }
 
 /// T3129: `volar check`'s note on both symmetry planes
@@ -211,9 +243,11 @@ fn control_notes(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
     use volar_geom::input::{IdleControl, MisreadControl};
     let idle = IdleControl::of(file).into_iter();
     let misread = MisreadControl::of(file).into_iter();
-    let notes: Vec<(String, String)> = idle
-        .map(|c| (c.to_string(), c.name))
-        .chain(misread.map(|c| (c.to_string(), c.name)))
+    const IDLE: &str = "a-surface-without-vortex-elements";
+    const MISREAD: &str = "a-control-that-a-run-file-cant-name";
+    let notes: Vec<(String, String, &str)> = idle
+        .map(|c| (c.to_string(), c.name, IDLE))
+        .chain(misread.map(|c| (c.to_string(), c.name, MISREAD)))
         .collect();
     if notes.is_empty() {
         return Vec::new();
@@ -228,12 +262,12 @@ fn control_notes(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
         let blank = line.len() - line.trim_start_matches(' ').len();
         let name = line[blank..].split(' ').next().unwrap_or_default();
         let is = |own: &str| own == name || own.len() > 12 && name.starts_with(own);
-        for (note, _) in notes.iter().filter(|(_, own)| is(own)) {
+        for (note, _, section) in notes.iter().filter(|(_, own, _)| is(own)) {
             let (at, column) = (row.line.number, row.line.column + blank);
             let mut d = diagnostic(text, at, column, info, note);
             let width = name.encode_utf16().count() as u32;
             d.range.end.character = d.range.start.character + width;
-            out.push(d);
+            out.extend(explained(section, [d]));
         }
     }
     out

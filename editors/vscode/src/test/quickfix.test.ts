@@ -230,6 +230,12 @@ suite("sweep quick fixes", () => {
     await until("the hint", () => hints().length === 1);
     const [hint] = hints();
     assert.deepStrictEqual([hint?.range.start.line, hint?.severity], [row, vscode.DiagnosticSeverity.Hint]);
+    // T4062: with a link to the page on it, which has a section of that name.
+    const code = hint?.code;
+    assert.ok(typeof code === "object", String(code));
+    assert.strictEqual(code.value, "a-wake-that-passes-close-to-a-tail");
+    const page = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/model-notes.md";
+    assert.strictEqual(code.target.toString(true), `${page}#${code.value}`);
     const actions = await quickFixes(uri, new vscode.Range(row, 0, row, 0));
     const fix = actions.find((a) => a.title === "Add `CORE` 0 0.22 1");
     assert.ok(fix?.edit, actions.map((a) => a.title).join("; "));

@@ -79,8 +79,12 @@ pub(crate) fn reference_doubts(text: &str, file: &AvlFile, dir: &Path) -> Vec<Di
         };
         let note = doubt.to_string();
         let places = doubt.values().iter().filter_map(|name| line.place(name));
-        let marks: Vec<Diagnostic> = places.map(|at| line.mark(text, &at, &note)).collect();
-        marks
+        let section = match doubt {
+            ReferenceDoubt::Far { .. } => "a-reference-point-far-outside",
+            _ => "a-reference-size-of-half-the-wing-or-in-other-units",
+        };
+        let marks = places.map(|at| line.mark(text, &at, &note));
+        crate::diagnostics::explained(section, marks)
     };
     let doubts = ReferenceDoubt::of(file, dir);
     doubts.iter().flat_map(marks).collect()
