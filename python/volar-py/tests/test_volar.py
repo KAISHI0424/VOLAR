@@ -1971,7 +1971,7 @@ def readme_example(word):
     test here that runs it."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     examples = [b.split("```")[0] for b in readme.replace("\r\n", "\n").split("```python\n")[1:]]
-    assert len(examples) == 9
+    assert len(examples) == 10
     [code] = [e for e in examples if word in e]
     return code
 
@@ -10174,6 +10174,38 @@ def test_the_speed_of_each_of_several_settings(tmp_path, monkeypatch):
             assert len(past) >= 1 and len(mine) == 2, (said, mine)
             tail = lambda note: note[note.index("section polars read") :]
             assert {tail(note) for note in past} == {tail(note) for note in mine}
+
+
+def test_readme_glides_of_each_flap_setting(tmp_path, monkeypatch):
+    """T4012: the README's glide of each flap setting over the speed, with the
+    glider of the recipes: the numbers of one call per setting, the best ones in
+    `best_glide`."""
+    import numpy as np
+
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(ROOT / "reference/avl-3.52/runs/test.avl", "glider.avl")
+    shutil.copy(ROOT / "reference/avl-3.52/runs/sd7037.dat", "sd7037.dat")
+    for name in ["glider.run", "glider.polars", "glider.csv"]:
+        shutil.copy(ROOT / "tests/data/recipes" / name, name)
+    scope = {"volar": volar}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exec(compile(readme_example("glides = {}"), "README.md", "exec"), scope)
+        assert list(scope["glides"]) == [0, 2]
+        for k, (flap, (speed, ratio)) in enumerate(scope["glides"].items()):
+            one = volar.stall_polar(
+                "glider.avl",
+                range(-4, 11),
+                controls={"elevator": 0, "flap": flap},
+                induced_drag=True,
+                own_speed=True,
+                speed_polar=True,
+            )
+            assert np.array_equal(speed, one["speed"])
+            assert np.array_equal(ratio, one["CL"] / (one["CDvis"] + one["CDind"]))
+            assert len(speed) == 15 and np.isfinite(speed).all() and np.isfinite(ratio).all()
+            best = scope["table"]["best_glide"][k]
+            assert best == pytest.approx(ratio.max(), rel=1e-12) and best == one["best_glide"]["CL/CD"]
 
 
 def test_a_strip_past_its_polar_is_named_with_its_surface(tmp_path, monkeypatch):

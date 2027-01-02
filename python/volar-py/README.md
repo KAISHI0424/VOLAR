@@ -456,6 +456,21 @@ for side in ["right", "left"]:
         rates.extend((alpha, settles) for past, settles in faster)
 # import matplotlib.pyplot as plt; plt.plot(*zip(*rates), "o")
 ```
+How well a glider flies with each flap setting, to draw the glide ratio over the
+speed, each angle with the section polars at its own flying speed:
+
+```python
+table = volar.stall_polar(
+    "glider.avl", range(-4, 11), controls={"elevator": 0, "flap": [0, 2]},
+    induced_drag=True, own_speed=True, speed_polar=True, each=True,
+)
+glides = {}  # per flap setting: the speeds and the glide ratio at each
+for flap, curve in zip(table["flap"], table["each"]):
+    glides[flap] = curve["speed"], curve["CL"] / (curve["CDvis"] + curve["CDind"])
+# for flap, (speed, ratio) in glides.items(): plt.plot(speed, ratio, label=f"{flap:g} deg")
+```
+
+`table["best_glide"]` has the best ratio of each setting.
 With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
