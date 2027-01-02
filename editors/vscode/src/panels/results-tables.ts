@@ -810,6 +810,12 @@ export const THREE_CHECKS: NonNullable<Table["more"]> = {
   url: "https://github.com/KAISHI0424/VOLAR/blob/main/docs/cli-recipes.md#three-checks-before-you-trust-a-run",
 };
 
+/** T4040: what a state with stalled strips is good for, under the table that counts them. */
+export const PAST_STALL: NonNullable<Table["more"]> = {
+  text: "What a state past stall is good for: reading the table of a stall curve",
+  url: "https://github.com/KAISHI0424/VOLAR/blob/main/docs/stall.md#reading-the-table",
+};
+
 /** The page on run files, as the program's messages name it. */
 const RUN_PAGE = "https://github.com/KAISHI0424/VOLAR/blob/main/docs/run-files.md";
 
@@ -1056,6 +1062,7 @@ function onPolarsTable(d: unknown, totals: Json, num: (v: unknown, d: number) =>
         ? `${stalled} of ${strips} strips are past their section's largest lift`
         : "No strip is past its section's largest lift") +
       ", which the lattice doesn't know. The polars' column has the strips' drag alone; the lattice's also the bodies' and the run case's CDo (volar solve --decamber)",
+    ...(stalled > 0 ? { more: PAST_STALL } : {}),
   };
 }
 
