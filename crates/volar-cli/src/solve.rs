@@ -2477,6 +2477,11 @@ impl Model<'_> {
         if noted && !splits.is_empty() {
             out["split_wings"] = wake_cores::splits_json(&splits);
         }
+        // T4059: an `Sref` or `Bref` of half the wing or of other units.
+        let doubts = volar_geom::reference_size::ReferenceDoubt::of_size(self.file);
+        if noted && !doubts.is_empty() {
+            out["reference_doubts"] = wake_cores::doubts_json(&doubts);
+        }
         // T3655: what `--extend-polars` made up in it.
         if let Some((.., found)) = &self.carried {
             out["extended_polars"] = volar_cli::extend_polars::extended_json(found);

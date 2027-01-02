@@ -71,6 +71,36 @@
         "$ref": "#/$defs/skipped"
       }
     },
+    "reference_doubts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Sref",
+                "Bref"
+              ]
+            },
+            "minItems": 1,
+            "description": "The values it is about"
+          },
+          "message": {
+            "type": "string",
+            "description": "The note in words, as the text output has it"
+          }
+        },
+        "required": [
+          "values",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "description": "Only when the model's `Sref` or `Bref` is that of half the wing, or both belong to other units than the model (T4049, T4059), which scales every coefficient"
+    },
     "split_wings": {
       "type": "array",
       "minItems": 1,

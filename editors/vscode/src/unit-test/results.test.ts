@@ -3072,6 +3072,32 @@ test("the forces' table says that a wing's panels stand in different components"
   assert.ok(rust.includes("{} meet at their ends but stand in components {}, so AVL's vortex cores weaken what"));
 });
 
+// T4059: `reference_doubts` of the solution, in the program's words.
+test("the forces' table says whose reference size the model has", () => {
+  const caption = (more: object) => {
+    const bd = load("bd") as unknown as { result: object };
+    const a = { ...bd, result: { ...bd.result, ...more } } as unknown as RunAnswer;
+    return resultTables(a, 1).tables.find((t) => t.title === "Forces and moments (FT)")?.caption;
+  };
+  const fix = "(the mark in the .avl file's editor has a quick fix)";
+  const doubts = [
+    { values: ["Sref"], message: "Sref is 4, half the area of surface `Wing` (8, both sides)" },
+    { values: ["Bref"], message: "Bref is 5, half the span of the surfaces (10)" },
+  ];
+  const want = [
+    `Sref is 4, half the area of surface Wing (8, both sides) ${fix}`,
+    `Bref is 5, half the span of the surfaces (10) ${fix}`,
+  ].join("\n");
+  assert.strictEqual(caption({ reference_doubts: doubts }), want);
+  const splits = [{ surfaces: ["Root", "Tip"], components: [1, 2], component: 1 }];
+  const both = caption({ reference_doubts: doubts, split_wings: splits })?.split("\n");
+  assert.ok(both?.[0].startsWith("Root and Tip meet at their ends"));
+  assert.strictEqual(both?.slice(1).join("\n"), want);
+  for (const none of [undefined, [], null, "x", [{ values: ["Sref"] }]]) {
+    assert.strictEqual(caption({ reference_doubts: none }), undefined);
+  }
+});
+
 // T3965: what an outer panel hands over, supra's case 5 (`joints`).
 test("the shear table says what the outer panel of a wing hands over", () => {
   const of = (of: object, format?: "significant") => {

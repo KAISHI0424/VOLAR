@@ -2793,6 +2793,7 @@ def test_a_reference_size_of_half_the_wing_warns(tmp_path, monkeypatch):
         "grid": lambda: volar.grid("test.avl", {"alpha": [1.0, 2.0]}),
         "shear": lambda: volar.shear("test.avl"),
         "stall_polar": lambda: volar.stall_polar("test.avl", [2.0], polars="stall.polars"),
+        "modes": lambda: volar.modes("test.avl"),
         "sweep": lambda: volar.sweep(sweep),
         "sweep_csv": lambda: volar.sweep_csv(sweep),
     }
@@ -2806,7 +2807,8 @@ def test_a_reference_size_of_half_the_wing_warns(tmp_path, monkeypatch):
                 warnings.simplefilter("always")
                 lift[values, name] = call()
             said = [str(w.message) for w in all_said if "ref is " in str(w.message) or "Sref" in str(w.message)]
-            assert said == [f"test.avl: {d}" for d in doubts], (values, name, said)
+            of = "run case 1 of test.avl" if name == "modes" else "test.avl"
+            assert said == [f"{of}: {d}" for d in doubts], (values, name, said)
             assert all(w.category is UserWarning for w in all_said)
         # T4058: what only reads a sweep file has the item of `volar.check`.
         for here in [volar.check_sweep(sweep), volar.sweep_points(sweep)]:

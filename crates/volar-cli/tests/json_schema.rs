@@ -505,6 +505,55 @@ fn check_outputs() {
     }
 }
 
+/// T4059: the commands that solve have `reference_doubts` as `volar check` has
+/// it, but for the reference point's, and none with the model's own size.
+#[test]
+fn reference_doubts_of_the_commands_that_solve() {
+    let dir = std::env::temp_dir().join(format!("volar-json-size-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(runs_dir().join("vanilla.avl")).unwrap();
+    std::fs::copy(runs_dir().join("vanilla.run"), dir.join("v.run")).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let own = " 9.0     0.9     10.0";
+    assert_eq!(text.matches(own).count(), 1);
+    for (size, count) in [(own, 0), ("4 0.9 10", 1), ("4 0.9 5", 2), ("900 9 100", 1)] {
+        std::fs::write(dir.join("v.avl"), text.replace(own, size)).unwrap();
+        let want = volar(&dir, &["check", "--json", "v.avl"]);
+        let want = want.get("reference_doubts");
+        let counted = want.and_then(Value::as_array).map_or(0, Vec::len);
+        assert_eq!(counted, count, "{size}");
+        for (command, name) in [
+            ("solve", "solve"),
+            ("run", "solve"),
+            ("trim", "solve"),
+            ("derivs", "derivs"),
+            ("shear", "shear"),
+            ("modes", "modes"),
+        ] {
+            let s = schema(&format!("{name}.schema.json"));
+            let file = ["v.avl", "v.run"][usize::from(command == "run")];
+            let v = volar(&dir, &[command, "--json", "--quiet", file]);
+            assert_eq!(v.get("reference_doubts"), want, "{command}, {size}");
+            assert_eq!(check_against(&v, &s), None, "{command}");
+            if count == 0 {
+                continue;
+            }
+            for (at, wrong) in [
+                ("/reference_doubts", json!([])),
+                ("/reference_doubts/0/values", json!([])),
+                ("/reference_doubts/0/values/0", json!("Xref")),
+                ("/reference_doubts/0/message", json!(1)),
+                ("/reference_doubts/0", json!({"values": ["Sref"]})),
+            ] {
+                let mut m = v.clone();
+                *m.pointer_mut(at).unwrap() = wrong;
+                assert!(check_against(&m, &s).is_some(), "{command}: {at}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn mass_outputs() {
     let s = schema("mass.schema.json");

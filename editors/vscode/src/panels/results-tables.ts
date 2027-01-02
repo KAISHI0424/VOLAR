@@ -788,6 +788,18 @@ export function splitNotes(splits: unknown): string[] {
 }
 
 /**
+ * T4059: a line for each doubt on the model's `Sref` and `Bref`
+ * (`reference_doubts` of the solution), by which every coefficient is divided.
+ */
+export function sizeNotes(doubts: unknown): string[] {
+  return (Array.isArray(doubts) ? (doubts as Json[]) : []).flatMap((d) =>
+    typeof d.message === "string"
+      ? [`${d.message.replaceAll("`", "")} (the mark in the .avl file's editor has a quick fix)`]
+      : [],
+  );
+}
+
+/**
  * T3568: the note `volar modes` prints for a run case whose density or gravity
  * is zero (`zero` in its JSON), or null.
  */
@@ -1886,12 +1898,13 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
     const totals = pairs(obj(c.totals), TOTALS, 5, format);
     const gap = liftGap(c, ranForces(a).includes("trailing-legs"));
-    const split = splitNotes(obj(a.result).split_wings);
+    const { split_wings: splits, reference_doubts: doubts } = obj(a.result);
+    const doubtful = [...splitNotes(splits), ...sizeNotes(doubts)];
     tables.push({
       title: "Forces and moments (FT)",
       columns: ["", "value"],
       rows: totals,
-      ...(split.length === 0 ? {} : { caption: split.join("\n") }),
+      ...(doubtful.length === 0 ? {} : { caption: doubtful.join("\n") }),
       ...(gap === null ? {} : { notes: totals.map(([name]) => (name === "CLtot" || name === "CLff" ? gap : null)) }),
     });
     const convergence = convergenceTable(a.convergence, a.trimConvergence, num);

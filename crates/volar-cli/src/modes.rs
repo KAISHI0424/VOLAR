@@ -753,6 +753,11 @@ pub fn run(
         if !splits.is_empty() {
             v["split_wings"] = volar_cli::wake_cores::splits_json(&splits);
         }
+        // T4059: an `Sref` or `Bref` of half the wing or of other units.
+        let doubts = volar_geom::reference_size::ReferenceDoubt::of_size(&loaded.file);
+        if !doubts.is_empty() {
+            v["reference_doubts"] = volar_cli::wake_cores::doubts_json(&doubts);
+        }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some(l) = levels {
             v["levels"] = volar_cli::modes_json::levels_json(l);

@@ -1388,7 +1388,8 @@ pub fn file_cg_locus(
 /// What Python's functions say of a run case's own numbers:
 /// [`crate::dynamics::CaseSystem::notes`] and (T3939) that its center of
 /// gravity lies far outside the airplane, which the commands say of the `.run`
-/// file, and (T3967) that a wing's panels stand in different components.
+/// file, (T3967) that a wing's panels stand in different components, and
+/// (T4059) that `Sref` or `Bref` belongs to half the wing or to other units.
 fn case_notes(
     cs: &crate::dynamics::CaseSystem,
     loaded: &crate::dynamics::Loaded,
@@ -1398,7 +1399,11 @@ fn case_notes(
     let far = volar_geom::far_center::far_center(&loaded.file, place);
     let splits = (loaded.mesh).split_wings(loaded.file.header.core_used());
     let splits: Vec<String> = splits.iter().map(ToString::to_string).collect();
-    cs.notes().into_iter().chain(far).chain(splits)
+    let sizes = volar_geom::reference_size::ReferenceDoubt::of_size(&loaded.file);
+    let sizes: Vec<String> = sizes.iter().map(ToString::to_string).collect();
+    (cs.notes().into_iter().chain(far))
+        .chain(splits)
+        .chain(sizes)
 }
 
 /// [`file_case_system`]'s case with the configuration it is of.
