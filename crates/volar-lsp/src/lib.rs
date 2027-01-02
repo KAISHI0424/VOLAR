@@ -35,6 +35,7 @@ pub mod model;
 pub mod new_mass;
 pub mod outline;
 pub mod program;
+pub mod reference_size;
 pub mod renames;
 pub mod run;
 pub mod same_place;
@@ -1068,6 +1069,14 @@ impl Server {
                             ))
                             // T3636: the airfoil of the section beside.
                             .chain(bare_sections::bare_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T4050: the wing's own area and span.
+                            .chain(reference_size::reference_fixes(
                                 doc.text(),
                                 uri,
                                 &path,
