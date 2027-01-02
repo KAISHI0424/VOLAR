@@ -70,3 +70,46 @@ fn check_names_the_reference_values() {
     near(lift[3].1, 2.0 * lift[0].1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T4051: a reference point given in millimeters for meters. Cm about it is
+/// Cm about the right point, moved by the normal force: ten chords and more.
+#[test]
+fn check_names_a_far_reference_point() {
+    let dir = std::env::temp_dir().join(format!("volar-refp-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let text = std::fs::read_to_string(runs_dir().join("vanilla.avl")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let own = "\n0.50     0.0     0.0";
+    assert_eq!(text.matches(own).count(), 1, "{text}");
+    let mut moments = Vec::new();
+    for (x, doubt) in [(0.5, false), (500.0, true)] {
+        let new = format!("\n {x} 0.0 0.0");
+        std::fs::write(dir.join("v.avl"), text.replace(own, &new)).unwrap();
+        let volar = |args: &[&str]| -> String {
+            let mut c = Command::cargo_bin("volar").unwrap();
+            let out = c.current_dir(&dir).args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(0), "{args:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let note = "Xref is 500, 495.3 behind the model (x 0 to 4.7), and every moment is about \
+                    that point: is it in other units?";
+        let said = volar(&["check", "v.avl"]);
+        assert_eq!(said.contains(&format!("v.avl: note: {note}\n")), doubt);
+        let v: Value = serde_json::from_str(&volar(&["check", "--json", "v.avl"])).unwrap();
+        let want = doubt.then(|| json!([{"values": ["Xref"], "message": note}]));
+        assert_eq!(v.get("reference_doubts"), want.as_ref());
+        let out = volar(&["solve", "v.avl", "--alpha=2", "--json"]);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let of = |name: &str| v["cases"][0]["totals"][name].as_f64().unwrap();
+        let (sin, cos) = 2.0_f64.to_radians().sin_cos();
+        moments.push((of("Cm"), of("CL") * cos + of("CD") * sin));
+    }
+    let [(cm, normal), (far, _)] = moments[..] else {
+        unreachable!()
+    };
+    let want = cm + normal * (500.0 - 0.5) / 0.9;
+    assert!((far / want - 1.0).abs() < 1e-9, "{far} {want}");
+    assert!(cm.abs() < 1.0 && far > 100.0, "{cm} {far}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

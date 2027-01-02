@@ -74,7 +74,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(bare_sections(text, &file, dir))
                 .chain(turned_fins(text, &file, dir))
                 .chain(lone_halves(text, &file))
-                .chain(crate::reference_size::reference_doubts(text, &file))
+                .chain(crate::reference_size::reference_doubts(text, &file, dir))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());

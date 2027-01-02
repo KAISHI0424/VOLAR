@@ -59,6 +59,8 @@ fn each_fix_writes_the_wings_own_values() {
         ("8 1 8", &[]),
         ("8.5 1 7.9 ! 4 1 4", &[]),
         ("4 1 8", &[("Set Sref to 8", "8 1 8", 1, 0)]),
+        // A point far away (T4051) has no fix, and none of these.
+        ("8 1 8\n500 0 0", &[]),
         ("8 1 4 ! 4 1 4", &[("Set Bref to 8", "8 1 8 ! 4 1 4", 1, 0)]),
         (
             "\t4.0, 1.5E0   4.00\t! half",

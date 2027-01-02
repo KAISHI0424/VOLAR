@@ -124,9 +124,9 @@ fn expected_report_read(dir: &Path, name: &str, f: &AvlFile, latin1: bool) -> Ve
                 .iter()
                 .map(ToString::to_string),
         )
-        // T4049 (volar-geom's reference_size.rs).
+        // T4049, T4051 (volar-geom's reference_size.rs).
         .chain(
-            volar_geom::reference_size::ReferenceDoubt::of(f)
+            volar_geom::reference_size::ReferenceDoubt::of(f, dir)
                 .iter()
                 .map(ToString::to_string),
         )

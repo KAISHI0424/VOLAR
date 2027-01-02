@@ -11214,6 +11214,12 @@ def test_check_names_the_reference_values_of_half_a_wing(tmp_path):
     [got] = volar.check(model)["reference_doubts"]
     assert got["values"] == ["Bref"]
     assert got["message"].startswith("Bref is 1, half the span of the surfaces (2): ")
+    lines[data[3]] = " ".join(values)
+    lines[data[4]] = "2.5 0 0"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["reference_doubts"]
+    assert got["values"] == ["Xref"]
+    assert got["message"].startswith("Xref is 2.5, ")
 
 
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):

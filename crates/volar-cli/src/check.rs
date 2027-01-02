@@ -218,9 +218,11 @@ pub enum Outcome<'a> {
         /// T2761, T2675.
         wakes: Box<WakeNotes>,
         /// The sections without an airfoil among cambered ones (T3631).
-        bare: Vec<BareSections>,
+        bare: Box<[BareSections]>,
         /// The fins that are cambered or set at an angle (T4046).
-        turned: Vec<TurnedFin>,
+        turned: Box<[TurnedFin]>,
+        /// The reference values of another size or place (T4049, T4051).
+        sizes: Box<[ReferenceDoubt]>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -459,6 +461,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             wakes,
             bare,
             turned,
+            sizes,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings = json_warnings(file);
@@ -525,7 +528,6 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 };
                 v["lone_halves"] = halves.iter().map(of).collect();
             }
-            let sizes = ReferenceDoubt::of(file);
             if !sizes.is_empty() {
                 let of =
                     |d: &ReferenceDoubt| json!({"values": d.values(), "message": d.to_string()});
@@ -637,8 +639,9 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
         polars: side.map(|(v, _)| v),
         run: run.as_ref().map(json_run),
         wakes: Box::new(wake_notes(&file, dir, latin1)),
-        bare: BareSections::of(&file, dir),
-        turned: TurnedFin::of(&file, dir),
+        bare: BareSections::of(&file, dir).into(),
+        turned: TurnedFin::of(&file, dir).into(),
+        sizes: ReferenceDoubt::of(&file, dir).into(),
         file: &file,
         latin1,
         controls: lists.controls,
@@ -837,7 +840,7 @@ pub fn run(
             let empty = empty.chain(turned.iter().map(ToString::to_string));
             let halves = LoneHalf::of(&file);
             let empty = empty.chain(halves.iter().map(ToString::to_string));
-            let sizes = ReferenceDoubt::of(&file);
+            let sizes = ReferenceDoubt::of(&file, dir);
             let empty = empty.chain(sizes.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
@@ -1758,8 +1761,9 @@ mod tests {
                     run: None,
                     polars: None,
                     wakes: Box::default(),
-                    bare: Vec::new(),
-                    turned: Vec::new(),
+                    bare: Box::default(),
+                    turned: Box::default(),
+                    sizes: Box::default(),
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1870,7 +1874,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default(), bare: Vec::new(), turned: Vec::new() });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default(), bare: Box::default(), turned: Box::default(), sizes: Box::default() });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

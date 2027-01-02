@@ -1,6 +1,7 @@
 //! T4049: the mark on `Sref` and `Bref` that belong to half the wing or to
 //! other units ([`volar_geom::reference_size::ReferenceDoubt`]), and T4050:
-//! its quick fix, the model's own values.
+//! its quick fix, the model's own values. T4051: the mark on a reference point
+//! far from the model.
 
 use std::ops::Range;
 use std::path::Path;
@@ -13,11 +14,10 @@ use crate::bare_sections::quick_fix;
 use crate::diagnostics::{diagnostic, load_bytes};
 use crate::layout::{Data, Role, roles};
 
-/// The names of the line's numbers.
-const NAMES: [&str; 3] = ["Sref", "Cref", "Bref"];
-
-/// The `Sref Cref Bref` line of a file.
+/// The `Sref Cref Bref` or the `Xref Yref Zref` line of a file.
 struct Values<'a> {
+    /// The names of its numbers.
+    names: [&'static str; 3],
     /// The line's number (from 1), its text and the column it starts at.
     number: usize,
     text: &'a str,
@@ -27,9 +27,15 @@ struct Values<'a> {
 }
 
 impl<'a> Values<'a> {
-    fn of(text: &'a str) -> Option<Self> {
+    /// The line that holds the value `name`.
+    fn with(text: &'a str, name: &str) -> Option<Self> {
+        let lines = [
+            (Data::RefDims, ["Sref", "Cref", "Bref"]),
+            (Data::RefPoint, ["Xref", "Yref", "Zref"]),
+        ];
+        let (data, names) = (lines.into_iter()).find(|(_, names)| names.contains(&name))?;
         let rows = roles(text);
-        let row = (rows.iter()).find(|r| r.role == Role::Data(Data::RefDims))?;
+        let row = rows.iter().find(|r| r.role == Role::Data(data))?;
         let line = row.line.text;
         let mut places = Vec::new();
         let mut at = 0;
@@ -40,6 +46,7 @@ impl<'a> Values<'a> {
             at += part.len() + 1;
         }
         Some(Self {
+            names,
             number: row.line.number,
             text: line,
             column: row.line.column,
@@ -49,7 +56,7 @@ impl<'a> Values<'a> {
 
     /// The bytes of a value.
     fn place(&self, name: &str) -> Option<Range<usize>> {
-        let k = NAMES.iter().position(|n| *n == name)?;
+        let k = self.names.iter().position(|n| *n == name)?;
         self.places.get(k).cloned()
     }
 
@@ -65,17 +72,17 @@ impl<'a> Values<'a> {
 }
 
 /// `volar check`'s note on each value that it is about.
-pub(crate) fn reference_doubts(text: &str, file: &AvlFile) -> Vec<Diagnostic> {
-    let doubts = ReferenceDoubt::of(file);
-    let Some(line) = (!doubts.is_empty()).then(|| Values::of(text)).flatten() else {
-        return Vec::new();
-    };
+pub(crate) fn reference_doubts(text: &str, file: &AvlFile, dir: &Path) -> Vec<Diagnostic> {
     let marks = |doubt: &ReferenceDoubt| {
+        let Some(line) = Values::with(text, doubt.values()[0]) else {
+            return Vec::new();
+        };
         let note = doubt.to_string();
         let places = doubt.values().iter().filter_map(|name| line.place(name));
         let marks: Vec<Diagnostic> = places.map(|at| line.mark(text, &at, &note)).collect();
         marks
     };
+    let doubts = ReferenceDoubt::of(file, dir);
     doubts.iter().flat_map(marks).collect()
 }
 
@@ -99,10 +106,12 @@ fn corrected(doubt: &ReferenceDoubt, cref: f64) -> Vec<(&'static str, f64)> {
             let own = [Some(("Sref", area)), chord, Some(("Bref", span))];
             own.into_iter().flatten().collect()
         }
+        // Where it should be is not known.
+        ReferenceDoubt::Far { .. } => Vec::new(),
     }
 }
 
-/// A fix for each doubt, and one for both halves, where the line of `Sref` is
+/// A fix for each doubt on the area and the span, and one for both halves, where the line of `Sref` is
 /// among the lines `first..=last` (from 0) of the `.avl` editor `text`. It
 /// changes those numbers only, to six digits.
 #[must_use]
@@ -113,7 +122,7 @@ pub fn reference_fixes(
     (first, last): (u32, u32),
     published: &[Diagnostic],
 ) -> Vec<CodeAction> {
-    let Some(line) = Values::of(text) else {
+    let Some(line) = Values::with(text, "Sref") else {
         return Vec::new();
     };
     let row = line.number as u32 - 1;
@@ -125,7 +134,8 @@ pub fn reference_fixes(
     let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, dir) else {
         return Vec::new();
     };
-    let doubts = ReferenceDoubt::of(&file);
+    let mut doubts = ReferenceDoubt::of(&file, dir);
+    doubts.retain(|d| !matches!(d, ReferenceDoubt::Far { .. }));
     let fix = |doubts: &[ReferenceDoubt]| {
         let notes: Vec<String> = doubts.iter().map(ToString::to_string).collect();
         let values = doubts.iter().flat_map(|d| corrected(d, file.header.cref));

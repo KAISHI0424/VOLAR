@@ -32,6 +32,12 @@ fn shown(b: &[u8]) -> String {
     volar_io::text::decode(b).text.into_owned()
 }
 
+/// T4049, T4051: a note on a reference value.
+fn is_reference(note: &str) -> bool {
+    let name = note.split(' ').next().unwrap();
+    ["Sref", "Bref", "Xref", "Yref", "Zref"].contains(&name)
+}
+
 fn without_run_lines(name: &str, txt: &str) -> String {
     let run = format!("{}.run: ", name.strip_suffix(".avl").unwrap_or(name));
     let run_line = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
@@ -46,8 +52,10 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: surface `")))
-        .filter(|l| !l.starts_with(&format!("{name}: note: Sref ")))
-        .filter(|l| !l.starts_with(&format!("{name}: note: Bref ")))
+        .filter(|l| {
+            let note = l.strip_prefix(&format!("{name}: note: "));
+            !note.is_some_and(is_reference)
+        })
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -112,8 +120,7 @@ fn compare(dir: &Path, name: &str) -> bool {
     // T4049: a line for each of `reference_doubts`.
     let start = format!("{name}: note: ");
     let sizes = all.lines().filter_map(|l| l.strip_prefix(&start));
-    let sizes: Vec<&str> =
-        (sizes.filter(|l| l.starts_with("Sref ") || l.starts_with("Bref "))).collect();
+    let sizes: Vec<&str> = sizes.filter(|l| is_reference(l)).collect();
     let doubts = v
         .get("reference_doubts")
         .unwrap_or(none)

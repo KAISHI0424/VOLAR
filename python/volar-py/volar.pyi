@@ -880,7 +880,7 @@ class _LoneHalf(TypedDict):
     y: list[float]
 
 class _ReferenceDoubt(TypedDict):
-    values: list[Literal["Sref", "Bref"]]
+    values: list[Literal["Sref", "Bref", "Xref", "Yref", "Zref"]]
     message: str
 
 # core: the numbers of the CORE line that keeps the two apart.

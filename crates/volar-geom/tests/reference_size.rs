@@ -11,7 +11,7 @@ fn sample(name: &str) -> AvlFile {
 }
 
 fn said(file: &AvlFile) -> Vec<String> {
-    let all = ReferenceDoubt::of(file);
+    let all = ReferenceDoubt::of(file, &runs_dir());
     all.iter().map(ToString::to_string).collect()
 }
 
@@ -37,9 +37,9 @@ fn every_sample() {
         let own = (file.header.sref, file.header.bref);
         // Values ten times too large in length tell which are the model's own.
         (file.header.sref, file.header.bref) = (100.0 * own.0, 10.0 * own.1);
-        let scaled = ReferenceDoubt::of(&file);
+        let scaled = ReferenceDoubt::of(&file, &runs_dir());
         (file.header.sref, file.header.bref) = (0.5 * own.0, 0.5 * own.1);
-        let halves = ReferenceDoubt::of(&file);
+        let halves = ReferenceDoubt::of(&file, &runs_dir());
         let halves: Vec<_> = halves.iter().flat_map(ReferenceDoubt::values).collect();
         match &scaled[..] {
             [d @ ReferenceDoubt::Scaled { factor, .. }] => {
@@ -163,4 +163,148 @@ fn how_the_model_is_measured() {
         said(&load_avl_bytes(fin.as_bytes(), &runs_dir()).unwrap()),
         [""; 0]
     );
+}
+
+/// T4051: a reference point far outside the model. No sample has one; all of
+/// them get the note with one out by their own length and a quarter.
+#[test]
+fn a_reference_point_far_from_the_model() {
+    let mut count = 0;
+    for entry in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "avl") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        let mut file = sample(&name);
+        if file.surfaces.is_empty() {
+            continue;
+        }
+        let mesh = volar_geom::mesh::Mesh::from_avl(&file, &runs_dir(), false).unwrap();
+        // The panels' own corners, which come close to the sections', and
+        // the bodies.
+        let mut side = 0.0_f64;
+        for axis in 0..3 {
+            let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+            let corners = mesh.vortices.iter().flat_map(|v| [v.left, v.right]);
+            let nodes = mesh.body_nodes.iter().map(|n| n.point);
+            for p in corners.chain(nodes) {
+                (low, high) = (low.min(p[axis]), high.max(p[axis]));
+            }
+            side = side.max(high - low);
+        }
+        assert!(side > 0.0, "{name}");
+        for axis in 0..3 {
+            let own = file.header.xyz_ref;
+            for (to, count) in [(-2.5 * side, 1), (2.5 * side, 1)] {
+                file.header.xyz_ref[axis] = own[axis] + to;
+                let all = ReferenceDoubt::of(&file, &runs_dir());
+                assert_eq!(all.len(), count, "{name} {axis} {to}: {all:?}");
+                assert_eq!(all[0].values(), [["Xref", "Yref", "Zref"][axis]]);
+            }
+            file.header.xyz_ref = own;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 54);
+}
+
+#[test]
+fn where_the_reference_point_is() {
+    // vanilla.avl goes from 0 to 4.7 in x, -5 to 5 in y and 0 to 1 in z.
+    let mut file = sample("vanilla.avl");
+    let mut with = |at: [f64; 3]| {
+        file.header.xyz_ref = at;
+        said(&file)
+    };
+    let end = ", and every moment is about that point: is it in other units?";
+    for (at, want) in [
+        (
+            [50.0, 0.0, 0.0],
+            "Xref is 50, 45.3 behind the model (x 0 to 4.7)",
+        ),
+        (
+            [-3.0, 0.0, 0.0],
+            "Xref is -3, 3 ahead of the model (x 0 to 4.7)",
+        ),
+        (
+            [0.0, 7.75, 0.0],
+            "Yref is 7.75, 2.75 to the right of the model (y -5 to 5)",
+        ),
+        (
+            [0.0, -9.0, 0.0],
+            "Yref is -9, 4 to the left of the model (y -5 to 5)",
+        ),
+        (
+            [0.0, 0.0, 12.0],
+            "Zref is 12, 11 above the model (z 0 to 1)",
+        ),
+        (
+            [0.0, 0.0, -12.0],
+            "Zref is -12, 12 below the model (z 0 to 1)",
+        ),
+    ] {
+        assert_eq!(with(at), [format!("{want}{end}")]);
+    }
+    // One note for each coordinate, in their order.
+    let all = with([50.0, 50.0, 50.0]);
+    let names: Vec<&str> = all.iter().map(|n| &n[..4]).collect();
+    assert_eq!(names, ["Xref", "Yref", "Zref"]);
+    // A quarter of the longest side, 10, is not far.
+    for (at, count) in [
+        ([7.19, 0.0, 0.0], 0),
+        ([7.21, 0.0, 0.0], 1),
+        ([-2.49, 0.0, 0.0], 0),
+        ([-2.51, 0.0, 0.0], 1),
+        ([0.5, 7.49, 3.49], 0),
+        ([0.5, -7.49, -2.49], 0),
+        ([0.5, 0.0, 3.51], 1),
+        ([f64::NAN, f64::INFINITY, 0.0], 0),
+        ([0.0, 0.0, -0.0], 0),
+    ] {
+        assert_eq!(with(at).len(), count, "{at:?}");
+    }
+}
+
+/// A body counts: the submarine's point is in its hull, far ahead of its fins.
+/// So do images, SCALE and TRANSLATE.
+#[test]
+fn what_the_point_is_compared_with() {
+    let mut file = sample("sub.avl");
+    assert_eq!(said(&file), [""; 0]);
+    let bodies = std::mem::take(&mut file.bodies);
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(said(&file).len(), 1);
+    // Its file is looked for in the folder given.
+    file.bodies = bodies;
+    let elsewhere = ReferenceDoubt::of(&file, std::path::Path::new("/not/there"));
+    assert_eq!(elsewhere.len(), 1);
+    let of = |iysym: &str, keys: &str, at: [f64; 2]| {
+        let text = format!(
+            "T\n0\n{iysym} 0 0\n7 1 6\n{} {} 0\nSURFACE\nW\n4 1 8 1\n{keys}\
+             SECTION\n0 0 0 2 0\nSECTION\n0 4 0 1 0\n",
+            at[0], at[1]
+        );
+        said(&load_avl_bytes(text.as_bytes(), &runs_dir()).unwrap()).len()
+    };
+    for (iysym, keys, x, y) in [
+        ("0", "", [-1.0, 3.0], [-1.0, 5.0]),
+        ("1", "", [-2.0, 4.0], [-6.0, 6.0]),
+        ("0", "YDUPLICATE\n-1\n", [-2.5, 4.5], [-8.5, 6.5]),
+        ("0", "SCALE\n3 1 1\n", [-1.5, 7.5], [-1.5, 5.5]),
+        ("0", "TRANSLATE\n10 20 0\n", [9.0, 13.0], [19.0, 25.0]),
+    ] {
+        // The file's origin is a choice, however far the model is from it.
+        assert_eq!(of(iysym, keys, [0.0, 0.0]), 0);
+        for (at, count) in [
+            ([x[0] + 0.01, y[0] + 0.01], 0),
+            ([x[1] - 0.01, y[1] - 0.01], 0),
+            ([x[0] - 0.01, y[0] + 0.01], 1),
+            ([x[1] + 0.01, y[1] - 0.01], 1),
+            ([x[0] + 0.01, y[0] - 0.01], 1),
+            ([x[1] - 0.01, y[1] + 0.01], 1),
+        ] {
+            assert_eq!(of(iysym, keys, at), count, "{iysym} {keys} {at:?}");
+        }
+    }
 }

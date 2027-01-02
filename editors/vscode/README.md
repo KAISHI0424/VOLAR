@@ -60,7 +60,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   gets a note on those sections' numbers: it pushes the airplane sideways.
 - `Sref` or `Bref` of half the wing, or both in other units than the model, get a
   note on the number: AVL divides every coefficient by them. A quick fix writes the
-  model's own values.
+  model's own values. So does a reference point (`Xref Yref Zref`) far outside the
+  model, about which AVL takes every moment; only you know where it belongs.
 - A surface on one side only, with no other half across from it, gets a note: a
   `YDUPLICATE` may be missing. The quick fix writes it. The surface's tooltip in
   the VOLAR Model tree and the 3D view has these two notes too.

@@ -1080,7 +1080,10 @@
                 "items": {
                   "enum": [
                     "Sref",
-                    "Bref"
+                    "Bref",
+                    "Xref",
+                    "Yref",
+                    "Zref"
                   ]
                 },
                 "minItems": 1,
@@ -1098,7 +1101,7 @@
             "additionalProperties": false
           },
           "minItems": 1,
-          "description": "Only when Sref or Bref belongs to half the wing, or both belong to a wing of another size, as in other units (T4049): one object per doubt"
+          "description": "Only when Sref or Bref belongs to half the wing, or both belong to a wing of another size, as in other units (T4049), or the reference point lies far outside the model (T4051): one object per doubt"
         },
         "misread_controls": {
           "type": "array",

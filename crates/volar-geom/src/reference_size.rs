@@ -1,9 +1,12 @@
 //! Reference values that belong to half the wing or to a wing of another size
-//! (task T4049). AVL divides every coefficient by them and says nothing.
+//! (task T4049), and a reference point far from the model (T4051). AVL divides
+//! every coefficient by the first, takes every moment about the second and
+//! says nothing.
 
 use std::fmt;
+use std::path::Path;
 
-use volar_io::avl::AvlFile;
+use volar_io::avl::{AvlFile, BodyShape};
 
 /// How near a ratio must be to one half.
 const HALF: f64 = 0.02;
@@ -16,7 +19,11 @@ const SCALE: f64 = 0.25;
 /// unit nearest to another one, is 3.28 to the meter.
 const OTHER_SIZE: f64 = 2.5;
 
-/// What may be wrong with `Sref` and `Bref`. Its text is the note of `volar
+/// How far outside the model the reference point may be, in lengths of the
+/// model's longest side: a wing alone may have its airplane's point.
+const OUTSIDE: f64 = 0.25;
+
+/// What may be wrong with `Sref`, `Bref` and `Xref Yref Zref`. Its text is the note of `volar
 /// check` and the editor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReferenceDoubt {
@@ -34,12 +41,40 @@ pub enum ReferenceDoubt {
         model: [f64; 2],
         factor: f64,
     },
+    /// The reference point's coordinate `axis` (0 to 2) is `at`, not 0 and far outside
+    /// the `model`'s own from its least to its largest.
+    Far {
+        axis: usize,
+        at: f64,
+        model: [f64; 2],
+    },
 }
 
 impl ReferenceDoubt {
-    /// Those of a file: none, one, or both halves.
+    /// Those of a file, whose body shapes are in `dir`, in the file's order.
     #[must_use]
-    pub fn of(file: &AvlFile) -> Vec<Self> {
+    pub fn of(file: &AvlFile, dir: &Path) -> Vec<Self> {
+        let mut all = Self::of_size(file);
+        all.extend(Self::of_point(file, dir));
+        all
+    }
+
+    /// Those of the point.
+    fn of_point(file: &AvlFile, dir: &Path) -> Vec<Self> {
+        let model = sides(file, dir);
+        let long = (model.iter().map(|[low, high]| high - low)).fold(0.0, f64::max);
+        let far = |(axis, model): (usize, [f64; 2])| {
+            let at = file.header.xyz_ref[axis];
+            let out = (model[0] - at).max(at - model[1]);
+            // The file's origin is no slip of the pen.
+            let given = at != 0.0 && at.is_finite();
+            (long > 0.0 && given && out > OUTSIDE * long).then_some(Self::Far { axis, at, model })
+        };
+        model.into_iter().enumerate().filter_map(far).collect()
+    }
+
+    /// Those of the area and the span: none, one, or both halves.
+    fn of_size(file: &AvlFile) -> Vec<Self> {
         let h = &file.header;
         let Some(Size {
             span,
@@ -87,8 +122,48 @@ impl ReferenceDoubt {
             Self::HalfSpan { .. } => &["Bref"],
             Self::HalfArea { .. } => &["Sref"],
             Self::Scaled { .. } => &["Sref", "Bref"],
+            Self::Far { axis: 0, .. } => &["Xref"],
+            Self::Far { axis: 1, .. } => &["Yref"],
+            Self::Far { .. } => &["Zref"],
         }
     }
+}
+
+/// From where to where a model goes in x, y and z: its sections, images too,
+/// and its bodies, whose line is enough.
+fn sides(file: &AvlFile, dir: &Path) -> [[f64; 2]; 3] {
+    let half = (file.header.iysym != 0).then_some(0.0);
+    let mut sides = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    let mut add = |mirror: Option<f64>, at: [f64; 3]| {
+        let image = mirror.or(half).map(|y| [at[0], 2.0 * y - at[1], at[2]]);
+        for at in [Some(at), image].into_iter().flatten() {
+            for ([low, high], x) in sides.iter_mut().zip(at) {
+                (*low, *high) = (low.min(x), high.max(x));
+            }
+        }
+    };
+    for s in &file.surfaces {
+        for c in &s.sections {
+            let at = |x: f64, axis: usize| x * s.scale[axis] + s.translate[axis];
+            let [x, y, z] = c.xle;
+            for x in [x, x + c.chord] {
+                add(s.y_duplicate, [at(x, 0), at(y, 1), at(z, 2)]);
+            }
+        }
+    }
+    if !file.bodies.is_empty() {
+        let shapes = volar_io::avl::read_body_shapes(file, dir);
+        for (b, shape) in file.bodies.iter().zip(&shapes) {
+            let BodyShape::Shape(c) = shape else {
+                continue;
+            };
+            for [x, _] in &c.points {
+                let x = x * b.scale[0] + b.translate[0];
+                add(b.y_duplicate, [x, b.translate[1], b.translate[2]]);
+            }
+        }
+    }
+    sides
 }
 
 /// What [`size`] measures.
@@ -183,6 +258,32 @@ impl fmt::Display for ReferenceDoubt {
                     size,
                     n(*area),
                     n(*span)
+                )
+            }
+            Self::Far {
+                axis,
+                at,
+                model: [low, high],
+            } => {
+                let (axis, sides) = [
+                    ('X', ["ahead of", "behind"]),
+                    ('Y', ["to the left of", "to the right of"]),
+                    ('Z', ["below", "above"]),
+                ][*axis];
+                let (out, side) = if at < low {
+                    (low - at, sides[0])
+                } else {
+                    (at - high, sides[1])
+                };
+                write!(
+                    f,
+                    "{axis}ref is {}, {} {side} the model ({} {} to {}), and every moment is \
+                     about that point: is it in other units?",
+                    n(*at),
+                    n(out),
+                    axis.to_ascii_lowercase(),
+                    n(*low),
+                    n(*high)
                 )
             }
         }
