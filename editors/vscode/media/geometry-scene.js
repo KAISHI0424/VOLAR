@@ -989,7 +989,8 @@ export function panelLabel(geometry, result, coloured, index, panel, other = nul
     return s.noVortices === undefined ? name : `${name}: ${s.noVortices}`;
   }
   if (values === null) {
-    return name;
+    // T4048: what may not be as it was meant; a run's numbers take its place.
+    return [name, ...(s.doubts ?? [])].join(": ");
   }
   const v = values.values[index][panel];
   const where = ofVortices(quantity) ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;

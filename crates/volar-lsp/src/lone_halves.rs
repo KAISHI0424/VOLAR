@@ -42,3 +42,19 @@ pub fn mirror_fixes(
     };
     LoneHalf::of(&file).iter().filter_map(fix).collect()
 }
+
+/// T4048: per surface of `file`, whose airfoil files are in `dir`, the notes
+/// that say it may not be as it was meant: that it is on one side only, and
+/// that it is a fin with camber or an angle
+/// ([`volar_geom::turned_fins::TurnedFin`]).
+#[must_use]
+pub fn surface_doubts(file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Vec<String>> {
+    let mut doubts = vec![Vec::new(); file.surfaces.len()];
+    for half in LoneHalf::of(file) {
+        doubts[half.surface].push(half.to_string());
+    }
+    for fin in volar_geom::turned_fins::TurnedFin::of(file, dir) {
+        doubts[fin.surface].push(fin.to_string());
+    }
+    doubts
+}

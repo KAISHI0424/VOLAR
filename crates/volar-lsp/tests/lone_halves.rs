@@ -114,3 +114,52 @@ fn the_fix_gives_the_plane_its_other_half_back() {
     // A text that is no model has none.
     assert_eq!(fixes("T\nno numbers\n", ALL), []);
 }
+
+/// T4048: the same words on the surface in the model tree's answer and the 3D
+/// view's, with the note on a turned fin (T4046) after them.
+#[test]
+fn the_tree_and_the_3d_view_say_it_too() {
+    let fin = "SURFACE\nFin\n4 1 4 1\nSECTION\n5 0 0 1 2\nSECTION\n5 0 1 1 2\n";
+    let plate = "SURFACE\nPlate\n4 1 4 1\nSECTION\n5 9 0 1 0\nSECTION\n5 9 1 1 0\n";
+    let tail = "SURFACE\nTail\n4 1 4 1\nYDUPLICATE\n0\nSECTION\n5 0 0 1 0\nSECTION\n5 1 0 1 0\n";
+    let text = format!("T\n0\n0 0 0\n1 1 1\n0 0 0\n{tail}{fin}{plate}");
+    let said: Vec<String> = (avl_diagnostics(&text, None).into_iter())
+        .map(|d| d.message)
+        .filter(|m| m.contains("side only") || m.contains("plane of symmetry"))
+        .collect();
+    // The fin's note is on both its sections.
+    let [half, turned, again] = &said[..] else {
+        panic!("{said:?}")
+    };
+    let (half, turned) = if half.contains("side only") {
+        (half, turned)
+    } else {
+        (again, half)
+    };
+    let doubts = |v: &serde_json::Value| -> Vec<(String, Option<serde_json::Value>)> {
+        let list = v["surfaces"].as_array().unwrap().iter();
+        list.map(|s| {
+            (
+                s["name"].as_str().unwrap().to_string(),
+                s.get("doubts").cloned(),
+            )
+        })
+        .collect()
+    };
+    let of = |name: &str, note: Option<&String>| {
+        let note = note.map(|n| serde_json::json!([n]));
+        (name.to_string(), note)
+    };
+    let tree = volar_lsp::model::avl_model(&text, None);
+    let want = [
+        of("Tail", None),
+        of("Fin", Some(turned)),
+        of("Plate", Some(half)),
+    ];
+    assert_eq!(doubts(&tree), want);
+    // The tail and its image first.
+    let drawn = doubts(&volar_lsp::geometry::avl_geometry(&text, None));
+    assert_eq!(drawn.len(), 4);
+    assert!(drawn[..2].iter().all(|(_, d)| d.is_none()), "{drawn:?}");
+    assert_eq!(drawn[2..], want[1..]);
+}

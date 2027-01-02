@@ -22,7 +22,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
 | `header` | object or `null` | Header values: `title`, `mach`, `iysym`, `izsym`, `zsym`, `sref`, `cref`, `bref`, `xyzRef` (3 numbers), `cdp` (number or `null`) |
 | `summary` | object or `null` | AVL's counts after `LOAD`: `bodies`, `surfaces`, `strips`, `vortices` (images included), `controls`, `designs` |
-| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections`, and `noVortices` (T3087: the editor's note on a surface without vortex elements; no such key for any other surface or while the file has an error) |
+| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections`, and `noVortices` (T3087: the editor's note on a surface without vortex elements; no such key for any other surface or while the file has an error) and `doubts` (T4048: the editor's notes on a surface that is on one side only or is a cambered or turned fin, as texts; no such key for any other surface) |
 | `surfaces[].sections` | array | Each: `index` (1-based in its surface), `detail` (y, chord), `airfoil` (T2584: the airfoil with its largest thickness and camber, as `volar check --airfoils` prints it; `null` for a flat section or while the file has an error), `line`, `endLine`, `controls` and `designs` (each `{name, line}`) |
 | `bodies` | array | Each: `name`, `detail` (Nbody), `line`, `endLine` |
 | `controls` | array | One per AVL control variable, in order: `name`, `uses` (each `{surface, section, line}`) |
@@ -78,6 +78,7 @@ y right, z up), in the file's length unit.
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `surfaces[].noVortices` | string | Only on a surface without vortex elements (its `panels` are empty): the note the editor shows on its `Nchordwise`. The 3D view draws its strips in grey with this text as tooltip (T3087) |
+| `surfaces[].doubts` | array | Only on a surface that is on one side only, or is a cambered or turned fin: the editor's notes on it, which its tooltip has while no run's numbers are shown (T4048) |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
 
 # `volar/geometryItems`: the 3D view's Show menu (T2847)

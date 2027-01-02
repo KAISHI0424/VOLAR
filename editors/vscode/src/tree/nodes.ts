@@ -383,12 +383,12 @@ export function sweepsNode(
   };
 }
 
-/** T3087: a surface node's tooltip, and whether it is greyed: first the note on its missing vortex elements. */
+/** T3087, T4048: a surface node's tooltip, the editor's notes first, and whether it is greyed: without vortex elements. */
 function surfaceNote(s: Surface, thickness: number): Pick<Node, "tooltip" | "grey"> {
   const flat = flatTooltip(s.noThickness ?? [], s.sections.length, thickness);
-  return s.noVortices === undefined
-    ? { tooltip: flat }
-    : { grey: true, tooltip: [s.noVortices, ...(flat === undefined ? [] : [flat])].join("\n") };
+  const lines = [s.noVortices, ...(s.doubts ?? []), flat].filter((line) => line !== undefined);
+  const tooltip = lines.length === 0 ? undefined : lines.join("\n");
+  return s.noVortices === undefined ? { tooltip } : { grey: true, tooltip };
 }
 
 /**
