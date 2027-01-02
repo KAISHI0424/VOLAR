@@ -157,6 +157,36 @@ fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes
 }
 
+/// T4046: and on a fin that is cambered or set at an angle; no sample has one,
+/// so a model of two surfaces.
+fn turned_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::turned_fins::TurnedFin::of(f, dir);
+    (all.iter())
+        .flat_map(|t| (t.sections.iter()).map(|c| (c.line as u32 - 1, 0, info, t.to_string())))
+        .collect()
+}
+
+#[test]
+fn a_cambered_fin_is_marked() {
+    let text = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n4 1 8 1\nYDUPLICATE\n0\n\
+                SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\nSURFACE\nFin\n4 1 4 1\n\
+                SECTION\n5 0 0 1 2\nSECTION\n  5 0 1 1 0\nNACA\n2412\nSECTION\n5 0 2 1 0\n";
+    let marks = volar_lsp::diagnostics::avl_diagnostics(text, None);
+    let about: Vec<_> = (marks.iter())
+        .filter(|d| d.message.contains("lies in the plane of symmetry"))
+        .collect();
+    let at: Vec<_> = (about.iter())
+        .map(|d| (d.range.start.line, d.severity))
+        .collect();
+    let info = Some(DiagnosticSeverity::INFORMATION);
+    assert_eq!(at, [(18, info), (20, info)]);
+    let words = "surface `Fin` lies in the plane of symmetry, but it is cambered (line 21: 2.00 % of \
+                 the chord) and set at an angle (line 19: 2 deg): it pushes the airplane sideways \
+                 and yaws it without sideslip";
+    assert!(about.iter().all(|d| d.message == words), "{about:?}");
+}
+
 /// T3631: `volar check`'s note on the sections without an airfoil among
 /// cambered ones, on the numbers of each.
 fn bare_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
@@ -231,6 +261,7 @@ fn expected(path: &Path) -> Vec<Key> {
             .chain(empty_notes(&f))
             .chain(misread_notes(&text, &f))
             .chain(bare_notes(&f, path.parent().unwrap()))
+            .chain(turned_notes(&f, path.parent().unwrap()))
             .chain(wake_hints(
                 path,
                 &text,

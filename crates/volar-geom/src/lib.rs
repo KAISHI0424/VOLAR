@@ -31,6 +31,7 @@ pub mod span;
 pub mod spline;
 pub mod split_wings;
 pub mod strips;
+pub mod turned_fins;
 pub mod vec;
 pub mod wake_cores;
 pub mod watertight;

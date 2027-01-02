@@ -112,6 +112,12 @@ fn expected_report_read(dir: &Path, name: &str, f: &AvlFile, latin1: bool) -> Ve
     let bare = volar_geom::bare_sections::BareSections::of(f, dir);
     let notes: String = misread
         .chain(bare.iter().map(ToString::to_string))
+        // T4046 (volar-geom's turned_fins.rs; no sample has one).
+        .chain(
+            volar_geom::turned_fins::TurnedFin::of(f, dir)
+                .iter()
+                .map(ToString::to_string),
+        )
         .map(|c| format!("{name}: note: {c}\n"))
         .collect();
     if latin1 {

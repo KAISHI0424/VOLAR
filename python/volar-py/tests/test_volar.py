@@ -11169,6 +11169,24 @@ def test_check_names_the_sections_without_an_airfoil():
     assert "bare_sections" not in volar.check(RUNS / "vanilla.avl")
 
 
+def test_check_names_a_fin_set_at_an_angle(tmp_path):
+    """`turned_fins` is there only for a turned surface in the plane of symmetry."""
+    text = (RUNS / "plane.avl").read_text()
+    assert "turned_fins" not in volar.check(RUNS / "plane.avl")
+    lines = text.splitlines()
+    fin = next(k for k, line in enumerate(lines) if line.strip() == "FIN")
+    at = next(k for k in range(fin, len(lines)) if lines[k].strip().startswith("SECT"))
+    lines[at:at] = ["ANGLE", "1.5"]
+    model = tmp_path / "plane.avl"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["turned_fins"]
+    assert got["surface"] == "FIN"
+    for section in got["sections"]:
+        assert set(section) == {"line", "camber", "angle"}
+        assert section["angle"] == 1.5 and section["camber"] == 0.0
+    assert len(got["sections"]) >= 2
+
+
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
     """`misread_controls` is there only for such a file."""
     monkeypatch.chdir(ROOT / "tests/data/names-in-names")

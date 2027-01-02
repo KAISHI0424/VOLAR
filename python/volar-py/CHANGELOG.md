@@ -281,6 +281,8 @@ Messages:
   strips that evens them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
+- `volar.check` names a surface in the plane of symmetry that is cambered or set at an
+  angle, which pushes the airplane sideways without sideslip, as `turned_fins`.
 - Where a state past stall has no solution, or a strip's angle or its flap lies
   outside its tables, the message names the strip by its surface and place too:
   `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do

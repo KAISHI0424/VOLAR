@@ -56,6 +56,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil on a surface that has cambered ones gets a
   note on its numbers: AVL takes a flat plate there without a word. The quick
   fix copies the airfoil of the section beside it.
+- A fin in the plane of symmetry with a cambered airfoil, or set at an angle,
+  gets a note on those sections' numbers: it pushes the airplane sideways.
 - A section without an airfoil that takes the outline an earlier surface left,
   as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
   the forces take there, so that `volar pressures` has numbers on its strips.

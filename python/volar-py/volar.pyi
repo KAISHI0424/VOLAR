@@ -863,6 +863,16 @@ class _BareSections(TypedDict):
     surface: str
     lines: list[int]
 
+# camber: a fraction of the chord; angle: degrees.
+class _TurnedSection(TypedDict):
+    line: int
+    camber: float
+    angle: float
+
+class _TurnedFin(TypedDict):
+    surface: str
+    sections: list[_TurnedSection]
+
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):
     upstream: str
@@ -962,6 +972,7 @@ class _Check(_CheckBase, total=False):
     empty_surfaces: list[str]
     idle_controls: list[str]
     bare_sections: list[_BareSections]
+    turned_fins: list[_TurnedFin]
     misread_controls: list[_MisreadControl]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs

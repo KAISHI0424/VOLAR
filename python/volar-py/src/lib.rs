@@ -4713,7 +4713,9 @@ fn left_out_item(
 /// 0), `idle_controls` (the names of the controls on such surfaces alone,
 /// which move nothing), `bare_sections` (the surfaces with cambered sections
 /// that have others without an airfoil, where AVL takes a flat plate:
-/// `surface` and `lines`), `misread_controls` (the controls that a run file
+/// `surface` and `lines`), `turned_fins` (the surfaces in the plane of
+/// symmetry that are cambered or set at an angle: `surface` and `sections`,
+/// each with `line`, `camber` and `angle`), `misread_controls` (the controls that a run file
 /// can't name, as AVL finds their names inside others' or splits their lines), `mass` (the
 /// .mass file beside it), `run` (the .run file beside it: `file`, `cases`,
 /// `warnings`, `left_out`, the cases that leave out the center of gravity or

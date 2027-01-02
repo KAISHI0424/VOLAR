@@ -210,6 +210,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "idle_controls",
                 "misread_controls",
                 "bare_sections",
+                "turned_fins",
                 "slopes_off",
                 "run",
             ];
