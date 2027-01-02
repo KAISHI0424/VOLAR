@@ -150,7 +150,10 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
         // One line of the deflection holds the two of its own run.
         let own: Vec<&str> = one_err
             .lines()
-            .filter(|l| !l.contains("warning: ") && !l.contains("did not solve"))
+            .filter(|l| {
+                let others = ["warning: ", "did not solve", "volar stall: no solution at "];
+                !others.iter().any(|other| l.contains(other))
+            })
             .map(|l| l.strip_prefix("volar stall: ").unwrap())
             .collect();
         assert_eq!(said[0], own.join("; "), "{at}");
@@ -173,12 +176,9 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
             let why = failed[0]["message"].as_str().unwrap();
             let why = format!("no solution at alpha {angles}: {why}");
             // T4031: that deflection's own run says so too, before the count.
-            let told = [&plain[..plain.len() - 1], &[&one]].concat();
-            let (_, _, told) = stall(dir, &told);
-            let told: Vec<&str> = told.lines().rev().take(2).collect();
+            let told: Vec<&str> = one_err.lines().rev().take(2).collect();
             assert_eq!(told[1], format!("volar stall: {why}"), "{at}");
             assert!(told[0].contains(" did not solve"), "{at}: {told:?}");
-            assert!(!one_err.contains(": no solution at "), "{at}: {one_err}");
             assert_eq!(said[1..], [&why[..]], "{at}");
             assert_eq!(message.trim_matches('"'), why, "{at}");
         }

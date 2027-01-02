@@ -547,7 +547,7 @@ fn table(
             let more = table.past_polars().then(|| format!("; {PAST_THE_END}"));
             let more = more.unwrap_or_default();
             // T4031: at which angles, and on which strip.
-            if let Some(line) = table.unsolved(state.alphas).filter(|_| !quiet) {
+            if let Some(line) = table.unsolved(state.alphas) {
                 volar_cli::tell_line!("volar stall: {line}");
             }
             volar_cli::tell_line!("volar stall: {failed} of {total} states did not solve{more}");

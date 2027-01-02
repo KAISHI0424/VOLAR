@@ -784,7 +784,8 @@ fn a_state_without_a_solution_keeps_its_row() {
     assert_eq!(said("0,28,29,30.5,32", &[]), at("28 to 32"));
     assert_eq!(said("28,29,30,0,34", &[]), at("28, 29, 30, 34"));
     assert_eq!(said("34,32,0,28,30,32,34", &[]), at("34, 32, 28 to 34"));
-    assert_eq!(said("28,30", &["-q"]), None);
+    // T4039: `-q` leaves out the files' warnings alone.
+    assert_eq!(said("28,30", &["-q"]), at("28, 30"));
     assert_eq!(said("0,10", &[]), None);
     let (_, text, _) = run(&dir, &[&none[..], &["--json"]].concat());
     let v: Value = serde_json::from_str(&text).unwrap();

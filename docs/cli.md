@@ -873,7 +873,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |
-| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-q`, `--quiet` |  |  | Leave out the .avl, .run and .polars files' warnings on stderr (errors and the summary, with the angles that have no solution, are still printed) |
 
 ## `volar sweep`
 

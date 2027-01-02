@@ -2465,7 +2465,8 @@ pub enum Command {
         /// (docs/schema/stall.schema.json)
         #[arg(long)]
         json: bool,
-        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// Leave out the .avl, .run and .polars files' warnings on stderr
+        /// (errors and the summary, with the angles that have no solution,
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
