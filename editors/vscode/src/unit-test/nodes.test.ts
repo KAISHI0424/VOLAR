@@ -628,6 +628,19 @@ test("T3087: a surface without vortex elements is grey, its note before the one 
     [true, `${all}\n${stl}`],
     [true, `${all}\n${stl}`],
   ]);
+  // T4048: a surface that may not be as it was meant says so too, and is not grey.
+  const half = "surface `H-stab` is on the right side only (y 0 to 2)";
+  const fin = "surface `V-stab` lies in the plane of symmetry, but it is cambered";
+  const doubted = (model: Model): Model => ({
+    ...model,
+    surfaces: model.surfaces.map((s, i) => (i === 0 ? s : { ...s, doubts: i === 1 ? [half] : [half, fin] })),
+  });
+  assert.deepStrictEqual(shown(doubted(m)), [
+    [undefined, undefined],
+    [undefined, `${half}\n${stl}`],
+    [undefined, `${half}\n${fin}\n${stl}`],
+  ]);
+  assert.deepStrictEqual(shown(doubted(with_([1], one)))[1], [true, `${one}\n${half}\n${stl}`]);
   // Nothing else of the tree changes.
   const grey = JSON.stringify(buildNodes(with_([0, 1, 2], all))).match(/"grey":true/g);
   assert.strictEqual(grey?.length, 3);

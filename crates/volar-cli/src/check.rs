@@ -5,7 +5,10 @@ use std::process::ExitCode;
 
 use volar_geom::bare_sections::BareSections;
 use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
+use volar_geom::lone_halves::LoneHalf;
 use volar_geom::mesh::NoWakeLag;
+use volar_geom::reference_size::ReferenceDoubt;
+use volar_geom::turned_fins::TurnedFin;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
 
@@ -215,7 +218,11 @@ pub enum Outcome<'a> {
         /// T2761, T2675.
         wakes: Box<WakeNotes>,
         /// The sections without an airfoil among cambered ones (T3631).
-        bare: Vec<BareSections>,
+        bare: Box<[BareSections]>,
+        /// The fins that are cambered or set at an angle (T4046).
+        turned: Box<[TurnedFin]>,
+        /// The reference values of another size or place (T4049, T4051).
+        sizes: Box<[ReferenceDoubt]>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -453,6 +460,8 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             polars,
             wakes,
             bare,
+            turned,
+            sizes,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings = json_warnings(file);
@@ -502,6 +511,27 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if !bare.is_empty() {
                 let of = |b: &BareSections| json!({"surface": b.name, "lines": b.lines});
                 v["bare_sections"] = bare.iter().map(of).collect();
+            }
+            if !turned.is_empty() {
+                let section = |c: &volar_geom::turned_fins::TurnedSection| json!({"line": c.line, "camber": c.camber, "angle": c.angle});
+                let of = |t: &TurnedFin| {
+                    let sections: Vec<_> = t.sections.iter().map(section).collect();
+                    json!({"surface": t.name, "sections": sections})
+                };
+                v["turned_fins"] = turned.iter().map(of).collect();
+            }
+            let halves = LoneHalf::of(file);
+            if !halves.is_empty() {
+                let of = |h: &LoneHalf| {
+                    let side = if h.right() { "right" } else { "left" };
+                    json!({"surface": h.name, "side": side, "y": h.y})
+                };
+                v["lone_halves"] = halves.iter().map(of).collect();
+            }
+            if !sizes.is_empty() {
+                let of =
+                    |d: &ReferenceDoubt| json!({"values": d.values(), "message": d.to_string()});
+                v["reference_doubts"] = sizes.iter().map(of).collect();
             }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
@@ -609,7 +639,9 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
         polars: side.map(|(v, _)| v),
         run: run.as_ref().map(json_run),
         wakes: Box::new(wake_notes(&file, dir, latin1)),
-        bare: BareSections::of(&file, dir),
+        bare: BareSections::of(&file, dir).into(),
+        turned: TurnedFin::of(&file, dir).into(),
+        sizes: ReferenceDoubt::of(&file, dir).into(),
         file: &file,
         latin1,
         controls: lists.controls,
@@ -804,6 +836,12 @@ pub fn run(
             // T3631: sections without an airfoil among cambered ones.
             let bare = BareSections::of(&file, dir);
             let empty = empty.chain(bare.iter().map(ToString::to_string));
+            let turned = TurnedFin::of(&file, dir);
+            let empty = empty.chain(turned.iter().map(ToString::to_string));
+            let halves = LoneHalf::of(&file);
+            let empty = empty.chain(halves.iter().map(ToString::to_string));
+            let sizes = ReferenceDoubt::of(&file, dir);
+            let empty = empty.chain(sizes.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
@@ -1633,8 +1671,9 @@ pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
 /// [`warning_lines`] of a command that solves `file`, then (T3114) one
 /// `<name>: note: ...` line per surface without vortex elements, in `volar
 /// check`'s words, as its loads of 0 look like results, (T3215) per control
-/// that is on such surfaces only, and (T3966) per wing whose panels AVL's
-/// vortex cores weaken. `name` is the file's path.
+/// that is on such surfaces only, (T3966) per wing whose panels AVL's vortex
+/// cores weaken, and (T4054) per doubt on `Sref` and `Bref`, by which every
+/// coefficient is divided. `name` is the file's path.
 pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let mut out = warning_lines(name, file, latin1);
     let idle = IdleControl::of(file);
@@ -1643,7 +1682,9 @@ pub fn solve_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
     let splits = volar_geom::split_wings::SplitWing::of(file, dir, latin1);
     let splits = splits.iter().map(ToString::to_string);
     let empty = EmptySurfaces::of(file).notes(file);
-    for note in empty.into_iter().chain(idle).chain(splits) {
+    let sizes = ReferenceDoubt::of_size(file);
+    let sizes = sizes.iter().map(ToString::to_string);
+    for note in empty.into_iter().chain(idle).chain(splits).chain(sizes) {
         out.extend(file_text(&format!("{name}: note: {note}\n"), latin1));
     }
     out
@@ -1706,7 +1747,7 @@ mod tests {
 
     #[test]
     fn json_report_exact() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
+        let src = "T\n0\n0 0 0\n2 1 2\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
                    SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
         let f = parse_avl(src).unwrap();
         assert_eq!(
@@ -1723,7 +1764,9 @@ mod tests {
                     run: None,
                     polars: None,
                     wakes: Box::default(),
-                    bare: Vec::new(),
+                    bare: Box::default(),
+                    turned: Box::default(),
+                    sizes: Box::default(),
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1834,7 +1877,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default(), bare: Vec::new() });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, run: None, polars: None, wakes: Box::default(), bare: Box::default(), turned: Box::default(), sizes: Box::default() });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

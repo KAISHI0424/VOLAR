@@ -205,6 +205,10 @@ const NOT_QUIET: [&str; 8] = [
 const QUIET_HELP: &str =
     "Leave out the .avl and .run files' warnings on stderr (errors are still printed)";
 
+/// `volar stall`'s, which also leaves out the side file's warnings (T4039).
+const STALL_QUIET_HELP: &str = "Leave out the .avl, .run and .polars files' warnings on stderr \
+     (errors and the summary, with the angles that have no solution, are still printed)";
+
 /// T1519: the page's "Warnings and `-q`" paragraph names every quiet
 /// command, and no other.
 #[test]
@@ -299,15 +303,16 @@ fn every_solving_subcommand_is_quiet() {
         let arg = sub.get_arguments().find(|a| a.get_id() == "quiet");
         if quiet.contains(&name) {
             let a = arg.unwrap_or_else(|| panic!("volar {name} has no --quiet"));
+            let help = [QUIET_HELP, STALL_QUIET_HELP][usize::from(name == "stall")];
             assert_eq!(a.get_short(), Some('q'), "{name}");
             assert_eq!(a.get_long(), Some("quiet"), "{name}");
             assert_eq!(
                 a.get_help().map(ToString::to_string).as_deref(),
-                Some(QUIET_HELP),
+                Some(help),
                 "{name}"
             );
             assert!(
-                section(&page, name).contains(&format!("| `-q`, `--quiet` |  |  | {QUIET_HELP} |")),
+                section(&page, name).contains(&format!("| `-q`, `--quiet` |  |  | {help} |")),
                 "{name}"
             );
         } else {

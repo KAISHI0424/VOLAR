@@ -30,6 +30,7 @@ import {
   resultsMarkdown,
   tableMarkdown,
   tableText,
+  THREE_CHECKS,
   WHOLE_ANGLES_TABLE,
 } from "../panels/results-tables";
 
@@ -1785,6 +1786,13 @@ suite("results panel", () => {
     assert.ok(a?.results);
     const results = a.results;
     const config = () => vscode.workspace.getConfiguration("volar");
+    // T3903: the page under the table that says what to do about it.
+    const pages: string[][] = [];
+    const drawings = results.onDidReport((r) => {
+      if (r.type === "drawn") {
+        pages.push([...r.pages]);
+      }
+    });
     const check = async () => {
       const answer = (await vscode.commands.executeCommand(COMMANDS.checkDeflections, uri, 1)) as RunAnswer | null;
       const shown = results.current;
@@ -1799,6 +1807,14 @@ suite("results panel", () => {
       await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
       const got = await check();
       if (solved(got.answer) && solved(plain.answer)) {
+        // The page is drawn a moment after the answer.
+        while (!pages.some((p) => p.length > 0)) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.deepStrictEqual(
+          pages.find((p) => p.length > 0),
+          [THREE_CHECKS.url],
+        );
         assert.ok(a.serverPath !== undefined);
         const program = path.join(path.dirname(a.serverPath), `volar${process.platform === "win32" ? ".exe" : ""}`);
         const printed = spawnSync(program, ["trim", uri.fsPath, "-q", "--whole-angles", "--polars=test.polars"], {
@@ -1826,6 +1842,7 @@ suite("results panel", () => {
         );
       }
     } finally {
+      drawings.dispose();
       await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await removeFolder(dir);

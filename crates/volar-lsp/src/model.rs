@@ -86,6 +86,8 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
     // T3087: what the editor's note says of a surface without vortex elements.
     let empty = outlined.map(|f| (f, volar_geom::input::EmptySurfaces::of(f)));
     let no_vortices = |k| empty.as_ref().and_then(|(f, e)| e.note(f, k));
+    // T4048: and of one that is half a wing or a turned fin.
+    let doubts = outlined.map_or(Vec::new(), |f| crate::lone_halves::surface_doubts(f, dir));
 
     let mut surfaces = Vec::new();
     let mut bodies = Vec::new();
@@ -152,6 +154,9 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
             });
             if let Some(note) = no_vortices(si) {
                 surface["noVortices"] = note.into();
+            }
+            if let Some(doubts) = doubts.get(si).filter(|d| !d.is_empty()) {
+                surface["doubts"] = doubts.clone().into();
             }
             surfaces.push(surface);
         }

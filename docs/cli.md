@@ -39,7 +39,7 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Those that solve also note each surface without vortex elements (`Nchordwise` below 1), whose loads are all 0 (T3114), and those that fly a run case the lines it leaves out though the `.avl` file gives the value, such as `X_cg` (T3322). Their `-q, --quiet` leaves out only those lines. Errors, the solve's own warnings (such as polar lookups past a table's edges) and other notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Those that solve also note each surface without vortex elements (`Nchordwise` below 1), whose loads are all 0 (T3114), and an `Sref` or `Bref` of half the wing or of other units, by which every coefficient is divided (T4054), and those that fly a run case the lines it leaves out though the `.avl` file gives the value, such as `X_cg` (T3322). Their `-q, --quiet` leaves out only those lines. Errors, the solve's own warnings (such as polar lookups past a table's edges) and other notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## Files to read and to write
 
@@ -873,7 +873,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |
-| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-q`, `--quiet` |  |  | Leave out the .avl, .run and .polars files' warnings on stderr (errors and the summary, with the angles that have no solution, are still printed) |
 
 ## `volar sweep`
 

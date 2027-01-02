@@ -32,7 +32,9 @@ import {
   CONVERGENCE_TABLE,
   BY_SURFACE_TABLE,
   DOWNWASH_TABLE,
+  PAST_STALL,
   POLARS_TABLE,
+  THREE_CHECKS,
   WHOLE_ANGLES_TABLE,
   FORMULAS_TABLE,
   MARGINS_TABLE,
@@ -558,6 +560,63 @@ test("T3245: the whole angles table is volar trim --whole-angles' block", () => 
   // Not asked for, or refused: the other tables alone.
   for (const none of [undefined, null, {}]) {
     assert.deepStrictEqual(with_(none), resultTables(plain as unknown as RunAnswer, 1).tables);
+  }
+});
+
+test("T3903: each check's table leads to what to do about it, and its copies stay as they are", () => {
+  const plain = load("bd");
+  const off = { mesh: 1, twice: 0.99, extrapolated: 0.98, error: 0.02 };
+  const whole = (plain as unknown as { result: { cases: Record<string, unknown>[] } }).result.cases[0];
+  const checked = { ...plain, convergence: { CL: off, CDind: off }, wholeAngles: whole } as unknown as RunAnswer;
+  const led = (a: RunAnswer) =>
+    resultTables(a, 1)
+      .tables.filter((t) => t.more !== undefined)
+      .map((t) => [t.title, t.more]);
+  assert.deepStrictEqual(led(plain), []);
+  assert.deepStrictEqual(led(checked), [
+    [CONVERGENCE_TABLE, THREE_CHECKS],
+    [WHOLE_ANGLES_TABLE, THREE_CHECKS],
+  ]);
+  // The strips': where any is past its critical Mach number, under the table that counts them.
+  const fast = load("b737-critical");
+  assert.deepStrictEqual(led(fast), [[STRIPS_TABLE, THREE_CHECKS]]);
+  const slow = structuredClone(fast) as unknown as { result: { cases: { critical_mach_strips: number[] }[] } };
+  slow.result.cases[0].critical_mach_strips = [];
+  assert.deepStrictEqual(led(slow as unknown as RunAnswer), []);
+  // T4038: and the All cases table, when its column is shown and a case has any.
+  const all = (answers: (RunAnswer | null)[], columns = ["CL", "past Mcr"]) =>
+    allCasesTables(
+      answers.map((answer, i) => ({ n: i + 1, answer })),
+      "avl",
+      undefined,
+      [],
+      columns,
+    );
+  const more = (r: Results) => r.tables.map((t) => t.more);
+  const under = slow as unknown as RunAnswer;
+  assert.deepStrictEqual(more(all([under, fast])), [THREE_CHECKS]);
+  assert.deepStrictEqual(more(all([under, plain, null])), [undefined]);
+  assert.deepStrictEqual(more(all([fast], ["CL"])), [undefined]);
+  // Each page has the heading, whose link GitHub spells in small letters with hyphens.
+  for (const { url } of [THREE_CHECKS, PAST_STALL]) {
+    const [page, heading] = url.split("/VOLAR/blob/main/")[1].split("#");
+    const text = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", page), "utf8");
+    const headings = [...text.matchAll(/^## (.+?)\r?$/gm)].map((m) => m[1].toLowerCase().replace(/ /g, "-"));
+    assert.strictEqual(headings.filter((h) => h === heading).length, 1, url);
+  }
+  // The copied and the saved tables are those without the link.
+  for (const r of [resultTables(checked, 1), resultTables(fast, 1), all([under, fast])]) {
+    assert.ok(more(r).some((m) => m !== undefined));
+    const bare = { ...r, tables: r.tables.map((t) => ({ ...t, more: undefined })) };
+    assert.strictEqual(resultsCsv(r), resultsCsv(bare));
+    assert.strictEqual(resultsMarkdown(r), resultsMarkdown(bare));
+    for (const as of ["text", "markdown"] as const) {
+      assert.deepStrictEqual(
+        r.tables.map((t) => copiedTable(r, t, as)),
+        bare.tables.map((t) => copiedTable(bare, t, as)),
+      );
+    }
+    assert.ok(!resultsMarkdown(r).includes(THREE_CHECKS.url) && !resultsCsv(r).includes(THREE_CHECKS.url));
   }
 });
 
@@ -3707,6 +3766,11 @@ test("a run with section polars shows the airplane's lift and drag on them (T373
   );
   const cells = (tables: typeof past) => tables.map((t) => t.rows.map((r) => r.map((c) => c.trim())));
   assert.deepStrictEqual(past[0].columns, ["", "lattice", "on the polars"]);
+  // T4040: with stalled strips, what such a state is good for; the copied table is the one without.
+  assert.deepStrictEqual([before[0].more, past[0].more], [undefined, PAST_STALL]);
+  for (const text of [tableText, tableMarkdown]) {
+    assert.strictEqual(text(past[0]), text({ ...past[0], more: undefined }));
+  }
   assert.deepStrictEqual(cells(before), [
     [
       ["CL", "1.19746", "1.00702"],

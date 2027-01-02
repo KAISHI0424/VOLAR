@@ -863,6 +863,26 @@ class _BareSections(TypedDict):
     surface: str
     lines: list[int]
 
+# camber: a fraction of the chord; angle: degrees.
+class _TurnedSection(TypedDict):
+    line: int
+    camber: float
+    angle: float
+
+class _TurnedFin(TypedDict):
+    surface: str
+    sections: list[_TurnedSection]
+
+# y: the least and the largest of its sections.
+class _LoneHalf(TypedDict):
+    surface: str
+    side: Literal["right", "left"]
+    y: list[float]
+
+class _ReferenceDoubt(TypedDict):
+    values: list[Literal["Sref", "Bref", "Xref", "Yref", "Zref"]]
+    message: str
+
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):
     upstream: str
@@ -962,6 +982,9 @@ class _Check(_CheckBase, total=False):
     empty_surfaces: list[str]
     idle_controls: list[str]
     bare_sections: list[_BareSections]
+    turned_fins: list[_TurnedFin]
+    lone_halves: list[_LoneHalf]
+    reference_doubts: list[_ReferenceDoubt]
     misread_controls: list[_MisreadControl]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
@@ -1449,6 +1472,9 @@ class _Stall(_KarmanKeys, _MadeUpStrips, _Refined, _Glide, _OwnSpeed, _AtCl):
     CDvis: _Floats
     Cm: _Floats
     on_branch: npt.NDArray[np.bool_]
+    # The angle (radians) of the state each was solved from; NaN from the strips
+    # as drawn and without a solution.
+    from_alpha: _Floats
     cl: _Floats
     cd: _Floats
     decambering: _Floats

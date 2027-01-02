@@ -362,6 +362,9 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "wake_cores",
             "split_wings",
             "uneven_joints",
+            "turned_fins",
+            "lone_halves",
+            "reference_doubts",
             "trefftz_slopes",
             "uses",
             "apparent",
@@ -4042,7 +4045,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 11 + 9 + 2 + 4 + 3);
+    assert_eq!(checked, 11 + 10 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),
@@ -4055,6 +4058,7 @@ fn stall_output() {
         ("/points/0/CDvis", json!("0.01")),
         ("/points/0/stalled", json!([0])),
         ("/points/0/on_branch", json!("yes")),
+        ("/points/0/from", json!("zero decambering")),
         ("/points/11/message", json!("")),
         ("/CLmax/CL", json!(null)),
         ("/onset/alpha", json!(null)),

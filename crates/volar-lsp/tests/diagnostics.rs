@@ -157,6 +157,154 @@ fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes
 }
 
+/// T4049: and on reference values of half a wing, at each of them.
+fn reference_notes(text: &str, f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::reference_size::ReferenceDoubt::of(f, dir);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    // The fourth line that is no comment, the title included, and the fifth.
+    let rows = (text.lines().enumerate())
+        .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with(['#', '!']));
+    let rows: Vec<(usize, &str)> = rows.skip(3).take(2).collect();
+    let places = |line: &str| -> Vec<u32> {
+        let mut from = 0;
+        (line.split_whitespace().take(3))
+            .map(|n| {
+                let at = from + line[from..].find(n).unwrap();
+                from = at + n.len();
+                at as u32
+            })
+            .collect()
+    };
+    let of = |d: &volar_geom::reference_size::ReferenceDoubt| {
+        let at = |v: &&str| {
+            let names = ["Sref", "Cref", "Bref", "Xref", "Yref", "Zref"];
+            let k = names.iter().position(|n| n == v).unwrap();
+            let (row, line) = rows[k / 3];
+            (row as u32, places(line)[k % 3])
+        };
+        let (note, values) = (d.to_string(), d.values());
+        (values.iter())
+            .map(|v| (at(v).0, at(v).1, info, note.clone()))
+            .collect::<Vec<Key>>()
+    };
+    all.iter().flat_map(of).collect()
+}
+
+#[test]
+fn reference_values_of_half_a_wing_are_marked() {
+    let model = |refs: &str| {
+        format!(
+            "T\n0\n0 0 0\n# Sref Cref Bref\n{refs}\n0 0 0\nSURFACE\nW\n4 1 8 1\nYDUPLICATE\n0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n"
+        )
+    };
+    let marks = |refs: &str| -> Vec<(u32, u32, u32, String)> {
+        let all = volar_lsp::diagnostics::avl_diagnostics(&model(refs), None);
+        (all.into_iter())
+            .map(|d| {
+                let lsp_types::Range { start, end } = d.range;
+                assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+                assert_eq!(start.line, end.line);
+                (start.line, start.character, end.character, d.message)
+            })
+            .collect()
+    };
+    assert_eq!(marks("8 1 8"), []);
+    let of = |m: &(u32, u32, u32, String)| (m.0, m.1, m.2);
+    let got = marks("\t4.0, 1  4.00 ! half");
+    assert_eq!(
+        got.iter().map(of).collect::<Vec<_>>(),
+        [(4, 1, 4), (4, 9, 13)]
+    );
+    assert!(
+        got[0]
+            .3
+            .starts_with("Sref is 4, half the area of surface `W` (8, both sides)")
+    );
+    assert!(
+        got[1]
+            .3
+            .starts_with("Bref is 4, half the span of the surfaces (8)")
+    );
+    // Both of one note in other units.
+    let got = marks("8e4 100 800");
+    assert_eq!(
+        got.iter().map(of).collect::<Vec<_>>(),
+        [(4, 0, 3), (4, 8, 11)]
+    );
+    assert_eq!(got[0].3, got[1].3);
+    assert!(
+        got[0]
+            .3
+            .ends_with("(area 8, span 8): are they in other units?")
+    );
+    // T4051: the line of the reference point, one number at a time.
+    let far = model("8 1 8").replace("8 1 8\n0 0 0", "8 1 8\n 250 0 -25.0 ! mm");
+    let got: Vec<_> = (volar_lsp::diagnostics::avl_diagnostics(&far, None).into_iter())
+        .map(|d| (d.range.start, d.range.end.character, d.message))
+        .collect();
+    let places: Vec<_> = (got.iter())
+        .map(|(at, to, _)| (at.line, at.character, *to))
+        .collect();
+    assert_eq!(places, [(5, 1, 4), (5, 7, 12)]);
+    let starts = [
+        "Xref is 250, 249 behind the model (x 0 to 1)",
+        "Zref is -25, 25 below the model (z 0 to 0)",
+    ];
+    for (m, start) in got.iter().zip(starts) {
+        assert!(m.2.starts_with(start), "{m:?}");
+    }
+}
+
+/// T4047: and on a surface that is on one side only, on its numbers.
+fn half_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::lone_halves::LoneHalf::of(f);
+    (all.iter())
+        .map(|h| {
+            (
+                f.surfaces[h.surface].line as u32 - 1,
+                0,
+                info,
+                h.to_string(),
+            )
+        })
+        .collect()
+}
+
+/// T4046: and on a fin that is cambered or set at an angle; no sample has one,
+/// so a model of two surfaces.
+fn turned_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::turned_fins::TurnedFin::of(f, dir);
+    (all.iter())
+        .flat_map(|t| (t.sections.iter()).map(|c| (c.line as u32 - 1, 0, info, t.to_string())))
+        .collect()
+}
+
+#[test]
+fn a_cambered_fin_is_marked() {
+    let text = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n4 1 8 1\nYDUPLICATE\n0\n\
+                SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\nSURFACE\nFin\n4 1 4 1\n\
+                SECTION\n5 0 0 1 2\nSECTION\n  5 0 1 1 0\nNACA\n2412\nSECTION\n5 0 2 1 0\n";
+    let marks = volar_lsp::diagnostics::avl_diagnostics(text, None);
+    let about: Vec<_> = (marks.iter())
+        .filter(|d| d.message.contains("lies in the plane of symmetry"))
+        .collect();
+    let at: Vec<_> = (about.iter())
+        .map(|d| (d.range.start.line, d.severity))
+        .collect();
+    let info = Some(DiagnosticSeverity::INFORMATION);
+    assert_eq!(at, [(18, info), (20, info)]);
+    let words = "surface `Fin` lies in the plane of symmetry, but it is cambered (line 21: 2.00 % of \
+                 the chord) and set at an angle (line 19: 2 deg): it pushes the airplane sideways \
+                 and yaws it without sideslip";
+    assert!(about.iter().all(|d| d.message == words), "{about:?}");
+}
+
 /// T3631: `volar check`'s note on the sections without an airfoil among
 /// cambered ones, on the numbers of each.
 fn bare_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
@@ -231,6 +379,9 @@ fn expected(path: &Path) -> Vec<Key> {
             .chain(empty_notes(&f))
             .chain(misread_notes(&text, &f))
             .chain(bare_notes(&f, path.parent().unwrap()))
+            .chain(turned_notes(&f, path.parent().unwrap()))
+            .chain(half_notes(&f))
+            .chain(reference_notes(&text, &f, path.parent().unwrap()))
             .chain(wake_hints(
                 path,
                 &text,

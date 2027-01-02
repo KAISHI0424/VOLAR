@@ -18,6 +18,7 @@ import type {
 } from "../panels/geometry";
 import * as fs from "fs";
 import { assertCopied, png, type Picture } from "./png";
+import { codeActions } from "./code-actions";
 import { removeFolder } from "./folders";
 import { layout } from "./layout";
 import { forcesParams } from "../commands/report";
@@ -660,6 +661,66 @@ suite("3D geometry panel", () => {
       const strip = next(geometry.onDidPickStrip, "the grey strip's pick");
       geometry.click(2, 3);
       assert.deepStrictEqual(await strip, { surface: 2, strip: 3, quantity: "cl" });
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await removeFolder(dir);
+    }
+  });
+
+  test("T4048: half a stabilizer says so in the tree and the view, and the fix of its mark ends it", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-half-"));
+    const text = fs.readFileSync(sample("vanilla.avl").fsPath, "latin1").split(/\r?\n/);
+    const at = text.findIndex((l) => l.trim() === "H-stab");
+    text.splice(
+      text.findIndex((l, k) => k > at && l.startsWith("YDUP")),
+      2,
+    );
+    const file = path.join(dir, "half.avl");
+    fs.writeFileSync(file, text.join("\n"), "latin1");
+    try {
+      const uri = vscode.Uri.file(file);
+      const document = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(document);
+      const { tree, geometry } = await api();
+      assert.ok(tree && geometry);
+      await tree.refresh();
+      const tips = () => tree.getChildren(tree.getChildren()[1]).map((n) => String(tree.getTreeItem(n).tooltip));
+      const words = /^surface `H-stab` is on the right side only \(y 0 to [\d.]+\), with no surface across from it/;
+      assert.deepStrictEqual(
+        tips().map((t) => words.test(t)),
+        [false, true, false],
+        tips().join("\n"),
+      );
+      const note = tips()[1].split("\n")[0];
+      const shown = (surfaces: number) =>
+        next<DrawnReport>(
+          geometry.onDidDraw,
+          `the drawing of ${surfaces} surfaces`,
+          (r) => r.uri === uri.toString() && r.summary.surfaces === surfaces,
+        );
+      const drawn = shown(4);
+      await vscode.commands.executeCommand("volar.showGeometry");
+      await drawn;
+      const hovered = async (surface: number) => {
+        const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}`);
+        geometry.hover(surface, 0);
+        return h;
+      };
+      assert.strictEqual(await hovered(2), `H-stab, strip 1: ${note}`);
+      assert.strictEqual(await hovered(0), "Wing, strip 1");
+
+      const marks = () => vscode.languages.getDiagnostics(uri).filter((d) => d.message === note);
+      assert.strictEqual(marks().length, 1);
+      const actions = await codeActions(uri, marks()[0].range);
+      const fix = actions.find((a) => a.title === "Mirror H-stab with YDUPLICATE 0");
+      assert.ok(fix?.edit, actions.map((a) => a.title).join(", "));
+      const whole = shown(5);
+      await vscode.workspace.applyEdit(fix.edit);
+      await whole;
+      await tree.refresh();
+      assert.ok(!tips().some((t) => t.includes("side only")), tips().join("\n"));
+      assert.strictEqual(await hovered(3), "H-stab (YDUP), strip 1");
+      await vscode.commands.executeCommand("workbench.action.files.revert");
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await removeFolder(dir);
@@ -1409,7 +1470,10 @@ suite("3D geometry panel", () => {
     part = chosen();
     geometry.select("controls/0");
     const nothing = await part;
-    assert.deepStrictEqual([nothing.selection, nothing.found, nothing.moved, nothing.label], [null, false, false, null]);
+    assert.deepStrictEqual(
+      [nothing.selection, nothing.found, nothing.moved, nothing.label],
+      [null, false, false, null],
+    );
     // T1695: a row of a Delta Cp table picks its strip the same way.
     row = rowReport("Delta Cp: H-stab");
     const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");

@@ -104,6 +104,59 @@ fn named(mut v: Value) -> Value {
     v
 }
 
+/// T4042: what the program says about the side file without `--quiet` stands
+/// before the curve's own words, in its order and its words: no mark of the
+/// `.avl` file has it.
+#[test]
+fn what_the_polars_cant_be_is_said() {
+    let m = Model::new("doubts");
+    let file = |name: &str| m.0.join(name);
+    let good = std::fs::read_to_string(file("stall.csv")).unwrap();
+    // A cambered section on the fin, its drag in counts.
+    let counts: String = (good.lines().enumerate())
+        .map(|(k, line)| {
+            let cells: Vec<&str> = line.split(',').collect();
+            match k {
+                0 => format!("{line}\n"),
+                _ => {
+                    let counts = 1e4 * cells[4].parse::<f64>().unwrap();
+                    format!("{},{counts:.0},-0.05\n", cells[..4].join(","))
+                }
+            }
+        })
+        .collect();
+    std::fs::write(file("fin.csv"), counts).unwrap();
+    let side = std::fs::read_to_string(file("test.polars")).unwrap();
+    let fin = "V-stab, 1, fin.csv\nV-stab, 2, fin.csv\n";
+    std::fs::write(file("test.polars"), format!("{side}{fin}")).unwrap();
+    let (mut s, uri) = m.server();
+    let asked = json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2"});
+    let got = request(&mut s, asked.clone()).unwrap();
+    let whole = Command::new(VOLAR)
+        .current_dir(&m.0)
+        .args(["stall", "test.avl", "--json", "--alpha=0:4:2"])
+        .output()
+        .unwrap();
+    let whole = String::from_utf8_lossy(&whole.stderr)
+        .trim_end()
+        .to_string();
+    assert_eq!(got["error"], json!(whole));
+    let (_, quiet) = m.cli(&["--alpha=0:4:2"]);
+    let more: Vec<&str> = whole.strip_suffix(&quiet).unwrap().lines().collect();
+    assert_eq!(more.len(), 2, "{whole}");
+    for (line, words) in more.iter().zip(["surface V-stab ", "drag counts"]) {
+        assert!(
+            line.starts_with("volar stall: warning: test.polars:"),
+            "{line}"
+        );
+        assert!(line.contains(words), "{line}");
+    }
+    // Put right, nothing more than the curve's words.
+    std::fs::write(file("test.polars"), side).unwrap();
+    let got = request(&mut s, asked).unwrap();
+    assert_eq!(got["error"], json!(m.cli(&["--alpha=0:4:2"]).1));
+}
+
 #[test]
 fn the_curve_is_volar_stall_json() {
     let m = Model::new("curve");

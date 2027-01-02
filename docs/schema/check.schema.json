@@ -986,6 +986,123 @@
           "minItems": 1,
           "description": "Only when a surface has sections without an airfoil beside cambered ones (T3631), where AVL takes a flat plate without a word: one object per surface"
         },
+        "turned_fins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string",
+                "description": "The surface's name"
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The line of the section's numbers"
+                    },
+                    "camber": {
+                      "type": "number",
+                      "description": "The airfoil's largest camber, a fraction of the chord, below 0 to the other side; 0 under 0.001"
+                    },
+                    "angle": {
+                      "type": "number",
+                      "description": "The section's angle and the surface's ANGLE, in degrees"
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "camber",
+                    "angle"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "description": "The sections that are cambered or set at an angle"
+              }
+            },
+            "required": [
+              "surface",
+              "sections"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when a surface in the plane of symmetry is cambered or set at an angle (T4046), which gives the airplane a side force and a yawing moment without sideslip: one object per surface"
+        },
+        "lone_halves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string",
+                "description": "The surface's name"
+              },
+              "side": {
+                "enum": [
+                  "right",
+                  "left"
+                ],
+                "description": "The side that it is on"
+              },
+              "y": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The least and the largest y of its sections"
+              }
+            },
+            "required": [
+              "surface",
+              "side",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when a surface is on one side only, without YDUPLICATE and without a surface across from it, in a file without iYsym (T4047): one object per surface"
+        },
+        "reference_doubts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "Sref",
+                    "Bref",
+                    "Xref",
+                    "Yref",
+                    "Zref"
+                  ]
+                },
+                "minItems": 1,
+                "description": "The values it is about"
+              },
+              "message": {
+                "type": "string",
+                "description": "The note in words, as the text output has it"
+              }
+            },
+            "required": [
+              "values",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when Sref or Bref belongs to half the wing, or both belong to a wing of another size, as in other units (T4049), or the reference point lies far outside the model (T4051): one object per doubt"
+        },
         "misread_controls": {
           "type": "array",
           "items": {

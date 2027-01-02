@@ -56,6 +56,16 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 - A section without an airfoil on a surface that has cambered ones gets a
   note on its numbers: AVL takes a flat plate there without a word. The quick
   fix copies the airfoil of the section beside it.
+- A fin in the plane of symmetry with a cambered airfoil, or set at an angle,
+  gets a note on those sections' numbers: it pushes the airplane sideways.
+- `Sref` or `Bref` of half the wing, or both in other units than the model, get a
+  note on the number: AVL divides every coefficient by them. A quick fix writes the
+  model's own values, for other units the chord's and the reference point's too. A
+  reference point (`Xref Yref Zref`) far outside the model, about which AVL takes
+  every moment, gets a note as well.
+- A surface on one side only, with no other half across from it, gets a note: a
+  `YDUPLICATE` may be missing. The quick fix writes it. The surface's tooltip in
+  the VOLAR Model tree and the 3D view has these two notes too.
 - A section without an airfoil that takes the outline an earlier surface left,
   as AVL does, gets a warning. Its quick fix writes `NACA 0000`, the flat plate
   the forces take there, so that `volar pressures` has numbers on its strips.
@@ -86,7 +96,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   every line that `volar check` would stop at is marked with its reason (no
   such surface or section, a polar file that is missing or can't be read).
   A polar file whose lift or drag can't be an airfoil's has a warning: its
-  angles may be in radians, or its drag in counts.
+  angles may be in radians, or its drag in counts. So has a cambered polar on
+  a fin, whose moments would roll and yaw the airplane; a quick fix puts in the
+  symmetric section's polar, where another line names one.
   The polar files it names open with Ctrl+click, and hovering a name lists
   that file's polars with their Reynolds numbers, Mach numbers and ranges.
   Completion (Ctrl+Space) offers the surfaces and sections that have no line
@@ -326,7 +338,9 @@ keeps all of these together:
   run shown, it checks that run, at its trimmed angles and deflections. Where the
   case is trimmed, the table then says how far each angle and deflection of the
   trim itself is off, as `volar trim --trim-convergence` does. When a surface can't have twice its
-  vortices (AVL's limits), the panel says which one.
+  vortices (AVL's limits), the panel says which one. A link under this table,
+  the next command's and the strips past their critical Mach number leads to
+  what to do when it is too much.
 - **VOLAR: Check Large Deflections** trims the case again with its controls
   turned by their whole angles, where AVL takes each deflection as a
   straight-line change, and adds a Controls by whole angles table: alpha, the

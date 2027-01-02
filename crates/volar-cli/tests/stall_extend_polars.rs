@@ -254,6 +254,15 @@ fn states_without_a_solution_on_the_way_are_passed() {
     // T4033: that at 5 deg comes from the one at 6, a stall deeper than at 4.
     assert_eq!(solved, [4, 5, 6, 7, 8]);
     assert_eq!(way[5]["on_branch"], serde_json::json!(false));
+    // T4035: each state's start; none has gone on from 4 deg, which is off the
+    // branch itself.
+    let started: Vec<_> = way.iter().map(|p| p["from"].as_f64()).collect();
+    let six = Some(6.0);
+    let (none, seven) = (None, Some(7.0));
+    assert_eq!(
+        started,
+        [none, none, none, none, none, six, none, six, seven]
+    );
     let from = "this one comes back along the branch from alpha 6.000 deg";
     assert!(way[5]["warning"].as_str().unwrap().ends_with(from));
     let stalled = |k: usize| way[k]["stalled"].as_array().unwrap().len();

@@ -281,10 +281,18 @@ Messages:
   strips that evens them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
+- `volar.check` names a surface in the plane of symmetry that is cambered or set at an
+  angle, which pushes the airplane sideways without sideslip, as `turned_fins`.
+- `volar.check` names a surface that is on one side only, with no other half across from
+  it, as `lone_halves`: a `YDUPLICATE` may be missing.
+- `volar.check` says where `Sref` or `Bref` belongs to half the wing, or both to other
+  units than the model's, as `reference_doubts`, and where the reference point lies far
+  outside the model.
 - Where a state past stall has no solution, or a strip's angle or its flap lies
   outside its tables, the message names the strip by its surface and place too:
   `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do
   not settle.
+- `Prepared.stall` has `from_alpha`, the angle of the state that each one was solved from.
 - `volar.stall_polar`: `best_glide` and `least_sink` have `no_solution`, `"below"`,
   `"above"` or `"both"`, where the next angle on that side has no solution, so that
   the glide may be better there.

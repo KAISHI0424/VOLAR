@@ -845,7 +845,7 @@ fn doubled_past_avls_limits() {
             )
         };
         let text = format!(
-            "W\n0.0\n0 0 0\n4 1 4\n0 0 0\n{}{}",
+            "W\n0.0\n0 0 0\n8 1 8\n0 0 0\n{}{}",
             wing("W", 0.0),
             wing("T", 6.0)
         );

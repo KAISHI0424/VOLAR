@@ -31,6 +31,8 @@ export interface Surface {
   readonly noThickness?: readonly number[];
   /** T3087: the editor's note on a surface without vortex elements; only such a surface has it. */
   readonly noVortices?: string;
+  /** T4048: the editor's notes on a surface that is half a wing or a turned fin; only such a surface has them. */
+  readonly doubts?: readonly string[];
   readonly sections: readonly Section[];
 }
 

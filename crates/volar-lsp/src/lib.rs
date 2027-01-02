@@ -28,12 +28,14 @@ pub mod hints;
 pub mod hover;
 pub mod layout;
 pub mod links;
+pub mod lone_halves;
 pub mod mass;
 pub mod mass_table;
 pub mod model;
 pub mod new_mass;
 pub mod outline;
 pub mod program;
+pub mod reference_size;
 pub mod renames;
 pub mod run;
 pub mod same_place;
@@ -1067,6 +1069,22 @@ impl Server {
                             ))
                             // T3636: the airfoil of the section beside.
                             .chain(bare_sections::bare_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T4050: the wing's own area and span.
+                            .chain(reference_size::reference_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T4047: the other half of a surface.
+                            .chain(lone_halves::mirror_fixes(
                                 doc.text(),
                                 uri,
                                 &path,

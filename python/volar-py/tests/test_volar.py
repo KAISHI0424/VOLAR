@@ -8444,6 +8444,10 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     for key in ["CL", "CL_lattice", "CDvis", "Cm", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
+    # T4035: in radians, as the angles; NaN for the first, from the strips as drawn.
+    start = [math.nan if p["from"] is None else math.radians(p["from"]) for p in want["points"]]
+    assert got["from_alpha"].tolist() == pytest.approx(start, rel=1e-15, nan_ok=True)
+    assert math.isnan(start[0]) and not any(map(math.isnan, start[1:]))
     for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
         assert got[key].shape == (n, strips), key
     assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_
@@ -8793,14 +8797,14 @@ def test_where_the_control_holds_the_moment(tmp_path, monkeypatch):
             warnings.simplefilter("always")
             call()
         assert all(w.category is UserWarning for w in caught)
-        return [str(w.message) for w in caught if " holds the pitching moment " in str(w.message)]
+        return [str(w.message) for w in caught if "flap holds the pitching moment " in str(w.message)]
 
     seen = []
     for degrees in [[9.6, 9.7], [9.5, 9.6, 9.7, 9.8, 9.9, 10.0], [0.0, 2.0, 4.0]]:
         args = ["stall", "test.avl", "--polars=deep.polars", "--cm-zero=flap", "-q"]
         args.append("--alpha=" + ",".join(f"{a:g}" for a in degrees))
         err = subprocess.run([VOLAR, *args], capture_output=True, text=True).stderr
-        said = [line for line in err.splitlines() if " holds the pitching moment " in line]
+        said = [line for line in err.splitlines() if "flap holds the pitching moment " in line]
         want = [line.replace("volar stall: ", "run case 1 of test.avl: ") for line in said]
         assert told(lambda: volar.stall_polar("test.avl", degrees, cm_zero="flap", **side)) == want
         radians = [math.radians(a) for a in degrees]
@@ -11163,6 +11167,59 @@ def test_check_names_the_sections_without_an_airfoil():
     got = volar.check(RUNS / "h.avl")
     assert got["bare_sections"] == [{"surface": "Wing", "lines": [44]}]
     assert "bare_sections" not in volar.check(RUNS / "vanilla.avl")
+
+
+def test_check_names_a_fin_set_at_an_angle(tmp_path):
+    """`turned_fins` is there only for a turned surface in the plane of symmetry."""
+    text = (RUNS / "plane.avl").read_text()
+    assert "turned_fins" not in volar.check(RUNS / "plane.avl")
+    lines = text.splitlines()
+    fin = next(k for k, line in enumerate(lines) if line.strip() == "FIN")
+    at = next(k for k in range(fin, len(lines)) if lines[k].strip().startswith("SECT"))
+    lines[at:at] = ["ANGLE", "1.5"]
+    model = tmp_path / "plane.avl"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["turned_fins"]
+    assert got["surface"] == "FIN"
+    for section in got["sections"]:
+        assert set(section) == {"line", "camber", "angle"}
+        assert section["angle"] == 1.5 and section["camber"] == 0.0
+    assert len(got["sections"]) >= 2
+
+
+def test_check_names_half_a_wing(tmp_path):
+    """`lone_halves` is there only for a surface without its other half."""
+    half = RUNS / "ellip.avl"
+    assert "lone_halves" not in volar.check(half)
+    lines = half.read_text().splitlines()
+    at = next(k for k, line in enumerate(lines) if line.split()[:2] == ["1", "0"])
+    lines[at] = "0" + lines[at].lstrip()[1:]
+    model = tmp_path / "ellip.avl"
+    model.write_text("\n".join(lines) + "\n")
+    got = volar.check(model)["lone_halves"]
+    assert got == [{"surface": "WING", "side": "right", "y": [0.0, 1.0]}]
+
+
+def test_check_names_the_reference_values_of_half_a_wing(tmp_path):
+    """`reference_doubts` is there only for values of another size."""
+    text = (RUNS / "ellip.avl").read_text()
+    assert "reference_doubts" not in volar.check(RUNS / "ellip.avl")
+    lines = text.splitlines()
+    data = [k for k, line in enumerate(lines) if line.strip() and line.strip()[0] not in "#!"]
+    values = lines[data[3]].split()
+    assert float(values[2]) == 2.0
+    lines[data[3]] = f"{values[0]} {values[1]} 1.0"
+    model = tmp_path / "ellip.avl"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["reference_doubts"]
+    assert got["values"] == ["Bref"]
+    assert got["message"].startswith("Bref is 1, half the span of the surfaces (2): ")
+    lines[data[3]] = " ".join(values)
+    lines[data[4]] = "2.5 0 0"
+    model.write_text("\n".join(lines) + "\n")
+    [got] = volar.check(model)["reference_doubts"]
+    assert got["values"] == ["Xref"]
+    assert got["message"].startswith("Xref is 2.5, ")
 
 
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):

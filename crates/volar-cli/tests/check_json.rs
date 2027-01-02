@@ -32,6 +32,12 @@ fn shown(b: &[u8]) -> String {
     volar_io::text::decode(b).text.into_owned()
 }
 
+/// T4049, T4051: a note on a reference value.
+fn is_reference(note: &str) -> bool {
+    let name = note.split(' ').next().unwrap();
+    ["Sref", "Bref", "Xref", "Yref", "Zref"].contains(&name)
+}
+
 fn without_run_lines(name: &str, txt: &str) -> String {
     let run = format!("{}.run: ", name.strip_suffix(".avl").unwrap_or(name));
     let run_line = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
@@ -46,6 +52,10 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: surface `")))
+        .filter(|l| {
+            let note = l.strip_prefix(&format!("{name}: note: "));
+            !note.is_some_and(is_reference)
+        })
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -107,6 +117,39 @@ fn compare(dir: &Path, name: &str) -> bool {
     let empty = v.get("empty_surfaces").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: surface `");
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
+    // T4049: a line for each of `reference_doubts`.
+    let start = format!("{name}: note: ");
+    let sizes = all.lines().filter_map(|l| l.strip_prefix(&start));
+    let sizes: Vec<&str> = sizes.filter(|l| is_reference(l)).collect();
+    let doubts = v
+        .get("reference_doubts")
+        .unwrap_or(none)
+        .as_array()
+        .unwrap();
+    let doubts: Vec<&str> = (doubts.iter())
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(sizes, doubts, "{name}");
+    // T4047: a line for each of `lone_halves`, with its side and its place.
+    let (halves, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains(" side only ("));
+    let half = v.get("lone_halves").unwrap_or(none).as_array().unwrap();
+    assert_eq!(halves.len(), half.len(), "{name}");
+    for (note, h) in halves.iter().zip(half) {
+        let text = |key: &str| h[key].as_str().unwrap();
+        let start = format!(
+            "{}` is on the {} side only (y ",
+            text("surface"),
+            text("side")
+        );
+        assert!(note.starts_with(&start), "{name}: {note}");
+        let y = [&h["y"][0], &h["y"][1]].map(|y| y.as_f64().unwrap());
+        assert!(if text("side") == "right" {
+            y[0] >= 0.0
+        } else {
+            y[1] <= 0.0
+        });
+    }
+    let noted = noted.into_iter();
     let (bares, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains("`: the section"));
     let noted: Vec<&str> = (noted.iter())
         .map(|l| l.split('`').next().unwrap())
@@ -210,6 +253,9 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "idle_controls",
                 "misread_controls",
                 "bare_sections",
+                "turned_fins",
+                "lone_halves",
+                "reference_doubts",
                 "slopes_off",
                 "run",
             ];

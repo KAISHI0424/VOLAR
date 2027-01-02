@@ -208,7 +208,7 @@ fn a_new_airfoil_file_loads_without_a_warning() {
             assert!(volar.current_dir(&dir).output().unwrap().status.success());
             let section = "0 1 0.0\nAFILE\ns.dat\n";
             let text = format!(
-                "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n8 1 12 1\nSECTION\n0 0 {section}SECTION\n0 1 {section}"
+                "T\n0\n0 0 0\n2 1 2\n0 0 0\nSURFACE\nW\n8 1 12 1\nSECTION\n0 -1 {section}SECTION\n0 1 {section}"
             );
             std::fs::write(dir.join("m.avl"), text).unwrap();
             let (code, out, err) = check(&dir, &["m.avl"]);

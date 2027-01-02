@@ -150,17 +150,35 @@ fn check(dir: &Path, args: &[&str], name: &str, list: &[f64]) -> Value {
         // One line of the deflection holds the two of its own run.
         let own: Vec<&str> = one_err
             .lines()
-            .filter(|l| !l.contains("warning: ") && !l.contains("did not solve"))
+            .filter(|l| {
+                let others = ["warning: ", "did not solve", "volar stall: no solution at "];
+                !others.iter().any(|other| l.contains(other))
+            })
             .map(|l| l.strip_prefix("volar stall: ").unwrap())
             .collect();
         assert_eq!(said[0], own.join("; "), "{at}");
         if failed.is_empty() {
             assert_eq!((message, said.len()), ("", 1), "{at}");
         } else {
-            let angles: Vec<String> = failed.iter().map(|p| p["alpha"].to_string()).collect();
-            let angles = angles.join(", ").replace(".0", "");
+            let whole = |p: &&Value| p["alpha"].as_f64().unwrap();
+            let angles: Vec<f64> = failed.iter().map(whole).collect();
+            // Every angle here is a whole one, a degree from the next.
+            let angles = match angles[..] {
+                [first, _, _, .., last] if last - first + 1.0 == angles.len() as f64 => {
+                    format!("{first} to {last}")
+                }
+                _ => angles
+                    .iter()
+                    .map(f64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
             let why = failed[0]["message"].as_str().unwrap();
             let why = format!("no solution at alpha {angles}: {why}");
+            // T4031: that deflection's own run says so too, before the count.
+            let told: Vec<&str> = one_err.lines().rev().take(2).collect();
+            assert_eq!(told[1], format!("volar stall: {why}"), "{at}");
+            assert!(told[0].contains(" did not solve"), "{at}: {told:?}");
             assert_eq!(said[1..], [&why[..]], "{at}");
             assert_eq!(message.trim_matches('"'), why, "{at}");
         }

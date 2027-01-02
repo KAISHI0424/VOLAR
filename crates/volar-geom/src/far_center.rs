@@ -9,29 +9,42 @@ use volar_io::text::six_digits;
 
 /// The smallest and the largest x, y and z of the surfaces' sections, leading
 /// and trailing edges (without their incidence), scaled and translated, with
-/// the images of `YDUPLICATE`, and of the file's reference point: bodies can
-/// reach past the surfaces, and a tail alone may fly about the center of its
-/// airplane. `None` without a section or with a number that is not finite.
+/// the images of `YDUPLICATE` and, without one, of AVL's own plane of symmetry
+/// in y. `None` without a section or with a number that is not finite.
 #[must_use]
-pub fn airplane_box(file: &AvlFile) -> Option<[[f64; 2]; 3]> {
+pub fn surfaces_box(file: &AvlFile) -> Option<[[f64; 2]; 3]> {
+    let half = (file.header.iysym != 0).then_some(0.0);
     let mut out = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
-    let mut take = |k: usize, v: f64| {
-        out[k] = [out[k][0].min(v), out[k][1].max(v)];
-        v.is_finite()
-    };
-    let [x, y, z] = file.header.xyz_ref;
-    let mut finite = take(0, x) & take(1, y) & take(2, z);
+    let mut finite = true;
     for s in &file.surfaces {
         for c in &s.sections {
             let [x, y, z] = [0, 1, 2].map(|k| s.scale[k] * c.xle[k] + s.translate[k]);
-            finite &= take(0, x) & take(0, x + s.scale[0] * c.chord) & take(1, y) & take(2, z);
-            if let Some(plane) = s.y_duplicate {
-                finite &= take(1, 2.0 * plane - y);
+            let image = s.y_duplicate.or(half).map_or(y, |plane| 2.0 * plane - y);
+            for at in [[x, y, z], [x + s.scale[0] * c.chord, image, z]] {
+                finite &= at.iter().all(|v| v.is_finite());
+                take(&mut out, at);
             }
         }
     }
     let sections = file.surfaces.iter().any(|s| !s.sections.is_empty());
     (finite && sections).then_some(out)
+}
+
+/// Widens a box so that the point `at` is in it.
+pub(crate) fn take(sides: &mut [[f64; 2]; 3], at: [f64; 3]) {
+    for ([low, high], v) in sides.iter_mut().zip(at) {
+        (*low, *high) = (low.min(v), high.max(v));
+    }
+}
+
+/// [`surfaces_box`] with the file's reference point: bodies can reach past the
+/// surfaces, and a tail alone may fly about the center of its airplane.
+#[must_use]
+pub fn airplane_box(file: &AvlFile) -> Option<[[f64; 2]; 3]> {
+    let point = file.header.xyz_ref;
+    let mut out = surfaces_box(file)?;
+    take(&mut out, point);
+    point.iter().all(|x| x.is_finite()).then_some(out)
 }
 
 /// Which of the coordinates in `place` (x, y, z in the `.avl` file's unit;

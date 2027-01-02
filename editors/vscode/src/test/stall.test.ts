@@ -497,6 +497,8 @@ suite("Stall curve panel", () => {
     const unheld = drawn("angles past the polars' ends", (d) => d.alphas === "0:28:8" && d.states.length > 0);
     panel.type("angles", "0:28:8");
     const unsolved = await unheld;
+    // T4039: and the line before it names these angles and the first one's strip.
+    assert.match(unsolved.note, /^no solution at alpha \d.*: .*strip \d+ \(/m);
     assert.match(unsolved.note, /^\d of 8 states did not solve; for angles past a polar's end see https:/m);
     assert.deepStrictEqual([both.offersCarrying, unsolved.extendPolars, unsolved.offersCarrying], [false, false, true]);
     panel.carryOn();

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use lsp_server::Notification;
-use lsp_types::{DiagnosticSeverity, PublishDiagnosticsParams};
+use lsp_types::{DiagnosticSeverity, Position, PublishDiagnosticsParams, Range};
 use serde_json::json;
 use volar_aero::side_flaps::read_side_file_with_flaps;
 use volar_io::avl::parse_avl;
@@ -119,6 +119,11 @@ fn every_refused_line_has_the_programs_words() {
 #[test]
 fn the_marks_follow_the_model_and_the_files() {
     let dir = folder("follow");
+    // No moment: a cambered polar on the fin has a mark of its own (T4044).
+    let symmetric = POLAR
+        .replace(",-0.02\n", ",0\n")
+        .replace(",-0.05\n", ",0\n");
+    std::fs::write(dir.join("a.csv"), symmetric).unwrap();
     let [side, avl] = ["test.polars", "test.avl"].map(|n| dir.join(n));
     let text = "Fin, 1, a.csv\nWing, 1, late.csv\n";
     let mut server = Server::new();
@@ -229,6 +234,167 @@ fn a_polar_in_radians_is_marked() {
     assert_eq!(doubt.len(), 1);
     assert_eq!(slope.message, doubt[0].doubt.to_string());
     assert!(slope.message.contains("is alpha in radians?"), "{slope:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4044: b737 with one cambered polar on every section: each line of a surface
+/// in the plane of symmetry has a warning over its files, in the words of
+/// `volar check --polars`; with a symmetric polar there, none.
+#[test]
+fn a_cambered_polar_on_a_fin_is_marked() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-fin-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let table = |re: &str, cm: f64| {
+        let row = |a: f64| format!("{re},0,{a},{},0.01,{cm}\n", 0.1 * a);
+        ["re,mach,alpha,cl,cd,cm\n".to_string(), row(-8.0), row(8.0)].concat()
+    };
+    std::fs::write(dir.join("cambered.csv"), table("1e6", -0.05)).unwrap();
+    std::fs::write(dir.join("symmetric.csv"), table("2e6", 0.0)).unwrap();
+    let avl = volar_testdata::runs_dir().join("b737.avl");
+    let model = std::fs::read_to_string(&avl).unwrap();
+    let file = parse_avl(&model).unwrap();
+    let in_plane = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
+    let lines = |fin: &str| -> Vec<String> {
+        let of = |s: &volar_io::avl::Surface| {
+            let name = s.name.trim().to_string();
+            let polar = if in_plane.contains(&&*name) {
+                fin
+            } else {
+                "cambered.csv"
+            };
+            let line = move |k| format!("{name}, {k}, {polar}");
+            (1..=s.sections.len()).map(line).collect::<Vec<_>>()
+        };
+        file.surfaces.iter().flat_map(of).collect()
+    };
+    let marks = |lines: &[String]| {
+        let side = dir.join("b737.polars");
+        volar_lsp::side_file::side_diagnostics(&lines.join("\n"), &side, Some((&avl, &model)))
+    };
+    for fin in ["cambered.csv", "cambered.csv; symmetric.csv"] {
+        let given = lines(fin);
+        let got = marks(&given);
+        let told: Vec<_> = (got.iter())
+            .map(|d| (d.range, d.severity, d.message.clone()))
+            .collect();
+        let of = |(k, line): (usize, &String)| {
+            let (name, _) = line.split_once(',').unwrap();
+            let at = |c: usize| Position::new(k as u32, c as u32);
+            in_plane.contains(&name).then(|| {
+                let range = Range::new(at(line.len() - fin.len()), at(line.len()));
+                let words = format!(
+                    "surface {name} lies in the plane of symmetry, but this polar has cm -0.05 at \
+                     cl 0: its section moments roll and yaw the airplane (give it a symmetric polar)"
+                );
+                (range, Some(DiagnosticSeverity::WARNING), words)
+            })
+        };
+        let want: Vec<_> = given.iter().enumerate().filter_map(of).collect();
+        assert!(want.len() > in_plane.len());
+        assert_eq!(told, want);
+    }
+    assert_eq!(marks(&lines("symmetric.csv")), []);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T4045: and a symmetric section's polar that the file names takes the marks
+/// away, one line at a time or all at once; two of them are a choice.
+#[test]
+#[allow(clippy::mutable_key_type)] // `Uri` as a key is lsp-types' choice.
+fn a_symmetric_polar_takes_a_fins_mark_away() {
+    use volar_lsp::side_file::{side_diagnostics, side_fixes};
+    let dir = std::env::temp_dir().join(format!("volar-lsp-even-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // `re`, the lift at 0 deg and the moment.
+    let table = |re: &str, cl: f64, cm: f64| {
+        let row = |a: f64| format!("{re},0,{a},{},0.01,{cm}\n", cl + 0.1 * a);
+        ["re,mach,alpha,cl,cd,cm\n".to_string(), row(-8.0), row(8.0)].concat()
+    };
+    for (name, text) in [
+        ("cambered.csv", table("1e6", 0.3, -0.05)),
+        ("even.csv", table("1e6", 0.0, 0.0)),
+        ("even-2.csv", table("2e6", 0.0, 0.0)),
+        // Lift at 0 deg without a moment (a reflexed section), and a moment
+        // without lift there.
+        ("reflexed.csv", table("1e6", 0.1, 0.0)),
+        ("moment.csv", table("1e6", 0.0, 0.01)),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let avl = volar_testdata::runs_dir().join("b737.avl");
+    let model = std::fs::read_to_string(&avl).unwrap();
+    let file = parse_avl(&model).unwrap();
+    let side = dir.join("b737.polars");
+    let uri = path_to_uri(&side).unwrap();
+    let marks = |text: &str| side_diagnostics(text, &side, Some((&avl, &model)));
+    let fixes = |text: &str, lines| side_fixes(text, &uri, &dir, Some(&file), lines);
+    let fin = "# \u{1d11e}\n Fin ,1,\tcambered.csv ; even-2.csv \nFin, 2, cambered.csv\n";
+    let title = |files: &str| format!("Use the symmetric section's polar `{files}`");
+
+    // None without one, and none for a mark on another line.
+    for tail in [
+        "",
+        "Wing, 1, cambered.csv\n",
+        "Stab, 1, reflexed.csv\n",
+        "Stab, 1, moment.csv\n",
+        "Stab, 1, even.csv; missing.csv\n",
+        "# Stab, 1, even.csv\n",
+        "flap flap, 0 = even.csv\n",
+    ] {
+        let text = format!("{fin}{tail}");
+        let rolls =
+            |d: &&lsp_types::Diagnostic| d.message.contains("lies in the plane of symmetry");
+        assert_eq!(marks(&text).iter().filter(rolls).count(), 2, "{tail}");
+        let symmetric = |a: &lsp_types::CodeAction| a.title.contains("symmetric");
+        assert!(!fixes(&text, (0, u32::MAX)).iter().any(symmetric), "{tail}");
+    }
+    let text = format!("{fin}Stab, 1, even.csv\nStab, 2, even.csv\n");
+    assert_eq!(fixes(&text, (3, 9)), []);
+
+    // One polar: the sure fix of each line, as the other line writes it.
+    let given = marks(&text);
+    assert_eq!(given.len(), 2);
+    let mut whole = text.clone();
+    for (line, old) in [(1, "cambered.csv ; even-2.csv"), (2, "cambered.csv")] {
+        let [fix] = &fixes(&text, (line, line))[..] else {
+            panic!("one fix on line {line}")
+        };
+        assert_eq!(fix.title, title("even.csv"));
+        assert_eq!(fix.is_preferred, Some(true));
+        let mark = given.iter().find(|d| d.range.start.line == line).unwrap();
+        assert_eq!(fix.diagnostics.as_deref(), Some(std::slice::from_ref(mark)));
+        let changes = fix.edit.as_ref().unwrap().changes.as_ref().unwrap();
+        let [edit] = &changes[&uri][..] else {
+            panic!("one edit on line {line}")
+        };
+        assert_eq!((edit.range, &*edit.new_text), (mark.range, "even.csv"));
+        let one = whole.replacen(old, "even.csv", 1);
+        assert_eq!(marks(&one).len(), marks(&whole).len() - 1);
+        whole = one;
+    }
+    assert_eq!(
+        whole,
+        "# \u{1d11e}\n Fin ,1,\teven.csv \nFin, 2, even.csv\nStab, 1, even.csv\nStab, 2, even.csv\n"
+    );
+    assert_eq!(marks(&whole), []);
+    let sure = volar_lsp::fix_all::fixed(
+        &text,
+        &uri,
+        |text| side_fixes(text, &uri, &dir, Some(&file), (0, u32::MAX)),
+        |_, _| false,
+    );
+    assert_eq!(sure.0, whole);
+    assert_eq!(sure.1, 2);
+
+    // Two of them, one of two files: a choice, in the file's order.
+    let text = format!(
+        "{fin}Stab, 1, even.csv;even-2.csv\nWing, 1, even-2.csv\nStab, 2, even.csv;even-2.csv\n"
+    );
+    let got: Vec<_> = (fixes(&text, (2, 2)).iter())
+        .map(|f| (f.title.clone(), f.is_preferred))
+        .collect();
+    let want = ["even.csv;even-2.csv", "even-2.csv"];
+    assert_eq!(got, want.map(|files| (title(files), Some(false))));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

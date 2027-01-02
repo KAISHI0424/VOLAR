@@ -133,7 +133,20 @@ pub fn avl_geometry(text: &str, path: Option<&Path>) -> Value {
         })
     };
     match loaded(text, path) {
-        Ok((file, mesh)) => geometry_json(&mesh, &file),
+        Ok((file, mesh)) => {
+            let dir = path.and_then(Path::parent).unwrap_or(Path::new(""));
+            let mut drawn = geometry_json(&mesh, &file);
+            // T4048: the notes on a surface and its image, as in the tree.
+            let doubts = crate::lone_halves::surface_doubts(&file, dir);
+            for s in drawn["surfaces"].as_array_mut().into_iter().flatten() {
+                let source = s["source"].as_u64().map(|k| k as usize);
+                let own = source.and_then(|k| doubts.get(k));
+                if let Some(own) = own.filter(|d| !d.is_empty()) {
+                    s["doubts"] = own.clone().into();
+                }
+            }
+            drawn
+        }
         Err(e) => error(e),
     }
 }

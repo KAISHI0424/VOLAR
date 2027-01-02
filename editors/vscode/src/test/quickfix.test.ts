@@ -290,7 +290,7 @@ suite("sweep quick fixes", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-fix-naca-"));
     const section = (y: number, airfoil: string) => `SECTION\n0 ${y} 0 1 0\n${airfoil}\n`;
     const wing = (airfoil: string) =>
-      `wing\n0.0\n0 0 0.0\n6. 1. 6.\n0.25 0. 0.\nSURFACE\nWing\n8 1.0 20 1.0\n${section(0, airfoil)}${section(3, airfoil)}`;
+      `wing\n0.0\n0 0 0.0\n6. 1. 6.\n0.25 0. 0.\nSURFACE\nWing\n8 1.0 20 1.0\nYDUPLICATE\n0.0\n${section(0, airfoil)}${section(3, airfoil)}`;
     const uri = vscode.Uri.file(path.join(dir, "w.avl"));
     fs.writeFileSync(uri.fsPath, wing("NACA\n23012"));
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -303,7 +303,7 @@ suite("sweep quick fixes", () => {
       }
     };
     await until("the warnings", () => vscode.languages.getDiagnostics(uri).length === 2);
-    const actions = await quickFixes(uri, new vscode.Range(11, 0, 11, 0));
+    const actions = await quickFixes(uri, new vscode.Range(13, 0, 13, 0));
     const title = "Use the real NACA 23012 for 2 sections (AFILE naca23012.dat)";
     const fix = actions.find((a) => a.title === title);
     assert.ok(fix?.command, actions.map((a) => a.title).join("; "));

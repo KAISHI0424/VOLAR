@@ -140,8 +140,8 @@ pub fn model_beside(side: &Path, ext: &str) -> Option<PathBuf> {
 
 /// The marks on the side file `text` at `side`: each line that `volar check`
 /// refuses, all of them at once, in its words, and (T3899) each polar file
-/// whose lift slope or drag can't be a section's; `model` is the model's path
-/// and text ([`model_of`]). Without a model that can be read nothing is
+/// whose lift slope or drag can't be a section's, or (T4044) that would roll and
+/// yaw a symmetric airplane; `model` is the model's path and text ([`model_of`]). Without a model that can be read nothing is
 /// checked, and the first line says so.
 pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -> Vec<Diagnostic> {
     let mark = |line, severity, message: &str| {
@@ -175,7 +175,73 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
             ..mark(s.line, DiagnosticSeverity::WARNING, &s.doubt.to_string())
         });
     }
+    marks.extend(rolling_marks(text, &file, dir).0);
     marks
+}
+
+/// T4044: the marks of the lines of the side file `text` in `dir` that give a
+/// surface in the plane of symmetry a polar with a moment at zero lift, in
+/// `volar check`'s words, which count the tables where a line is its own; and
+/// T4045: the polar files of its section lines whose sections are symmetric,
+/// as the lines write them.
+fn rolling_marks(text: &str, file: &AvlFile, dir: &Path) -> (Vec<Diagnostic>, Vec<String>) {
+    use volar_aero::polar::{SpanPolars, symmetry_plane_warnings};
+    use volar_io::polar_side::{SideLine, SideReader};
+    let mut reader = SideReader::new(text, file, dir, FlapLines::Read);
+    let mut sections: Vec<Vec<Option<usize>>> =
+        (file.surfaces.iter().map(|s| vec![None; s.sections.len()])).collect();
+    let mut lines = Vec::new();
+    for (k, raw) in text.lines().enumerate() {
+        let Ok(Some(SideLine::Section {
+            surface,
+            section,
+            table,
+        })) = reader.read(k + 1, raw)
+        else {
+            continue;
+        };
+        sections[surface][section] = Some(table);
+        let files = polar_file_spans(raw, Some(file));
+        if let (Some(first), Some(last)) = (files.first(), files.last()) {
+            lines.push((k, raw, first.start..last.end, surface, table));
+        }
+    }
+    let span = SpanPolars {
+        tables: reader.into_tables(),
+        sections,
+        sweep_cos: None,
+        karman_tsien: false,
+        wave_drag: None,
+    };
+    let warnings = symmetry_plane_warnings(&span, file);
+    let mut marks = Vec::new();
+    let mut symmetric: Vec<String> = Vec::new();
+    for (k, raw, at, surface, table) in lines {
+        let own = (warnings.iter()).find(|w| (w.surface, w.table) == (surface, table));
+        if let Some(w) = own {
+            let counted = format!("polar table {} has", table + 1);
+            let words = w.to_string().replace(&counted, "this polar has");
+            let severity = DiagnosticSeverity::WARNING;
+            marks.push(Diagnostic {
+                range: span_range(raw, k as u32, &at),
+                ..crate::diagnostics::diagnostic(text, k + 1, 1, severity, &words)
+            });
+        } else if span.tables[table].iter().all(is_symmetric) {
+            let files = raw[at].to_string();
+            if !symmetric.contains(&files) {
+                symmetric.push(files);
+            }
+        }
+    }
+    (marks, symmetric)
+}
+
+/// Whether `set` is a symmetric section's: no lift at 0 deg and no moment
+/// without lift.
+fn is_symmetric(set: &PolarSet) -> bool {
+    // A program writes four decimals, and the last one may be off.
+    let no_lift = (set.at_alpha(0.0)).is_ok_and(|p| p.cl.abs() <= 1e-3);
+    no_lift && volar_aero::polar::set_at_cl(set, 0.0).cm == 0.0
 }
 
 /// The mark of the refused line `error` of the side file `text` in `dir`.
@@ -225,7 +291,9 @@ fn sorted_flap(raw: &str, model: &AvlFile) -> Option<(std::ops::Range<usize>, St
 /// that is nearly right is changed to the one meant, a flap table's
 /// deflections are put in order, and a missing polar file gets the name of
 /// the likely one that its mark gives (T3521); a last fix does that for all
-/// of them, where there are two or more (T3522).
+/// of them, where there are two or more (T3522). A cambered polar on a surface
+/// in the plane of symmetry gives way to a symmetric one that the file already
+/// names (T4045).
 pub fn side_fixes(
     text: &str,
     uri: &Uri,
@@ -296,6 +364,38 @@ pub fn side_fixes(
         .collect();
     (refused.iter().filter_map(fix))
         .chain(crate::renames::likely_files_fix(uri, edits, &marks))
+        .chain(symmetric_fixes(text, uri, dir, file, (first, last)))
+        .collect()
+}
+
+/// T4045: for each mark of [`rolling_marks`] on lines `first..=last`, a fix for
+/// each symmetric section's polar that the side file names; the sure one where
+/// there is one only.
+fn symmetric_fixes(
+    text: &str,
+    uri: &Uri,
+    dir: &Path,
+    file: &AvlFile,
+    (first, last): (u32, u32),
+) -> Vec<CodeAction> {
+    let (marks, symmetric) = rolling_marks(text, file, dir);
+    let fix = |mark: &Diagnostic, files: &String| CodeAction {
+        title: format!("Use the symmetric section's polar `{files}`"),
+        kind: Some(CodeActionKind::QUICKFIX),
+        diagnostics: Some(vec![mark.clone()]),
+        edit: Some(WorkspaceEdit {
+            changes: Some(
+                std::iter::once((uri.clone(), vec![TextEdit::new(mark.range, files.clone())]))
+                    .collect(),
+            ),
+            ..WorkspaceEdit::default()
+        }),
+        is_preferred: Some(symmetric.len() == 1),
+        ..CodeAction::default()
+    };
+    (marks.iter())
+        .filter(|m| (first..=last).contains(&m.range.start.line))
+        .flat_map(|m| symmetric.iter().map(move |files| fix(m, files)))
         .collect()
 }
 

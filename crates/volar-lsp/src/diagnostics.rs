@@ -72,6 +72,9 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(empty_surfaces(text, &file))
                 .chain(control_notes(text, &file))
                 .chain(bare_sections(text, &file, dir))
+                .chain(turned_fins(text, &file, dir))
+                .chain(lone_halves(text, &file))
+                .chain(crate::reference_size::reference_doubts(text, &file, dir))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -172,6 +175,32 @@ fn bare_sections(text: &str, file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<D
             .collect()
     };
     all.iter().flat_map(of).collect()
+}
+
+/// T4047: `volar check`'s note on a surface that is on one side only
+/// ([`volar_geom::lone_halves::LoneHalf`]), on the surface's numbers.
+fn lone_halves(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let of = |h: &volar_geom::lone_halves::LoneHalf| {
+        diagnostic(text, file.surfaces[h.surface].line, 1, info, &h.to_string())
+    };
+    let all = volar_geom::lone_halves::LoneHalf::of(file);
+    all.iter().map(of).collect()
+}
+
+/// T4046: `volar check`'s note on a surface in the plane of symmetry that is
+/// cambered or set at an angle ([`volar_geom::turned_fins::TurnedFin`]), on the
+/// numbers of each such section.
+fn turned_fins(text: &str, file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Diagnostic> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let of = |t: volar_geom::turned_fins::TurnedFin| -> Vec<Diagnostic> {
+        let note = t.to_string();
+        (t.sections.iter())
+            .map(|c| diagnostic(text, c.line, 1, info, &note))
+            .collect()
+    };
+    let all = volar_geom::turned_fins::TurnedFin::of(file, dir);
+    all.into_iter().flat_map(of).collect()
 }
 
 /// `volar check`'s notes on a control that moves nothing (T3215) and on one

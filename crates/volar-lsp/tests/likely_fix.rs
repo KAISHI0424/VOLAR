@@ -111,7 +111,9 @@ fn airfoils_and_bodies() {
         ("c.dat", foil),
     ];
     let dir = folder("avl", &files).join("w");
-    let section = |x: u32, name: &str| format!("SECTION\r\n0 {x} 0 1 0\r\nAFILE\r\n{name}\r\n");
+    // From y -1 on: a wing, not half of one (T4047).
+    let section =
+        |x: i32, name: &str| format!("SECTION\r\n0 {} 0 1 0\r\nAFILE\r\n{name}\r\n", x - 1);
     let text = |a: &str, b: &str, c: &str, d: &str, pod: &str| {
         let foils = [(0, a), (1, b), (2, c), (3, d)].map(|(x, name)| section(x, name));
         format!(

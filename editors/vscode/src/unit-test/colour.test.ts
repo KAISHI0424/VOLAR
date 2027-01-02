@@ -645,6 +645,13 @@ test("the strip of a panel and its outline", async () => {
   assert.strictEqual(s.panelLabel(empty, null, "cl", 2, strips.length), null);
   assert.strictEqual(s.panelLabel(empty, null, "cl", 2, -1), null);
   assert.strictEqual(s.panelLabel(empty, null, "cl", 0, 95), "Wing, strip 12");
+  // T4048: a surface that may not be as it was meant, until a run's numbers are there.
+  const doubts = ["surface `Wing` is on the right side only", "surface `Wing` is cambered"];
+  const half = { ...g, surfaces: all.map((x, i) => (i === 0 ? { ...x, doubts } : x)) };
+  const r = json(path.join(CRATE, "run", "vanilla-strips.json"));
+  assert.strictEqual(s.panelLabel(half, null, "cl", 0, 95), `Wing, strip 12: ${doubts[0]}: ${doubts[1]}`);
+  assert.strictEqual(s.panelLabel(half, null, "cl", 2, 0), "H-stab, strip 1");
+  assert.strictEqual(s.panelLabel(half, r, "cl", 0, 95), s.panelLabel(g, r, "cl", 0, 95));
   assert.deepStrictEqual(s.stripOfPanel(empty, 0, 95), { surface: 0, strip: 11 });
   // T1710: a vortex's panel: the 6 of each H-stab strip lie one after the other.
   const panels = (g.surfaces as { panels: number[][][] }[])[2].panels;

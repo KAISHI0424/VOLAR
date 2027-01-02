@@ -112,6 +112,24 @@ fn expected_report_read(dir: &Path, name: &str, f: &AvlFile, latin1: bool) -> Ve
     let bare = volar_geom::bare_sections::BareSections::of(f, dir);
     let notes: String = misread
         .chain(bare.iter().map(ToString::to_string))
+        // T4046, T4047 (volar-geom's turned_fins.rs and lone_halves.rs; no
+        // sample has one).
+        .chain(
+            volar_geom::turned_fins::TurnedFin::of(f, dir)
+                .iter()
+                .map(ToString::to_string),
+        )
+        .chain(
+            volar_geom::lone_halves::LoneHalf::of(f)
+                .iter()
+                .map(ToString::to_string),
+        )
+        // T4049, T4051 (volar-geom's reference_size.rs).
+        .chain(
+            volar_geom::reference_size::ReferenceDoubt::of(f, dir)
+                .iter()
+                .map(ToString::to_string),
+        )
         .map(|c| format!("{name}: note: {c}\n"))
         .collect();
     if latin1 {
@@ -256,8 +274,8 @@ fn every_scenario_file() {
 
 /// Scenario files whose `volar check` output (report or error) holds bytes
 /// of a Latin-1 file that are not UTF-8, six of them in T3573's note on a
-/// control's name.
-const LATIN1_BYTES_OUT: usize = 34;
+/// control's name and six more in T4047's on half a wing.
+const LATIN1_BYTES_OUT: usize = 40;
 
 /// The first number on the AVL log line that ends with `label`, if AVL
 /// printed it once.
@@ -408,6 +426,14 @@ fn unreadable_file() {
     assert!(err.ends_with("(os error 2)\n"), "{err}");
 }
 
+/// T4047's note on a model of half a wing: its surface `name` from y 0 to `to`.
+fn half_note(file: &str, name: &str, to: f64) -> String {
+    format!(
+        "{file}: note: surface `{name}` is on the right side only (y 0 to {to}), with no surface \
+         across from it (is a YDUPLICATE missing, or iYsym 1?)\n"
+    )
+}
+
 /// Body files are read relative to the `.avl` file's folder, not the
 /// current one.
 #[test]
@@ -418,8 +444,9 @@ fn body_files_are_found_next_to_the_avl_file() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "{}bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n",
-            avl_summary("bfile/b01_good.avl")
+            "{}bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}",
+            avl_summary("bfile/b01_good.avl"),
+            half_note("bfile/b01_good.avl", "Wing", 5.0)
         )
     );
 }
@@ -686,8 +713,10 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n\
              s18_mixed.avl: note: surface `Tail`: the section at line 31 has no airfoil, though \
              the surface has cambered ones: AVL takes a flat plate there, and the camber fades \
-             away towards it (is an AFILE or NACA line missing?)\n",
-            avl_summary("shape-warn/s18_mixed.avl")
+             away towards it (is an AFILE or NACA line missing?)\n{}{}",
+            avl_summary("shape-warn/s18_mixed.avl"),
+            half_note("s18_mixed.avl", "Wing", 1.0),
+            half_note("s18_mixed.avl", "Tail", 1.0)
         )
     );
     let out = check(&dir, "s09_vertical.avl");
@@ -713,21 +742,27 @@ fn latin1_files_get_a_note() {
     let dir = workspace_root().join("tests/data/avl-quirks/latin1");
     let out = check(&dir, "l01_short.avl");
     assert_eq!(out.status.code(), Some(0));
+    // The name in the file's own bytes, in T4047's note.
+    let name = "Aile \u{e9}tendue";
+    let said = volar_io::text::decode(&out.stdout);
+    assert!(said.latin1);
     assert_eq!(
-        text(&out.stdout),
+        said.text,
         format!(
             "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n{}\
-             l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n",
-            avl_summary("latin1/l01_short.avl")
+             l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n{}",
+            avl_summary("latin1/l01_short.avl"),
+            half_note("l01_short.avl", name, 1.0)
         )
     );
     // A UTF-8 file with the same names: no note, and no warning (the
     // non-ASCII warning is gone since T278).
     let out = check(&dir, "u01_utf8_short.avl");
     let stdout = text(&out.stdout);
-    assert!(!stdout.contains("note:"), "{stdout}");
+    let half = half_note("u01_utf8_short.avl", name, 1.0);
+    assert_eq!(stdout.matches("note:").count(), 1, "{stdout}");
     assert!(!stdout.contains("warning:"), "{stdout}");
-    assert!(stdout.ends_with("0 warnings\n"), "{stdout}");
+    assert!(stdout.ends_with(&format!("0 warnings\n{half}")), "{stdout}");
 }
 
 /// T236: a Latin-1 file's names print in the file's own bytes, as AVL
