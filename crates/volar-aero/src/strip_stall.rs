@@ -100,9 +100,13 @@ fn at_mach(table: &FlapTable, mach: f64) -> Result<FlapTable, String> {
 /// section's CLmax which branch it is ([`crate::decamber::branch_warning`]):
 /// the one that comes from zero decambering at 0 deg, the angle of attack
 /// raised a degree at a time ([`approach`]) with the rest of the state held.
+/// A state on the way may have no solution where the one at `point` has
+/// (T4024), as with a strip of the tail past its polar's end behind a lowered
+/// flap: the next ones then go on from the last one that has.
 ///
 /// # Errors
-/// The message of the first state on the way that does not solve.
+/// Where the state at `point` has no solution, the message of the first state
+/// on the way without one.
 pub fn raised_to(
     prep: &Prepared,
     (mesh, camber): (&Mesh, &StripCamber),
@@ -116,19 +120,32 @@ pub fn raised_to(
         follow: true,
         ..DecamberOptions::default()
     };
-    // The first state without a solution is the error: no need to look for
-    // the ones after it.
-    let solved = |p: &StallPoint| p.solution.is_ok();
-    let sweep = stall_sweep_while(prep, mesh, camber, point, &alphas, sections, opts, solved);
-    let last = sweep.points.into_iter().next_back().expect("a state");
-    match last.solution {
-        Ok(solution) => Ok((solution, last.warning)),
-        Err(e) => Err(format!(
-            "at alpha {:.3} deg: {}",
-            last.alpha.to_degrees(),
-            e.on_mesh(mesh)
-        )),
+    let last = |alphas: &[f64], go_on: fn(&StallPoint) -> bool| {
+        let sweep = stall_sweep_while(prep, mesh, camber, point, alphas, sections, opts, go_on);
+        let n = sweep.points.len();
+        let last = sweep.points.into_iter().next_back().expect("a state");
+        let state = last.solution.map(|solution| (solution, last.warning));
+        (n, state.map_err(|e| (last.alpha, e)))
+    };
+    // The first state without a solution ends the way: the search for one is
+    // the slow part, and past a polar's end none of the next ones has any.
+    let (n, state) = last(&alphas, |p| p.solution.is_ok());
+    let (at, e) = match state {
+        Ok(state) => return Ok(state),
+        Err(e) => e,
+    };
+    if n < alphas.len() {
+        // Only where the wanted state has one is the whole way worth it.
+        let wanted = [&alphas[..n - 1], &alphas[alphas.len() - 1..]].concat();
+        if let (_, Ok(state)) = last(&wanted, |_| true) {
+            return Ok(last(&alphas, |_| true).1.unwrap_or(state));
+        }
     }
+    Err(format!(
+        "at alpha {:.3} deg: {}",
+        at.to_degrees(),
+        e.on_mesh(mesh)
+    ))
 }
 
 /// The least of the strips' stall margins (degrees; `None` where no strip has

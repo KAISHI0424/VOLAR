@@ -36,6 +36,17 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
+/// [`scratch`] with the glider of the recipes.
+fn glider(tag: &str) -> PathBuf {
+    let d = scratch(tag);
+    let recipes = workspace_root().join("tests/data/recipes");
+    for name in ["glider.run", "glider.polars", "glider.csv"] {
+        std::fs::copy(recipes.join(name), d.join(name)).unwrap();
+    }
+    std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
+    d
+}
+
 fn run(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let out = Command::cargo_bin("volar")
         .unwrap()
@@ -169,12 +180,7 @@ const ALL_SHORT: &str = "volar stall: --extend-polars: no polar ends past its se
 /// polars carried on all states solve.
 #[test]
 fn a_state_without_a_solution_names_the_strip_past_its_polar() {
-    let d = scratch("past-end");
-    let recipes = workspace_root().join("tests/data/recipes");
-    for name in ["glider.run", "glider.polars", "glider.csv"] {
-        std::fs::copy(recipes.join(name), d.join(name)).unwrap();
-    }
-    std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
+    let d = glider("past-end");
     let held = ["glider.avl", "--alpha=-4:6:6", "--control=elevator=0"];
     let why = ": the nearest solution has strip 26 (H-stab, y 0.1831) below its polar's range -16 to 24 deg\"";
     let low = ["-4", "-2", "0", "2"];
@@ -216,17 +222,103 @@ fn a_state_without_a_solution_names_the_strip_past_its_polar() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// T4024: at 0 to 3 deg and at 5 this glider with its flap at 10 deg has no
+/// solution, at 4 and from 6 on it has: `solve --decamber`, `trim --decamber` and a sweep go on past
+/// the states without one on their way from 0 deg, to the numbers that `volar
+/// stall` has when its angles go the same way.
+#[test]
+fn states_without_a_solution_on_the_way_are_passed() {
+    let d = glider("way");
+    let volar = |args: &[&str]| {
+        let mut c = Command::cargo_bin("volar").unwrap();
+        let out = c.current_dir(&d).args(args).output().unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let held = [
+        "--control=flap=10",
+        "--control=elevator=0",
+        "--polars=glider.polars",
+    ];
+    let stall = [
+        &["stall", "glider.avl", "--alpha=0:8:9", "--json"],
+        &held[..],
+    ]
+    .concat();
+    let (code, json, _) = volar(&[&stall[..], &["--induced-drag"]].concat());
+    assert_eq!(code, Some(1));
+    let all: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let way = all["points"].as_array().unwrap();
+    let solved: Vec<usize> = (0..9).filter(|k| way[*k]["message"].is_null()).collect();
+    assert_eq!(solved, [4, 6, 7, 8]);
+
+    std::fs::write(
+        d.join("way.sweep.toml"),
+        "[sweep]\nmodel = \"glider.avl\"\npolars = \"glider.polars\"\n\n[[parameter]]\npath = \
+         \"alpha\"\nvalues = [2.0, 4.0, 6.0, 8.0]\n\n[[parameter]]\npath = \"flap\"\nvalues = \
+         [10.0]\n\n[[parameter]]\npath = \"elevator\"\nvalues = [0.0]\n\n[output]\ncolumns = \
+         [\"stall_margin\", \"stalled_strips\"]\n",
+    )
+    .unwrap();
+    let (code, _, err) = volar(&["sweep", "way.sweep.toml", "-o", "way.csv"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("note: 1 row has no stall state"), "{err}");
+    let csv = std::fs::read_to_string(d.join("way.csv")).unwrap();
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|h| *h == name).unwrap();
+    let (margin, count) = (at("stall_margin"), at("stalled_strips"));
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0][margin], "NaN", "{csv}");
+
+    for (row, deg) in rows[1..].iter().zip([4, 6, 8]) {
+        let alpha = format!("--alpha={deg}");
+        let solve = ["solve", "glider.avl", "--decamber", "--json", &alpha];
+        let (code, json, err) = volar(&[&solve[..], &held].concat());
+        assert_eq!(code, Some(0), "{deg}: {err}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let (got, want) = (&v["cases"][0]["decambered"], &way[deg]);
+        for key in ["CL", "CDvis", "CDind", "Cm", "stalled", "warning"] {
+            assert!(!want[key].is_null(), "{deg}: {key}");
+            assert_eq!(got[key], want[key], "{deg}: {key}");
+        }
+        let margins = got["strips"].as_array().unwrap().iter();
+        let margins = margins.filter_map(|s| s["margin"].as_f64());
+        let least = margins.fold(f64::INFINITY, f64::min);
+        let printed: f64 = row[margin].parse().unwrap();
+        assert!((printed - least).abs() <= 1e-9, "{deg}: {printed} {least}");
+        let stalled = want["stalled"].as_array().unwrap().len();
+        assert_eq!(row[count].parse::<f64>().unwrap(), stalled as f64, "{deg}");
+    }
+    // The wanted angle's own failure is still the first one's message.
+    let solve = ["solve", "glider.avl", "--decamber", "-q", "--alpha=2"];
+    let (code, _, err) = volar(&[&solve[..], &held].concat());
+    assert_eq!(code, Some(1));
+    let last = err.lines().last().unwrap();
+    assert!(
+        last.contains(": --decamber: at alpha 0.000 deg: decambering did not converge in "),
+        "{last}"
+    );
+    // A trim ends between whole degrees.
+    let trim = ["trim", "glider.avl", "--decamber", "--cl=1.9", "--json"];
+    let (code, json, err) = volar(&[&trim[..], &held].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let alpha = v["cases"][0]["state"]["alpha"].as_f64().unwrap();
+    assert!((6.0..7.0).contains(&alpha), "{alpha}");
+    let cl = v["cases"][0]["decambered"]["CL"].as_f64().unwrap();
+    let of = |deg: usize| way[deg]["CL"].as_f64().unwrap();
+    assert!((of(7)..of(6)).contains(&cl), "{cl}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// T4023: the strip of such a message has the number, the surface and the
 /// place that the strips of `volar solve --json` have, on the tail's drawn
 /// side and on the side YDUPLICATE makes, in the commands that tell of it.
 #[test]
 fn a_strip_is_named_as_in_the_list_of_strips() {
-    let d = scratch("strip-names");
-    let recipes = workspace_root().join("tests/data/recipes");
-    for name in ["glider.run", "glider.polars", "glider.csv"] {
-        std::fs::copy(recipes.join(name), d.join(name)).unwrap();
-    }
-    std::fs::copy(d.join("test.avl"), d.join("glider.avl")).unwrap();
+    let d = glider("strip-names");
     std::fs::write(
         d.join("flap.sweep.toml"),
         "[sweep]\nmodel = \"glider.avl\"\npolars = \"glider.polars\"\n\n[[parameter]]\npath = \

@@ -10131,6 +10131,15 @@ def test_a_strip_past_its_polar_is_named_with_its_surface(tmp_path, monkeypatch)
     assert one["message"] == wanted
     assert both["each"][1]["message"] == wanted
     assert prepared["message"] == wanted
+    # T4024: at 6 deg the state is there, past those on the way without one.
+    held = {"alpha": 6, "controls": {"elevator": 0, "flap": 10}, "polars": "glider.polars", "decamber": True}
+    args = ["--alpha=6", "--control=elevator=0", "--control=flap=10", "--polars=glider.polars", "--decamber"]
+    printed, _ = volar_json("solve", "glider.avl", *args)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        solved = volar.solve("glider.avl", **held)["decambered"]
+    assert solved["CL"] == printed["cases"][0]["decambered"]["CL"]
+    assert len(solved["stalled"]) == 18
 
 
 def test_stall_warns_of_a_flap_without_a_table(tmp_path, monkeypatch):
