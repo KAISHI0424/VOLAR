@@ -362,6 +362,8 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
             "wake_cores",
             "split_wings",
             "uneven_joints",
+            "turned_fins",
+            "lone_halves",
             "trefftz_slopes",
             "uses",
             "apparent",

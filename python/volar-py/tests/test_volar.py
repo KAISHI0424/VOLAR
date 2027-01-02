@@ -11187,6 +11187,19 @@ def test_check_names_a_fin_set_at_an_angle(tmp_path):
     assert len(got["sections"]) >= 2
 
 
+def test_check_names_half_a_wing(tmp_path):
+    """`lone_halves` is there only for a surface without its other half."""
+    half = RUNS / "ellip.avl"
+    assert "lone_halves" not in volar.check(half)
+    lines = half.read_text().splitlines()
+    at = next(k for k, line in enumerate(lines) if line.split()[:2] == ["1", "0"])
+    lines[at] = "0" + lines[at].lstrip()[1:]
+    model = tmp_path / "ellip.avl"
+    model.write_text("\n".join(lines) + "\n")
+    got = volar.check(model)["lone_halves"]
+    assert got == [{"surface": "WING", "side": "right", "y": [0.0, 1.0]}]
+
+
 def test_check_names_the_controls_that_a_run_file_can_not_name(monkeypatch):
     """`misread_controls` is there only for such a file."""
     monkeypatch.chdir(ROOT / "tests/data/names-in-names")

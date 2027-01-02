@@ -1034,6 +1034,42 @@
           "minItems": 1,
           "description": "Only when a surface in the plane of symmetry is cambered or set at an angle (T4046), which gives the airplane a side force and a yawing moment without sideslip: one object per surface"
         },
+        "lone_halves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string",
+                "description": "The surface's name"
+              },
+              "side": {
+                "enum": [
+                  "right",
+                  "left"
+                ],
+                "description": "The side that it is on"
+              },
+              "y": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The least and the largest y of its sections"
+              }
+            },
+            "required": [
+              "surface",
+              "side",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Only when a surface is on one side only, without YDUPLICATE and without a surface across from it, in a file without iYsym (T4047): one object per surface"
+        },
         "misread_controls": {
           "type": "array",
           "items": {

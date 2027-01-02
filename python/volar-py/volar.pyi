@@ -873,6 +873,12 @@ class _TurnedFin(TypedDict):
     surface: str
     sections: list[_TurnedSection]
 
+# y: the least and the largest of its sections.
+class _LoneHalf(TypedDict):
+    surface: str
+    side: Literal["right", "left"]
+    y: list[float]
+
 # core: the numbers of the CORE line that keeps the two apart.
 class _WakeCore(TypedDict):
     upstream: str
@@ -973,6 +979,7 @@ class _Check(_CheckBase, total=False):
     idle_controls: list[str]
     bare_sections: list[_BareSections]
     turned_fins: list[_TurnedFin]
+    lone_halves: list[_LoneHalf]
     misread_controls: list[_MisreadControl]
     slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs

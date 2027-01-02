@@ -107,6 +107,26 @@ fn compare(dir: &Path, name: &str) -> bool {
     let empty = v.get("empty_surfaces").unwrap_or(none).as_array().unwrap();
     let start = format!("{name}: note: surface `");
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
+    // T4047: a line for each of `lone_halves`, with its side and its place.
+    let (halves, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains(" side only ("));
+    let half = v.get("lone_halves").unwrap_or(none).as_array().unwrap();
+    assert_eq!(halves.len(), half.len(), "{name}");
+    for (note, h) in halves.iter().zip(half) {
+        let text = |key: &str| h[key].as_str().unwrap();
+        let start = format!(
+            "{}` is on the {} side only (y ",
+            text("surface"),
+            text("side")
+        );
+        assert!(note.starts_with(&start), "{name}: {note}");
+        let y = [&h["y"][0], &h["y"][1]].map(|y| y.as_f64().unwrap());
+        assert!(if text("side") == "right" {
+            y[0] >= 0.0
+        } else {
+            y[1] <= 0.0
+        });
+    }
+    let noted = noted.into_iter();
     let (bares, noted): (Vec<&str>, Vec<&str>) = noted.partition(|l| l.contains("`: the section"));
     let noted: Vec<&str> = (noted.iter())
         .map(|l| l.split('`').next().unwrap())
@@ -211,6 +231,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 "misread_controls",
                 "bare_sections",
                 "turned_fins",
+                "lone_halves",
                 "slopes_off",
                 "run",
             ];

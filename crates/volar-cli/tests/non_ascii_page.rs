@@ -52,7 +52,7 @@ fn latin1_note() -> String {
         .args(["check", "l01_short.avl"])
         .output()
         .unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
+    let text = volar_io::text::decode(&out.stdout).text;
     let line = text
         .lines()
         .find(|l| l.contains(": note: "))

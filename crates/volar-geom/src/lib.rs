@@ -14,6 +14,7 @@ pub mod interp;
 pub mod json;
 pub mod leftover;
 pub mod loft;
+pub mod lone_halves;
 pub mod mesh;
 pub mod naca;
 pub mod naca_airfoil;

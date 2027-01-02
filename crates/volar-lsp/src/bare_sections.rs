@@ -92,7 +92,12 @@ pub fn leftover_fixes(
         .collect()
 }
 
-fn quick_fix(title: String, uri: &Uri, fixed: Vec<Diagnostic>, edit: TextEdit) -> CodeAction {
+pub(crate) fn quick_fix(
+    title: String,
+    uri: &Uri,
+    fixed: Vec<Diagnostic>,
+    edit: TextEdit,
+) -> CodeAction {
     CodeAction {
         title,
         kind: Some(CodeActionKind::QUICKFIX),
@@ -106,7 +111,7 @@ fn quick_fix(title: String, uri: &Uri, fixed: Vec<Diagnostic>, edit: TextEdit) -
 }
 
 /// `lines` put below the `line` (from 1) of `text`, which may end the file.
-fn below(text: &str, line: usize, lines: &[&str]) -> TextEdit {
+pub(crate) fn below(text: &str, line: usize, lines: &[&str]) -> TextEdit {
     let raw = lsp_lines(text);
     let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let new = format!("{}{end}", lines.join(end));

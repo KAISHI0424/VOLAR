@@ -73,6 +73,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
                 .chain(control_notes(text, &file))
                 .chain(bare_sections(text, &file, dir))
                 .chain(turned_fins(text, &file, dir))
+                .chain(lone_halves(text, &file))
                 // T3014: the wakes whose vortex cores reach a tail.
                 .chain(mesh.map_or(Vec::new(), |m| {
                     let cores = m.wake_cores(file.header.core_used());
@@ -173,6 +174,17 @@ fn bare_sections(text: &str, file: &volar_io::avl::AvlFile, dir: &Path) -> Vec<D
             .collect()
     };
     all.iter().flat_map(of).collect()
+}
+
+/// T4047: `volar check`'s note on a surface that is on one side only
+/// ([`volar_geom::lone_halves::LoneHalf`]), on the surface's numbers.
+fn lone_halves(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let of = |h: &volar_geom::lone_halves::LoneHalf| {
+        diagnostic(text, file.surfaces[h.surface].line, 1, info, &h.to_string())
+    };
+    let all = volar_geom::lone_halves::LoneHalf::of(file);
+    all.iter().map(of).collect()
 }
 
 /// T4046: `volar check`'s note on a surface in the plane of symmetry that is

@@ -28,6 +28,7 @@ pub mod hints;
 pub mod hover;
 pub mod layout;
 pub mod links;
+pub mod lone_halves;
 pub mod mass;
 pub mod mass_table;
 pub mod model;
@@ -1067,6 +1068,14 @@ impl Server {
                             ))
                             // T3636: the airfoil of the section beside.
                             .chain(bare_sections::bare_fixes(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T4047: the other half of a surface.
+                            .chain(lone_halves::mirror_fixes(
                                 doc.text(),
                                 uri,
                                 &path,

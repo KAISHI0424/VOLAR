@@ -242,7 +242,20 @@ fn no_strips_at_all() {
         .unwrap();
     let out = text(&volar(&dir, &["check", file]).stdout);
     let note = "note: no surface has strips: the surfaces carry no load, as in AVL\n";
-    assert!(out.ends_with(&format!("{file}: {note}")), "{out}");
+    // T4047's note follows: the file's surface is half a wing.
+    let notes: Vec<&str> = out
+        .split_inclusive('\n')
+        .filter(|l| l.contains(": note: "))
+        .collect();
+    let [first, half] = notes[..] else {
+        panic!("{out}")
+    };
+    assert_eq!(first, format!("{file}: {note}"));
+    assert!(
+        half.contains("surface `Wing` is on the right side only"),
+        "{half}"
+    );
+    assert!(out.ends_with(&format!("{first}{half}")), "{out}");
     let out = text(&volar(&dir, &["solve", file]).stdout);
     assert!(out.contains("  CLtot =   0.00000\n"), "{out}");
     assert!(out.contains("CDff  = 0.0000000"), "{out}");

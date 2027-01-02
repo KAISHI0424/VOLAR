@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use volar_geom::bare_sections::BareSections;
 use volar_geom::input::{BothPlanes, EmptySurfaces, IdleControl, MisreadControl};
+use volar_geom::lone_halves::LoneHalf;
 use volar_geom::mesh::NoWakeLag;
 use volar_geom::turned_fins::TurnedFin;
 use volar_io::avl::AvlFile;
@@ -515,6 +516,14 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 };
                 v["turned_fins"] = turned.iter().map(of).collect();
             }
+            let halves = LoneHalf::of(file);
+            if !halves.is_empty() {
+                let of = |h: &LoneHalf| {
+                    let side = if h.right() { "right" } else { "left" };
+                    json!({"surface": h.name, "side": side, "y": h.y})
+                };
+                v["lone_halves"] = halves.iter().map(of).collect();
+            }
             if let Some(n) = BothPlanes::of(file) {
                 v["slopes_off"] = n.slopes().into();
             }
@@ -819,6 +828,8 @@ pub fn run(
             let empty = empty.chain(bare.iter().map(ToString::to_string));
             let turned = TurnedFin::of(&file, dir);
             let empty = empty.chain(turned.iter().map(ToString::to_string));
+            let halves = LoneHalf::of(&file);
+            let empty = empty.chain(halves.iter().map(ToString::to_string));
             let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());

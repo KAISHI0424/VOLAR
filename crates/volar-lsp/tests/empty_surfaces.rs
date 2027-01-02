@@ -50,8 +50,8 @@ fn one(name: &str) -> String {
 fn model(wing: &str, tail: &str) -> String {
     format!(
         "T\n0.0\n0 0 0.0\n4.0 1.0 4.0\n0.0 0.0 0.0\n\
-         SURFACE\nWing\n{wing}\nSECTION\n0 0 0 1 0\nSECTION\n0 2 0 1 0\n\
-         SURFACE\nTail é\n# Nchord Cspace\n{tail}\nSECTION\n3 0 0 1 0\nSECTION\n3 1 0 1 0\n"
+         SURFACE\nWing\n{wing}\nSECTION\n0 -2 0 1 0\nSECTION\n0 2 0 1 0\n\
+         SURFACE\nTail é\n# Nchord Cspace\n{tail}\nSECTION\n3 -1 0 1 0\nSECTION\n3 1 0 1 0\n"
     )
 }
 
@@ -159,6 +159,10 @@ fn the_recorded_files() {
         let want: Vec<Range> = controls.iter().map(of).collect();
         let idle: Vec<Range> = idle.iter().map(|d| d.range).collect();
         assert_eq!(idle, want, "{file}");
+        // T4047: their surfaces are halves, as recorded.
+        let (halves, got): (Vec<_>, Vec<_>) =
+            (got.into_iter()).partition(|d| d.message.contains(" on the right side only ("));
+        assert!(!halves.is_empty(), "{file}");
         let [d] = &got[..] else {
             panic!("{file}: {got:?}");
         };

@@ -157,6 +157,22 @@ fn misread_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes
 }
 
+/// T4047: and on a surface that is on one side only, on its numbers.
+fn half_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let all = volar_geom::lone_halves::LoneHalf::of(f);
+    (all.iter())
+        .map(|h| {
+            (
+                f.surfaces[h.surface].line as u32 - 1,
+                0,
+                info,
+                h.to_string(),
+            )
+        })
+        .collect()
+}
+
 /// T4046: and on a fin that is cambered or set at an angle; no sample has one,
 /// so a model of two surfaces.
 fn turned_notes(f: &volar_io::avl::AvlFile, dir: &Path) -> Vec<Key> {
@@ -262,6 +278,7 @@ fn expected(path: &Path) -> Vec<Key> {
             .chain(misread_notes(&text, &f))
             .chain(bare_notes(&f, path.parent().unwrap()))
             .chain(turned_notes(&f, path.parent().unwrap()))
+            .chain(half_notes(&f))
             .chain(wake_hints(
                 path,
                 &text,
