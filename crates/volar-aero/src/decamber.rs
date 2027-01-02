@@ -328,6 +328,15 @@ pub enum DecamberError {
         /// its sign.
         jump: Option<(f64, [f64; 2])>,
     },
+    /// The speed that the strips' polars are read at does not settle
+    /// ([`stall_sweep_flown`], T4004): the last one tried and the one that its
+    /// state flies at, over that of the sweep's own sections.
+    SpeedLeft {
+        /// The speed of the polars.
+        read: f64,
+        /// The speed of the state solved with them.
+        flown: f64,
+    },
 }
 
 /// `x`, outside `range`, for a message (T3470): to four decimals without the
@@ -416,6 +425,11 @@ impl std::fmt::Display for DecamberError {
                     }
                 }
             }
+            Self::SpeedLeft { read, flown } => write!(
+                f,
+                "the speed does not settle: with the polars read at {read:.4} times the run \
+                 case's it is {flown:.4} times that"
+            ),
         }
     }
 }
@@ -1727,45 +1741,12 @@ pub fn stall_sweep_held(
     held: &HeldMoment<'_>,
     tolerance: f64,
 ) -> HeldSweep {
-    let zero = vec![0.0; mesh.n_designs];
     let range = held.table.map(|t| held_range(mesh, held.control, t));
     // The state at `alpha` and its deflection, looked for from `guess` on.
     let trimmed = |alpha: f64, start: &[f64], guess: f64| {
-        let mut p = crate::exec::OperatingPoint {
-            alpha,
-            ..base.clone()
-        };
-        let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
-        let mut beside: Option<(f64, Vec<f64>)> = None;
-        let at = |deflection: f64| {
-            p.delcon[held.control] = deflection;
-            let sections = match held.table {
-                None => Cow::Borrowed(sections),
-                Some(t) => flapped_sections(mesh, sections, held.control, t, &p.delcon)?.into(),
-            };
-            let cl0 = prepared.strip_cl0(mesh, &p, &zero);
-            let near = beside
-                .as_ref()
-                .filter(|(at, _)| (at - deflection).abs() < BESIDE_DEGREES)
-                .and_then(|(_, from)| {
-                    let found = newton(&cl0, &s, &sections, from, opts).ok()?;
-                    let change = found.delta.iter().zip(from).map(|(a, b)| (a - b).abs());
-                    (change.fold(0.0, f64::max) < BESIDE).then_some((found, true))
-                });
-            let (solution, off) = match near {
-                Some(found) => found,
-                None => newton_or_nearest(&cl0, &s, &sections, start, opts)?,
-            };
-            beside = off.then(|| (deflection, solution.delta.clone()));
-            let moment = (held.moment)(&p, &solution, &sections);
-            let found = Found {
-                solution,
-                off,
-                sections,
-            };
-            Ok((moment, found))
-        };
-        zero_moment(at, guess, range)
+        let model = (prepared, mesh, camber);
+        let from = (alpha, start, guess);
+        held_at(model, base, sections, opts, (held, range), from)
     };
     let mut last = base.delcon[held.control];
     let mut deflections = Vec::with_capacity(alphas.len());
@@ -1807,6 +1788,224 @@ pub fn stall_sweep_held(
         onset,
         onset_down,
     }
+}
+
+/// The state of `base` at `alpha` (radians) and the deflection (degrees) at
+/// which the control of `held` holds its moment at zero, looked for from
+/// `guess` on and inside `range`, each from the decambering `start`.
+fn held_at<'s>(
+    (prepared, mesh, camber): (&crate::exec::Prepared, &Mesh, &StripCamber),
+    base: &crate::exec::OperatingPoint,
+    sections: &'s [Option<StripSection>],
+    opts: DecamberOptions,
+    (held, range): (&HeldMoment<'_>, Option<(f64, f64)>),
+    (alpha, start, guess): (f64, &[f64], f64),
+) -> Result<(f64, Found<'s>), DecamberError> {
+    let zero = vec![0.0; mesh.n_designs];
+    let mut p = crate::exec::OperatingPoint {
+        alpha,
+        ..base.clone()
+    };
+    let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+    let mut beside: Option<(f64, Vec<f64>)> = None;
+    let at = |deflection: f64| {
+        p.delcon[held.control] = deflection;
+        let sections = match held.table {
+            None => Cow::Borrowed(sections),
+            Some(t) => flapped_sections(mesh, sections, held.control, t, &p.delcon)?.into(),
+        };
+        let cl0 = prepared.strip_cl0(mesh, &p, &zero);
+        let near = beside
+            .as_ref()
+            .filter(|(at, _)| (at - deflection).abs() < BESIDE_DEGREES)
+            .and_then(|(_, from)| {
+                let found = newton(&cl0, &s, &sections, from, opts).ok()?;
+                let change = found.delta.iter().zip(from).map(|(a, b)| (a - b).abs());
+                (change.fold(0.0, f64::max) < BESIDE).then_some((found, true))
+            });
+        let (solution, off) = match near {
+            Some(found) => found,
+            None => newton_or_nearest(&cl0, &s, &sections, start, opts)?,
+        };
+        beside = off.then(|| (deflection, solution.delta.clone()));
+        let moment = (held.moment)(&p, &solution, &sections);
+        let found = Found {
+            solution,
+            off,
+            sections,
+        };
+        Ok((moment, found))
+    };
+    zero_moment(at, guess, range)
+}
+
+/// How the strips' sections go with the speed of a state
+/// ([`stall_sweep_flown`], T4004). Every speed is over the one of the sweep's
+/// own sections, so those are `sections(1.0)`.
+pub struct OwnSpeed<'a> {
+    /// The strips' sections at a speed.
+    pub sections: &'a SectionsAt<'a>,
+    /// The speed that a state flies at, from its decambered strips and their
+    /// sections; `None` for one that does not lift.
+    pub speed: &'a StateSpeed<'a>,
+}
+
+/// The strips' sections at a speed ([`OwnSpeed::sections`]).
+pub type SectionsAt<'a> = dyn Fn(f64) -> Result<Vec<Option<StripSection>>, DecamberError> + 'a;
+
+/// The speed of a state ([`OwnSpeed::speed`]).
+pub type StateSpeed<'a> =
+    dyn Fn(&crate::exec::OperatingPoint, &Decambered, &[Option<StripSection>]) -> Option<f64> + 'a;
+
+impl std::fmt::Debug for OwnSpeed<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnSpeed").finish_non_exhaustive()
+    }
+}
+
+/// A speed counts as settled once its state flies within this much of it.
+const SETTLED: f64 = 1e-10;
+
+/// The most speeds tried at an angle, and after how many the next one is the
+/// geometric mean of the last and its state's, solved from the last state's own
+/// decambering: a lift that jumps with the speed can throw it to and fro.
+const SPEEDS: usize = 60;
+const SPEEDS_WHOLE: usize = 12;
+
+/// [`stall_sweep_held`], or without `held` [`stall_sweep`] with
+/// [`stall_onset`], where every state has the strips' sections at the speed
+/// that it flies at itself (T4004): the sections change with the Reynolds
+/// number, the speed with the lift and the drag that they give. At each angle
+/// the speed starts from the last state's and is solved again with its
+/// sections until it settles, each time from the decambering of the state
+/// before, so the state is the one that a sweep at that speed has where there
+/// is only one solution. Past stall, where there are many, a speed that does not
+/// settle that way goes on from the last solution found. An angle that does not
+/// lift keeps the sections of the sweep's own speed.
+///
+/// The answer has the sections of every solved state, and no deflections
+/// without `held`. Beside it are the speeds that the sections were read at,
+/// `None` for a state that did not solve or does not lift. An angle whose speed does not settle has
+/// [`DecamberError::SpeedLeft`], and the sweep goes on from the state before.
+///
+/// # Panics
+/// As [`stall_onset`].
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn stall_sweep_flown(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    alphas: &[f64],
+    opts: DecamberOptions,
+    held: Option<&HeldMoment<'_>>,
+    own: &OwnSpeed<'_>,
+    tolerance: f64,
+) -> (HeldSweep, Vec<Option<f64>>) {
+    let held = held.map(|held| (held, held.table.map(|t| held_range(mesh, held.control, t))));
+    // The state at `alpha` with its deflection and its speed, from the
+    // deflection `guess` and the speed `read` on.
+    let flown = |alpha: f64, start: &[f64], guess: f64, mut read: f64| {
+        let mut p = crate::exec::OperatingPoint {
+            alpha,
+            ..base.clone()
+        };
+        let (mut lifts, mut off) = (true, false);
+        let (mut start, mut guess) = (Cow::Borrowed(start), guess);
+        let mut left = (read, read);
+        for n in 0..SPEEDS {
+            let sections = (own.sections)(read)?;
+            let (deflection, found) = match held {
+                Some(held) => {
+                    let model = (prepared, mesh, camber);
+                    let from = (alpha, &start[..], guess);
+                    let (deflection, found) = held_at(model, base, &sections, opts, held, from)?;
+                    p.delcon[held.0.control] = deflection;
+                    (Some(deflection), found)
+                }
+                None => {
+                    let from = (mesh, camber);
+                    let (solution, off) =
+                        state_at(prepared, from, base, alpha, &sections, &start, opts)?;
+                    (None, Found::new(solution, off, &sections))
+                }
+            };
+            off |= found.off;
+            let speed = (own.speed)(&p, &found.solution, &found.sections).filter(|_| lifts);
+            let settled = match speed {
+                Some(v) => (v - read).abs() <= SETTLED * read,
+                None => read == 1.0,
+            };
+            if settled {
+                let found = Found {
+                    solution: found.solution,
+                    off,
+                    sections: Cow::Owned(found.sections.into_owned()),
+                };
+                // The speed of the sections, which the state's own is now.
+                return Ok((found, deflection, speed.map(|_| read)));
+            }
+            left = (read, speed.unwrap_or(1.0));
+            if n + 1 >= SPEEDS_WHOLE {
+                // Past stall a start can lead to one solution at a speed and to
+                // another at the next: stay with the last.
+                (start, guess) = (found.solution.delta.into(), deflection.unwrap_or(guess));
+            }
+            read = match speed {
+                // No lift to fly on: the sweep's own speed.
+                None => {
+                    lifts = false;
+                    1.0
+                }
+                Some(v) if n < SPEEDS_WHOLE => v,
+                Some(v) => (v * read).sqrt(),
+            };
+        }
+        let (read, flown) = left;
+        Err(DecamberError::SpeedLeft { read, flown })
+    };
+    let guess = held.map_or(0.0, |(held, _)| base.delcon[held.control]);
+    let (mut last, mut at) = (guess, 1.0);
+    let (mut deflections, mut speeds, mut sections) = (Vec::new(), Vec::new(), Vec::new());
+    let mut state = |alpha: f64, start: &[f64]| {
+        let found = flown(alpha, start, last, at);
+        let (of, deflection, speed) = match &found {
+            Ok((found, deflection, speed)) => (found.sections.to_vec(), *deflection, *speed),
+            Err(_) => (Vec::new(), None, None),
+        };
+        (last, at) = (deflection.unwrap_or(last), speed.unwrap_or(at));
+        sections.push(of);
+        deflections.push(deflection);
+        speeds.push(speed);
+        found.map(|(found, ..)| found)
+    };
+    let sweep = sweep_over(&mut state, mesh, alphas, |_| true);
+    // Between the states, from the first deflection and speed of any of them.
+    let first = (
+        deflections.iter().flatten().next().map_or(last, |d| *d),
+        speeds.iter().flatten().next().map_or(1.0, |v| *v),
+    );
+    let sections_at = |k: usize| &sections[k][..];
+    let between = |way: Way| {
+        let (mut last, mut at) = first;
+        let mut state = |alpha: f64, start: &[f64]| {
+            flown(alpha, start, last, at).map(|(found, deflection, speed)| {
+                (last, at) = (deflection.unwrap_or(last), speed.unwrap_or(at));
+                found
+            })
+        };
+        onset_between(&mut state, &sweep, &sections_at, way, tolerance)
+    };
+    let (onset, onset_down) = (between(Way::Up), between(Way::Down));
+    let answer = HeldSweep {
+        sweep,
+        deflections,
+        sections,
+        onset,
+        onset_down,
+    };
+    (answer, speeds)
 }
 
 /// The step (degrees) in which [`other_deflections`] looks for a moment of the
