@@ -908,10 +908,15 @@ fn the_other_flap_is_told() {
             let same = &down["points"][12 - usize::try_from(last).unwrap() + k];
             for key in ["CL", "trim"] {
                 let [a, b] = [p, same].map(|p| p[key].as_f64());
-                // At 6 and 5 deg neither finds a flap, as the page says.
-                let none = [6.0, 5.0]
-                    .iter()
-                    .any(|a| near(p["alpha"].as_f64().unwrap(), *a));
+                // At 6 deg neither finds a flap, as the page says. T4033: that
+                // at 5 deg comes from the state at 4, between its flap and the
+                // one at 7 deg.
+                let none = near(p["alpha"].as_f64().unwrap(), 6.0);
+                if near(p["alpha"].as_f64().unwrap(), 5.0) {
+                    let trim = |deg: usize| down["points"][12 - deg]["trim"].as_f64().unwrap();
+                    assert!(trim(7) < trim(5) && trim(5) < trim(4), "{down}");
+                    assert_eq!(p["on_branch"], serde_json::json!(false));
+                }
                 assert_eq!((a.is_none(), b.is_none()), (none, none), "{p} {same}");
                 if let (Some(a), Some(b)) = (a, b) {
                     assert!((a - b).abs() < 1e-5, "{key} at {}: {a} {b}", p["alpha"]);
@@ -1000,7 +1005,7 @@ fn two_flaps_hold_the_moment() {
     assert!(quoted.contains(&why), "{longer}");
     assert!(longer.starts_with("no deflection up to 60 deg"), "{longer}");
     assert!(
-        end(&down).starts_with("strip 1: effective alpha "),
+        end(&down).starts_with("strip 1 (Wing, y "),
         "{}",
         end(&down)
     );

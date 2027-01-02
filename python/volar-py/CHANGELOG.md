@@ -52,12 +52,13 @@ New options:
   airplane loses height, and `least_sink` is the glide that loses it the most slowly;
   `refine=True` finds that one too between the angles given, and
   `speed_polar=True` gives both at every angle, the arrays `speed` and `sink`.
-  `volar.stall_polar` has `best_glide` and `least_sink` too, with `other_drag=`, and
+  `volar.stall_polar` has all of these too, with `other_drag=`, and the two glides
   over several deflections or places of the center of gravity as columns, so one
   call says which flap setting glides best.
 - `volar.stall_polar(..., each=True)`: with several deflections of a control or
   places of the center of gravity the list `each` has every angle of each one, and
-  `damping` and `autorotation` are allowed.
+  `damping`, `autorotation`, `speed_polar`, `at_cl` and `at_speed` are allowed, with the
+  warnings of each curve.
 - `volar.stall_polar` and `Prepared.stall`: `own_speed=True` reads the polars of each
   angle at the Reynolds and Mach numbers of the speed that the airplane flies at
   there, not at the run case's, and gives these speeds as the array `own_speed`. Without it a
@@ -200,6 +201,8 @@ New options:
 - They have `no_flap_table` when the sweep file asks for a stall column and turns
   a flap that the side file has no flap table for, whose strips then stall as
   the section as drawn does; the two sweeps warn of it too.
+- `volar.sweep` and `volar.sweep_csv` warn of rows whose stall columns are NaN, with
+  how many there are and why the first has no stall state.
 - They have `polar_warnings` when the sweep file's section polars can't be right,
   and the two sweeps warn of those too.
 - `volar.check` and `volar.check_sweep` give `likely` with a missing file that is
@@ -252,6 +255,14 @@ Numbers that change:
   `0.0000000000000000414`, and one of 1e16 or more as `1e300`, not as a one with
   300 zeros. It is the same number.
 
+- `volar.stall_polar` and `Prepared.stall` try an angle that has no solution from the
+  angles before it from the next solved one too, as on a glider with its flap down,
+  whose stall curve had holes. Every other angle has the same numbers.
+- `volar.solve` with `decamber=True`, and the stall columns of a sweep, have a state
+  too where only angles on the way from 0 degrees have none, or where it is reached only
+  from an angle up to three degrees further on, as on a glider with its
+  flap down; they gave an error or NaN.
+
 Messages:
 
 - `volar.check` names a control that a run file can't set, such as `flap`
@@ -270,6 +281,13 @@ Messages:
   strips that evens them.
 - `volar.check` names the sections without an airfoil on a surface that has
   cambered ones, where AVL takes a flat plate without a word, as `bare_sections`.
+- Where a state past stall has no solution, or a strip's angle or its flap lies
+  outside its tables, the message names the strip by its surface and place too:
+  `strip 26 (H-stab, y 0.1831)`, and the strip past its polar's end where the steps do
+  not settle.
+- `volar.stall_polar`: `best_glide` and `least_sink` have `no_solution`, `"below"`,
+  `"above"` or `"both"`, where the next angle on that side has no solution, so that
+  the glide may be better there.
 - A trim that stops because its control is only on surfaces without vortex
   elements names the control in its `ValueError`, and in a sweep's `error`.
 - `volar.pressures` names the strips whose pressures are NaN, and the section

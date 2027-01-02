@@ -2449,7 +2449,7 @@ pub enum Command {
         /// does for the lift coefficient there: it comes from the run case's
         /// mass, gravity, density and bank angle, as volar trim --velocity
         /// takes them. The polars are read at the speed's own Reynolds
-        /// numbers. Several, as --alpha takes them, such as 20:40:5: a line
+        /// numbers, and Mach number where they have several. Several, as --alpha takes them, such as 20:40:5: a line
         /// for each, and a list in --json
         #[arg(long = "at-speed", value_name = "LIST", value_parser = speeds_arg, allow_hyphen_values = true)]
         at_speed: Option<AngleList>,

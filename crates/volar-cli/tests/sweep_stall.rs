@@ -401,13 +401,62 @@ fn polars_that_end_too_early_leave_no_number() {
     assert_eq!(cl, want.to_string());
     assert_eq!(rows[1].last().unwrap(), "");
     // The table reads back: `--summary` takes it.
-    volar(&d, &["sweep", "s.toml", "-o", "out.csv", "--no-summary"], 0);
+    let out = ["sweep", "s.toml", "-o", "out.csv", "--no-summary"];
+    let (_, said) = volar(&d, &out, 0);
+    // T4022: a note says which row has no number, in the words of `volar trim`.
+    let gaps = |said: &str| -> Vec<String> {
+        let of = said.lines().filter(|l| l.contains(" no stall state, "));
+        of.map(str::to_string).collect()
+    };
+    let why = err.split_once("--decamber: ").unwrap().1;
+    let why = why.lines().next().unwrap();
+    let hint = "; extend_polars = true in the sweep file carries polars that end past stall on to \
+                90 degrees";
+    let note = |rows: &str| {
+        format!(
+            "volar sweep: note: {rows} no stall state, hence NaN in stall_margin, stalled_strips; "
+        )
+    };
+    let one = format!("{}row 2, {why}{hint}", note("1 row has"));
+    assert_eq!(gaps(&said), [one], "{said}");
+    let (_, silent) = volar(&d, &[&out[..], &["--force", "-q"]].concat(), 0);
+    assert_eq!(silent, "");
     let (summary, _) = volar(&d, &["sweep", "--summary", "out.csv"], 0);
     assert!(
         summary.contains("2 points: 2 solved, 0 failed"),
         "{summary}"
     );
     assert!(summary.contains("stall_margin"), "{summary}");
+
+    // Several, in a grid: the first of them is named, whatever row is solved first.
+    let text = std::fs::read_to_string(d.join("s.toml")).unwrap();
+    let several = text.replace("values = [4, 12]", "values = [4, 14, 2, 12, 13, 3]");
+    assert_ne!(several, text);
+    std::fs::write(d.join("s.toml"), &several).unwrap();
+    let (csv, said) = volar(&d, &["sweep", "s.toml", "--no-summary"], 0);
+    let without = |l: &str| l.contains(",NaN,");
+    let at: Vec<usize> = (csv.lines().enumerate())
+        .filter(|(_, l)| without(l))
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(at, [2, 4, 5]);
+    let trim = ["trim", "test.avl", "--alpha=14", "--polars", "deep.polars"];
+    let (_, err) = volar(&d, &[&trim[..], &["--decamber"]].concat(), 1);
+    let why = err.split_once("--decamber: ").unwrap().1;
+    let why = why.lines().next().unwrap();
+    let three = format!("{}the first, row 2, {why}{hint}", note("3 rows have"));
+    assert_eq!(gaps(&said), [three], "{said}");
+    // Polars carried on leave no gap, and so nothing to say.
+    let on = several.replace(
+        "\"deep.polars\"\n",
+        "\"deep.polars\"\nextend_polars = true\n",
+    );
+    assert_ne!(on, several);
+    std::fs::write(d.join("s.toml"), on).unwrap();
+    let (csv, said) = volar(&d, &["sweep", "s.toml", "--no-summary"], 0);
+    assert!(!csv.lines().any(without), "{csv}");
+    assert_eq!(gaps(&said), [""; 0], "{said}");
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// T3674: each point's cells are those of `volar trim --decamber

@@ -322,6 +322,7 @@ fn the_best_glide() {
     );
     assert!(v["points"][1]["CL"].is_null());
     assert_eq!(v["best_glide"]["at_end"], json!("least"));
+    assert_eq!(v["best_glide"]["no_solution"], json!("above"));
     // Noise is no lift: a flat wing's at next to no angle, as other math
     // libraries give it at 0 itself (main's Mac wheel after #780).
     let least = |to: &str| {

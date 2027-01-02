@@ -41,15 +41,28 @@ fn without_a_flap_table() {
         let control = format!("--control=flap={flap}");
         let args = ["stall", "wing.avl", "--alpha=0:20:11", &polars, &control];
         let (code, out, err) = volar(&dir, &[&args[..], &["--json", "-q"]].concat());
-        // As the page says, one angle has no solution without the table.
-        let none = side == "bare" && flap == 20;
-        assert_eq!(code, Some(i32::from(none)), "{err}");
+        assert_eq!(code, Some(0), "{err}");
         let v: Value = serde_json::from_str(&out).unwrap();
-        let points = v["points"].as_array().unwrap().iter();
-        let failed = points.filter(|p| p["CL"].is_null());
-        let failed: Vec<f64> = failed.map(|p| p["alpha"].as_f64().unwrap()).collect();
-        assert_eq!(failed.len(), usize::from(none), "{failed:?}");
-        assert!(failed.iter().all(|a| (a - 14.0).abs() < 1e-9), "{failed:?}");
+        let points = v["points"].as_array().unwrap();
+        // As the page says, without the table one angle has a state only on the
+        // way back from the next one (T4033), with much less lift than beside it.
+        let back: Vec<usize> = (0..points.len())
+            .filter(|k| {
+                let warning = points[*k]["warning"].as_str().unwrap_or_default();
+                warning.contains(" comes back along the branch from alpha 16.000 deg")
+            })
+            .collect();
+        let want: &[usize] = if side == "bare" && flap == 20 {
+            &[7]
+        } else {
+            &[]
+        };
+        assert_eq!(back, want, "{side} {flap}");
+        for k in back {
+            let cl = |k: usize| points[k]["CL"].as_f64().unwrap();
+            assert!((points[k]["alpha"].as_f64().unwrap() - 14.0).abs() < 1e-9);
+            assert!(cl(k) < 0.5 * cl(k - 1) && cl(k) < 0.5 * cl(k + 1));
+        }
         v
     };
     let page = volar_testdata::doc_text("docs/stall.md");
@@ -515,8 +528,14 @@ fn a_deflection_outside_the_table() {
     let d = scratch("outside");
     let (_, mesh) = mesh();
     let first = outer(&mesh).iter().position(|o| *o).unwrap() + 1;
+    // T4023: with the strip's surface and place.
+    let y = mesh.strips[first - 1].le.y;
+    assert!(y > 0.0, "{y}");
     let why = |flap: &str| {
-        format!("strip {first}: flap deflection {flap} deg is outside its flap table's 0 to 20 deg")
+        format!(
+            "strip {first} (Wing, y {y:.4}): flap deflection {flap} deg is outside its flap \
+             table's 0 to 20 deg"
+        )
     };
     for flap in ["20.5", "-1"] {
         let control = format!("--control=flap={flap}");

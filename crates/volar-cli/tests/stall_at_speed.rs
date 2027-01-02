@@ -272,6 +272,76 @@ fn the_polars_are_those_of_the_speeds_own_reynolds_numbers() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T4017: with polars at several Mach numbers the state of a speed is that of
+/// the run case flown at it whose side file has the one of its Mach number, on
+/// the line between the two beside it or the last one past them.
+#[test]
+fn the_polars_are_those_of_the_speeds_own_mach_number() {
+    let dir = folder("mach");
+    let one = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
+    // The lift and the drag at each Mach number, as parts of the polar's.
+    let sets = [(0.1, 1.1, 1.0), (0.3, 1.0, 1.2), (0.6, 0.8, 1.9)];
+    let polars = |sets: &[(f64, f64, f64)]| {
+        let mut text = String::from("re,mach,alpha,cl,cd,cm\n");
+        // The same at every Reynolds number that a strip has.
+        for (mach, lift, drag) in sets {
+            for re in ["1e4", "1e7"] {
+                for row in one.lines().skip(1) {
+                    let of: Vec<&str> = row.split(',').collect();
+                    let n = |k: usize| of[k].parse::<f64>().unwrap();
+                    let (cl, cd) = (n(3) * lift, n(4) * drag);
+                    text += &format!("{re},{mach},{},{cl},{cd},{}\n", of[2], of[5]);
+                }
+            }
+        }
+        std::fs::write(dir.join("stall.csv"), text).unwrap();
+    };
+    let case = |line: &str| {
+        let light = gives(line, "mass").then(|| " mass = 80.0".to_string());
+        let fast = gives(line, "Mach").then(|| " Mach = 0.3".to_string());
+        Some(light.or(fast).unwrap_or_else(|| line.to_string()))
+    };
+    edited(&dir, "fast.run", case);
+    std::fs::rename(dir.join("fast.run"), dir.join("vanilla.run")).unwrap();
+    let velocity = 30.8633;
+    for more in [
+        &["--control=elevator=0"][..],
+        &["--cm-zero=elevator", "--induced-drag"],
+    ] {
+        let base = [&["--alpha=-6:14:11"][..], more].concat();
+        polars(&sets);
+        let asked = [&base[..], &["--at-speed=30.8633,36,45,70"]].concat();
+        let (got, err) = stall(&dir, &asked);
+        let past = "volar stall: warning: section polars read past their tables' Reynolds or Mach \
+                    numbers at speed 70 on strips 1-24";
+        let notes = err.lines().filter(|l| l.contains("tables' Reynolds"));
+        assert_eq!(notes.collect::<Vec<_>>(), [past]);
+        for (k, speed) in [velocity, 36.0, 45.0, 70.0].into_iter().enumerate() {
+            let level = 2.0 * 80.0 * 10.0 / (0.2 * SREF) / (speed * speed);
+            let cl = format!("--at-cl={level}");
+            polars(&sets);
+            let (still, _) = stall(&dir, &[&base[..], &[&cl]].concat());
+            let mach = (speed / velocity * 0.3).min(0.6);
+            let (a, b) = (sets[1], sets[2]);
+            let t = (mach - a.0) / (b.0 - a.0);
+            let mix = |a: f64, b: f64| (1.0 - t) * a + t * b;
+            polars(&[(mach, mix(a.1, b.1), mix(a.2, b.2))]);
+            let (want, _) = stall(&dir, &[&base[..], &[&cl]].concat());
+            let got = &got["at_speed"][k];
+            assert_eq!(got["message"], Value::Null, "{more:?} {speed}");
+            for (key, value) in want["at_CL"].as_object().unwrap() {
+                let off = got[key].as_f64().unwrap_or(0.0) - value.as_f64().unwrap_or(0.0);
+                assert!(off.abs() < 1e-6, "{more:?} {speed} {key}: {off:e}");
+            }
+            // The drag is not that of the run case's Mach number, but at its own.
+            let off = got["CDvis"].as_f64().unwrap() - still["at_CL"]["CDvis"].as_f64().unwrap();
+            let same = if k == 0 { 0.0..1e-9 } else { 1e-4..0.1 };
+            assert!(same.contains(&off.abs()), "{more:?} {speed}: {off}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn both_options_and_a_speed_below_the_stall() {
     let dir = folder("both");

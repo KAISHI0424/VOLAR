@@ -441,7 +441,7 @@ file stall by then: that `CLmax` isn't the flapped wing's.
 Where a row's wing stalls upside down, `CLmin` and `alpha_CLmin` are its least lift,
 and `refined_least` and `alpha_refined_least` with `refine=True`. `each=True` adds the
 list `each` with every angle of each row, the dict of one call for it, to draw the
-curves side by side; `damping` and `autorotation` need it here.
+curves side by side; `damping`, `autorotation`, `speed_polar`, `at_cl` and `at_speed` need it here.
 
 A wing that drops past stall can have more than one steady roll rate at an
 angle. This lists all of them, to plot over the angle of attack:
@@ -456,6 +456,21 @@ for side in ["right", "left"]:
         rates.extend((alpha, settles) for past, settles in faster)
 # import matplotlib.pyplot as plt; plt.plot(*zip(*rates), "o")
 ```
+How well a glider flies with each flap setting, to draw the glide ratio over the
+speed, each angle with the section polars at its own flying speed:
+
+```python
+table = volar.stall_polar(
+    "glider.avl", range(-4, 11), controls={"elevator": 0, "flap": [0, 2]},
+    induced_drag=True, own_speed=True, speed_polar=True, each=True,
+)
+glides = {}  # per flap setting: the speeds and the glide ratio at each
+for flap, curve in zip(table["flap"], table["each"]):
+    glides[flap] = curve["speed"], curve["CL"] / (curve["CDvis"] + curve["CDind"])
+# for flap, (speed, ratio) in glides.items(): plt.plot(speed, ratio, label=f"{flap:g} deg")
+```
+
+`table["best_glide"]` has the best ratio of each setting.
 With several places, `cg=[0.2, 0.35,
 0.5]`, each row is a place, under `X_cg`.
 `Prepared.stall`, above, also gives each strip's numbers.
@@ -647,7 +662,8 @@ have `extended_polars` (`above`, `below` and `left`) when the file has
 `extend_polars = true`: the angles in degrees past which its section polars are
 made up, and how many polars stay as they are, and `no_flap_table` (`controls`
 and `note`) when it asks for a stall column and turns a flap by a degree or more
-that the side file has no flap table for, and `polar_warnings`, a list of
+that the side file has no flap table for (the sweeps also warn afterwards of rows
+whose stall columns are NaN, and why), and `polar_warnings`, a list of
 sentences, when a section polar's lift or drag can't be an airfoil's or the polars
 roll and yaw a symmetric airplane.
 

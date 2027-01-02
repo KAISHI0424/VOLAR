@@ -1238,7 +1238,9 @@ test("T3987: the sink rate of the glide is a plot of its own, with a ring at the
   for (const roll of [drag, "Cm"]) {
     assert.deepStrictEqual(labels(draw(curve, roll).svg), []);
   }
-  for (const other of [{ ...least, at_end: "largest" }, { ...least, speed: null }, null, undefined]) {
+  // T4032: nor beside an angle without a solution.
+  const beside = { ...least, no_solution: "below" };
+  for (const other of [{ ...least, at_end: "largest" }, { ...least, speed: null }, beside, null, undefined]) {
     assert.deepStrictEqual(labels(draw(s.stallCurve({ ...answer, least_sink: other }), sink).svg), []);
   }
   // A state's words: the sink rate, the speed, the path and the longest stay.

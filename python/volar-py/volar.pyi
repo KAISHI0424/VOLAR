@@ -1389,6 +1389,8 @@ class _FineGlide(_FineGlideAt, total=False):
 
 # With refine=True, and at no end of the angles.
 class _BestGlide(_BestGlideAt, total=False):
+    # Where the next angle on that side has no solution.
+    no_solution: Literal["below", "above", "both"]
     speed: float
     sink: float
     refined: _FineGlide
@@ -1411,6 +1413,7 @@ _LeastSinkAt = TypedDict(
 
 # With refine=True, and at no end of the angles.
 class _LeastSink(_LeastSinkAt, total=False):
+    no_solution: Literal["below", "above", "both"]
     refined: _FineGlide
 
 class _Glide(TypedDict, total=False):
@@ -2645,6 +2648,7 @@ def stall_polar(
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
     induced_drag: Literal[False] = False,
+    speed_polar: Literal[False] = False,
     own_speed: bool = False,
     damping: Literal[False] = False,
     autorotation: Literal[False] = False,
@@ -2671,6 +2675,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool,
     autorotation: _Rolls = False,
@@ -2697,6 +2702,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
@@ -2723,6 +2729,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls,
@@ -2749,6 +2756,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
@@ -2776,6 +2784,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
@@ -2783,6 +2792,8 @@ def stall_polar(
     cg: Optional[float] = None,
     extend_polars: bool = False,
     refine: bool = False,
+    at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
     each: bool = False,
 ) -> dict[str, Any]: ...
 # With several places of the center of gravity: a row for each, under `X_cg`.
@@ -2802,6 +2813,7 @@ def stall_polar(
     trim_with_polars: bool = False,
     induced_drag: bool = False,
     other_drag: Optional[float] = None,
+    speed_polar: bool = False,
     own_speed: bool = False,
     damping: bool = False,
     autorotation: _Rolls = False,
@@ -2809,6 +2821,8 @@ def stall_polar(
     cg: Union[Sequence[float], _Floats],
     extend_polars: bool = False,
     refine: bool = False,
+    at_cl: Union[float, Sequence[float], None] = None,
+    at_speed: Union[float, Sequence[float], None] = None,
     each: bool = False,
 ) -> dict[str, Any]: ...
 @overload

@@ -263,7 +263,8 @@ pub struct StallWanted<'a> {
     pub at_cl: &'a [f64],
     /// Speeds, each with the lift coefficient of level flight there, whose
     /// angles are looked for too (T3788), on the polars at its own Reynolds
-    /// numbers (T3808).
+    /// numbers (T3808) and its own Mach number where they are given at several
+    /// (T4017).
     pub at_speed: &'a [AtSpeed],
 }
 
@@ -276,8 +277,6 @@ pub struct OwnSpeeds {
     /// Each state's over it; `None` for a state that did not solve, or that
     /// does not lift and has the run case's.
     pub over: Vec<Option<f64>>,
-    /// Whether the polars are read at the speeds' Mach numbers too (T4011).
-    pub mach: bool,
 }
 
 impl OwnSpeeds {
@@ -347,17 +346,16 @@ const OTHER_MACH: f64 = 0.05;
 /// speeds ([`StallWanted::own_speed`]) would have another (T4007), with that
 /// of the slowest and the fastest: the same air, so as the speeds. Polars given
 /// at several Mach numbers are read at those (T4011), so that the lattice alone
-/// keeps it. `None`
-/// without such speeds, in slow air, and where the Mach numbers hardly differ.
+/// keeps it. `None` without such speeds, in slow air, and where the Mach numbers hardly differ.
 pub fn own_mach_note<'a>(
     tables: impl IntoIterator<Item = &'a StallTable>,
     mach: f64,
 ) -> Option<String> {
-    let own = tables.into_iter().filter_map(|t| t.own_speeds.as_ref());
-    let own: Vec<&OwnSpeeds> = own.collect();
-    let over = own
-        .iter()
-        .flat_map(|own| own.over.iter().flatten().copied());
+    let own = tables.into_iter();
+    let own = own.filter_map(|t| Some((t.own_speeds.as_ref()?, t.goes_with_mach)));
+    let own: Vec<(&OwnSpeeds, bool)> = own.collect();
+    let over = own.iter().flat_map(|(own, _)| own.over.iter().flatten());
+    let over = over.copied();
     let over: Vec<f64> = over.collect();
     let least = mach * over.iter().copied().fold(f64::INFINITY, f64::min);
     let most = mach * over.iter().copied().fold(0.0, f64::max);
@@ -368,7 +366,7 @@ pub fn own_mach_note<'a>(
             true => from,
             false => format!("{from} to {to}"),
         };
-        let (keeps, but) = match own.iter().any(|own| own.mach) {
+        let (keeps, but) = match own.iter().any(|(_, mach)| *mach) {
             true => (
                 "the lattice keeps",
                 ": only the polars are read at each angle's own",
@@ -576,6 +574,8 @@ pub struct StallTable {
     /// Whether another speed reads other polars: the side file has them at
     /// several Reynolds numbers, or at several Mach numbers and the air has one.
     pub goes_with_speed: bool,
+    /// Whether that is so for the Mach numbers (T4011).
+    pub goes_with_mach: bool,
     /// The steady roll at each state ([`autorotation`]) with the right wing
     /// dropped and with the left, when asked for (T3382); `None` for a state
     /// that did not solve.
@@ -597,6 +597,8 @@ pub struct StallTable {
     /// The controls without a flap table that turn strips which stall by the
     /// state after the one of [`Self::clmax`] (T3768).
     pub bare_flaps: Vec<String>,
+    /// Every strip's name in messages ([`volar_aero::decamber::strip_name`]).
+    pub strip_names: Vec<String>,
 }
 
 /// The controls, by index, that have no table among `flaps` and turn a strip
@@ -726,7 +728,12 @@ pub fn roll_derivatives(
 /// One side's search for `point.autorotation` in the JSON.
 /// `yaw` has the yawing moment in its steady roll and then in the faster ones,
 /// with their slopes (T3724).
-fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[SpinYaw]) -> Value {
+fn spin_json(
+    s: &AutorotationSearch,
+    faster: Option<&Vec<Autorotation>>,
+    yaw: &[SpinYaw],
+    why: impl Fn(&DecamberError) -> String,
+) -> Value {
     let found = s.found.as_ref();
     let faster = faster.map(|all| {
         let one = |(a, yaw): (&Autorotation, &SpinYaw)| {
@@ -751,7 +758,7 @@ fn spin_json(s: &AutorotationSearch, faster: Option<&Vec<Autorotation>>, yaw: &[
         "Cn": found.and(yaw.first()).map(|yaw| number(yaw.cn)),
         "Cnr": found.and(yaw.first()).and_then(|yaw| yaw.cnr).map(number),
         "to": number(s.to),
-        "message": s.stopped.as_ref().map(ToString::to_string),
+        "message": s.stopped.as_ref().map(why),
     })
 }
 
@@ -836,10 +843,25 @@ pub fn stall_table(
     alphas: &[f64],
     wanted: StallWanted,
 ) -> Result<StallTable, String> {
+    let at = (reynolds, point.mach);
+    table_of_air(prep, (file, mesh), polars, at, point, alphas, wanted)
+}
+
+/// [`stall_table`] with the polars at the Mach number `air` of another
+/// speed than the one of `point`, which the lattice has (T4017).
+fn table_of_air(
+    prep: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    polars: (&SpanPolars, &[SideFlap]),
+    (reynolds, air): (&[f64], f64),
+    point: &OperatingPoint,
+    alphas: &[f64],
+    wanted: StallWanted,
+) -> Result<StallTable, String> {
     if let Some(why) = half_refusal(file, wanted.damping, wanted.autorotation) {
         return Err(why);
     }
-    let at = (point.mach, &point.delcon[..]);
+    let at = (air, &point.delcon[..]);
     let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
     let StripSections {
         sections,
@@ -964,8 +986,8 @@ pub fn stall_table(
         );
         (sweep, onset, down, None)
     };
-    let onset = onset.map_err(|e| e.to_string());
-    let onset_down = onset_down.map_err(|e| e.to_string());
+    let onset = onset.map_err(|e| e.on_mesh(mesh));
+    let onset_down = onset_down.map_err(|e| e.on_mesh(mesh));
     // Each state with its own angle and trimmed deflection.
     let states: Vec<OperatingPoint> = (alphas.iter().enumerate())
         .map(|(k, &alpha)| {
@@ -1008,7 +1030,9 @@ pub fn stall_table(
     }
     // The Reynolds numbers and the Mach number that state `k`'s polars are read at.
     let read_at = |k: usize| -> (Vec<f64>, f64) {
-        let over = overs.as_ref().and_then(|o| o[k]).unwrap_or(1.0);
+        let Some(over) = overs.as_ref().and_then(|o| o[k]) else {
+            return (reynolds.to_vec(), air);
+        };
         let re = reynolds.iter().map(|re| re * over).collect();
         (re, polar_mach(polars.0, point.mach, over))
     };
@@ -1166,11 +1190,9 @@ pub fn stall_table(
         unit_lift_speed: wanted.unit_lift_speed.filter(|_| wanted.induced),
         speed_polar: false,
         goes_with_speed,
-        own_speeds: (wanted.own_speed.zip(overs.clone())).map(|(velocity, over)| OwnSpeeds {
-            velocity,
-            over,
-            mach: reads_mach(polars.0, point.mach),
-        }),
+        goes_with_mach: reads_mach(polars.0, point.mach),
+        own_speeds: (wanted.own_speed.zip(overs.clone()))
+            .map(|(velocity, over)| OwnSpeeds { velocity, over }),
         at_cl: Vec::new(),
         at_speed: Vec::new(),
         clamped_at_speed: Vec::new(),
@@ -1189,6 +1211,9 @@ pub fn stall_table(
         own_ends: None,
         own_ends_there: Vec::new(),
         bare_flaps: Vec::new(),
+        strip_names: (0..mesh.strips.len())
+            .map(|i| volar_aero::decamber::strip_name(mesh, i))
+            .collect(),
     };
     // T3768: by the state after the largest lift, where a flapped strip's stall
     // may have ended the climb, and at the onset itself.
@@ -1305,12 +1330,13 @@ pub fn stall_table(
     let at_speed = wanted.at_speed.iter();
     let at_speed = at_speed.map(|at| {
         let re: Vec<f64> = reynolds.iter().map(|re| re * at.over).collect();
-        let (there, _) = strips(prep, (file, mesh), polars, &re, (point.mach, &point.delcon))?;
+        let mach = polar_mach(polars.0, point.mach, at.over);
+        let there = polars_of_strips((file, mesh), polars, &re, (mach, &point.delcon))?;
         let more = there.clamped.into_iter();
         let more: Vec<usize> = more.filter(|j| !table.clamped.contains(j)).collect();
         // T3808: the curve of the wing at that speed, where it is another one.
         let same = at.over == 1.0 && own.is_none();
-        let own = if same || !reads_reynolds(polars.0) {
+        let own = if same || !goes_with_speed {
             at_lift(at.cl, Some(at.speed))
         } else {
             let wanted = StallWanted {
@@ -1319,7 +1345,8 @@ pub fn stall_table(
                 at_cl: &[at.cl],
                 ..StallWanted::default()
             };
-            let there = stall_table(prep, (file, mesh), polars, &re, point, alphas, wanted)?;
+            let air = (&re[..], mach);
+            let there = table_of_air(prep, (file, mesh), polars, air, point, alphas, wanted)?;
             let found = there.at_cl.into_iter().next();
             AtLift {
                 speed: Some(at.speed),
@@ -1696,6 +1723,13 @@ impl StallTable {
         }
     }
 
+    /// The message of the state's error `e`, with its strip's surface and place
+    /// (T4023).
+    #[must_use]
+    pub fn why(&self, e: &DecamberError) -> String {
+        e.with_strips(&|i| self.strip_names[i].clone())
+    }
+
     /// How many states did not solve.
     #[must_use]
     pub fn failed(&self) -> usize {
@@ -1704,11 +1738,17 @@ impl StallTable {
     }
 
     /// Whether a state did not solve because a strip saw an angle past its
-    /// polar's end, which carrying the polars on would mend (T3550).
+    /// polar's end, or would in the nearest solution (T4018), which carrying the polars on would mend (T3550).
     #[must_use]
     pub fn past_polars(&self) -> bool {
         let points = &self.sweep.points;
-        let outside = |e: &DecamberError| matches!(e, DecamberError::OutsidePolar { .. });
+        let outside = |e: &DecamberError| {
+            matches!(
+                e,
+                DecamberError::OutsidePolar { .. }
+                    | DecamberError::NotConverged { past: Some(_), .. }
+            )
+        };
         let mut errors = points.iter().filter_map(|p| p.solution.as_ref().err());
         self.own_ends.is_none() && errors.any(outside)
     }
@@ -1824,7 +1864,7 @@ impl StallTable {
                     )
                 }
                 (Err(e), ..) => {
-                    let message = e.to_string().replace('"', "\"\"");
+                    let message = self.why(e).replace('"', "\"\"");
                     let below = if down { "," } else { "" };
                     writeln!(
                         out,
@@ -1840,7 +1880,7 @@ impl StallTable {
     /// Strip `i`'s (from 0) name for a reader: its number, its surface and
     /// where it is.
     fn strip(&self, mesh: &Mesh, i: usize) -> String {
-        crate::decambered::strip_name(mesh, i)
+        volar_aero::decamber::strip_name(mesh, i)
     }
 
     /// The strips read outside a polar table, named, and why when the run
@@ -1871,9 +1911,13 @@ impl StallTable {
             format!("at speed {speed} on {}", strip_runs(&strips))
         };
         let speeds: Vec<String> = self.clamped_at_speed.iter().map(of).collect();
+        let numbers = match self.goes_with_mach {
+            true => "Reynolds or Mach numbers",
+            false => "Reynolds numbers",
+        };
         (!speeds.is_empty()).then(|| {
             format!(
-                "section polars read past their tables' Reynolds numbers {}",
+                "section polars read past their tables' {numbers} {}",
                 speeds.join(", ")
             )
         })
@@ -1910,10 +1954,7 @@ impl StallTable {
             n => format!(" and at {n} more angles"),
         };
         let why = first.stopped.as_ref();
-        let why = why.map_or_else(
-            || "the largest rate looked at".to_string(),
-            ToString::to_string,
-        );
+        let why = why.map_or_else(|| "the largest rate looked at".to_string(), |e| self.why(e));
         Some(format!(
             "no steady roll found at alpha {alpha} deg{more}, where the roll still drives itself \
              at the search's end: past p'b/2V {:.2}, {why}",
@@ -2154,7 +2195,7 @@ impl StallTable {
         let next = [Some(last + 1), first.checked_sub(1)];
         let next = next.into_iter().flatten().find(|k| *k < self.cl.len())?;
         let why = self.sweep.points[next].solution.as_ref().err()?;
-        Some(((first, last, next), why.to_string()))
+        Some(((first, last, next), self.why(why)))
     }
 
     /// Where the control holds the moment and why not further, in words, for stderr
@@ -2472,11 +2513,12 @@ impl StallTable {
             )
         });
         let mut lines = vec![format!(
-            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}",
+            "best glide CL/CD {glide:.2} at alpha {:.4} deg{}{}{}{}",
             self.sweep.points[k].alpha.to_degrees(),
             held.unwrap_or_default(),
             other.unwrap_or_default(),
-            end.unwrap_or_default()
+            end.unwrap_or_default(),
+            self.beside_words(k)
         )];
         lines.extend(self.refined_glide.map(|r| {
             let late = if r.stalled { LATE } else { "" };
@@ -2508,9 +2550,10 @@ impl StallTable {
                 format!(", at the {end} angle given: it may be less {beyond}")
             });
             format!(
-                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}",
+                "it stays up longest at speed {speed}, sinking at {sink} at alpha {:.4} deg{}{}",
                 self.sweep.points[least.state].alpha.to_degrees(),
-                end.unwrap_or_default()
+                end.unwrap_or_default(),
+                self.beside_words(least.state)
             )
         }));
         lines.extend(self.refined_sink.and_then(|r| {
@@ -2553,6 +2596,38 @@ impl StallTable {
         }
     }
 
+    /// On which side of state `k` the next of the angles given has no
+    /// solution (T4032): `"below"`, `"above"` or `"both"`, so that what is
+    /// best at `k` may be better there; `None` where both have one or are not.
+    #[must_use]
+    pub fn unsolved_beside(&self, k: usize) -> Option<&'static str> {
+        let points = &self.sweep.points;
+        let at = points[k].alpha;
+        let solved = |next: Option<f64>| {
+            next.is_none_or(|a| points.iter().any(|p| p.alpha == a && p.solution.is_ok()))
+        };
+        let angles = || points.iter().map(|p| p.alpha);
+        let below = angles().filter(|a| *a < at).reduce(f64::max);
+        let above = angles().filter(|a| *a > at).reduce(f64::min);
+        match (solved(below), solved(above)) {
+            (true, true) => None,
+            (false, true) => Some("below"),
+            (true, false) => Some("above"),
+            (false, false) => Some("both"),
+        }
+    }
+
+    /// The words for [`Self::unsolved_beside`] after what is best at state `k`;
+    /// empty without.
+    fn beside_words(&self, k: usize) -> String {
+        let side = match self.unsolved_beside(k) {
+            None => return String::new(),
+            Some("both") => "on either side",
+            Some(side) => side,
+        };
+        format!(", with no solution at the next angle {side}")
+    }
+
     /// Which of the angles given the largest lift is at when it is the
     /// `"least"` or the `"largest"` of them, or the `"only"` one, so that the
     /// lift may be larger beyond (T3485). `None` with a peak at the stall
@@ -2576,8 +2651,12 @@ impl StallTable {
                     let a = a.to_degrees();
                     format!(", after a first peak of {cl:.5} at {a:.4} deg")
                 });
+                // Past a first peak the lift is a flat plate's there.
+                let k = self.sweep.points.iter().position(|p| p.alpha == a);
+                let beside = (k.filter(|_| self.first_peak.is_none()))
+                    .map_or(String::new(), |k| self.beside_words(k));
                 format!(
-                    "largest CL {cl:.5} at alpha {:.4} deg{trim}{first}",
+                    "largest CL {cl:.5} at alpha {:.4} deg{trim}{beside}{first}",
                     a.to_degrees()
                 )
             }
@@ -2745,7 +2824,7 @@ impl StallTable {
                     "stalled": self.stalled(k),
                     "on_branch": p.solution.is_ok().then_some(p.on_branch),
                     "warning": p.warning,
-                    "message": p.solution.as_ref().err().map(ToString::to_string),
+                    "message": p.solution.as_ref().err().map(|e| self.why(e)),
                 });
                 if down.is_some() {
                     point["stalled_down"] = json!(self.stalled_down(k));
@@ -2790,7 +2869,7 @@ impl StallTable {
                     let yaw = self.spin_yaw.as_ref().and_then(|y| y[k].as_ref());
                     let side = |i: usize, s| {
                         let yaw = yaw.map_or(&[][..], |y| &y[i]);
-                        spin_json(s, faster.map(|f| &f[i]), yaw)
+                        spin_json(s, faster.map(|f| &f[i]), yaw, |e| self.why(e))
                     };
                     point["autorotation"] = json!(sides.map(|[right, left]| {
                         json!({"right": side(0, right), "left": side(1, left)})
@@ -2850,6 +2929,10 @@ impl StallTable {
             if let Some(r) = &self.refined_glide {
                 v["best_glide"]["refined"] = self.refined_json(r);
             }
+            let beside = self.best_glide();
+            if let Some(side) = beside.and_then(|(k, ..)| self.unsolved_beside(k)) {
+                v["best_glide"]["no_solution"] = side.into();
+            }
             let flown = self.best_glide().and_then(|(k, ..)| self.flown(k));
             if let Some((speed, sink)) = flown {
                 v["best_glide"]["speed"] = number(speed);
@@ -2877,6 +2960,9 @@ impl StallTable {
             });
             if let Some(r) = &self.refined_sink {
                 v["least_sink"]["refined"] = self.refined_json(r);
+            }
+            if let Some(side) = self.unsolved_beside(least.state) {
+                v["least_sink"]["no_solution"] = side.into();
             }
         }
         // One lift is an object, several are a list (T3753).

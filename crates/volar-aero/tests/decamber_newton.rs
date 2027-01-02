@@ -205,6 +205,7 @@ fn stalling_polar_converges_past_clmax() {
         let DecamberError::NotConverged {
             iterations,
             residual,
+            past: None,
         } = e
         else {
             panic!("{e:?}");
@@ -230,6 +231,7 @@ fn iteration_limit_gives_the_exact_error() {
     let DecamberError::NotConverged {
         iterations,
         residual,
+        past: None,
     } = e
     else {
         panic!("{e:?}");

@@ -3601,7 +3601,8 @@ fn decamber_gives_the_strips_that_stall() {
     let (none, err) = cli(&["solve", "--run=steep.txt"]);
     assert_eq!((&none, &got["decambered"]), (&Value::Null, &Value::Null));
     let why = got["notDecambered"].as_str().unwrap();
-    assert!(why.starts_with("at alpha "), "{why}");
+    let start = "no solution at alpha 20.000 deg, nor at 0.000 deg on the way from 0: strip ";
+    assert!(why.starts_with(start), "{why}");
     assert!(
         why.ends_with(" deg is outside its polar's range -20 to 8 deg"),
         "{why}"
