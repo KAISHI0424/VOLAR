@@ -1357,6 +1357,13 @@ pub fn stall(
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
+    // T4042: what `--quiet` leaves out about the polars, no mark of the `.avl` file says.
+    let side = volar_io::case::companion_path(avl, "polars");
+    let name = side.file_name().unwrap_or_default().to_string_lossy();
+    let doubts = volar_aero::polar_doubt::side_file_warnings(avl, &side, &name);
+    let doubts = doubts.iter().map(|w| format!("volar stall: warning: {w}"));
+    let told: Vec<String> = doubts.chain(stderr.lines().map(str::to_string)).collect();
+    let stderr = told.join("\n");
     let solves = |curve: &Value| {
         let states = curve["points"].as_array();
         states.is_some_and(|p| p.iter().any(|p| p["CL"].is_number()))
