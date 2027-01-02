@@ -1,5 +1,5 @@
 //! `volar sweep FILE.toml` (T801, plan B5c): run a sweep file with
-//! `volar_aero::sweep::run_sweep_file_with` and write its CSV, with
+//! `volar_aero::sweep::run_sweep_file_noted` and write its CSV, with
 //! progress and a summary on stderr. A VOLAR addition.
 
 use std::io::Write;
@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
     SweepFileTable, SweepSummary, best_between, best_rows, between_rows, read_sweep_file_csv,
-    run_sweep_file_with, sweep_summary, table_summary,
+    run_sweep_file_noted, sweep_summary, table_summary,
 };
 use volar_aero::sweep_where::{Condition, rows_where};
 use volar_cli::sensitivities::{Options, Refused, mesh_decides, table, table_json};
@@ -197,6 +197,8 @@ pub fn run(
     };
     // T1790: with a rerun, the failed rows before it.
     let mut failed_before = None;
+    // T4022: the rows without a stall state.
+    let mut gaps = None;
     let text = match rerun {
         // T1787: only the failed rows of a CSV, merged back into it.
         Some(csv) => match rerun_failed(path, csv, fast, &mut report) {
@@ -206,8 +208,11 @@ pub fn run(
             }
             Err(e) => return fail(e),
         },
-        None => match run_sweep_file_with(path, AxisOptions::default(), fast, &mut report) {
-            Ok(t) => t,
+        None => match run_sweep_file_noted(path, AxisOptions::default(), fast, None, &mut report) {
+            Ok((t, found)) => {
+                gaps = found;
+                t
+            }
             Err(e) => return fail(e.to_string()),
         },
     };
@@ -283,6 +288,9 @@ pub fn run(
             }
             Err(e) => fail(format!("the CSV does not read back: {e}")),
         };
+    }
+    if let Some(gaps) = gaps.filter(|_| !quiet) {
+        volar_cli::tell_line!("volar sweep: note: {}", gaps.note());
     }
     if !no_summary {
         match sweep_summary(&text) {

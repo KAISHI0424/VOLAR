@@ -3082,7 +3082,10 @@ def test_sweeps_say_which_polars_are_made_up(tmp_path):
         assert told[0].category is UserWarning
     path.write_text(text.replace("extend_polars = true\n", ""))
     assert "extended_polars" not in volar.check_sweep(path) and "extended_polars" not in volar.sweep_points(path)
-    volar.sweep(path)  # a warning would be an error here
+    # T4022: only that the angle past their ends has no stall state.
+    with pytest.warns(UserWarning) as told:
+        volar.sweep(path)
+    assert len(told) == 1 and str(told[0].message).startswith("1 row has no stall state, ")
 
 
 def test_sweeps_warn_of_polars_that_cant_be(tmp_path):
@@ -3119,6 +3122,35 @@ def test_sweeps_warn_of_polars_that_cant_be(tmp_path):
     path.write_text(text.replace("percent.polars", "wing.polars"))
     assert "polar_warnings" not in volar.check_sweep(path) and "polar_warnings" not in volar.sweep_points(path)
     volar.sweep(path)  # a warning would be an error here
+
+
+def test_sweeps_say_which_rows_have_no_stall_state(tmp_path):
+    """T4022: `sweep` and `sweep_csv` warn of the rows whose stall columns are
+    NaN in the words of `volar sweep`; with `extend_polars` there are none."""
+    for name in ["test.avl", "sd7037.dat"]:
+        shutil.copy(ROOT / "reference/avl-3.52/runs" / name, tmp_path / name)
+    for name in ["test.run", "deep.polars", "deep.csv"]:
+        shutil.copy(ROOT / "tests/data/polars" / name, tmp_path / name)
+    path = tmp_path / "s.toml"
+    text = (
+        '[sweep]\nmodel = "test.avl"\npolars = "deep.polars"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [4, 14, 12]\n[output]\ncolumns = ["CL", "stall_margin"]\n'
+    )
+    path.write_text(text)
+    said = subprocess.run([VOLAR, "sweep", str(path)], check=True, capture_output=True, text=True).stderr
+    notes = [line.removeprefix("volar sweep: note: ") for line in said.splitlines() if " no stall state, " in line]
+    assert len(notes) == 1 and notes[0].startswith("2 rows have no stall state, hence NaN in stall_margin; the first, row 2, ")
+    for run in [volar.sweep, volar.sweep_csv]:
+        with pytest.warns(UserWarning) as told:
+            run(path)
+        assert [str(w.message) for w in told] == notes
+    with pytest.warns(UserWarning, match="^1 row has no stall state, hence NaN in stall_margin; row 1, at alpha "):
+        volar.sweep_csv(path, points=[[12.0]])
+    volar.sweep_csv(path, points=[[4.0]])  # a warning would be an error here
+    path.write_text(text.replace('"deep.polars"\n', '"deep.polars"\nextend_polars = true\n'))
+    with pytest.warns(UserWarning) as told:
+        volar.sweep(path)
+    assert len(told) == 1 and "the polars are made up" in str(told[0].message)
 
 
 def test_sweeps_say_which_flap_has_no_table(tmp_path):

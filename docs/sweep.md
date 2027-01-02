@@ -594,7 +594,8 @@ CSV header: `alpha,flap,CL,iterations,trim(elevator),clamped,stall_margin,stalle
 They stand after `clamped` in the file's order and have no sensitivity
 columns. Where a strip sees an angle that its polar doesn't reach, or the
 solution isn't found, the two cells hold `NaN` and the rest of the row stays:
-`volar solve --decamber` at that state says why. Polars that end soon after their
+a note at the end of the run says how many rows have none and why the first has none (T4022), as
+`volar solve --decamber` says it at that state. Polars that end soon after their
 section's stall, as measured ones mostly do, leave such cells past the wing's.
 `extend_polars = true` beside `polars` (T3674) carries them on to 90 degrees for
 these columns, as `volar trim --decamber --extend-polars` does, and the

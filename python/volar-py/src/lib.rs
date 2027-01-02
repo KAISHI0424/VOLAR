@@ -4942,11 +4942,16 @@ fn sweep_csv(
         let note = |s: &volar_geom::split_wings::SplitWing| format!("{}: {s}", model.display());
         warn_all(py, splits.iter().map(note).collect())?;
     }
-    with_progress(py, progress, |report| match &points {
-        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
-        None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),
+    let points = points.as_deref();
+    let (text, gaps) = with_progress(py, progress, |report| {
+        volar_aero::sweep::run_sweep_file_noted(&path, axes, fast, points, report)
     })?
-    .map_err(|e| PyValueError::new_err(e.to_string()))
+    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    // T4022: the rows without a stall state.
+    if let Some(gaps) = gaps {
+        warn(py, gaps.note())?;
+    }
+    Ok(text)
 }
 
 // T1789.

@@ -2082,6 +2082,69 @@ impl GeometryPolars {
     }
 }
 
+/// Where a sweep's points have no stall state, as they are solved (T4022): the
+/// row (from 0) and the program's reason.
+type Unstalled = std::sync::Mutex<Vec<(usize, String)>>;
+
+/// The rows of a sweep whose [`STALL_COLUMNS`] are `NaN` as the strips have no
+/// state at the point (T4022).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StallGaps {
+    /// How many.
+    pub rows: usize,
+    /// The first of them, from 1.
+    pub first: usize,
+    /// Why that one has none.
+    pub why: String,
+    /// The stall columns of the sweep.
+    pub columns: Vec<String>,
+    /// Whether a strip is past the end of its polar in one of them, which
+    /// `extend_polars = true` would mend.
+    pub extend: bool,
+}
+
+impl StallGaps {
+    /// Those among `found`, if any.
+    fn new(sweep: &volar_io::sweep::SweepFile, found: Unstalled) -> Option<Self> {
+        let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        let (first, why) = found.iter().min_by_key(|(row, _)| *row)?;
+        let stall = |c: &&String| STALL_COLUMNS.contains(&c.as_str());
+        let extended = sweep.polars.as_ref().is_some_and(|p| p.extend);
+        Some(Self {
+            rows: found.len(),
+            first: first + 1,
+            why: why.clone(),
+            columns: sweep.columns.iter().filter(stall).cloned().collect(),
+            extend: !extended
+                && found
+                    .iter()
+                    .any(|(_, why)| why.contains(" its polar's range ")),
+        })
+    }
+
+    /// The note that the program and Python give.
+    #[must_use]
+    pub fn note(&self) -> String {
+        let (rows, first) = match self.rows {
+            1 => ("1 row has".to_string(), String::new()),
+            n => (format!("{n} rows have"), "the first, ".to_string()),
+        };
+        let more = match self.extend {
+            true => {
+                "; extend_polars = true in the sweep file carries polars that end past stall on \
+                 to 90 degrees"
+            }
+            false => "",
+        };
+        format!(
+            "{rows} no stall state, hence NaN in {}; {first}row {}, {}{more}",
+            self.columns.join(", "),
+            self.first,
+            self.why
+        )
+    }
+}
+
 impl PolarBase {
     /// The flap tables that the [`STALL_COLUMNS`] read.
     fn stall_flaps(&self) -> &[crate::side_flaps::SideFlap] {
@@ -2658,13 +2721,13 @@ pub fn sweep_file_csv_trimmed(
         base_deldes,
         axes,
         (modes, None, None),
-        polars,
+        (polars, &Unstalled::default()),
         progress,
     )
 }
 
 /// [`sweep_file_csv_trimmed`]; `follows` for a base from the header
-/// ([`from_header`]).
+/// ([`from_header`]). The points without a stall state go to `unstalled`.
 #[allow(clippy::too_many_arguments)]
 fn trimmed_csv(
     (sweep, follows, fast): (&volar_io::sweep::SweepFile, bool, bool),
@@ -2676,7 +2739,7 @@ fn trimmed_csv(
     base_deldes: &[f64],
     axes: AxisOptions,
     (modes, pull_up, flown): (Option<&ModeBase>, Option<&PullUp>, Option<&Flown>),
-    polars: Option<&PolarBase>,
+    (polars, unstalled): (Option<&PolarBase>, &Unstalled),
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
@@ -3127,6 +3190,10 @@ fn trimmed_csv(
                 if let (Some(base), Some(p), Some(Ok(camber))) = (polars, on_mesh, camber) {
                     let model = (edited, mesh, camber);
                     let state = p.stall(prepared, model, (base, count_made_up), &t.point, &deldes);
+                    if let Err(why) = &state {
+                        let mut found = unstalled.lock().unwrap_or_else(|e| e.into_inner());
+                        found.push((i, why.clone()));
+                    }
                     cells.extend(stall.iter().map(|&k| match (&state, STALL_COLUMNS[k]) {
                         (Ok((least, ..)), "stall_margin") => {
                             least.map_or(f64::NAN, |(_, m)| m).to_string()
@@ -4724,6 +4791,23 @@ pub fn run_sweep_file_points(
     run_parsed(path, axes, fast, Some(points), progress).map(|(_, text)| text)
 }
 
+/// [`run_sweep_file_with`], or with `points` [`run_sweep_file_points`], and what is
+/// to be said of the rows whose stall columns are `NaN` (T4022).
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn run_sweep_file_noted(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: Option<&[Vec<f64>]>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(String, Option<StallGaps>), RunSweepError> {
+    let unstalled = Unstalled::default();
+    let (sweep, text) = run_edited(path, axes, fast, points, None, (progress, &unstalled))?;
+    Ok((text, StallGaps::new(&sweep, unstalled)))
+}
+
 /// Why [`rerun_failed_csv`] stopped (T1787, T1789).
 #[derive(Debug, Clone, PartialEq)]
 pub enum RerunError {
@@ -5755,7 +5839,8 @@ fn run_parsed(
     points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
-    run_edited(path, axes, fast, points, None, progress)
+    let unstalled = Unstalled::default();
+    run_edited(path, axes, fast, points, None, (progress, &unstalled))
 }
 
 /// T3959: the base run case of a sweep with a `load_factor`, as every point is
@@ -5834,7 +5919,8 @@ pub fn first_neutral_point(
     let first: Vec<Vec<f64>> = sweep.points().into_iter().take(1).collect();
     let edit: Edit = (&["neutral_point"], edit);
     let axes = AxisOptions::default();
-    let (_, text) = run_edited(path, axes, None, Some(&first), Some(edit), &mut |_, _| {})?;
+    let apart: (&mut dyn FnMut(usize, usize), _) = (&mut |_, _| {}, &Unstalled::default());
+    let (_, text) = run_edited(path, axes, None, Some(&first), Some(edit), apart)?;
     let mut rows = text.lines().map(|l| l.split(','));
     let head = rows.next().into_iter().flatten();
     let mut cells = head.zip(rows.next().into_iter().flatten());
@@ -5850,7 +5936,7 @@ fn run_edited(
     fast: Option<bool>,
     points: Option<&[Vec<f64>]>,
     edit: Option<Edit>,
-    progress: &mut dyn FnMut(usize, usize),
+    (progress, unstalled): (&mut dyn FnMut(usize, usize), &Unstalled),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
     let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
     if let Some((columns, _)) = edit {
@@ -5935,7 +6021,7 @@ fn run_edited(
             &deldes,
             axes,
             (modes.as_ref(), pull_up.as_ref(), flown.as_ref()),
-            polars.as_ref(),
+            (polars.as_ref(), unstalled),
             progress,
         )
         .map_err(RunSweepError::Sweep)
