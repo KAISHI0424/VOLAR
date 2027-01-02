@@ -223,18 +223,20 @@ export class StallPanel extends PlotPanel {
     };
     // T3751: marked on the curve and on the one in trim, not on every line of a control.
     const lift = { ...(atCl === "" ? {} : { atCl }), ...(atSpeed === "" ? {} : { atSpeed }) };
-    const glide = {
+    /** What the lower plot draws, of each of the control's deflections too. */
+    const below = {
       ...(this.inducedDrag ? { inducedDrag: true } : {}),
       ...(this.inducedDrag && otherDrag !== "" ? { otherDrag } : {}),
       // T4000: each deflection's line has its speeds too.
       ...(this.inducedDrag && this.speedPolar ? { speedPolar: true } : {}),
+      // T4002: and its roll damping and steady rolls.
+      ...(this.damping ? { damping: true } : {}),
+      ...(this.autorotation ? { autorotation: true } : {}),
     };
     const params = {
       ...same,
       ...lift,
-      ...glide,
-      ...(this.damping ? { damping: true } : {}),
-      ...(this.autorotation ? { autorotation: true } : {}),
+      ...below,
     };
     const work = async (token: vscode.CancellationToken) => {
       await openForServer(uri);
@@ -249,7 +251,7 @@ export class StallPanel extends PlotPanel {
           : this.client.sendRequest<StallAnswer | null>(
               "volar/stall",
               // T3997: with the glide drawn, each one's best glide is said too.
-              { ...same, ...glide, control: `${turned}=${deflections}` },
+              { ...same, ...below, control: `${turned}=${deflections}` },
               token,
             ),
       ]);

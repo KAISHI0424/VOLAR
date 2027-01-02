@@ -711,12 +711,18 @@ fn the_plots_input_is_what_volar_gives() {
     let held = on(&["--cm-zero=elevator"]);
     kept(held, "test", "stall-held-on.json", 8);
     // T3401: the rates that a dropped wing settles at.
-    let out = Command::new(VOLAR)
-        .current_dir(data.join("dropped-wing"))
-        .args(["stall", "wing.avl", "--json", "--quiet"])
-        .args(["--alpha=0:28:8", "--damping", "--autorotation"])
-        .output()
-        .unwrap();
-    let got = rounded(serde_json::from_slice(&out.stdout).unwrap());
-    kept(got, "dropped-wing", "stall.json", 8);
+    let dropped = |more: &[&str]| {
+        let out = Command::new(VOLAR)
+            .current_dir(data.join("dropped-wing"))
+            .args(["stall", "wing.avl", "--json", "--quiet"])
+            .args(["--alpha=0:28:8", "--damping", "--autorotation"])
+            .args(more)
+            .output()
+            .unwrap();
+        rounded(serde_json::from_slice(&out.stdout).unwrap())
+    };
+    kept(dropped(&[]), "dropped-wing", "stall.json", 8);
+    // T4002: and with the ailerons turned.
+    let turned = dropped(&["--control=aileron=0,2"]);
+    kept(turned, "dropped-wing", "stall-ailerons.json", 8);
 }

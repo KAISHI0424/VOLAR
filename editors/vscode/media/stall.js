@@ -108,12 +108,12 @@ const mirrored = ({ points }) =>
 /**
  * T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per
  * control with `--damping`, "Cnp" and "Cn_d(NAME)" (T3704), "Clr" and "Cnr" (T3706), "Cm", (T3401) those of {@link SPINS}, the left one
- * only where it isn't the right one's mirror image, (T3727) those of {@link DRAGS} with `--induced-drag`, and (T3451) with a curve
+ * only where it isn't the right one's mirror image (T4002: at each of a control's deflections too), (T3727) those of {@link DRAGS} with `--induced-drag`, and (T3451) with a curve
  * held in trim the deflection that holds it, {@link trimName}.
  */
 export const rolls = (curve) =>
   [...new Set(curve.points.flatMap((p) => Object.keys(p.roll)))].filter(
-    (name) => name !== SPINS.left || !mirrored(curve),
+    (name) => name !== SPINS.left || ![curve, ...(curve.flaps ?? [])].every(mirrored),
   );
 
 /** T3404: all the numbers of `name` of {@link rolls} at state `p` that the lower plot draws: a dropped wing's roll has the rate it is driven from too, and (T3512) the faster ones. */
@@ -189,7 +189,11 @@ const stopsOf = ({ held }, name) => (held !== null && name === trimName(held.con
 export function rollAxis(curve, name) {
   const stops = stopsOf(curve, name);
   const fine = name === DRAGS.glide ? (curve.fineGlide ?? null) : null;
-  const each = [curve, ...(curve.flaps ?? [])].map(({ points }) => points.flatMap((p) => drawnAt(p, name)));
+  // T4002: a deflection's line has neither the rates that drive a roll nor the faster ones.
+  const lines = (curve.flaps ?? []).map(({ points }) =>
+    points.map((p) => p.roll[name] ?? null).filter((v) => v !== null),
+  );
+  const each = [curve.points.flatMap((p) => drawnAt(p, name)), ...lines];
   const drawn = each.flat();
   const leasts = each.filter((values) => values.length > 0).map((values) => Math.min(...values));
   const most = sinking(name) ? Math.max(4 * Math.min(...leasts), 2 * Math.max(...leasts)) : Infinity;

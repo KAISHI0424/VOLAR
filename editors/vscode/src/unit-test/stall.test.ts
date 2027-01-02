@@ -2134,6 +2134,69 @@ test("T3058: a line per deflection at the program's numbers, each with its angle
   }
 });
 
+test("T4002: each deflection has its line of the roll damping and of a dropped wing's steady roll", async () => {
+  const s = await media("stall.js");
+  type Side = { rate: number | null } | null;
+  type State = { alpha: number; Clp: number; Cl_d: { aileron: number }; autorotation: { right: Side; left: Side } };
+  type Row = { deflection: number; points: State[] };
+  const read = (name: string) =>
+    JSON.parse(fs.readFileSync(path.resolve(ROOT, `../../tests/data/plots/dropped-wing/${name}`), "utf8")) as unknown;
+  const result = read("stall-ailerons.json") as { deflections: Row[] };
+  const plain = s.stallCurve(read("stall.json"));
+  const curve = s.stallCurve(read("stall.json"), null, { control: "aileron", to: "0,2", result });
+  // The wing flies level, so the left wing's roll is the right one's mirrored; with the ailerons turned it is not.
+  assert.deepStrictEqual(
+    [s.rolls(plain), s.rolls(curve)].map((all: string[]) => all.includes("p'b/2V left")),
+    [false, true],
+  );
+  for (const [roll, of] of [
+    ["Clp", (p) => p.Clp],
+    ["Cl_d(aileron)", (p) => p.Cl_d.aileron],
+    ["p'b/2V right", (p) => p.autorotation.right?.rate ?? null],
+    ["p'b/2V left", (p) => p.autorotation.left?.rate ?? null],
+  ] as [string, (p: State) => number | null][]) {
+    const axes = { ...s.stallAxes(curve), roll: s.rollAxis(curve, roll) };
+    const { svg, points, areas } = s.stallSvg(curve, SIZE, axes, roll);
+    const { box, x, y } = areas[1];
+    const lines = [...svg.matchAll(/<path class="flap" d="([^"]*)"\/>/g)].slice(3).map((m) => m[1] as string);
+    const numbers = [...svg.matchAll(/<text class="flap-text"[^>]*>([^<]+)</g)].slice(2).map((m) => m[1]);
+    assert.deepStrictEqual([lines.length, numbers], [2, ["0°", "2°"]], roll);
+    result.deflections.forEach(({ deflection, points: states }, k) => {
+      const given = states.flatMap((p, state) => {
+        const v = of(p);
+        return v === null ? [] : [{ v, state, alpha: p.alpha }];
+      });
+      const steps = [...lines[k].matchAll(/[ML] (\S+) (\S+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      const below = (points as { x: number; y: number; flap?: number; state: number }[]).filter(
+        (p) => p.flap === k && p.y > areas[0].box.bottom,
+      );
+      assert.deepStrictEqual(
+        [steps.length, below.map((p) => p.state)],
+        [given.length, given.map((p) => p.state)],
+        `${roll} at ${deflection}`,
+      );
+      given.forEach(({ v, alpha }, i) => {
+        const at = box.left + ((alpha - x.min) / (x.max - x.min)) * (box.right - box.left);
+        const up = box.bottom - ((v - y.min) / (y.max - y.min)) * (box.bottom - box.top);
+        near(steps[i][0], at, 0.01, `${roll} at ${deflection}: across`);
+        near(steps[i][1], up, 0.01, `${roll} at ${deflection}`);
+        const said = s.stallLines(s.stateAt(curve, below[i]), roll) as string[];
+        assert.ok(
+          said[1] === `aileron ${deflection} deg` && said.includes(`${roll} ${Number(v.toPrecision(5))}`),
+          said.join("; "),
+        );
+      });
+    });
+  }
+  // The axis is for the lines: a faster roll of a deflection, which has none, does not stretch it.
+  const far = JSON.parse(JSON.stringify(result)) as {
+    deflections: { points: { autorotation: { right: unknown } }[] }[];
+  };
+  far.deflections[1].points[6].autorotation.right = { rate: 0.1, from: 3, Cn: 0, faster: [{ rate: 5, from: 4 }] };
+  const other = s.stallCurve(read("stall.json"), null, { control: "aileron", to: "0,2", result: far });
+  assert.deepStrictEqual(s.rollAxis(other, "p'b/2V right"), s.rollAxis(curve, "p'b/2V right"));
+});
+
 test("T4000: each deflection has its line of the sink rate, over the angles and over the speed", async () => {
   const s = await media("stall.js");
   type State = { alpha: number; CL: number | null; speed: number | null; sink: number | null };

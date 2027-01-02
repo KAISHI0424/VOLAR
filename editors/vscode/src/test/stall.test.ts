@@ -312,6 +312,14 @@ suite("Stall curve panel", () => {
     const unzoomed = drawn("both plots whole", (d) => d.limits.x === "auto" && d.limits.roll === "auto");
     panel.zoom(undefined, undefined, false, "Cl_d(aileron)");
     assert.strictEqual((await unzoomed).rolls.length, 7);
+    // T4002: and a line for each deflection, whose request asks for the damping too.
+    const turnedRoll = drawn("the aileron's roll at each deflection", (d) => d.flapTexts.length === 6);
+    panel.type("turned", "flap");
+    const { flapTexts: bothPlots, roll: below } = await turnedRoll;
+    assert.deepStrictEqual([bothPlots, below], [["0°", "10°", "20°", "0°", "10°", "20°"], "Cl_d(aileron)"]);
+    const unturnedRoll = drawn("the aileron's roll alone", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await unturnedRoll;
     // T3401: the roll that a dropped wing settles at, solved with `--autorotation`: none below
     // stall, which the program's words say, and one at 10 degrees with the polars carried on: the
     // roll takes strips past their ends (T3828).
@@ -327,6 +335,19 @@ suite("Stall curve panel", () => {
     assert.ok(settled.length === 1 && settled[0][0] === 10 && settled[0][1] > 0.1, String(settled));
     // T3404: the rate it is driven from is under it.
     assert.ok(froms.length === 1 && froms[0][0] === 10 && froms[0][1] < settled[0][1], String(froms));
+    // T4002: each deflection's own, in the words above the plot too.
+    const spunEach = drawn(
+      "the dropped wing's roll at each deflection",
+      (d) => d.turned === "flap" && d.flaps.length > 0,
+    );
+    panel.type("turned", "flap");
+    const { note: eachRolls } = await spunEach;
+    for (const deg of [0, 10, 20]) {
+      assert.match(eachRolls, new RegExp(`^(warning: )?flap ${deg} deg: (a dropped wing|no steady roll found)`, "m"));
+    }
+    const spunOne = drawn("the dropped wing's roll alone", (d) => d.turned === "" && d.flaps.length === 0);
+    panel.type("turned", "");
+    await spunOne;
     const unrolled = (d: StallDrawn) => d.alphas === "0:12:4, 8:0:3" && !d.extendPolars && d.states.length === 7;
     const undamped = drawn("the angles before", unrolled);
     panel.type("lower", "");
